@@ -89,8 +89,11 @@ pub(super) fn Inspector() -> impl IntoView {
         None => Shows::Nothing(true),
         Some(None) => Shows::Nothing(false),
         Some(Some(Err(e))) => match prev {
-            Some(Shows::Item { id, asked, .. })
-                if s.route.with(|r| r.item == *asked) && has_form(id) =>
+            // The item the address names, by whichever key.
+            Some(Shows::Item { id, .. })
+                if s.route
+                    .with(|r| r.item.as_ref().and_then(|i| was(i)).as_ref() == Some(id))
+                    && has_form(id) =>
             {
                 prev.cloned().unwrap_or(Shows::Nothing(true))
             }
@@ -98,7 +101,6 @@ pub(super) fn Inspector() -> impl IntoView {
         },
         Some(Some(Ok(v))) => Shows::Item {
             id: v["id"].as_str().unwrap_or("").to_string(),
-            asked: s.route.with_untracked(|r| r.item.clone()),
             of: format!("{} {}\n{}", v["project"], v["type"], served.get()),
             model: s.model.get(),
         },
@@ -142,8 +144,6 @@ enum Shows {
     Failed(String),
     Item {
         id: String,
-        /// The item the address named.
-        asked: Option<String>,
         /// Its project and type, and the projects served.
         of: String,
         model: Value,

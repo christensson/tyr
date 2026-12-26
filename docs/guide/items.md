@@ -212,7 +212,7 @@ tyr review .                     # with `review: true`: the links to the item ar
 The answer counts the references that show the old key, and lists where it stays: in plain
 words, in a query, in the model. Those are yours to change, since a text may mean the old
 name. For each other project the model lists it names the command that writes the new key
-there.
+there. The web UI does both steps in one ([Change a key](web-ui.md#change-a-key)).
 
 `tyr review .` confirms every link that waits for review, so run it only when nothing else
 does; `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test

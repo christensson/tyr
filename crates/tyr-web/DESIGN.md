@@ -812,6 +812,17 @@ shows its error and a link to the Source.
   *X*." **Keep mine** **Use theirs**) and Save waits, saying why beside it. When the body has
   to be built again (another model), the field with the keyboard gets it back at the same
   letter. An item deleted meanwhile leaves its open form, with an alert and Save off.
+- **A changed key.** The field form starts with the key (`.key-field`: the input, **Next
+  free** beside it), but the keyboard starts in the next field. Below it `.key-says`, a
+  status, says what the key typed affects once typing has rested for 250 ms (`change_key.rs`,
+  `set` with `check`), or in `--err` why it is refused; Save is never off for that, the
+  server decides. What stays to be done by hand is a box below the fields after the save
+  (`.key-left`: `--warn-soft`, a 2 px `--warn` edge) until **Done**. The index remembers the
+  keys items had since the page was opened (`Index::find`): the address takes the new key in
+  place, no entry added, and the history finds the item; rendered text does not
+  (`Index::named`), as such a reference is broken.
+- **A refused save** is said where it is: at the field the message names, until its value is
+  another one, else above the buttons; no toast.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
   key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it

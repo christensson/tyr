@@ -129,7 +129,7 @@ pub fn say_read_only(note: Option<&str>) -> bool {
 /// What a write's answer says, for its notice: the item it wrote, the project it wrote in
 /// when that is not the opened one (`project`, its name), and the first line of what the
 /// check now finds about it (`findings`), with how many more, as the TUI's status line.
-fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
+pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     // `move` of one item: said as `create` says where, with its answer's findings.
     let one = (v["moved"].as_array()).filter(|m| m.len() == 1).map(|m| {
         let mut one = m[0].clone();
@@ -847,7 +847,8 @@ impl Typed {
 /// The fields of an item, or of a document (`type` [`DOC_TYPE`], `id` its path: no title
 /// to set, it is the file's), with a form to change them: a widget per field from the
 /// model. Built once per item: `v`, the item as read last, is followed in it, field by
-/// field while the form is open; `gone`: it was deleted meanwhile.
+/// field while the form is open; `gone`: it was deleted meanwhile. The key comes first,
+/// with what a new one affects ([`crate::change_key`]).
 pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     let first = v.get_untracked();
     // Another project's item is edited in its project.
@@ -866,12 +867,15 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     let model = StoredValue::new(type_fields(&ty));
     let ty = StoredValue::new(ty);
     let title = (!is_doc).then_some(None);
-    let own = model.with_value(|m| {
-        (m.iter().filter(|f| f.derive.is_none() && f.name != "key"))
-            .map(|f| Some(f.clone()))
-            .collect::<Vec<_>>()
+    let key = (store().model).with_untracked(|m| ty.with_value(|t| crate::asked::key_field(m, t)));
+    let is_key = |f: &FieldSpec| key.as_ref().is_some_and(|k| k.name == f.name);
+    let (keyed, own): (Vec<_>, Vec<_>) = model.with_value(|m| {
+        (m.iter().filter(|f| f.derive.is_none()))
+            .cloned()
+            .partition(is_key)
     });
-    let typed: Vec<Typed> = (title.into_iter().chain(own))
+    let keyed = keyed.into_iter().map(Some);
+    let typed: Vec<Typed> = (keyed.chain(title).chain(own.into_iter().map(Some)))
         .map(|spec| {
             let t = Typed {
                 spec,
@@ -883,7 +887,18 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             t
         })
         .collect();
+    let key = key.map(|f| {
+        let ty = ty.get_value();
+        crate::change_key::Key::new(&item, &ty, f, typed[0].start, typed[0].mine)
+    });
+    if let Some(k) = key {
+        k.follow(move || editing.get() && !busy.get());
+    }
     let typed = StoredValue::new(typed);
+    // Why the last save was refused: the field it is about, its value then, and the reason.
+    let refused = RwSignal::new(None::<(Option<usize>, String, String)>);
+    // What a new key left to be changed by hand.
+    let left = RwSignal::new(Vec::<String>::new());
     // The item as followed last.
     let seen = StoredValue::new(first.clone());
     // Which of them wait for a choice.
@@ -913,6 +928,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             })
         });
         seen.set_value(v.get_untracked());
+        refused.set(None);
+        left.set(Vec::new());
         untrack(follow);
     };
     if editing.get_untracked() {
@@ -955,12 +972,16 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         }
         let mut args = json!({"item": item});
         let mut pairs = Vec::new();
+        let mut new_key = None;
         v.with_untracked(|v| {
             typed.with_value(|t| {
-                for t in t {
+                for (n, t) in t.iter().enumerate() {
                     let mine = t.mine.get_untracked();
                     if same_value(&mine, &t.written(v), t.list()) {
                         continue;
+                    }
+                    if n == 0 {
+                        new_key = key.map(|k| (k, mine.clone()));
                     }
                     match &t.spec {
                         Some(f) => pairs.push(format!("{}={mine}", f.name)),
@@ -984,8 +1005,13 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         let mine =
             typed.with_value(|t| t.iter().map(|t| t.mine.get_untracked()).collect::<Vec<_>>());
         busy.set(true);
-        write("set", args, "Saved", move |r| {
-            if r.is_ok() {
+        refused.try_set(None);
+        let then = move |r: Result<Vec<String>, ApiError>| {
+            if let Err(e) = &r {
+                refused.try_set(typed.try_with_value(|t| refusal(t, e)));
+            }
+            if let Ok(by_hand) = r {
+                left.try_set(by_hand);
                 // The user may have gone on to another item: the draft goes all the same.
                 drafts::saved(&draft.0, &draft.1, sent.as_ref());
                 // More was typed meanwhile: it goes on, from what was just written.
@@ -1004,7 +1030,11 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 }
             }
             busy.try_set(false);
-        });
+        };
+        match new_key {
+            Some((k, value)) => crate::change_key::save(k, args, value, Box::new(then)),
+            None => write_in_form("set", args, "Saved", move |r| then(r.map(|_| Vec::new()))),
+        }
     };
     let save_fields = StoredValue::new(save_fields);
     let unsaved = crate::effects::memo(move || {
@@ -1013,9 +1043,9 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     });
     let field = move |k: usize, t: &Typed| {
         let t2 = t.clone();
+        let sig = t.mine;
         let input = match &t.spec {
             None => {
-                let sig = t.mine;
                 let name = ty.with_value(|ty| crate::words::name_text(ty, "title"));
                 view! { <label>{name}<input type="text" prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/></label> }.into_any()
             }
@@ -1033,7 +1063,27 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                     )
                 })
         };
-        view! { {input}{clash} }.into_any()
+        let why = move || {
+            // The key's own check may say so already.
+            if k == 0
+                && key.is_some_and(|k| {
+                    k.says
+                        .with(|s| matches!(s, crate::change_key::Says::Refused(_)))
+                })
+            {
+                return None;
+            }
+            refused.with(|r| {
+                (r.as_ref())
+                    .filter(|(at, was, _)| *at == Some(k) && sig.with(|x| x == was))
+                    .map(|(_, _, why)| refused_view(why))
+            })
+        };
+        let Some(key) = key.filter(|_| k == 0) else {
+            return view! { {input}{clash}{why} }.into_any();
+        };
+        view! { <div class="key-field">{input}{key.button()}</div>{clash}{why}{key.view()} }
+            .into_any()
     };
     view! {
         <section>
@@ -1043,7 +1093,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         let form = crate::shell::around(&ev, "section");
                         start();
                         set_editing(true);
-                        crate::shell::focus_in(form, ".edit-form :is(input, textarea, select, button)");
+                        crate::shell::focus_in(form, FIRST_FIELD);
                     } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}{if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}</button>
                 })}
             </h3>
@@ -1075,6 +1125,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                             </p>
                         })}
                         {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
+                        {move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why)))}
                         <div class="form-actions">
                             <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                             <button type="button" on:click=move |_| done()>"Cancel"</button>
@@ -1085,9 +1136,41 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             } else {
                 v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
             }}
+            {move || left.with(|l| (!l.is_empty()).then(|| view! {
+                <div class="key-left" role="status">
+                    <p>"The old key stays here, for you to change:"</p>
+                    {crate::change_key::lines_view(l)}
+                    <button type="button" class="sm" on:click=move |ev| {
+                        crate::shell::focus_in(crate::shell::around(&ev, "section"), ".head-action");
+                        left.set(Vec::new());
+                    }>"Done"</button>
+                </div>
+            }))}
         </section>
     }
     .into_any()
+}
+
+/// What the keyboard goes to when the field form opens: not the key, which few edits are
+/// about and letters typed too soon would change.
+const FIRST_FIELD: &str = ".edit-form :is(input, textarea, select, button):not(.key-field *)";
+
+/// Where in the form `t` a refused save is told: at the field its message names, with the
+/// value that was refused (another one takes the message away), else above the buttons.
+fn refusal(t: &[Typed], e: &ApiError) -> (Option<usize>, String, String) {
+    if e.kind == "conflict" {
+        let why = "It changed meanwhile. The form now has the new values: look, then save again.";
+        return (None, String::new(), why.into());
+    }
+    let at = t
+        .iter()
+        .position(|t| t.spec.is_some() && e.message.contains(&format!("field '{}'", t.name())));
+    let was = at.map_or_else(String::new, |k| t[k].mine.get_untracked());
+    (at, was, e.message.clone())
+}
+
+fn refused_view(why: &str) -> AnyView {
+    view! { <p class="error-text" role="alert">{crate::shell::said(why)}</p> }.into_any()
 }
 
 /// The keyboard to the field above the row of the button pressed, which goes: letters

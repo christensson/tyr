@@ -22,7 +22,7 @@ pub struct KeyNames {
     /// The files they are in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
-    /// The places tyr leaves as they are, at most 20.
+    /// The places tyr leaves as they are, at most 20: those of `kind` `target` first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<KeyPlace>,
     /// How many more there are.
@@ -229,7 +229,9 @@ pub(super) fn of<'a>(
         }
     }
     out.more = places.len().saturating_sub(PLACES);
-    out.places = places.into_iter().take(PLACES).collect();
+    // What would lead nowhere first: never among those left out for the others.
+    let (broken, kept): (Vec<_>, Vec<_>) = places.into_iter().partition(|p| p.kind == "target");
+    out.places = broken.into_iter().chain(kept).take(PLACES).collect();
 
     for &k in &crate::users::Listed::new(&w).loaded {
         let n = shown(ws, k, &keys).len();

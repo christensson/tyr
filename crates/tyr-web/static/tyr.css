@@ -955,6 +955,13 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); padding: 10px var(--s3); resize: vertical; tab-size: 4; }
 .banner { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--r); padding: var(--s2) var(--s3); margin: var(--s2) 0; }
 .banner.err { border-color: var(--err); background: var(--err-soft); }
+.edit-form > .error-text { margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
+.key-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: end; }
+.key-field input { width: 100%; min-width: 0; }
+.key-says { font-size: var(--t-sm); color: var(--muted); overflow-wrap: anywhere; }
+.key-says:empty { display: none; }
+.key-says p, .key-left p { margin: 0 0 var(--s1); }
+.key-left { margin: var(--s2) 0; padding: var(--s2); background: var(--warn-soft); border-left: 2px solid var(--warn); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .field-clash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s2); padding: var(--s1) var(--s2); background: var(--warn-soft); border-left: 2px solid var(--warn); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .field-clash .btns { display: flex; gap: var(--s1); }
 .field-clash .theirs { flex-basis: 100%; margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; }

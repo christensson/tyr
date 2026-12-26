@@ -510,6 +510,39 @@ fn a_changed_key_and_what_names_it() {
     assert!(j.get("names").is_none(), "{j}");
 }
 
+/// <tyr-item id="5b0f3a86-3c0c-4d38-8a4e-5f2d9a3e7c15" type="integrationtest">
+/// Of the places that name a key about to change, a reference written by key, which then
+/// leads nowhere, comes before the plain words: it is not among those left out.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_reference_by_key_is_named_first() {
+    let top = tempfile::tempdir().unwrap();
+    let p = top.path();
+    let write = |name: &str, text: &str| std::fs::write(p.join(name), text).unwrap();
+    write(
+        "tyr-model.yaml",
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+    );
+    let words = "LAMP-1 here.\n\n".repeat(25);
+    let lamp = concat!(
+        "<tyr-item id=\"00000001-0000-4000-8000-0000000000aa\" type=\"req\" key=\"LAMP-1\">\n\n",
+        "# Lamp\n\n</tyr-item>\n"
+    );
+    write("a.md", &format!("{words}{lamp}"));
+    write("z.md", "<tyr-ref target=\"LAMP-1\"/>\n");
+    let names = tyr(
+        p,
+        &["set", "LAMP-1", "key=LAMP-9", "--check", "--format", "json"],
+    )
+    .json()["names"]
+        .clone();
+    assert_eq!(names["places"][0]["file"], "z.md", "{names}");
+    assert_eq!(names["places"][0]["kind"], "target", "{names}");
+    assert_eq!(names["places"].as_array().unwrap().len(), 20);
+    assert_eq!(names["more"], 6);
+}
+
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a06" type="integrationtest">
 /// `tyr link` links each item named, or that a query finds, to each target, counting the
 /// links that are there, and `tyr unlink` takes them out again, leaving the files as they

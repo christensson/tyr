@@ -30,8 +30,8 @@ pub(crate) use form::shell_word;
 use form::*;
 pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
-    in_the_way, land, on_page, open_beside, open_file, open_new, or_page, page_of, settle, slot,
-    start, to_next_line, unfinished, ways,
+    in_the_way, land, on_page, open_beside, open_file, open_new, or_page, page_of, page_renamed,
+    settle, slot, start, to_next_line, unfinished, ways,
 };
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and

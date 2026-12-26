@@ -48,6 +48,18 @@ impl Asked {
 /// the required ones and the type's key, as the terminal UI's, and the others it can be
 /// given (`optional`), never a derived one.
 pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
+    asked_and_key(m, ty).0
+}
+
+/// The field that holds the key of an item of type `ty`, where it can be typed.
+pub fn key_field(m: &Value, ty: &str) -> Option<Asked> {
+    let (mut fields, key) = asked_and_key(m, ty);
+    let at = fields.iter().position(|f| Some(&f.name) == key.as_ref())?;
+    Some(fields.swap_remove(at))
+}
+
+/// [`asked`], and the name of the type's key field.
+fn asked_and_key(m: &Value, ty: &str) -> (Vec<Asked>, Option<String>) {
     let fields: Vec<&Value> = (m["items"].as_array().into_iter().flatten())
         .find(|t| t["name"] == ty)
         .and_then(|t| t["fields"].as_array())
@@ -61,7 +73,8 @@ pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
             && f["type"] != "bool"
     };
     let key = key_of((fields.iter()).map(|f| (f["name"].as_str().unwrap_or(""), can(f))));
-    (fields.into_iter().enumerate())
+    let name = key.and_then(|k| fields[k]["name"].as_str().map(str::to_string));
+    let asked = (fields.into_iter().enumerate())
         .filter(|(i, f)| f["required"] == true || key == Some(*i) || f["derive"].is_null())
         .map(|(i, f)| Asked {
             name: f["name"].as_str().unwrap_or("").to_string(),
@@ -81,7 +94,8 @@ pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
                 .unwrap_or("")
                 .to_string(),
         })
-        .collect()
+        .collect();
+    (asked, name)
 }
 
 /// Where a new item goes, as far as its key depends on it.

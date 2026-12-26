@@ -7,6 +7,7 @@ mod asked;
 mod build;
 mod builder;
 mod change;
+mod change_key;
 mod choice;
 mod current;
 mod drafts;
@@ -83,7 +84,11 @@ fn route_from_location(s: Store) {
         })
         .unwrap_or_else(|| "_".into());
     let (path, search) = location();
-    let r = Route::parse(&path, &search, &ids, &home);
+    let mut r = Route::parse(&path, &search, &ids, &home);
+    // Back to an item by a key it had before.
+    if let Some(k) = (r.item.as_ref()).and_then(|n| s.renamed(&r.project, n)) {
+        r.item = Some(k);
+    }
     // Show the canonical address (an item's address becomes Browse's), keeping a line it
     // names (`#l12`, the Document outline's).
     if r.url() != format!("{path}{search}")

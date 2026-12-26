@@ -745,6 +745,20 @@ Where the web UI asks for an item to link or refer to (Add link, a link in the f
 ```
 
 ```xml tyr
+<tyr-item id="4fbc1aad-ac08-4b9d-b31b-002678b3fe08" type="sw-req" status="implemented">
+```
+
+### Change a key
+
+Unless served read-only, the field form of an item (SW-WEB-5) shall show the item's key first, where its type has a field for one that can be typed, whatever that field is named. The form shall not open with the keyboard in it. **Next free** beside it shall fill in the next free number: of the prefix that the project's pattern fixes, else of the prefix typed, else of the item's key, else the key a new item there is offered (SW-CREATE-4). While the key typed differs from the item's, the form shall say below it, as `set` with `check` answers (SW-EDIT-27), what it affects: that links stay, how many references in which files get the new key, how many reviewed links turn suspect, the places written by key, which get the item's id, those that keep the old key (plain words, queries, the model), the projects that show it with the command to run there, and that reports and commits made before keep it; or why the key is refused, such as one that is taken or breaks the pattern, what was typed kept. This shall follow changes of the project, so that a key taken meanwhile is said. **Save** shall change the key with the other fields, after writing the id where links and references name the item by key, and then write the new key where tyr writes keys (as `tyr check --fix` in those files); should that last step fail, the notice shall say that the key is changed and name the command. The places left to be changed by hand shall stay below the fields until dismissed. A refused save of any field shall be said at the field it is about, else above the buttons, the form kept. After a change of a key, made here or elsewhere, the address and an open form of a new item on the item's page shall name the new key, open forms keep what is typed, and the old key still find the item in the browser's history while the page is open, unless another item has it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-55</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c06c093-bf24-4ec5-9251-86704bf66bc3" type="sw-req" status="implemented">
 ```
 

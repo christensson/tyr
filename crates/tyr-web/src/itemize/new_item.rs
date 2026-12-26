@@ -785,6 +785,16 @@ pub fn on_page(item: Option<&str>) -> bool {
     at_home() && st().page.with(|p| p.is_some() && p.as_deref() == item)
 }
 
+/// The item whose page shows the form has another name `now`.
+pub fn page_renamed(now: &dyn Fn(&str) -> Option<String>) {
+    let page = st().page;
+    if untrack(at_home)
+        && let Some(k) = page.get_untracked().and_then(|n| now(&n))
+    {
+        page.set(Some(k));
+    }
+}
+
 /// Whether the project shown is the one the form was opened in.
 fn at_home() -> bool {
     let shown = store().route.with(|r| r.project.clone());

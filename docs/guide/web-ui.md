@@ -373,11 +373,30 @@ under it, in the document's order, starting where the item is now. **a new fileâ
 the first list, asks for the path of one to make. **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
+### Change a key
+
+The key is the first field of **Edit** beside Fields. **Next free** fills in the next free
+number: with the prefix you typed (`SYS-PAN-`), else with that of the item's key. While the
+key differs from the item's, the form says what it affects:
+
+- links stay, since they name the item's id. The references, lists and tables that show the
+  key are counted, with their files: **Save** writes the new key there, as `tyr check --fix`
+  does;
+- plain words, queries and the model keep the old key. They are listed, for you to change,
+  and stay below the fields after **Save** until you press **Done**;
+- another project that shows the key is named with the command that writes the new one there.
+
+A key that is taken, or that the model does not allow, is refused there with the reason, as
+is any other field's value. The address then has the new key; going back in the browser
+finds the item by its old one until the page is loaded again. When to keep a key:
+[Changing a key](items.md#changing-a-key).
+
 ### Change fields, text and links
 
 In the item pane, or in Browse:
 
-- **Edit** beside Fields changes the fields and the title;
+- **Edit** beside Fields changes the fields, the title and the key ([Change a
+  key](#change-a-key));
 - **Edit text** (`e`) changes the text as written. It is at the top right of the item in
   Browse, above its title and fields, and in the item pane beside **Key** and **Id** in
   every perspective, where it opens the editor where the item is shown, else in Browse;

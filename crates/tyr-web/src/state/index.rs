@@ -379,6 +379,9 @@ pub struct Index {
     names: HashSet<String>,
     /// The items' ids sorted ([`Index::ids`]).
     ids: tyr_core::autolink::Ids,
+    /// Keys items had since the page was opened, each with its item's id: what named one
+    /// (the browser's history, a list on its way) still finds it ([`Index::find`]).
+    renamed: HashMap<String, String>,
 }
 
 impl Index {
@@ -409,6 +412,7 @@ impl Index {
             ids: tyr_core::autolink::Ids::new(rows.iter().map(|r| r.id.as_str())),
             rows,
             names,
+            renamed: HashMap::new(),
         };
         idx.kids = idx.compute_children();
         idx.has_up = vec![false; idx.rows.len()];
@@ -474,8 +478,51 @@ impl Index {
         )
     }
 
-    /// An item by key, id or unique id prefix (≥ 8).
+    /// Keep the keys that items of `old`, the index before this one, had.
+    pub fn remember_keys(&mut self, old: &Index) {
+        self.renamed = old.renamed.clone();
+        for r in &old.rows {
+            if let Some(k) = &r.key
+                && let Some(&i) = self.by_id.get(&r.id)
+                && self.rows[i].key.as_ref() != Some(k)
+            {
+                self.renamed.insert(k.clone(), r.id.clone());
+            }
+        }
+    }
+
+    /// The name now (key, else id) of the item that `name` named by a key it had before;
+    /// none for a name that still stands.
+    pub fn renamed_to(&self, name: &str) -> Option<String> {
+        if self.named(name).is_some() {
+            return None;
+        }
+        let r = self.find(name)?;
+        Some(r.key.clone().unwrap_or_else(|| r.id.clone()))
+    }
+
+    /// The name now of the item that `name` named in `old`, the index before this one:
+    /// its key, else its id. None when `name` still is its name.
+    pub fn renamed_from(&self, old: &Index, name: &str) -> Option<String> {
+        let was = old.find(name);
+        let r = &self.rows[*self.by_id.get(was.map_or(name, |r| r.id.as_str()))?];
+        match &r.key {
+            Some(k) => (k != name).then(|| k.clone()),
+            None => (was?.key.is_some()).then(|| r.id.clone()),
+        }
+    }
+
+    /// An item by key, id, unique id prefix (≥ 8) or a key it had since the page was opened.
     pub fn find(&self, name: &str) -> Option<&Row> {
+        self.named(name).or_else(|| {
+            let i = self.by_id.get(self.renamed.get(name)?)?;
+            Some(&self.rows[*i])
+        })
+    }
+
+    /// [`Index::find`] as the files name items now, without the keys from before: what a
+    /// text shows as a reference.
+    pub fn named(&self, name: &str) -> Option<&Row> {
         if let Some(&i) = self.by_key.get(name).or_else(|| self.by_id.get(name)) {
             return Some(&self.rows[i]);
         }

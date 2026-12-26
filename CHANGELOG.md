@@ -185,6 +185,9 @@ pre-release and builds from source.
   the title of a new document too.
 - **More fields** in the web UI's form of a new item: every field the type does not require, to
   fill in at once instead of after **Create**.
+- An item's key can be changed in the web UI, with its other fields: **Next free**, what the
+  new key affects before it is saved, and the references written with it. A field's value
+  that is refused is said at the field.
 - **Move…** in the web UI, at the item in Document, in the item pane and in Go to: an item under
   another heading, beside another item or into another file, from three lists.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a

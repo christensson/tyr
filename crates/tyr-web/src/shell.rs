@@ -41,7 +41,7 @@ pub struct Names<'a>(pub &'a Index);
 
 impl md::Resolve for Names<'_> {
     fn item(&self, target: &str) -> Option<(String, String)> {
-        self.0.find(target).map(|r| (r.name(), r.title()))
+        self.0.named(target).map(|r| (r.name(), r.title()))
     }
 }
 

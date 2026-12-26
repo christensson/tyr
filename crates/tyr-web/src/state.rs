@@ -482,7 +482,8 @@ impl Store {
                 .map_or((None, None), |x| (x.key.clone(), Some(x.file.clone())))
         });
         // Named by key where it has one, as people read addresses.
-        r.item = Some(key.unwrap_or_else(|| item.to_string()));
+        let before = || self.index.with_untracked(|i| i.renamed_to(item));
+        r.item = Some((key.or_else(before)).unwrap_or_else(|| item.to_string()));
         if r.persp == Persp::Document
             && let Some(f) = file
         {
@@ -936,21 +937,8 @@ impl Store {
         // Whose it is, then the index: an effect it wakes finds both in place, whenever
         // it runs.
         s.index_of.set_value(project.to_string());
-        s.index.set(idx);
+        s.put_index(idx, same);
         s.read_others();
-        // An item named by id before the index was in (a row chosen on entering a list):
-        // by key, as people read addresses.
-        let named = s.route.with_untracked(|r| r.item.clone());
-        if let Some(k) = named.and_then(|n| {
-            s.index.with_untracked(|i| {
-                let r = &i.rows[*i.by_id.get(&n)?];
-                r.key.clone().filter(|k| *k != n)
-            })
-        }) {
-            let mut r = s.route.get_untracked();
-            r.item = Some(k);
-            s.go_replace(r);
-        }
         // Documents read before this revision may have changed unseen.
         s.docs_forget(project, |c| c.revision >= rev);
         // Views keyed on it read again only when it moved.
@@ -960,6 +948,32 @@ impl Store {
         api::perf::since("index built", t1);
         api::perf::painted("items read and shown", t0);
         s.read_check(project);
+    }
+
+    /// Put the index read in the place of the one before it, `same` project's or not. The
+    /// item shown is then named as people read addresses: by its key, also when the address
+    /// named it by id (a row chosen on entering a list, before the index was in) or by a
+    /// key that has changed. The open form of a new item goes with its page.
+    fn put_index(&self, mut idx: Index, same: bool) {
+        if same {
+            self.index.with_untracked(|old| idx.remember_keys(old));
+        }
+        let old = (self.index).try_update_untracked(|i| std::mem::replace(i, idx));
+        self.index.notify();
+        let old = old.filter(|_| same).unwrap_or_default();
+        let now = |n: &str| self.index.with_untracked(|i| i.renamed_from(&old, n));
+        crate::itemize::page_renamed(&now);
+        if let Some(k) = (self.route.with_untracked(|r| r.item.clone())).and_then(|n| now(&n)) {
+            let mut r = self.route.get_untracked();
+            r.item = Some(k);
+            self.go_replace(r);
+        }
+    }
+
+    /// The name now of the item that `name` named in `project` by a key it had before.
+    pub fn renamed(&self, project: &str, name: &str) -> Option<String> {
+        (self.index_of.with_value(|p| p == project))
+            .then(|| self.index.with_untracked(|i| i.renamed_to(name)))?
     }
 
     /// Follow `changes` (each with its revision) by their deltas: false when they cannot
@@ -1021,7 +1035,7 @@ impl Store {
             if let Ok((d, _)) = docs {
                 idx.docs = d.files();
             }
-            s.index.set(idx);
+            s.put_index(idx, true);
         } else {
             s.index.update(|i| i.revision = last);
         }
@@ -1366,6 +1380,46 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="f9a92c26-6b32-46e8-9d75-aeb07b05b951" type="unittest">
+    /// An item whose key changed is still found by the key it had: what the address named
+    /// takes the new one, also after a second change, when the item has no key any more, and
+    /// when another item took the old key (which then names that one). A text's reference by
+    /// the old key is not shown as one that holds.
+    /// <tyr-link type="verifies" target="4fbc1aad-ac08-4b9d-b31b-002678b3fe08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_old_key_finds_its_item() {
+        let (a, b) = ("aaaaaaaa-1", "bbbbbbbb-1");
+        let index = |rows: Vec<Row>| Index::new(rows, HashSet::new(), 1);
+        let next = |old: &Index, rows: Vec<Row>| {
+            let mut i = index(rows);
+            i.remember_keys(old);
+            i
+        };
+        let one = index(vec![row(a, "K-1", &[]), row(b, "K-2", &[])]);
+        assert_eq!(one.renamed_to("K-1"), None);
+        assert_eq!(
+            one.renamed_from(&Index::default(), a).as_deref(),
+            Some("K-1")
+        );
+        let two = next(&one, vec![row(a, "K-7", &[]), row(b, "K-2", &[])]);
+        assert_eq!(two.renamed_from(&one, "K-1").as_deref(), Some("K-7"));
+        assert_eq!(two.renamed_from(&one, "K-2"), None);
+        assert_eq!(two.find("K-1").map(|r| r.id.as_str()), Some(a));
+        assert!(two.named("K-1").is_none());
+        // The other item takes the key it had; and a second change.
+        let three = next(&two, vec![row(a, "K-8", &[]), row(b, "K-1", &[])]);
+        assert_eq!(three.find("K-1").map(|r| r.id.as_str()), Some(b));
+        assert_eq!(three.renamed_from(&two, "K-1").as_deref(), Some("K-8"));
+        assert_eq!(three.renamed_to("K-7").as_deref(), Some("K-8"));
+        let mut none = row(a, "", &[]);
+        none.key = None;
+        let four = next(&three, vec![none]);
+        assert_eq!(four.renamed_to("K-8").as_deref(), Some(a));
+        assert_eq!(four.renamed_from(&three, "K-8").as_deref(), Some(a));
+        assert!(four.find("K-2").is_none());
     }
 
     fn diag(item: &str, severity: &str) -> Diag {
