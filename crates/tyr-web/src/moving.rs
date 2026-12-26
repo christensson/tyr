@@ -541,13 +541,12 @@ pub(crate) fn all_files() -> RwSignal<Vec<String>> {
     files
 }
 
-/// The box for the path of a new file, `making`, while that is chosen.
-pub(crate) fn path_box(shown: Memo<bool>, making: Memo<Option<String>>) -> AnyView {
-    (move || shown.get().then(|| view! {
-        <label class="row"><span class="label">"Its path"</span>
-            <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
-    }))
-    .into_any()
+/// The box for the path of a new file, `path` typed so far.
+pub(crate) fn path_html(path: &str) -> String {
+    format!(
+        "<label class=\"row\"><span class=\"label\">Its path</span><input type=\"text\" data-new-file placeholder=\"reqs/new.md\" value=\"{}\"></label>",
+        escape(path)
+    )
 }
 
 /// The last of the files offered: one named in a box of its own.
@@ -883,7 +882,10 @@ pub fn form(name: Signal<String>) -> AnyView {
             }>
             {(!many).then(|| view! { <h4>{format!("Move {}", name.get())}</h4> })}
             <div class="asked" inner_html=file_row></div>
-            {path_box(making_new, making)}
+            {move || making_new.get().then(|| view! {
+                <label class="row"><span class="label">"Its path"</span>
+                    <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
+            })}
             <div class="asked" inner_html=chapter_row></div>
             <div class="asked" inner_html=place_row></div>
             <pre class="cmd" hidden=move || stands.get() || args().is_none()>{move || {

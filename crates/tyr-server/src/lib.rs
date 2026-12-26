@@ -493,7 +493,8 @@ async fn places(
 }
 
 /// `POST …/ops/chapter`: what `edit_doc` with these arguments would do to a chapter
-/// ([`tyr_core::api::chapter::look`]), for the web UI's forms. Nothing is written.
+/// ([`tyr_core::api::chapter::look`]), for the web UI's forms, with its words (`says`, of the
+/// move and of each link). Nothing is written.
 async fn chapter(
     State(app): State<App>,
     UrlPath(project): UrlPath<String>,
@@ -507,7 +508,13 @@ async fn chapter(
         let args = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "chapter: {e}"))?;
         let look = tyr_core::api::chapter::look(ws, &args)?;
-        serde_json::to_value(look).map_err(|e| tyr_core::err!(Internal, "{e}"))
+        let mut v = serde_json::to_value(&look).map_err(|e| tyr_core::err!(Internal, "{e}"))?;
+        // In words too: the browser shows them as they are.
+        v["says"] = look.lines().into();
+        for (k, l) in look.links.iter().enumerate() {
+            v["links"][k]["says"] = l.line(false).into();
+        }
+        Ok(v)
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

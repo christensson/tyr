@@ -27,6 +27,7 @@ mod form;
 pub(crate) mod new_item;
 pub use form::form_body;
 pub(crate) use form::shell_word;
+pub(crate) use form::target_with;
 use form::*;
 pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
@@ -445,7 +446,10 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
         DRAWN.with(|d| {
             let d = d.borrow();
             let h = d.heads.iter().find(|h| h.line == at)?;
-            let new = can_new.then(|| new_item::button(h)).unwrap_or_default();
+            let new = match can_new {
+                true => new_item::button(h),
+                false => String::new(),
+            };
             Some(new + &crate::chapters::button(h).unwrap_or_default()).filter(|b| !b.is_empty())
         })
     };

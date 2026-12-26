@@ -480,6 +480,17 @@ pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<
     {
         return Some(x.clone());
     }
+    // It was the only one: of those there now, the one still under the same heading.
+    let around = |o: &Outline, h: &Heading| {
+        let up = |x: &&Heading| x.line < h.line && x.level < h.level;
+        o.headings().filter(up).last().map(|x| x.text.clone())
+    };
+    let mut there = (new.iter()).filter(|x| around(now, x) == around(was, h));
+    if old.len() == 1
+        && let (Some(x), None) = (there.next(), there.next())
+    {
+        return Some(x.clone());
+    }
     let nth = old.iter().position(|x| x.line == h.line)?;
     new.get(nth).filter(|_| new.len() == old.len()).cloned()
 }

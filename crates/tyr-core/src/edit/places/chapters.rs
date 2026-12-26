@@ -489,17 +489,17 @@ impl Outline {
                 continue;
             }
             let here = taken.same_file && k == taken.span.start && level == taken.level();
-            found.push((
-                k,
-                ChapterPlace {
-                    at,
-                    text,
-                    level,
-                    here,
-                },
-            ));
+            let place = ChapterPlace {
+                at,
+                text,
+                level,
+                here,
+            };
+            // In order as they come, the deeper first: a sort is 2 kB of the browser app.
+            let after = |(n, p): &(usize, ChapterPlace)| *n > k || (*n == k && p.level < level);
+            let i = found.iter().position(after).unwrap_or(found.len());
+            found.insert(i, (k, place));
         }
-        found.sort_by_key(|(k, p)| (*k, std::cmp::Reverse(p.level)));
         out.places = found.into_iter().map(|(_, p)| p).collect();
         out
     }

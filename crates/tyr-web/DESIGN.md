@@ -661,7 +661,9 @@ shows its error and a link to the Source.
   stepped in by level, "(here now)" at its own, the core's sentence on the places left out below
   it; then what the move does as `ops/chapter` says it (`.does`), the links it breaks in a
   `details` (open up to five), and the command. **Move** is `aria-disabled` until what is shown is a
-  look at what is chosen in the project as it is now, and sends that look's `expected`.
+  look at what is chosen in the project as it is now, and sends that look's `expected`. The
+  form is one string of HTML with a slot per part (`FORM`, `shown`), each written again only
+  when it changes: views cost the wasm about 20 kB gzipped more.
   Cancel and Escape close at once, as an item's Move… does; left in another way, what was
   chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
   the keyboard, its heading on top, and a bar (`.choose-bar`) says what was done, with the links

@@ -313,10 +313,16 @@ async fn a_look_at_a_chapters_move() {
     assert_eq!(v["revision"], hub.home().revision());
     let l: ChapterLook = serde_json::from_value(v["result"].clone()).unwrap();
     assert_eq!(l.lines(), ["its heading goes from level 2 to 3"]);
-    assert_eq!(l.place.unwrap().text, "under Front");
+    assert_eq!(l.place.as_ref().unwrap().text, "under Front");
     assert!(l.links.is_empty() && l.expected.is_some());
+    assert_eq!(v["result"]["says"], serde_json::json!(l.lines()));
     let r = ask(format!(r#"{{"file":"{lamp}","move":"Rear","to":"b.md"}}"#)).await;
     assert!(r.body.contains(r##""link":"#rear""##), "{}", r.body);
+    assert!(
+        r.body.contains("the link #rear would lead nowhere"),
+        "{}",
+        r.body
+    );
     assert_eq!(std::fs::read_to_string(root.join(lamp)).unwrap(), text);
     assert!(!root.join("b.md").exists());
     for (body, status) in [

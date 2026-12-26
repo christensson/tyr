@@ -9,18 +9,49 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
-use tyr_core::api::chapter::{ChapterLook, LostLink};
+use tyr_core::api::chapter::LostLink;
 use tyr_core::api::place::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlaces, Outline};
 
 use crate::drafts::{self, Of};
-use crate::icons::{Icon, icon};
+use crate::icons::Icon;
 use crate::itemize::{Places, new_item, shell_word};
-use crate::md::escape;
+use crate::md::{code_spans, escape};
 use crate::moving::{NEW_FILE, may_hold, select, stepped};
 use crate::state::{Persp, store};
 
 /// Where the form stands in the document drawn: below a block of a part.
 type Stand = (usize, usize);
+
+/// A place in a draft: its word and line (`after 12`), read with less code than its type.
+mod at_words {
+    use super::ChapterAt;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(at: &Option<ChapterAt>, s: S) -> Result<S::Ok, S::Error> {
+        let words = match at {
+            None => String::new(),
+            Some(ChapterAt::End) => "end 0".into(),
+            Some(ChapterAt::Before { line }) => format!("before {line}"),
+            Some(ChapterAt::After { line }) => format!("after {line}"),
+            Some(ChapterAt::Under { line }) => format!("under {line}"),
+        };
+        words.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChapterAt>, D::Error> {
+        let words = String::deserialize(d)?;
+        let at = words.split_once(' ').and_then(|(w, line)| {
+            let line = line.parse().ok()?;
+            Some(match w {
+                "before" => ChapterAt::Before { line },
+                "after" => ChapterAt::After { line },
+                "under" => ChapterAt::Under { line },
+                _ => ChapterAt::End,
+            })
+        });
+        Ok(at)
+    }
+}
 
 /// A chapter being moved: where from and to, as last read, and what is chosen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,6 +62,7 @@ struct Moving {
     line: usize,
     /// The document it goes to, as it is now.
     to: Places,
+    #[serde(with = "at_words")]
     at: Option<ChapterAt>,
     /// What is typed as the path of a new file, while that is chosen.
     making: Option<String>,
@@ -40,6 +72,8 @@ struct Moving {
     pick: bool,
     /// Its heading is no longer in the document.
     gone: bool,
+    /// The chapter as last looked at (`expected`): another one is said to have changed.
+    seen: Option<String>,
     /// The file chosen is being read: it offers nothing yet.
     #[serde(skip)]
     reading: bool,
@@ -121,6 +155,9 @@ impl Moving {
     /// by the one it names. A file that is missing for now changes nothing.
     fn follow(&self, from: Option<Outline>, to: Option<Places>) -> Moving {
         let mut m = self.clone();
+        // A file that is not there for now, as while a branch is switched, says nothing.
+        let from = from.filter(|o| !o.chapters.is_empty() || self.from.chapters.is_empty());
+        let to = to.filter(|t| t.outline.is_some() || self.to.outline.is_none());
         let find = |was: &Outline, line: usize, now: &Outline| {
             let h = was.headings().find(|h| h.line == line)?;
             new_item::same_heading(was, h, now).map(|h| h.line)
@@ -136,11 +173,9 @@ impl Moving {
         if let Some(now) = from {
             let line = find(&self.from, self.line, &now);
             m.gone = line.is_none();
-            m.line = line.unwrap_or(self.line);
-            // Its old heading is what finds it again, should it come back.
-            if !m.gone {
-                m.from = now;
-            }
+            // As it was is what finds it, and its place, again, should it come back.
+            let Some(line) = line else { return m };
+            (m.line, m.from) = (line, now);
         }
         let (Some(now), None) = (to, &self.making) else {
             return m;
@@ -162,6 +197,26 @@ impl Moving {
             true => at.filter(|p| there(*p)),
             false => m.start(),
         };
+        m
+    }
+
+    /// Another chapter of the same document, the one on `line`: the file and the place stay
+    /// where they work for it too.
+    fn of_chapter(&self, line: usize, may: &dyn Fn(&Moving, &str) -> bool) -> Moving {
+        let mut m = Moving::open(&self.project, self.from.clone(), line, self.pick);
+        let other = self.to.file != self.from.file;
+        if let Some(path) = &self.making {
+            m.go_into(Places::default());
+            m.making = Some(path.clone());
+        } else if other && !self.reading && may(&m, &self.to.file) {
+            m.go_into(self.to.clone());
+            m.at = m.start();
+        }
+        let there = |p: &ChapterAt| m.places().places.iter().any(|x| x.at == *p);
+        let kept = self.at.filter(|p| !self.here() && there(p));
+        m.touched =
+            self.touched && (m.making.is_some() || m.to.file != m.from.file || kept.is_some());
+        m.at = kept.or(m.at);
         m
     }
 
@@ -199,12 +254,21 @@ fn command(a: &ChapterArgs) -> String {
     cmd
 }
 
+/// What a move would do, in the core's words, as `ops/chapter` answers.
+#[derive(Clone, Default, PartialEq)]
+struct Look {
+    expected: Option<String>,
+    says: Vec<String>,
+    links: Vec<String>,
+    unchanged: bool,
+}
+
 /// What was looked at, and what it would do; or why it is refused.
 #[derive(Clone, PartialEq)]
 struct Looked {
     args: ChapterArgs,
     rev: u64,
-    result: Result<ChapterLook, String>,
+    result: Result<Look, String>,
 }
 
 /// A move just made, said until it is closed.
@@ -214,16 +278,6 @@ struct Moved {
     file: String,
     words: String,
     links: Vec<LostLink>,
-}
-
-/// The menu of a heading that is open: its line, and where in the document its ⋯ stands.
-#[derive(Clone, PartialEq)]
-struct Menu {
-    line: usize,
-    style: String,
-    /// It opens to the left, or upwards: no room else.
-    end: bool,
-    up: bool,
 }
 
 /// Reference counted, not owned by a view: the document drawn again takes nothing away.
@@ -237,7 +291,8 @@ struct State {
     said: ArcRwSignal<String>,
     looked: ArcRwSignal<Option<Looked>>,
     moved: ArcRwSignal<Option<Moved>>,
-    menu: ArcRwSignal<Option<Menu>>,
+    /// The move is being made: its draft goes with it.
+    busy: ArcRwSignal<bool>,
 }
 
 /// The heading that is to have the keyboard once it is drawn: its file, line and text.
@@ -249,6 +304,9 @@ thread_local! {
     static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// The control that gets the keyboard when the form is drawn.
     static ASKED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    /// The user chose something: it is kept. What only follows the files brings back no draft
+    /// that is gone, moved or dropped in another window.
+    static GIVEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAND: std::cell::RefCell<Land> = const { std::cell::RefCell::new(None) };
 }
 
@@ -261,7 +319,7 @@ fn st() -> State {
             said: ArcRwSignal::new(String::new()),
             looked: ArcRwSignal::new(None),
             moved: ArcRwSignal::new(None),
-            menu: ArcRwSignal::new(None),
+            busy: ArcRwSignal::new(false),
         })
         .clone()
     })
@@ -286,13 +344,19 @@ fn focus(sel: String) {
     });
 }
 
-/// Whether the items of the chapter `m` moves may be in `file`, a Markdown document.
-fn fits(m: &Moving, file: &str) -> bool {
+/// The files of `all` the items of the chapter `m` moves may be in: Markdown documents.
+fn fitting<'a>(m: &Moving, all: impl Iterator<Item = &'a str>) -> Vec<String> {
     let types: Vec<String> = m.chapter().map_or_else(Vec::new, |c| {
         let ids: Vec<String> = c.items.into_iter().map(|(id, _)| id).collect();
         crate::moving::types_of(&ids)
     });
-    crate::itemize::is_markdown(file) && may_hold(file, &types)
+    let may = |f: &&str| crate::itemize::is_markdown(f) && may_hold(f, &types);
+    all.filter(may).map(str::to_string).collect()
+}
+
+/// Whether they may be in `file`.
+fn fits(m: &Moving, file: &str) -> bool {
+    !fitting(m, std::iter::once(file)).is_empty()
 }
 
 fn args_of(m: &Moving) -> Option<ChapterArgs> {
@@ -322,87 +386,92 @@ fn more(line: usize) -> String {
 
 /// The ⋯ of the heading on `line` is pressed: its menu opens, or closes.
 pub fn press(line: usize) {
-    let menu = st().menu;
-    if menu.with_untracked(|m| m.as_ref().is_some_and(|m| m.line == line)) {
-        return close_menu(false);
+    if close_menu(false) == Some(line) {
+        return;
     }
-    close_menu(false);
-    let (Some(b), Some(doc)) = (find(&more(line)), find(".doc")) else {
+    let (Some(b), Some(doc), Some(menu)) = (find(&more(line)), find(".doc"), find(MENU)) else {
         return;
     };
     let _ = b.set_attribute("aria-expanded", "true");
     let (b, d) = (b.get_bounding_client_rect(), doc.get_bounding_client_rect());
     let height = web_sys::window().and_then(|w| w.inner_height().ok()?.as_f64());
     let below = height.unwrap_or(f64::MAX) - b.bottom();
+    let up = crate::builder::menu_up(below, b.top(), 60.0);
     // Its list is as wide as the builder's: from the button's right edge where the left has
     // no room.
     let end = b.left() + 230.0 > d.right();
-    menu.set(Some(Menu {
-        line,
-        style: format!(
+    let _ = menu.set_attribute("data-line", &line.to_string());
+    let _ = menu.set_attribute(
+        "style",
+        &format!(
             "left: {:.0}px; top: {:.0}px; width: {:.0}px; height: {:.0}px",
             b.left() - d.left(),
             b.top() - d.top(),
             b.width(),
             b.height()
         ),
-        end,
-        up: crate::builder::menu_up(below, b.top(), 60.0),
-    }));
+    );
+    menu.set_inner_html(&format!(
+        "<div class=\"qb-menu{}{}\" role=\"menu\" aria-label=\"The chapter\"><button type=\"button\" role=\"menuitem\" class=\"sm ghost\" title=\"Move the chapter with its items (tyr doc FILE --move)\"><svg class=\"i\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">{}</svg>Move…</button></div>",
+        if up { " up" } else { "" },
+        if end { " end" } else { "" },
+        Icon::Move.body()
+    ));
     focus(".chapter-menu [role=menuitem]".into());
 }
 
-/// The menu closes; `back`: its ⋯ has the keyboard again.
-fn close_menu(back: bool) {
-    let menu = st().menu;
-    let Some(m) = menu.get_untracked() else {
-        return;
-    };
-    menu.set(None);
-    if let Some(b) = find(&more(m.line)) {
+const MENU: &str = ".doc .chapter-menu";
+
+/// The menu closes, if one is open: the line it was of. `back`: its ⋯ has the keyboard again.
+fn close_menu(back: bool) -> Option<usize> {
+    let menu = find(MENU)?;
+    let line = menu.get_attribute("data-line")?.parse().ok()?;
+    // Before its entry goes, which would let the focus out once more.
+    let _ = menu.remove_attribute("data-line");
+    if let Some(b) = find(&more(line)) {
         let _ = b.set_attribute("aria-expanded", "false");
         if back {
             let _ = b.focus();
         }
     }
+    menu.set_inner_html("");
+    Some(line)
 }
 
-/// The menu open in the document, if any: over the text, beside its ⋯.
+/// Where the menu of a heading opens: over the text, beside its ⋯.
 pub fn menu() -> AnyView {
-    let menu = st().menu;
-    on_cleanup(|| close_menu(false));
-    (move || {
-        let m = menu.get()?;
-        let line = m.line;
-        Some(view! {
-            <span class="qb-menu-at chapter-menu" class:end=m.end style=m.style>
-                <div class="qb-menu" class:up=m.up role="menu" aria-label="The chapter"
-                    on:keydown=move |ev| {
-                        let k = ev.key();
-                        if k == "Escape" || k == "Tab" {
-                            close_menu(true);
-                        }
-                        // One entry: the arrows stay on it, and choose no text.
-                        if k == "Escape" || k.starts_with("Arrow") {
-                            ev.prevent_default();
-                        }
-                        if k != "Tab" {
-                            ev.stop_propagation();
-                        }
-                    }
-                    on:focusout=move |ev| {
-                        let to = ev.related_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-                        let inside = to.as_ref().is_some_and(|t| matches!(t.closest(".chapter-menu"), Ok(Some(_))));
-                        // Its own button closes it by the press.
-                        let own = to.is_some_and(|t| t.has_attribute("data-chapter-menu"));
-                        if !inside && !own { close_menu(false) }
-                    }>
-                    <button type="button" role="menuitem" class="sm ghost" title="Move the chapter with its items (tyr doc FILE --move)"
-                        on:click=move |_| { close_menu(true); open(line, false); }>{icon(Icon::Move)}"Move…"</button>
-                </div>
-            </span>
-        })
-    })
+    view! {
+        <span class="chapter-menu"
+            on:click=move |ev| {
+                ev.stop_propagation();
+                if let Some(line) = close_menu(true) {
+                    open(line, false);
+                }
+            }
+            on:keydown=move |ev| {
+                let k = ev.key();
+                if k == "Escape" || k == "Tab" {
+                    close_menu(true);
+                }
+                // One entry: the arrows stay on it, and choose no text.
+                if k == "Escape" || k.starts_with("Arrow") {
+                    ev.prevent_default();
+                }
+                if k != "Tab" {
+                    ev.stop_propagation();
+                }
+            }
+            on:focusout=move |ev| {
+                let to = ev.related_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+                // Its own button closes it by the press.
+                let own = |t: web_sys::Element| {
+                    matches!(t.closest(".chapter-menu, [data-chapter-menu]"), Ok(Some(_)))
+                };
+                if !to.is_some_and(own) {
+                    close_menu(false);
+                }
+            }></span>
+    }
     .into_any()
 }
 
@@ -460,30 +529,29 @@ fn leave(drop: bool) {
 
 /// The form in view again, in its document.
 fn reveal() {
-    let Some(file) = st()
-        .moving
-        .with_untracked(|m| m.as_ref().map(|m| m.from.file.clone()))
-    else {
+    let at = |m: &Moving| (m.project.clone(), m.from.file.clone());
+    let Some((project, file)) = st().moving.with_untracked(|m| m.as_ref().map(at)) else {
         return;
     };
-    to_document(&file, None);
+    to_document(&project, &file);
     show(30);
 }
 
-/// Document shows `file`; its item stays the one shown where it is in that file, else
-/// `item`.
-fn to_document(file: &str, item: Option<String>) {
+/// Document shows `file` of `project`; its item stays the one shown where it is in that file.
+fn to_document(project: &str, file: &str) {
     let s = store();
     let mut r = s.route.get_untracked();
-    if r.persp == Persp::Document && r.file.as_deref() == Some(file) {
+    if r.project == project && r.persp == Persp::Document && r.file.as_deref() == Some(file) {
         return;
     }
     let stays = r.item.as_ref().is_some_and(|i| {
-        (s.index).with_untracked(|x| x.find(i).is_some_and(|row| row.file == file))
+        r.project == project
+            && (s.index).with_untracked(|x| x.find(i).is_some_and(|row| row.file == file))
     });
     if !stays {
-        r.item = item;
+        r.item = None;
     }
+    r.project = project.to_string();
     (r.persp, r.file, r.q, r.sort) = (Persp::Document, Some(file.to_string()), None, None);
     s.panes.drawer.set(None);
     s.go(r);
@@ -606,6 +674,7 @@ pub fn open(line: usize, pick: bool) {
 fn put(m: Moving, name: String) {
     let s = st();
     turn();
+    LAND.set(None);
     crate::itemize::unchoose();
     s.moved.set(None);
     s.said.set(String::new());
@@ -614,31 +683,64 @@ fn put(m: Moving, name: String) {
     s.moving.set(Some(m));
 }
 
-/// The form stands below its heading in the document drawn; it goes where that is gone.
+/// Whether the document drawn is the one of the chapter being moved.
+fn at_home(m: &Moving) -> bool {
+    crate::itemize::document_drawn() == (m.project.clone(), m.from.file.clone())
+}
+
+/// The form stands below its heading in the document drawn. Its words may have changed there
+/// (an equal heading is new, the one around it has another name): the document is read again,
+/// once, and the form goes only where that says the chapter is gone. The draft stays: it may
+/// come back.
 fn draw() {
-    let s = st();
-    let Some(m) = s.moving.get_untracked() else {
+    if stand() {
+        return;
+    }
+    let Some(was) = st().moving.get_untracked().filter(at_home) else {
         return;
     };
-    let (project, file) = crate::itemize::document_drawn();
-    if (&project, &file) != (&m.project, &m.from.file) {
-        return;
-    }
+    let mine = turn();
+    leptos::task::spawn_local(async move {
+        let from = new_item::places(&was.from.file).await;
+        let to = new_item::places(&was.to.file).await.ok();
+        let moving = st().moving;
+        let Some(m) = moving.get_untracked().filter(at_home) else {
+            return;
+        };
+        if TURN.get() != mine {
+            return;
+        }
+        let Ok(Places { outline, .. }) = from else {
+            return leave(false);
+        };
+        let now = m.follow(outline, to);
+        if now.gone {
+            leave(false);
+            let what = format!("The chapter {} is no longer there", m.name());
+            return store().toast_warn(what);
+        }
+        moving.set(Some(now));
+        // Not drawn yet: with the next drawing, or where the form stands already.
+        stand();
+    });
+}
+
+/// Below the heading, as the document is drawn; whether it is there.
+fn stand() -> bool {
+    let s = st();
+    let Some(m) = s.moving.get_untracked().filter(at_home) else {
+        return false;
+    };
     let heads = crate::itemize::heads_drawn();
-    let name = m.name();
-    let own = (heads.iter()).find(|h| h.line == m.line && h.label == name);
-    let at = own.or_else(|| heads.iter().find(|h| h.label == name));
-    match at {
-        Some(h) => {
-            if s.stand.get_untracked() != Some((h.part, h.block)) {
-                s.stand.set(Some((h.part, h.block)));
-            }
-        }
-        None => {
-            leave(true);
-            store().toast(format!("The chapter {name} is no longer there"), true);
-        }
+    let (name, text) = (m.name(), m.chapter().map(|c| c.heading.text));
+    let own = |h: &&new_item::DrawnHead| h.line == m.line && Some(&h.text) == text.as_ref();
+    let at = heads.iter().find(own);
+    let at = at.or_else(|| heads.iter().find(|h| h.label == name));
+    let Some(h) = at else { return false };
+    if s.stand.get_untracked() != Some((h.part, h.block)) {
+        s.stand.set(Some((h.part, h.block)));
     }
+    true
 }
 
 /// A document is drawn: the form in it, or, of another one, put aside. What was chosen stays
@@ -650,7 +752,7 @@ pub fn drawn() {
     // Drawn once more while the view is on its way to another.
     let on_way = store()
         .route
-        .with_untracked(|r| r.file.as_deref() != Some(&file));
+        .with_untracked(|r| r.project != project || r.file.as_deref() != Some(&file));
     if on_way {
         return;
     }
@@ -716,7 +818,8 @@ pub fn drop_draft(name: &str) {
 pub fn go_on(name: String) {
     let s = store();
     let state = st();
-    if state.moving.with_untracked(Option::is_some) && state.draft.with_untracked(|d| *d == name) {
+    let shown = state.stand.with_untracked(Option::is_some);
+    if shown && state.draft.with_untracked(|d| *d == name) {
         return reveal();
     }
     if crate::itemize::in_the_way() {
@@ -740,9 +843,9 @@ pub fn go_on(name: String) {
         let missing = from.is_none();
         let now = m.follow(from, to.ok());
         if missing || now.gone {
-            drop_draft(&name);
+            // The line that led here stays: it may come back, and can be dropped there.
             let what = format!("{} in {}", m.name(), m.from.file);
-            return s.toast(format!("The chapter {what} is no longer there"), true);
+            return s.toast(format!("The chapter {what} is not there now"), true);
         }
         drafts::open(&project, &Of::Chapter(name.clone()));
         put(now, name);
@@ -754,10 +857,11 @@ pub fn go_on(name: String) {
 // ---------------------------------------------------------------------------------------------
 // The form
 
-/// The links a move takes from its headings, `done` or before it; many of them folded.
-fn link_list(links: &[LostLink], done: bool) -> AnyView {
+/// The links a move takes from its headings, in words, `done` or before it; many of them
+/// folded. After it each is a way to where it stands (`data-link`).
+fn link_list(links: &[String], done: bool) -> String {
     if links.is_empty() {
-        return ().into_any();
+        return String::new();
     }
     let n = crate::shell::counted(links.len(), "link", "links");
     let title = match (done, links.len()) {
@@ -765,21 +869,18 @@ fn link_list(links: &[LostLink], done: bool) -> AnyView {
         (false, _) => format!("{n} would no longer lead to their headings; they are not changed:"),
         (true, _) => format!("{n} to change:"),
     };
-    let rows = (links.iter())
-        .map(|l| {
-            let (file, line) = (l.file.clone(), l.line);
-            let words = l.line(done);
-            // After the move each is a way to where it stands.
-            match done {
-                true => view! { <li><button type="button" class="link" title="Show it in its document"
-                    on:click=move |_| crate::views::open_at(file.clone(), line)>{words}</button></li> }
-                .into_any(),
-                false => view! { <li>{words}</li> }.into_any(),
-            }
-        })
-        .collect_view();
-    view! { <details class="lost-links" open=links.len() <= 5><summary>{title}</summary><ul>{rows}</ul></details> }
-        .into_any()
+    let open = if links.len() <= 5 { " open" } else { "" };
+    let mut h = format!("<details class=\"lost-links\"{open}><summary>{title}</summary><ul>");
+    for (k, words) in links.iter().enumerate() {
+        let words = escape(words);
+        h.push_str(&match done {
+            true => format!(
+                "<li><button type=\"button\" class=\"link\" data-link=\"{k}\" title=\"Show it in its document\">{words}</button></li>"
+            ),
+            false => format!("<li>{words}</li>"),
+        });
+    }
+    h + "</ul></details>"
 }
 
 /// What the form keeps, and what it reads again while it is shown.
@@ -787,16 +888,42 @@ fn follow_project() {
     let s = store();
     let state = st();
     // Kept with each choice, while the form is shown.
+    let had = StoredValue::new(false);
     {
         let state = state.clone();
         crate::effects::effect(move || {
             let Some(m) = state.moving.get().filter(|m| m.touched && !m.reading) else {
                 return;
             };
-            if let Ok(text) = serde_json::to_string(&m.to_keep()) {
-                let of = Of::Chapter(state.draft.get_untracked());
-                drafts::keep(&m.project, &of, "", &text);
+            let of = Of::Chapter(state.draft.get_untracked());
+            if !GIVEN.replace(false) && drafts::load(&m.project, &of).is_none() {
+                return;
             }
+            if let Ok(text) = serde_json::to_string(&m.to_keep()) {
+                drafts::keep(&m.project, &of, "", &text);
+                had.set_value(true);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        crate::effects::effect(move || {
+            drafts::follow();
+            let state = state.clone();
+            // Once this window's own Move or Cancel has let the form go.
+            request_animation_frame(move || {
+                let of = Of::Chapter(state.draft.get_untracked());
+                let left = state.moving.with_untracked(|m| {
+                    (m.as_ref())
+                        .is_some_and(|m| m.touched && drafts::load(&m.project, &of).is_none())
+                });
+                if left && !state.busy.get_untracked() && had.try_get_value() == Some(true) {
+                    had.set_value(false);
+                    (state.said).set(
+                        "This chapter was moved, or the choice dropped, in another window".into(),
+                    );
+                }
+            });
         });
     }
     // Both files again when the project changes, and once the server is back.
@@ -830,36 +957,48 @@ fn follow_project() {
 }
 
 /// Ask what the move as chosen does, whenever that or the project changes.
-fn look_ahead(args: Memo<Option<ChapterArgs>>, here: Memo<bool>) {
+fn look_ahead() {
     let s = store();
-    let looked = st().looked;
+    let asked = StoredValue::new(None::<(ChapterArgs, u64, bool)>);
     crate::effects::effect(move || {
-        let (rev, _) = (s.rev.get(), s.live.get());
-        let looked = looked.clone();
-        let Some(a) = args.get().filter(|_| !here.get()) else {
-            return looked.set(None);
+        let (rev, live) = (s.rev.get(), s.live.get());
+        let state = st();
+        let a = (state.moving).with(|m| m.as_ref().filter(|m| !m.here()).and_then(args_of));
+        let Some(a) = a else {
+            asked.set_value(None);
+            return state.looked.set(None);
         };
+        let now = Some((a.clone(), rev, live));
+        if asked.with_value(|was| *was == now) {
+            return;
+        }
+        asked.set_value(now.clone());
         let project = s.project();
         leptos::task::spawn_local(async move {
             let sent = serde_json::to_value(&a).unwrap_or_default();
-            let r = crate::api::op_as::<ChapterLook>(&project, "chapter", sent).await;
+            let r = crate::api::read(&project, "chapter", sent).await;
             // Something else chosen meanwhile, or changed.
-            if args.try_get_untracked().flatten().as_ref() != Some(&a)
-                || s.rev.get_untracked() != rev
-            {
+            if asked.try_get_value() != Some(now) {
                 return;
             }
-            let was = looked.with_untracked(|l| {
-                let l = l.as_ref().filter(|l| l.args == a)?;
-                l.result.as_ref().ok()?.expected.clone()
-            });
-            let result = r.map(|(l, _)| l).map_err(|e| e.message);
-            let changed = |l: &ChapterLook| was.is_some() && l.expected != was;
-            if result.as_ref().is_ok_and(changed) {
-                st().said
-                    .set("The chapter changed meanwhile: below is what moving it does now".into());
+            let result = r.map(|v| look_of(&v)).map_err(|e| e.message);
+            if let Ok(l) = &result {
+                let was =
+                    (state.moving).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
+                if was.is_some() && was != l.expected {
+                    state.said.set(
+                        "The chapter changed meanwhile: below is what moving it does now".into(),
+                    );
+                }
+                if was != l.expected {
+                    state.moving.update(|m| {
+                        if let Some(m) = m {
+                            m.seen = l.expected.clone();
+                        }
+                    });
+                }
             }
-            looked.set(Some(Looked {
+            state.looked.set(Some(Looked {
                 args: a,
                 rev,
                 result,
@@ -868,151 +1007,320 @@ fn look_ahead(args: Memo<Option<ChapterArgs>>, here: Memo<bool>) {
     });
 }
 
+/// The answer `v` of `ops/chapter`.
+fn look_of(v: &Value) -> Look {
+    let says = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let all = |v: &Value, f: &dyn Fn(&Value) -> String| {
+        v.as_array().into_iter().flatten().map(f).collect()
+    };
+    Look {
+        expected: v["expected"].as_str().map(str::to_string),
+        says: all(&v["says"], &says),
+        links: all(&v["links"], &|l| says(&l["says"])),
+        unchanged: v["unchanged"] == true,
+    }
+}
+
+/// What the form shows, a part each, from what is chosen and known.
+#[derive(Default)]
+struct Shown {
+    /// The parts of [`FORM`] by name: what a part says that is only drawn again when it
+    /// changes, and its HTML. Not the choice of a list: drawn again as one is chosen, it would
+    /// lose the keyboard.
+    parts: Vec<(&'static str, String, String)>,
+    /// The row chosen in each list.
+    chosen: Vec<(&'static str, Option<usize>)>,
+    /// Move can be pressed: what is shown is what is chosen, in the project as it is.
+    ready: bool,
+}
+
+/// The form of **Move…**: HTML with a slot for each part, so that the browser app needs no
+/// code of its own for each.
+const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><p class=\"muted\" data-part=\"left\"></p><div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Move it (Ctrl+Enter)\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
+
+/// What the form shows of `m`: `files` those it may go to, `there` whether the new path named
+/// is a file that is there, `args` those of what is chosen.
+fn shown(
+    m: &Moving,
+    files: &[String],
+    there: bool,
+    args: Option<&ChapterArgs>,
+    looked: Option<&Looked>,
+    said: &str,
+    rev: u64,
+) -> Shown {
+    let mut out = Shown::default();
+    let mut list = |attr: &'static str, label: &str, words: Vec<String>, now: Option<usize>| {
+        let html = match words.is_empty() {
+            true => String::new(),
+            false => select(&format!("data-{attr}"), label, &words, now),
+        };
+        out.parts.push((attr, words.join("\n"), html));
+        out.chosen.push((attr, now));
+    };
+    let heads = if m.pick {
+        chapters_of(&m.from)
+    } else {
+        Vec::new()
+    };
+    let now = heads.iter().position(|(l, _)| *l == m.line);
+    list(
+        "chapter",
+        "Chapter",
+        heads.into_iter().map(|(_, w)| w).collect(),
+        now,
+    );
+    let now = match m.making {
+        Some(_) => Some(files.len()),
+        None => files.iter().position(|f| *f == m.to.file),
+    };
+    let mut words = files.to_vec();
+    words.push(NEW_FILE.into());
+    list("file", "File", words, now);
+    let offered = m.places();
+    let top = offered.places.iter().map(|p| p.level).min().unwrap_or(1);
+    let words = (offered.places.iter())
+        .map(|p| {
+            let here = if p.here { " (here now)" } else { "" };
+            stepped(p.level, top, &format!("{}{here}", p.text))
+        })
+        .collect();
+    let now = offered.places.iter().position(|p| Some(p.at) == m.at);
+    list("place", "Place", words, now);
+    let looked = looked.filter(|_| args.is_some() && !m.here());
+    let look = looked.and_then(|l| l.result.as_ref().ok());
+    out.ready = looked.is_some_and(|l| Some(&l.args) == args && l.rev == rev)
+        && look.is_some_and(|l| !l.unchanged);
+    let status = match &m.making {
+        _ if m.reading => "Reading the file…",
+        _ if m.gone => "It is no longer in its document",
+        _ if m.here() => "It is there already",
+        Some(_) if args.is_none() => "Name a Markdown file the model lets its items be in",
+        Some(_) if there => "This file is there: it goes to its end",
+        Some(_) => "",
+        None if offered.places.is_empty() => "No place in this file works for it",
+        None if m.at.is_none() => "Choose the place first",
+        None => "",
+    };
+    let does = match looked.map(|l| &l.result) {
+        None => String::new(),
+        Some(Err(e)) => format!("<p class=\"error-text\">{}</p>", code_spans(e)),
+        Some(Ok(l)) => {
+            let says: String = (l.says.iter())
+                .map(|t| format!("<li>{}</li>", escape(t)))
+                .collect();
+            let says = match says.is_empty() {
+                true => says,
+                false => format!("<ul>{says}</ul>"),
+            };
+            says + &link_list(&l.links, false)
+        }
+    };
+    let cmd = args.filter(|_| !m.here()).map(command).unwrap_or_default();
+    let mut text = |part, html: String| out.parts.push((part, html.clone(), html));
+    text("head", format!("Move the chapter {}", escape(&m.name())));
+    text(
+        "left",
+        escape(&offered.left_out_words().unwrap_or_default()),
+    );
+    text("does", does);
+    text("cmd", escape(&cmd));
+    text("said", code_spans(said));
+    text("status", status.into());
+    // Its value is the user's: set once.
+    let path = m.making.as_ref().map(|p| crate::moving::path_html(p));
+    out.parts
+        .push(("path", path.is_some().to_string(), path.unwrap_or_default()));
+    out
+}
+
+/// Something is chosen in the form.
+fn give(f: impl FnOnce(&mut Moving)) {
+    let state = st();
+    state.said.set(String::new());
+    GIVEN.set(true);
+    let Some(mut m) = state.moving.get_untracked() else {
+        return;
+    };
+    m.touched = true;
+    f(&mut m);
+    state.moving.set(Some(m));
+}
+
+/// The file `value` is chosen: its places are read.
+fn choose_file(value: String) {
+    let mine = turn();
+    // Back to the file before, whose places are known, else to its own.
+    let before = st().moving.get_untracked().map(|m| match m.reading {
+        true => Moving::open(&m.project, m.from, m.line, m.pick),
+        false => m,
+    });
+    give(|m| {
+        m.go_into(Places {
+            file: value.clone(),
+            ..Places::default()
+        });
+        m.reading = true;
+    });
+    leptos::task::spawn_local(async move {
+        let read = new_item::places(&value).await;
+        if TURN.get() != mine {
+            return;
+        }
+        let state = st();
+        match read {
+            Ok(to) => state.moving.update(|m| {
+                if let Some(m) = m {
+                    m.go_into(to);
+                    m.at = m.start();
+                }
+            }),
+            Err(e) => {
+                state.moving.set(before);
+                state.said.set(e.message);
+            }
+        }
+    });
+}
+
+/// Make the move shown.
+fn go(ready: bool) {
+    let (s, state) = (store(), st());
+    if !ready || state.busy.get_untracked() {
+        return;
+    }
+    let Some(Looked {
+        mut args,
+        result: Ok(look),
+        ..
+    }) = state.looked.get_untracked()
+    else {
+        return;
+    };
+    args.expected = look.expected;
+    state.busy.set(true);
+    state.said.set(String::new());
+    let project = s.project();
+    let of = Of::Chapter(state.draft.get_untracked());
+    let mine = turn();
+    crate::edit::write_in_form("edit_doc", json!(args), "Moved", move |r| {
+        state.busy.set(false);
+        let ours = TURN.get() == mine;
+        // Left meanwhile, for another page or project: nobody is taken back.
+        let here = ours && untrack(is_open);
+        match r {
+            Ok(v) => {
+                drafts::discard(&project, &of);
+                if ours {
+                    leave(true);
+                }
+                if here {
+                    land(&project, &v);
+                }
+                state.moved.set(moved_of(&project, &v));
+            }
+            Err(e) => {
+                if ours {
+                    state.said.set(e.message.clone());
+                }
+                if !here {
+                    s.toast(e.message, true);
+                }
+            }
+        }
+    });
+}
+
 /// The form of **Move…**, below the chapter's heading.
 pub fn form() -> AnyView {
     let s = store();
-    let state = st();
-    let moving = RwSignal::from(state.moving.clone());
-    let said = RwSignal::from(state.said.clone());
-    let looked = RwSignal::from(state.looked.clone());
-    let busy = RwSignal::new(false);
     follow_project();
-    let of = move |f: fn(&Moving) -> String| moving.with(|m| m.as_ref().map(f).unwrap_or_default());
-    let name = crate::effects::memo(move || of(Moving::name));
-    let args = crate::effects::memo(move || moving.with(|m| m.as_ref().and_then(args_of)));
-    let here = crate::effects::memo(move || moving.with(|m| m.as_ref().is_some_and(Moving::here)));
-    look_ahead(args, here);
-    let making =
-        crate::effects::memo(move || moving.with(|m| m.as_ref().and_then(|m| m.making.clone())));
-    let making_new = crate::effects::memo(move || making.with(Option::is_some));
-    // The files its items may be in, its own first of all.
+    look_ahead();
     let all = crate::moving::all_files();
-    let files = crate::effects::memo(move || {
-        all.with(|all| {
-            moving.with(|m| {
-                let Some(m) = m else { return Vec::new() };
-                let fits = |f: &&String| **f == m.from.file || fits(m, f);
-                all.iter().filter(fits).cloned().collect::<Vec<_>>()
-            })
-        })
-    });
-    let file = crate::effects::memo(move || of(|m| m.to.file.clone()));
-    let heads = crate::effects::memo(move || {
-        moving.with(|m| match m {
-            Some(m) if m.pick => chapters_of(&m.from),
-            _ => Vec::new(),
-        })
-    });
-    let line = crate::effects::memo(move || moving.with(|m| m.as_ref().map_or(0, |m| m.line)));
-    let offered = crate::effects::memo(move || {
-        moving.with(|m| m.as_ref().map(Moving::places).unwrap_or_default())
-    });
-    let at = crate::effects::memo(move || moving.with(|m| m.as_ref().and_then(|m| m.at)));
-    // Each list is drawn again only when others are offered, not as one is chosen in it: that
-    // would take the keyboard away. A file that could not be read is no longer the one chosen.
-    let refused = RwSignal::new(0u32);
-    let chapter_row = move || {
-        heads.with(|heads| {
-            let words: Vec<String> = heads.iter().map(|(_, w)| w.clone()).collect();
-            let k = heads.iter().position(|(l, _)| *l == line.get());
-            match words.is_empty() {
-                true => String::new(),
-                false => select("data-chapter", "Chapter", &words, k),
+    let node: NodeRef<leptos::html::Div> = NodeRef::new();
+    // The files offered, and what is drawn of each part.
+    let files = StoredValue::new(Vec::<String>::new());
+    let drawn = StoredValue::new(Vec::<(&'static str, String)>::new());
+    let ready = StoredValue::new(false);
+    crate::effects::effect(move || {
+        let state = st();
+        let (Some(node), Some(m)) = (node.get(), state.moving.get()) else {
+            return;
+        };
+        let root: &web_sys::Element = &node;
+        let part = |name: &str, sel: &str| {
+            let sel = format!("[data-part={name}]{sel}");
+            root.query_selector(&sel).ok().flatten()
+        };
+        let mut list = all.with(|a| fitting(&m, a.iter().map(String::as_str)));
+        if !list.contains(&m.from.file) {
+            list.push(m.from.file.clone());
+            crate::sort::plain(&mut list);
+        }
+        let new = m.making.as_deref().map(str::trim);
+        let there = new.is_some_and(|p| all.with(|a| a.iter().any(|f| f == p)));
+        let args = args_of(&m);
+        let looked = state.looked.get();
+        let said = state.said.get();
+        let now = shown(
+            &m,
+            &list,
+            there,
+            args.as_ref(),
+            looked.as_ref(),
+            &said,
+            s.rev.get(),
+        );
+        files.set_value(list);
+        let _ = root.set_attribute("aria-label", &format!("Move the chapter {}", m.name()));
+        for (name, key, html) in now.parts {
+            let had = |d: &Vec<(&str, String)>| d.iter().any(|(n, k)| *n == name && *k == key);
+            if drawn.with_value(had) {
+                continue;
             }
-        })
-    };
-    let file_row = move || {
-        refused.track();
-        files.with(|f| {
-            let k = match making_new.get_untracked() {
-                true => Some(f.len()),
-                false => f.iter().position(|x| file.with_untracked(|now| x == now)),
-            };
-            let mut f = f.clone();
-            f.push(NEW_FILE.into());
-            select("data-file", "File", &f, k)
-        })
-    };
-    let place_row = move || {
-        offered.with(|o| {
-            if o.places.is_empty() {
-                return String::new();
+            if let Some(e) = part(name, "") {
+                e.set_inner_html(&html);
             }
-            let top = o.places.iter().map(|p| p.level).min().unwrap_or(1);
-            let words: Vec<String> = (o.places.iter())
-                .map(|p| {
-                    let here = if p.here { " (here now)" } else { "" };
-                    stepped(p.level, top, &format!("{}{here}", p.text))
-                })
-                .collect();
-            let at = at.get_untracked();
-            let k = o.places.iter().position(|p| Some(p.at) == at);
-            select("data-place", "Place", &words, k)
-        })
-    };
-    // What was looked at is what is chosen, in the project as it is.
-    let ready = crate::effects::memo(move || {
-        let now = args.get();
-        looked.with(|l| {
-            let l = l.as_ref().filter(|l| Some(&l.args) == now.as_ref())?;
-            let ok = l.result.as_ref().is_ok_and(|x| !x.unchanged);
-            (ok && l.rev == s.rev.get()).then_some(())
-        })
-    });
-    let update = move |f: &dyn Fn(&mut Moving)| {
-        said.set(String::new());
-        moving.update(|m| {
-            if let Some(m) = m {
-                m.touched = true;
-                f(m);
-            }
-        });
-    };
-    let choose_file = move |value: String| {
-        let mine = turn();
-        let before = moving.get_untracked();
-        update(&|m| {
-            m.go_into(Places {
-                file: value.clone(),
-                ..Places::default()
+            drawn.update_value(|d| {
+                d.retain(|(n, _)| *n != name);
+                d.push((name, key));
             });
-            m.reading = true;
-        });
-        leptos::task::spawn_local(async move {
-            let read = new_item::places(&value).await;
-            if TURN.get() != mine {
-                return;
+        }
+        for (name, at) in now.chosen {
+            let e = part(name, " select");
+            let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlSelectElement>().ok());
+            if let (Some(e), Some(at)) = (e, at)
+                && e.value() != at.to_string()
+            {
+                e.set_value(&at.to_string());
             }
-            match read {
-                Ok(to) => moving.update(|m| {
-                    if let Some(m) = m {
-                        m.go_into(to.clone());
-                        m.at = m.start();
-                    }
-                }),
-                // The file before, whose places are known.
-                Err(e) => {
-                    moving.set(before);
-                    said.set(e.message);
-                    refused.update(|n| *n += 1);
-                    focus(".move-chapter [data-file]".into());
-                }
-            }
-        });
-    };
-    let chosen = move |ev: web_sys::Event| {
-        let e = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok());
-        let Some((e, Ok(k))) = e.map(|e| (e.clone(), e.value().parse::<usize>())) else {
+        }
+        let busy = state.busy.get();
+        let can = now.ready && !busy;
+        ready.set_value(can);
+        if let Some(e) = part("go", "") {
+            // Not `disabled`: a look at a change would take the keyboard from it.
+            let _ = e.set_attribute("aria-disabled", if can { "false" } else { "true" });
+            let _ = e.set_attribute("aria-busy", if busy { "true" } else { "false" });
+            e.set_inner_html(&match busy {
+                true => crate::icons::spinner_html() + "Move",
+                false => "Move".into(),
+            });
+        }
+    });
+    let chosen = move |e: web_sys::HtmlSelectElement| {
+        let Ok(k) = e.value().parse::<usize>() else {
+            return;
+        };
+        let Some(m) = st().moving.get_untracked() else {
             return;
         };
         if e.has_attribute("data-file") {
-            match files.with_untracked(|f| f.get(k).cloned()) {
+            match files.with_value(|f| f.get(k).cloned()) {
                 Some(f) => choose_file(f),
                 None => {
                     turn();
-                    update(&|m| {
+                    give(|m| {
                         m.go_into(Places::default());
                         m.making = Some(String::new());
                     });
@@ -1020,129 +1328,52 @@ pub fn form() -> AnyView {
                 }
             }
         } else if e.has_attribute("data-chapter") {
-            let Some((l, _)) = heads.with_untracked(|h| h.get(k).cloned()) else {
+            let Some((l, _)) = chapters_of(&m.from).into_iter().nth(k) else {
                 return;
             };
             // Below the heading chosen now, where it is open again.
             ASKED.set(Some(".move-chapter [data-chapter]"));
-            let m = moving.get_untracked().unwrap_or_default();
-            leave(true);
-            put(Moving::open(&m.project, m.from, l, true), drafts::name());
-            draw();
+            turn();
+            give(|m| *m = m.of_chapter(l, &fits));
+            stand();
             show(30);
         } else {
-            let p = offered.with_untracked(|o| o.places.get(k).map(|p| p.at));
-            update(&|m| m.at = p);
-        }
-    };
-    let go = move || {
-        if ready.get_untracked().is_none() || busy.get_untracked() {
-            return;
-        }
-        let Some(Ok(look)) = looked.with_untracked(|l| l.as_ref().map(|l| l.result.clone())) else {
-            return;
-        };
-        let Some(mut a) = args.get_untracked() else {
-            return;
-        };
-        a.expected = look.expected.clone();
-        busy.set(true);
-        said.set(String::new());
-        let project = s.project();
-        let of = Of::Chapter(st().draft.get_untracked());
-        let sent = drafts::load(&project, &of);
-        let mine = turn();
-        crate::edit::write_in_form("edit_doc", json!(a), "Moved", move |r| {
-            busy.try_set(false);
-            let ours = TURN.get() == mine;
-            match r {
-                Ok(v) => {
-                    drafts::saved(&project, &of, sent.as_ref());
-                    let moved = moved_of(&project, &v);
-                    if ours {
-                        leave(true);
-                        land(&v);
-                    }
-                    st().moved.set(moved);
-                }
-                Err(e) if ours => st().said.set(e.message),
-                Err(e) => s.toast(e.message, true),
-            }
-        });
-    };
-    let what_it_does = move || {
-        looked.with(|l| {
-            let l = l
-                .as_ref()
-                .filter(|_| args.with(Option::is_some) && !here.get())?;
-            Some(match &l.result {
-                Err(e) => view! { <p class="error-text">{crate::shell::said(e)}</p> }.into_any(),
-                Ok(l) => {
-                    let lines = l
-                        .lines()
-                        .into_iter()
-                        .map(|t| view! { <li>{t}</li> })
-                        .collect_view();
-                    view! { <ul>{lines}</ul>{link_list(&l.links, false)} }.into_any()
-                }
-            })
-        })
-    };
-    let status = move || {
-        let m = moving.get().unwrap_or_default();
-        let offers = offered.with(|o| !o.places.is_empty());
-        match () {
-            () if m.reading => "Reading the file…".to_string(),
-            () if m.gone => "It is no longer in its document".to_string(),
-            () if here.get() => "It is there already".to_string(),
-            () if m.making.is_some() && args.with(Option::is_none) => {
-                "Name a Markdown file the model lets its items be in".to_string()
-            }
-            () if m.making.is_some() => {
-                let f = m.making.unwrap_or_default();
-                match all.with(|a| a.iter().any(|x| x == f.trim())) {
-                    true => "This file is there: it goes to its end".to_string(),
-                    false => String::new(),
-                }
-            }
-            () if !offers => "No place in this file works for it".to_string(),
-            () if m.at.is_none() => "Choose the place first".to_string(),
-            () => String::new(),
+            let at = m.places().places.get(k).map(|p| p.at);
+            give(|m| m.at = at);
         }
     };
     view! {
-        <div class="edit-form move-chapter" role="group" aria-label=move || format!("Move the chapter {}", name.get())
-            on:change=chosen
+        <div class="edit-form move-chapter" role="group" node_ref=node inner_html=FORM
+            on:change=move |ev| {
+                if let Some(e) = ev.target().and_then(|t| t.dyn_into().ok()) {
+                    chosen(e);
+                }
+            }
             on:input=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
                 if let Some(e) = e {
                     turn();
-                    update(&|m| m.making = Some(e.value()));
+                    give(|m| m.making = Some(e.value()));
+                }
+            }
+            on:click=move |ev| {
+                if crate::itemize::target_with(&ev, "data-cancel").is_some() {
+                    close();
+                } else if crate::itemize::target_with(&ev, "data-part").is_some_and(|p| p == "go") {
+                    go(ready.get_value());
                 }
             }
             on:keydown=move |ev| {
-                if ev.key() == "Escape" { ev.prevent_default(); ev.stop_propagation(); close(); }
-                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); go(); }
-            }>
-            <h4>{move || format!("Move the chapter {}", name.get())}</h4>
-            <div class="asked" inner_html=chapter_row></div>
-            <div class="asked" inner_html=file_row></div>
-            {crate::moving::path_box(making_new, making)}
-            <div class="asked" inner_html=place_row></div>
-            {move || offered.with(ChapterPlaces::left_out_words).map(|w| view! { <p class="muted">{w}</p> })}
-            <div class="does" role="status">{what_it_does}</div>
-            <pre class="cmd" hidden=move || here.get() || args.with(Option::is_none)>{move || args.with(|a| a.as_ref().map(command))}</pre>
-            {move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
-            <div class="form-actions">
-                <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Move it (Ctrl+Enter)"
-                    aria-busy=move || busy.get().to_string()
-                    // Not `disabled`: a look at a change would take the keyboard from it.
-                    aria-disabled=move || (busy.get() || ready.get().is_none()).then_some("true")
-                    on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
-                <button type="button" on:click=move |_| close()>"Cancel"</button>
-                <span class="muted" role="status">{status}</span>
-            </div>
-        </div>
+                if ev.key() == "Escape" {
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                    close();
+                }
+                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
+                    ev.prevent_default();
+                    go(ready.get_value());
+                }
+            }></div>
     }
     .into_any()
 }
@@ -1179,24 +1410,32 @@ fn moved_of(project: &str, v: &Value) -> Option<Moved> {
         project: project.to_string(),
         file,
         words: words + ".",
-        links: serde_json::from_value(v["links"].clone()).unwrap_or_default(),
+        links: (v["links"].as_array().into_iter().flatten())
+            .map(|l| LostLink {
+                file: s(&l["file"]),
+                line: l["line"].as_u64().unwrap_or(1) as usize,
+                link: s(&l["link"]),
+                now: l["now"].as_str().map(str::to_string),
+                now_line: l["now_line"].as_u64().map(|n| n as usize),
+            })
+            .collect(),
     })
 }
 
 /// The chapter moved is shown where it is now, with the keyboard on its ⋯.
-fn land(v: &Value) {
+fn land(project: &str, v: &Value) {
     let file = (v["files"].as_array().and_then(|f| f.last())).and_then(Value::as_str);
     let (Some(file), Some(line)) = (file, v["line"].as_u64()) else {
         return;
     };
     let text = v["moved"]["heading"].as_str().unwrap_or_default();
-    LAND.set(Some((file.to_string(), line as usize, text.to_string())));
-    to_document(file, None);
+    let land = Some((file.to_string(), line as usize, text.to_string()));
+    LAND.set(land.clone());
+    to_document(project, file);
     request_animation_frame(settle);
     // Never drawn there (changed again meanwhile): the keyboard is left alone.
-    let mine = turn();
     let over = move || {
-        if TURN.get() == mine {
+        if LAND.with(|l| *l.borrow() == land) {
             LAND.set(None);
         }
     };
@@ -1243,18 +1482,34 @@ pub fn settle() {
 /// The bar under Document's bar after a move: what moved, where it was, and the links it
 /// broke.
 pub fn bar() -> AnyView {
-    let moved = st().moved;
-    (move || {
-        let m = moved.get()?;
-        let moved = moved.clone();
-        Some(view! {
-            <div class="choose-bar" role="status">
-                <span>{m.words}</span>
-                <button class="sm ghost" on:click=move |_| moved.set(None)>"Close"</button>
-                {link_list(&m.links, true)}
-            </div>
+    let moved = RwSignal::from(st().moved);
+    let words = move || {
+        let project = store().route.with(|r| r.project.clone());
+        moved.with(|m| match m {
+            Some(m) if m.project == project => {
+                let links: Vec<String> = m.links.iter().map(|l| l.line(true)).collect();
+                format!(
+                    "<span>{}</span><button type=\"button\" class=\"sm ghost\" data-close>Close</button>{}",
+                    escape(&m.words),
+                    link_list(&links, true)
+                )
+            }
+            _ => String::new(),
         })
-    })
+    };
+    view! {
+        <div class="choose-bar moved-bar" role="status" inner_html=words
+            on:click=move |ev| {
+                if crate::itemize::target_with(&ev, "data-close").is_some() {
+                    return moved.set(None);
+                }
+                let k = crate::itemize::target_with(&ev, "data-link").and_then(|k| k.parse().ok());
+                let at = |k: usize| moved.with_untracked(|m| m.as_ref()?.links.get(k).cloned());
+                if let Some(l) = k.and_then(at) {
+                    crate::views::open_at(l.file, l.line);
+                }
+            }></div>
+    }
     .into_any()
 }
 
@@ -1263,9 +1518,12 @@ mod tests {
     use super::*;
     use tyr_core::api::place::{Chapter, Heading, Part, told_apart};
 
+    /// A heading's level, text and line, and the items under it with their titles' levels.
+    type Head<'a> = (usize, &'a str, usize, &'a [(&'a str, usize)]);
+
     /// A document `file` of headings (level, text, line) with the items under each, by name
     /// and the level of their title.
-    fn outline(file: &str, heads: &[(usize, &str, usize, &[(&str, usize)])]) -> Outline {
+    fn outline(file: &str, heads: &[Head]) -> Outline {
         let all: Vec<_> = heads.iter().map(|h| (h.0, h.1, h.2)).collect();
         let chapters = heads.iter().zip(told_apart(&all)).map(|(h, apart)| {
             let item = |(name, level): &(&str, usize)| Part::Item {
@@ -1334,14 +1592,17 @@ mod tests {
         m.at = Some(ChapterAt::After { line: 12 });
         assert!(!m.here());
         let a = m.args(&may).unwrap();
-        assert_eq!(command(&a), "tyr doc a.md --move Heating --after Safety");
+        assert_eq!(
+            command(&a),
+            "tyr doc a.md --move Heating --after '## Safety'"
+        );
         // One of two headings that read the same.
         let mut t = Moving::open("p", kettle(), 14, false);
         assert_eq!(t.name(), "Tests (in Safety)");
         t.at = Some(ChapterAt::After { line: 9 });
         assert_eq!(
             command(&t.args(&may).unwrap()),
-            "tyr doc a.md --move Tests:14 --after Tests:9"
+            "tyr doc a.md --move Tests:14 --after '### Tests:9'"
         );
         // Another file: one place is chosen, of several none.
         let other = outline("b.md", &[(1, "Other", 1, &[]), (2, "Power", 3, &[])]);
@@ -1384,6 +1645,15 @@ mod tests {
         let kept: Moving =
             serde_json::from_str(&serde_json::to_string(&m.to_keep()).unwrap()).unwrap();
         assert!(kept.from.chapters.iter().all(|c| c.parts.is_empty()));
+        for at in [
+            None,
+            Some(ChapterAt::End),
+            Some(ChapterAt::Under { line: 9 }),
+        ] {
+            let was = Moving { at, ..m.clone() };
+            let text = serde_json::to_string(&was).unwrap();
+            assert_eq!(serde_json::from_str::<Moving>(&text).unwrap(), was);
+        }
         for m in [&m, &kept] {
             let now = m.follow(Some(later("")), None);
             assert_eq!(
@@ -1396,9 +1666,16 @@ mod tests {
         assert_eq!((now.at, now.gone), (None, false));
         let now = m.follow(Some(later("Heating")), None);
         assert!(now.gone && now.args(&may).is_none() && now.places().places.is_empty());
+        // An equal heading is new: it is the one under the same heading still.
+        let mut more = kettle();
+        more.chapters
+            .extend(outline("a.md", &[(3, "Heating", 30, &[])]).chapters);
+        let one = m.follow(Some(more), None);
+        assert_eq!((one.gone, one.line, one.at), (false, 3, m.at));
         // Back again.
         let back = now.follow(Some(later("")), None);
         assert_eq!((back.gone, back.line), (false, 13));
+        assert_eq!(back.at, Some(ChapterAt::After { line: 22 }));
         assert_eq!(m.follow(None, None), m);
         // Untouched it stays on the chapter's own place.
         let own = Moving::open("p", kettle(), 3, false).follow(Some(later("")), None);
@@ -1410,6 +1687,44 @@ mod tests {
         let moved = outline("b.md", &[(1, "Other", 1, &[]), (2, "Power", 8, &[])]);
         let now = m.follow(Some(kettle()), Some(read(moved)));
         assert_eq!(now.at, Some(ChapterAt::After { line: 8 }));
+        // That file is missing for now: the server has no outline of it.
+        let missing = Places {
+            file: "b.md".into(),
+            fresh: true,
+            ..Places::default()
+        };
+        assert_eq!(m.follow(Some(kettle()), Some(missing)), m);
+    }
+
+    /// <tyr-item id="f87d3e68-bd1b-4d76-9778-1c2129f0571e" type="unittest">
+    /// Another chapter chosen in the form keeps the file and the place where they work for it
+    /// too, and starts on its own place otherwise.
+    /// <tyr-link type="verifies" target="75fa8140-a639-4ff0-b881-65e784e99631"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_chapter_keeps_what_was_chosen() {
+        let may = |_: &Moving, f: &str| f != "b.md";
+        let mut m = Moving::open("p", kettle(), 9, true);
+        (m.at, m.touched) = (Some(ChapterAt::After { line: 12 }), true);
+        let now = m.of_chapter(3, &may);
+        assert_eq!((now.line, now.at, now.touched), (3, m.at, true));
+        // Not beside itself: where it is.
+        let now = m.of_chapter(12, &may);
+        assert!(now.here() && !now.touched);
+        for (file, stays) in [("b.md", false), ("c.md", true)] {
+            m.go_into(read(outline(
+                file,
+                &[(1, "Other", 1, &[]), (2, "P", 3, &[])],
+            )));
+            m.at = Some(ChapterAt::After { line: 3 });
+            let now = m.of_chapter(3, &may);
+            assert_eq!((now.to.file == file, now.touched), (stays, stays));
+            assert_eq!(now.at == m.at, stays);
+        }
+        m.go_into(Places::default());
+        m.making = Some("new.md".into());
+        let now = m.of_chapter(3, &may);
+        assert_eq!((now.making.as_deref(), now.touched), (Some("new.md"), true));
     }
 
     /// <tyr-item id="2f5562bb-2e17-49a0-860a-6efe5ecab94e" type="unittest">
@@ -1458,5 +1773,60 @@ mod tests {
             crate::edit::told(&v, "Moved", None).0,
             "Moved Heating after Power, b.md:9"
         );
+    }
+
+    /// <tyr-item id="f6a0e823-ea2c-4b50-ab09-35d99ee9981f" type="unittest">
+    /// The form shows its lists with what is chosen, why places are left out, what the move
+    /// does in the core's words, the links as a list, and the command; Move can be pressed
+    /// only while what was looked at is what is chosen, in the project as it is.
+    /// <tyr-link type="verifies" target="75fa8140-a639-4ff0-b881-65e784e99631"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_form_shows_what_the_move_does() {
+        let files = ["a.md".to_string(), "b.md".to_string()];
+        let part = |s: &Shown, name: &str| {
+            let p = s.parts.iter().find(|(n, ..)| *n == name).unwrap();
+            p.2.clone()
+        };
+        let mut m = Moving::open("p", kettle(), 3, false);
+        let own = m.args(&|_| true);
+        let now = shown(&m, &files, false, own.as_ref(), None, "", 7);
+        assert!(!now.ready && part(&now, "status") == "It is there already");
+        assert_eq!(part(&now, "head"), "Move the chapter Heating");
+        assert!(part(&now, "chapter").is_empty() && part(&now, "cmd").is_empty());
+        assert!(part(&now, "left").contains("left out: K-1"));
+        assert_eq!(
+            now.chosen,
+            [("chapter", None), ("file", Some(0)), ("place", Some(0))]
+        );
+        m.at = Some(ChapterAt::After { line: 12 });
+        let args = m.args(&|_| true).unwrap();
+        let v = json!({
+            "expected": "h", "says": ["1 item goes along"],
+            "links": [{"says": "c.md:4: the link <x> would lead nowhere"}],
+        });
+        let mut looked = Looked {
+            args: args.clone(),
+            rev: 7,
+            result: Ok(look_of(&v)),
+        };
+        let now = shown(&m, &files, false, Some(&args), Some(&looked), "Said `x`", 7);
+        assert!(now.ready && now.chosen.contains(&("place", Some(1))));
+        assert!(part(&now, "does").contains("<li>1 item goes along</li>"));
+        assert!(part(&now, "does").contains("the link &lt;x&gt; would lead nowhere"));
+        assert_eq!(
+            part(&now, "cmd"),
+            "tyr doc a.md --move Heating --after &#39;## Safety&#39;"
+        );
+        assert_eq!(part(&now, "said"), "Said <code>x</code>");
+        // The project changed since, or something else is chosen now.
+        assert!(!shown(&m, &files, false, Some(&args), Some(&looked), "", 8).ready);
+        looked.args.after = None;
+        assert!(!shown(&m, &files, false, Some(&args), Some(&looked), "", 7).ready);
+        // Refused, for the reason given.
+        looked.args = args.clone();
+        looked.result = Err("no such heading".into());
+        let now = shown(&m, &files, false, Some(&args), Some(&looked), "", 7);
+        assert!(!now.ready && part(&now, "does").contains("no such heading"));
     }
 }

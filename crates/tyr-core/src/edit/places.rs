@@ -11,7 +11,9 @@ mod chapters;
 mod source;
 
 pub(crate) use chapters::Beside;
-pub use chapters::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays, is_title};
+pub use chapters::{
+    ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays, is_title,
+};
 pub use source::Code;
 
 /// Where an item is or would go: in words, and as data.

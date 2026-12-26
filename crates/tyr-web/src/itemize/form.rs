@@ -1199,7 +1199,7 @@ fn about(message: &str, file: &str) -> String {
 
 /// The value of attribute `attr` on the element an event came from or the nearest
 /// element around it that has one.
-pub(super) fn target_with(ev: &web_sys::Event, attr: &str) -> Option<String> {
+pub(crate) fn target_with(ev: &web_sys::Event, attr: &str) -> Option<String> {
     let e = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
     e.closest(&format!("[{attr}]")).ok()??.get_attribute(attr)
 }
