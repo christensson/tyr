@@ -937,6 +937,42 @@ pub struct EditDocResult {
     /// references out of date (`check --fix` rewrites them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+    /// With `add` or `move`: the line the text starts on now, in the last of `files`, else
+    /// `file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// Where that is: under which heading, after what.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::edit::places::Place>,
+    /// What is still to do, such as giving a new file its title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+/// Where the text that starts on `line` of `rel` stands, the workspace read again.
+fn text_place(
+    ws: &crate::api::Workspace,
+    rel: &str,
+    line: usize,
+) -> Option<crate::edit::places::Place> {
+    let p = ws.project();
+    let items: Vec<(String, usize)> = (p.items.iter())
+        .filter(|it| it.file == rel)
+        .map(|it| (crate::graph::key_or_short(p, it), it.end_line))
+        .collect();
+    let outline = crate::edit::places::outline(&p.model, &p.model.root.join(rel)).ok()?;
+    Some(outline.text_at(line, &items))
+}
+
+/// A document the section `heading` of `level` made, which has no title: how to add one.
+/// The section's bytes move as they are, so its heading does not become it.
+fn untitled(rel: &str, first: &crate::edit::places::Heading) -> Option<String> {
+    (first.level > 1).then(|| {
+        format!(
+            "{rel} is new and has no title: `tyr doc {rel} --add \"# TITLE\" --before \"{}\"` adds one",
+            first.text
+        )
+    })
 }
 
 /// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
@@ -1085,11 +1121,14 @@ fn move_section(
         }
         let _ = ws.refresh_written();
     };
-    if let Err(e) = crate::edit::move_section(&ws.project().model, &from, heading, own, &to, &place)
-    {
-        restore(ws);
-        return Err(e);
-    }
+    let line =
+        match crate::edit::move_section(&ws.project().model, &from, heading, own, &to, &place) {
+            Ok(line) => line,
+            Err(e) => {
+                restore(ws);
+                return Err(e);
+            }
+        };
     ws.refresh_written()?;
     if from != to {
         let moved =
@@ -1107,6 +1146,11 @@ fn move_section(
             heading.trim()
         );
     }
+    let new_file = saved.iter().any(|(p, t)| *p == to && t.is_none());
+    let hint = (new_file.then(|| crate::edit::places::outline(&ws.project().model, &to).ok()))
+        .flatten()
+        .and_then(|o| untitled(&to_rel, o.headings().next()?));
+    let place = text_place(ws, &to_rel, line);
     let mut files = vec![rel.clone()];
     let mut files_removed = Vec::new();
     if to_rel != rel {
@@ -1124,6 +1168,9 @@ fn move_section(
         files,
         files_removed,
         findings,
+        line: Some(line),
+        place,
+        hint,
     })
 }
 
@@ -1235,6 +1282,9 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         files,
         files_removed,
         findings,
+        line: None,
+        place: None,
+        hint: None,
     })
 }
 
@@ -1333,18 +1383,24 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     } else {
         Vec::new()
     };
-    let changed = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
+    let line = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
+    let changed = line.is_some();
     let mut findings = Vec::new();
     if changed {
         ws.refresh_written()?;
         findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
     }
+    let line = line.filter(|_| args.add.is_some());
+    let place = line.and_then(|l| text_place(ws, &rel, l));
     Ok(EditDocResult {
         file: rel,
         changed,
         edits: None,
         files: Vec::new(),
         files_removed: Vec::new(),
+        line,
+        place,
+        hint: None,
         findings,
     })
 }

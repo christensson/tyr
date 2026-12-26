@@ -1091,6 +1091,7 @@ mod tests {
                 },
             )
             .unwrap()
+            .is_some()
         };
         assert!(replace(
             "# Brakes\n\nThe pedal\nand the caliper.",

@@ -356,6 +356,41 @@ impl From<&At> for How {
 }
 
 impl Outline {
+    /// Where the text (or section) that starts on `line` stands: the nearest heading above
+    /// it, for a heading itself the one it is a subheading of, and what is right above it
+    /// there: an item of `items` (name, last line), or the section before it.
+    pub fn text_at(&self, line: usize, items: &[(String, usize)]) -> Place {
+        let own = self.headings().find(|h| h.line == line).map(|h| h.level);
+        let above = || self.headings().filter(|h| h.line < line);
+        let under = above().filter(|h| own.is_none_or(|l| h.level < l)).last();
+        let from = under.map_or(0, |h| h.line);
+        // The section that ends where a heading starts, not a subheading of it.
+        let section = (own.is_some())
+            .then(|| above().filter(|h| h.line > from))
+            .and_then(|hs| hs.min_by_key(|h| (h.level, std::cmp::Reverse(h.line))));
+        let after = (items.iter())
+            .filter(|(_, end)| section.is_none() && *end < line && *end > from)
+            .max_by_key(|(_, end)| *end)
+            .map(|(name, _)| name.clone());
+        let beside = match section {
+            Some(h) => Some(format!("after the section {}", h.label())),
+            None => after.as_ref().map(|n| format!("after {n}")),
+        };
+        let words: Vec<String> = (under.map(|h| format!("under {}", h.label())).into_iter())
+            .chain(beside)
+            .collect();
+        Place {
+            text: match words.is_empty() {
+                true => "at the start".to_string(),
+                false => words.join(", "),
+            },
+            under: under.map(|h| h.text.clone()),
+            line: under.map(|h| h.line),
+            after,
+            ..Place::default()
+        }
+    }
+
     /// The headings, in document order.
     pub fn headings(&self) -> impl Iterator<Item = &Heading> {
         self.chapters.iter().filter_map(|c| c.heading.as_ref())

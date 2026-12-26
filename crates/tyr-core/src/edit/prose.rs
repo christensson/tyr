@@ -29,9 +29,9 @@ pub enum ProseEdit {
 
 /// Change the prose of the document `path`: the text outside its items (headings,
 /// introductions, sections). The items are left as they are: the file is parsed again and
-/// the edit refused if any item would change. Returns `false` for a replacement by the same
-/// text.
-pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> {
+/// the edit refused if any item would change. Returns the line the text put in starts on now,
+/// or `None` for a replacement by the same text.
+pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option<usize>> {
     let text_of = |t: &str| -> Result<()> {
         if has_structure_tags(t) {
             bail!(
@@ -61,7 +61,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
             Doc::from_text(model, path, out.clone())?.resolves(&out, model)?;
             crate::store::create_parent(path)?;
             write_atomic(path, &out)?;
-            return Ok(true);
+            return Ok(Some(1));
         }
         (_, None) => bail!(NotFound, "{} does not exist", path.display()),
         (_, Some(_)) => {}
@@ -77,7 +77,8 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
     let nl = doc.nl;
     let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
     out = doc.text.clone();
-    match edit {
+    // Where the text put in starts.
+    let put = match edit {
         ProseEdit::Replace { old, new, line } => {
             text_of(old)?;
             text_of(new)?;
@@ -85,7 +86,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 bail!(InvalidInput, "the text to replace is empty");
             }
             if old == new {
-                return Ok(false);
+                return Ok(None);
             }
             let old = old.replace("\r\n", "\n").replace('\n', nl);
             let hits: Vec<Range<usize>> = doc
@@ -113,6 +114,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                     out.replace_range(hits[0].clone(), &new);
                     // Removing prose between blocks leaves its blank lines: one stays.
                     out = squeeze_blank_lines(&out, hits[0].start, hits[0].start + new.len(), nl);
+                    hits[0].start
                 }
                 n => bail!(
                     Ambiguous,
@@ -127,6 +129,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 at,
                 &format!("{}{nl}{nl}", text.trim_end().replace('\n', nl)),
             );
+            at
         }
         ProseEdit::After { id, text } => {
             text_of(text)?;
@@ -140,6 +143,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 end,
                 &format!("{lead}{nl}{}{nl}", text.trim_end().replace('\n', nl)),
             );
+            end + lead.len() + nl.len()
         }
         ProseEdit::AtHeading {
             heading,
@@ -155,6 +159,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 at,
                 &format!("{lead}{}{trail}", text.trim_end().replace('\n', nl)),
             );
+            at + lead.len()
         }
         ProseEdit::Append { text } => {
             text_of(text)?;
@@ -164,10 +169,13 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
             if !out.trim().is_empty() && !out.ends_with(&format!("{nl}{nl}")) {
                 out.push_str(nl);
             }
+            let at = out.len();
             out.push_str(&text.trim_end().replace('\n', nl));
             out.push_str(nl);
+            at
         }
-    }
+    };
+    let line = out[..put.min(out.len())].matches('\n').count() + 1;
     let check = Doc::from_text(model, path, out.clone())?;
     if !same_items(&check.parsed, &doc.parsed) {
         bail!(
@@ -176,7 +184,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         );
     }
     doc.save_checked(&out, model, check)?;
-    Ok(true)
+    Ok(Some(line))
 }
 
 /// What goes before and after a block inserted at `at` (a line's start, or the end) so

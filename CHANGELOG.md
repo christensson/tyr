@@ -310,6 +310,8 @@ pre-release and builds from source.
   other.
 - What a write reports has the severity `tyr check` gives it, and says when only `tyr check
   --strict` reports it.
+- `tyr doc --add` and `--move` say where the text stands now (`line`, `place` in JSON), and
+  how to give a title to a new file that has none.
 - `tyr review --list` ends with one hint for the changes since the reviewed versions, not one
   for each target.
 - `tyr log` and the Log of both UIs list a merge that changed items itself, such as a

@@ -712,6 +712,7 @@ fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
 /// `from` to `to` (the same file or another, created if missing), as `place` says. Its bytes
 /// move as they are; each file is parsed again and the move refused if an item would be
 /// lost, split or changed. `line`: of several such headings, the first on or after it.
+/// Returns the line of `to` it starts on now.
 pub fn move_section(
     model: &Model,
     from: &Path,
@@ -719,7 +720,7 @@ pub fn move_section(
     line: Option<usize>,
     to: &Path,
     place: &SectionTo,
-) -> Result<()> {
+) -> Result<usize> {
     let src = Doc::load(model, from)?;
     if !src.layout.markdown {
         bail!(
@@ -842,7 +843,7 @@ pub fn move_section(
         }
     };
     let mut out = dest.text.clone();
-    match at {
+    let put = match at {
         None => {
             if !out.is_empty() {
                 if !out.ends_with('\n') {
@@ -853,6 +854,7 @@ pub fn move_section(
                 }
             }
             out.push_str(&block);
+            out.len() - block.len()
         }
         Some(at) => {
             let lead = if at == 0 || out[..at].ends_with(&format!("{nl}{nl}")) {
@@ -864,8 +866,10 @@ pub fn move_section(
             };
             let trail = if at >= out.len() { "" } else { nl };
             out.insert_str(at, &format!("{lead}{block}{trail}"));
+            at + lead.len()
         }
-    }
+    };
+    let line = out[..put].matches('\n').count() + 1;
     let check = Doc::from_text(model, to, out.clone())?;
     let mut expected = ids(&dest);
     expected.extend(moving.iter().cloned());
@@ -886,7 +890,7 @@ pub fn move_section(
     } else {
         src.save_checked(&out, model, check)?;
     }
-    Ok(())
+    Ok(line)
 }
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.

@@ -237,6 +237,55 @@ fn a_link_the_other_way_round_is_hinted() {
     assert!(j.get("hint").is_none(), "{j}");
 }
 
+/// <tyr-item id="2a387d1e-a673-4801-8bb4-d26abb661e7f" type="integrationtest">
+/// Where text added to a document stands is said, and where a moved section does; a new
+/// file that has no title gets the command that adds one, which works.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn where_a_documents_text_went() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "items:\n  - {name: req, files: [markdown]}\n",
+    );
+    write_file(
+        p,
+        "a.md",
+        "# Pump\n\n## Limits\n\nLow.\n\n## Modes\n\nOn.\n",
+    );
+    let r = tyr(p, &["doc", "a.md", "--add", "High.", "--before", "Modes"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("the text is under Limits") && r.stdout.contains("a.md:7"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(read(p, "a.md").lines().nth(6), Some("High."));
+
+    let r = tyr(p, &["doc", "a.md", "--move", "Modes", "--to", "b.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let all = format!("{}{}", r.stdout, r.stderr);
+    let add = "tyr doc b.md --add \"# TITLE\" --before \"Modes\"";
+    assert!(all.contains("b.md:1") && all.contains(add), "{all}");
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            "b.md",
+            "--add",
+            "# Modes of use",
+            "--before",
+            "Modes",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "b.md").starts_with("# Modes of use\n\n## Modes\n"));
+}
+
 /// <tyr-item id="b65faa91-dc25-43e2-8314-f57fd9f77983" type="integrationtest">
 /// What a write reports has the severity `tyr check` gives it: a placeholder is a warning,
 /// and what only `--strict` reports says so.

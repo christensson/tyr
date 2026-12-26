@@ -165,6 +165,14 @@ pub fn prose_text(
 impl Text for EditDocResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = edit_doc_changed(self);
+        if let (Some(line), Some(p)) = (self.line, &self.place) {
+            let file = self.files.last().unwrap_or(&self.file);
+            let at = s.dim(&format!("{file}:{line}"));
+            out.push_str(&format!("  the text is {}, {at}\n", p.text));
+        }
+        if let Some(h) = &self.hint {
+            out.push_str(&format!("  {}\n", s.cmd(h)));
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
