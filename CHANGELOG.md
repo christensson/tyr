@@ -321,7 +321,7 @@ pre-release and builds from source.
   is a command that works where a location is there but wrong, too, such as `--local` for a `path:`
   of the model; `link-by-key` says that the target has no id yet, instead of an empty id; what a write says of text out of date has the codes of `tyr check`
   (`stale-ref`, `stale-query`, `stale-table`), not `stale`; of two equal headings, the command line
-  names `--line`.
+  names `--line`, and the web UI no flag.
 - The command that the error about two checkouts of one project gives, for a project that a model takes
   definitions from, did not help where a model's `path:` led to one of them. It records the
   first checkout for the project that names the second, and can be run as it stands.

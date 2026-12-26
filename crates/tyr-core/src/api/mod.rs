@@ -1631,19 +1631,38 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
     out
 }
 
-/// The lines of `after` that are not in `before`: what a write changed in its findings.
-/// An error of the edits with the flags it names (`` `--line` ``) as the arguments they are in
-/// JSON (`` `line` ``): for MCP, and for an entry of a list given with `--from`. Only the
-/// places where tyr names one, since an error may quote the project's text.
-pub fn flags_as_arguments(message: &str) -> String {
-    [
-        "with `--line`, such as",
-        "and `--line` says which",
+/// Where an error of the edits names a flag, for the front ends that have none: the words
+/// with the flag, and what the web UI says there. Only these are said in other words, since
+/// an error may quote the project's text.
+const NAMES_A_FLAG: [(&str, &str); 3] = [
+    (
+        "say which with `--line`, such as",
+        "say which by its line, such as",
+    ),
+    (
+        ", and `--line` says which section moves;",
+        ", and which one is meant cannot be said here;",
+    ),
+    (
         "`--under` puts an item there",
-    ]
-    .iter()
-    .fold(message.to_string(), |m, says| {
-        m.replace(says, &says.replace("`--", "`"))
+        "an item goes under it, not next to it",
+    ),
+];
+
+/// An error of the edits with the flags it names (`` `--line` ``) as the arguments they are in
+/// JSON (`` `line` ``): for MCP, and for an entry of a list given with `--from`.
+pub fn flags_as_arguments(message: &str) -> String {
+    (NAMES_A_FLAG.iter()).fold(message.to_string(), |m, (flag, _)| {
+        m.replace(flag, &flag.replace("`--", "`"))
+    })
+}
+
+/// An error of the edits without the flags it names, nor the arguments an entry of a list
+/// has instead ([`flags_as_arguments`]): for the web UI, where nobody types either.
+pub fn flags_in_words(message: &str) -> String {
+    (NAMES_A_FLAG.iter()).fold(message.to_string(), |m, (flag, words)| {
+        m.replace(flag, words)
+            .replace(&flag.replace("`--", "`"), words)
     })
 }
 
@@ -1670,6 +1689,7 @@ pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String
     .collect()
 }
 
+/// The lines of `after` that are not in `before`: what a write changed in its findings.
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
     after.into_iter().filter(|l| !before.contains(l)).collect()
 }

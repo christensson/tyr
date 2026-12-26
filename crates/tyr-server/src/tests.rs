@@ -2727,3 +2727,58 @@ async fn a_write_without_its_lock_is_refused() {
     assert_eq!(read.status, 200, "{}", read.body);
     assert_eq!(written.status, 200, "{}", written.body);
 }
+
+/// <tyr-item id="f5614953-079e-4459-a096-d470a1ba8310" type="unittest">
+/// The web gets the error about several equal headings without the flag the command line
+/// names: `say which by its line`, for a new item and in a list of them, and a heading named
+/// where an item goes next to says that the item goes under it. Text of the project that
+/// reads like a flag stays.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn errors_name_no_flag() {
+    let (_d, root) = example();
+    let text = "# T\n\n## With `--line`\n\nA.\n\n## With `--line`\n\nB.\n\n## Once\n\n## Last\n\n## Last\n";
+    std::fs::write(root.join("requirements/software/twice.md"), text).unwrap();
+    let (port, token, _, _hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |op: &'static str, body: serde_json::Value| {
+        let (path, bearer) = (format!("/api/v1/projects/_/ops/{op}"), bearer.clone());
+        blocking(move || {
+            let json = ("Content-Type", "application/json");
+            let auth = ("Authorization", bearer.as_str());
+            let r = http(port, "POST", &path, &[auth, json], &body.to_string());
+            let r: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            let message = r["error"]["message"].as_str();
+            message.unwrap_or_else(|| panic!("{op}: {r}")).to_string()
+        })
+    };
+    let file = "requirements/software/twice.md";
+    let new = |place: &str, at: &str| serde_json::json!({"type": "sw_req", "file": file, "title": "New", place: at});
+    let which = "2 headings read 'With `--line`' in requirements/software/twice.md: line 3 (in T), \
+                 line 7 (in T); say which by its line, such as 7";
+    let one = ask("create", new("under", "With `--line`")).await;
+    assert_eq!(one, which);
+    let many = ask(
+        "create",
+        serde_json::json!({"items": [new("under", "With `--line`")]}),
+    )
+    .await;
+    assert!(many.contains(which), "{many}");
+    let after = ask("create", new("after", "Once")).await;
+    assert!(
+        after.ends_with(
+            "it is a heading of requirements/software/twice.md: an item goes under it, not next to it"
+        ),
+        "{after}"
+    );
+    let section = serde_json::json!(
+        {"move": "Last", "line": 13, "after": "With `--line`", "file": file}
+    );
+    let moved = ask("edit_doc", section).await;
+    assert!(
+        moved.contains(", and which one is meant cannot be said here; go next to an item"),
+        "{moved}"
+    );
+}

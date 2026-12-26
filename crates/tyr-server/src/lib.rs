@@ -546,7 +546,7 @@ fn answer(out: tyr_core::Result<serde_json::Value>, revision: u64) -> Response {
                 result: None,
                 error: Some(ErrorBody {
                     kind: e.kind.name().to_string(),
-                    message: e.message,
+                    message: tyr_core::api::flags_in_words(&e.message),
                 }),
                 revision,
             }),
