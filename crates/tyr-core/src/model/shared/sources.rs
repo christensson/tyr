@@ -251,17 +251,11 @@ pub(super) fn unavailable(
     found: Option<Source>,
 ) -> Error {
     let id = &decl.id;
-    // A file of the project comes before the model's `path:`, but only one of the project
-    // that declares it: the command names its directory, wherever it is run.
-    let local = |force: &str| {
-        let command = format!("projects add --local {force}{id} PATH");
-        crate::api::projects::in_own_directory(by_dir, &command)
-    };
     let command = match found {
         None => format!("tyr projects add {id} PATH"),
         Some(Source::User(_)) => format!("tyr projects add --force {id} PATH"),
-        Some(Source::ModelPath) => local(""),
-        Some(Source::Local(_)) => local("--force "),
+        Some(Source::ModelPath) => add_local(by_dir, id, "PATH", false),
+        Some(Source::Local(_)) => add_local(by_dir, id, "PATH", true),
         // Given for this run (or in `TYR_PROJECTS`), before any file.
         Some(Source::Override) => format!("--project-path {id}=PATH"),
     };
@@ -272,10 +266,42 @@ pub(super) fn unavailable(
     )
 }
 
-/// How the hint of [`unavailable`] starts, up to its command.
+/// The command that records `path` for the project `id` in the project at `by_dir`, which
+/// declares it. A file there comes before the model's `path:` and the user's registry, but
+/// only one of the project that declares it: the command names its directory, wherever it is
+/// run. `again`: a file of the project records it already.
+fn add_local(by_dir: &Path, id: &str, path: &str, again: bool) -> String {
+    let force = if again { "--force " } else { "" };
+    let command = format!("projects add --local {force}{id} {path}");
+    crate::api::projects::in_own_directory(by_dir, &command)
+}
+
+/// The error of the project `decl`, already found at `first`, which the project `by` in
+/// `by_dir` finds at `other` through `found`. The hint records the first one there. A
+/// location of the run is the same for every project, so it never leads here.
+pub(super) fn two_checkouts(
+    decl: &ExternalDecl,
+    first: &Path,
+    (by, by_dir): (&str, &Path),
+    other: &Path,
+    found: Option<Source>,
+) -> Error {
+    let id = &decl.id;
+    let path = crate::api::projects::dir_word(first);
+    let command = add_local(by_dir, id, &path, matches!(found, Some(Source::Local(_))));
+    err!(
+        Model,
+        "externals '{id}': found at {} and, from {by}, at {}: two checkouts of one project, \
+         which must be the same one. {HINT}{command}`",
+        first.display(),
+        other.display()
+    )
+}
+
+/// How the hint of [`unavailable`] and [`two_checkouts`] starts, up to its command.
 const HINT: &str = "Say where it is: `";
 
-/// `message` without the hints of [`unavailable`], for an old version: the project is found
+/// `message` without the hints of [`unavailable`] and [`two_checkouts`], for an old version: the project is found
 /// now, but was not there then.
 pub fn without_hint(message: &str) -> String {
     let hint = format!(" {HINT}");

@@ -173,15 +173,24 @@ impl Served {
 }
 
 /// `tyr -C DIR COMMAND`: `command` (the words after `tyr`; none for `tyr -C DIR` alone) run
-/// in the project at `dir`, as its own project, the directory in double quotes (which a
-/// POSIX shell and Windows take alike) when it holds a character a shell reads otherwise,
-/// `"`, `$` and `` ` `` escaped. A Windows directory is named without its verbatim `\\?\`
-/// prefix where it means the same without ([`shown_dir`]).
+/// in the project at `dir`, as its own project, the directory as [`dir_word`] writes it.
 pub fn in_own_directory(dir: &Path, command: &str) -> String {
+    let d = dir_word(dir);
+    match command.trim() {
+        "" => format!("tyr -C {d}"),
+        c => format!("tyr -C {d} {c}"),
+    }
+}
+
+/// `dir` as one word of a command, in double quotes (which a POSIX shell and Windows take
+/// alike) when it holds a character a shell reads otherwise, `"`, `$` and `` ` `` escaped.
+/// A Windows directory is named without its verbatim `\\?\` prefix where it means the same
+/// without ([`shown_dir`]).
+pub fn dir_word(dir: &Path) -> String {
     let d = shown_dir(dir);
     let plain =
         !d.is_empty() && (d.chars()).all(|c| c.is_alphanumeric() || "-_./:\\+,=@%~".contains(c));
-    let d = match plain {
+    match plain {
         true => d,
         false => {
             let escaped: String = (d.chars())
@@ -192,10 +201,6 @@ pub fn in_own_directory(dir: &Path, command: &str) -> String {
                 .collect();
             format!("\"{escaped}\"")
         }
-    };
-    match command.trim() {
-        "" => format!("tyr -C {d}"),
-        c => format!("tyr -C {d} {c}"),
     }
 }
 

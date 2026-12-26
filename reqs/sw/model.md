@@ -298,7 +298,7 @@ A model shall take field types, event sources and event types from a project it 
 
 ### Projects that take from each other
 
-Projects shall be able to list each other as externals and take definitions from each other: to take a definition, tyr shall read only the models along that definition's way, not the other projects' items or externals. A definition whose way leads back to itself shall be refused, naming each project on the way, and so shall one project found at two directories along the ways.
+Projects shall be able to list each other as externals and take definitions from each other: to take a definition, tyr shall read only the models along that definition's way, not the other projects' items or externals. A definition whose way leads back to itself shall be refused, naming each project on the way, and so shall one project found at two directories along the ways, naming both and the command that makes them one: `tyr -C DIR projects add --local ID FIRST`, DIR the directory of the project that names the second one (with `--force` for an entry of a `tyr-projects.yml` there).
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-21</tyr-field>

@@ -28,8 +28,8 @@ mod refs;
 mod sources;
 #[cfg(test)]
 pub(super) use sources::READ;
-use sources::unavailable;
 pub use sources::{AtRevision, Live, Repositories, SourceText, Sources, Texts, without_hint};
+use sources::{two_checkouts, unavailable};
 
 /// The kinds of definition a model can take from another project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -414,14 +414,11 @@ impl Resolver<'_> {
                     // The same project, seen from another one: it must be the same checkout.
                     match self.sources.read(by_dir, decl) {
                         Ok(s) if same_dir(&s.dir, &p.dir) => Ok(()),
-                        Ok(s) => Err(err!(
-                            Model,
-                            "externals '{}': found at {} and, from {by}, at {}: two checkouts of one project; record one for both (`tyr projects add {} PATH`)",
-                            decl.id,
-                            p.dir.display(),
-                            s.dir.display(),
-                            decl.id
-                        )),
+                        Ok(s) => {
+                            let found = self.sources.found_through(by_dir, decl);
+                            let by = (by, by_dir);
+                            Err(two_checkouts(decl, &p.dir, by, &s.dir, found))
+                        }
                         Err(_) => Ok(()),
                     }
                 }

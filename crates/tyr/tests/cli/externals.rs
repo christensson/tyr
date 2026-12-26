@@ -687,6 +687,73 @@ fn definitions_taken_from_a_root_project() {
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
 
+/// <tyr-item id="de10751d-49a2-460d-a2df-0a156d9111f7" type="integrationtest">
+/// Two projects name two checkouts of a third by a `path:` in their models, and one takes
+/// definitions from both: the model is refused, naming both directories, and the command of
+/// the message, run as it stands, makes it load, also where a `tyr-projects.yml` gave the
+/// second checkout.
+/// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn two_checkouts_of_a_source_and_the_way_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    for p in ["p1", "my p2"] {
+        write_file(
+            &top,
+            &format!("{p}/tyr-model.yaml"),
+            "id: t/p\nitems:\n  - name: req\nfield_types:\n  - {name: v, type: enum, values: [x]}\n",
+        );
+    }
+    let model = |id: &str, path: &str, more: &str| {
+        format!(
+            "id: {id}\nexternals:\n  - {{id: t/p, path: '{path}', uses: {{field_types: [v]}}}}\n\
+             {more}items:\n  - name: {}\n    fields: [{{name: r, type: v}}]\n",
+            id.replace('/', "_")
+        )
+    };
+    write_file(&top, "b/tyr-model.yaml", &model("t/b", "../p1", ""));
+    let b = "  - {id: t/b, path: ../b, uses: {items: [t_b]}}\n";
+    write_file(&top, "a/tyr-model.yaml", &model("t/a", "../my p2", b));
+    let (a, b) = (top.join("a"), top.join("b"));
+    let projects = b.join("tyr-projects.yml");
+
+    let refused = |force: &str| {
+        let r = tyr(&a, &["check"]);
+        assert_ne!(r.code, 0, "{}", r.stdout);
+        let add = format!(
+            "projects add --local {force}t/p {}",
+            tyr_core::api::projects::dir_word(&top.join("my p2"))
+        );
+        let says = format!(
+            "externals 't/p': found at {} and, from t/b, at {}: two checkouts of one project, \
+             which must be the same one. Say where it is: `{}`",
+            top.join("my p2").display(),
+            top.join("p1").display(),
+            tyr_core::api::projects::in_own_directory(&b, &add)
+        );
+        assert!(r.stderr.contains(&says), "{}\n{says}", r.stderr);
+    };
+    // The command of the message, its directories as arguments.
+    let run = |force: &[&str]| {
+        let (b, p) = (b.to_str().unwrap(), top.join("my p2"));
+        let mut args = vec!["-C", b, "projects", "add", "--local"];
+        args.extend(force);
+        args.extend(["t/p", p.to_str().unwrap()]);
+        let r = tyr(&top, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let r = tyr(&a, &["check"]);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    };
+    refused("");
+    run(&[]);
+    std::fs::remove_file(&projects).unwrap();
+    let r = tyr(&b, &["projects", "add", "--local", "t/p", "../p1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    refused("--force ");
+    run(&["--force"]);
+}
+
 /// The product of [`types_taken_from_a_product`], with its own requirements and rules.
 const PRODUCT: &str = "id: t/p
 externals:

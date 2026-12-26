@@ -322,6 +322,9 @@ pre-release and builds from source.
   of the model; `link-by-key` says that the target has no id yet, instead of an empty id; what a write says of text out of date has the codes of `tyr check`
   (`stale-ref`, `stale-query`, `stale-table`), not `stale`; of two equal headings, the command line
   names `--line`.
+- The command that the error about two checkouts of one project gives, for a project that a model takes
+  definitions from, did not help where a model's `path:` led to one of them. It records the
+  first checkout for the project that names the second, and can be run as it stands.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - The terminal UI closed the question of a field whose value was refused, and what was typed was
   gone. It stays open with the value and the reason.
