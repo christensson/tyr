@@ -1626,10 +1626,12 @@ fn multiple_fields_over_mcp() {
 
 /// <tyr-item id="33333980-4605-4873-a284-e8ace416f259" type="integrationtest">
 /// Over MCP, `tyr_check` reports a stale reference with a hint naming `tyr_assign_ids`
-/// and counts references; `tyr_assign_ids` rewrites it and says how many; `tyr_doc` lists
+/// and counts references; `tyr_assign_ids` rewrites it and says how many, with the check's
+/// counts per code in place of every finding; `tyr_doc` lists
 /// the document that holds only references, and its parts with the items its lists name
 /// and its query finds; `tyr_show` gives references both ways and the queries that find
 /// an item.
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
 /// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"></tyr-link>
 /// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"></tyr-link>
 /// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"></tyr-link>
@@ -1676,6 +1678,10 @@ fn references_over_mcp() {
         json!([{"file": "requirements/notes.md", "refs": 1}]),
         "{r}"
     );
+    // The check's counts with it, not every finding, which `tyr_check` gives.
+    let s = &r["structuredContent"];
+    assert_eq!((&s["ok"], &s["errors"]), (&json!(true), &json!(0)), "{r}");
+    assert!(s["summary"].is_array() && s["diagnostics"].is_null(), "{r}");
     let other = std::fs::read_to_string(d.path().join("requirements/other.md")).unwrap();
     assert!(other.contains("SYS-BRK-1\"/>"), "{other}");
     std::fs::remove_file(d.path().join("requirements/other.md")).unwrap();
@@ -1767,7 +1773,7 @@ fn references_written_over_mcp() {
 
 /// <tyr-item id="cbe83e44-3f16-42de-bbf3-fe91db99274d" type="integrationtest">
 /// With `--files` the instructions tell the assistant to edit the files itself, relative
-/// to the project root, and settle them with `tyr_assign_ids`; text results of show, list
+/// to the project root, naming the place both as text and as data give it, and settle them with `tyr_assign_ids`; text results of show, list
 /// and create give each item of the project as `file:line-end` (its `end_line` is in JSON
 /// either way), an external item keeps `file:line`; an item written by hand with a link by
 /// key is settled by `tyr_assign_ids`, and `--files` is refused with `--readonly`.
@@ -1798,6 +1804,8 @@ fn file_mode() {
         how.contains("file mode")
             && how.contains("tyr_assign_ids")
             && how.contains(&format!("relative to the project root {}", p.display()))
+            // The data copy may be all the assistant sees.
+            && how.contains("`file:line-end` in their text and as `file`, `line` and `end_line`")
             && !how.contains("never by hand")
             && !how.contains("write with tyr_create"),
         "{how}"

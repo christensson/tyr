@@ -43,8 +43,10 @@ writes into them.
 **File mode.** For an assistant with its own file tools, `tyr mcp --files` recommends
 editing the files instead ([ADR 0017](../adr/0017-mcp-file-mode.md)): its text answers give
 each item of the project as `file:line-end`, the lines of its tags, relative to the project
-root the instructions name, and they say to edit those lines, then call `tyr_assign_ids`
-(new ids, links and references written by key, the text tyr writes) and `tyr_check`. The
+root the instructions name, and they say so, with the `line` and `end_line` that say the same
+in the data, and to edit those lines, then call `tyr_assign_ids`
+(new ids, links and references written by key, the text tyr writes; it answers with what it
+fixed and the check's counts) and `tyr_check`, which lists every finding. The
 tools stay offered; `tyr_review` still confirms links, `tyr_edit_model` writes the model.
 The guide's section "Editing files by hand" describes the format. Every item in JSON answers
 carries `end_line`, in every mode.

@@ -307,6 +307,10 @@ pre-release and builds from source.
 
 ### Changed
 
+- Over MCP `tyr_assign_ids` answers with what it fixed and the check's counts per code, no longer
+  with every finding of the project: the full check comes from `tyr_check`. `tyr check --fix` is
+  as before. File mode's instructions name an item's `line` and `end_line` in the data beside
+  `file:line-end` in the text.
 - Refusals name what was meant: a key in the wrong case or a letter off (`did you mean
   'SW-BRK-1'?`, also one of another project), an item given where paths are taken (`tyr show`,
   and for `tyr impact` `tyr trace ITEM --down`), words given to `tyr list` as a path or a

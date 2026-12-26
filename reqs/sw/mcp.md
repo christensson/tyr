@@ -48,7 +48,7 @@ A read-write `tyr mcp` shall start where there is no `tyr-model.yaml`, say in it
 
 ### Results kept to a readable size
 
-The MCP server shall not return a read tool's result larger than 40 kB: it shall answer instead with a tool error giving the size and how to narrow the question (a query, a type, paths, or `list` with `select`, `count`, `group_by` or `limit`), since a client cuts off or fills its context with a larger one. Write tools shall be exempt, so that a change made is always reported. Results shall leave out what goes without saying, in both front ends: the model shall leave out keys at their default (`required: false`, `review: false`, empty `paths`) and name built-in file types that no item type uses in `other_files` only.
+The MCP server shall not return a read tool's result larger than 40 kB: it shall answer instead with a tool error giving the size and how to narrow the question (a query, a type, paths, or `list` with `select`, `count`, `group_by` or `limit`), since a client cuts off or fills its context with a larger one. Write tools shall be exempt, so that a change made is always reported; `assign_ids` shall answer with what it fixed and the check's counts per code, not every finding, which `check` gives (`tyr check --fix` lists them). Results shall leave out what goes without saying, in both front ends: the model shall leave out keys at their default (`required: false`, `review: false`, empty `paths`) and name built-in file types that no item type uses in `other_files` only.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-4</tyr-field>
@@ -105,7 +105,7 @@ When the opened project has externals, or there is no model yet, every MCP tool 
 
 ### File mode
 
-With `--files`, `tyr mcp` shall tell the assistant in its instructions to edit the items' files with its own tools and then call `tyr_assign_ids` and `tyr_check`, keeping the tools for what needs tyr (fingerprints, the model, the next free key), naming the project root the files' paths are relative to, and shall write the place of each item of the project in its text results as `file:line-end`, the lines of its tags, wherever the result gives the item's `end_line`; an item of another project keeps `file:line`. Every item summary and the result of `create` shall give the item's `end_line` in JSON, with and without `--files`, as the files hold it after the write. `--files` shall be refused with `--readonly`.
+With `--files`, `tyr mcp` shall tell the assistant in its instructions to edit the items' files with its own tools and then call `tyr_assign_ids` and `tyr_check`, keeping the tools for what needs tyr (fingerprints, the model, the next free key), naming the project root the files' paths are relative to and the place of an item both as the text gives it and as the data does (`line`, `end_line`), and shall write the place of each item of the project in its text results as `file:line-end`, the lines of its tags, wherever the result gives the item's `end_line`; an item of another project keeps `file:line`. Every item summary and the result of `create` shall give the item's `end_line` in JSON, with and without `--files`, as the files hold it after the write. `--files` shall be refused with `--readonly`.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-8</tyr-field>

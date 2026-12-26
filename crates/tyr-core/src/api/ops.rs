@@ -840,7 +840,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Fix what tyr writes, then check: ids for new items, links and references written by key, tags in the model's style, stale references, lists, tables, old fingerprints. `paths` limits it to some files.",
+            description: "Fix what tyr writes: ids for new items, links and references written by key, tags in the model's style, stale references, lists, tables, old fingerprints. Returns what it fixed and the check's counts per code; `check` lists every finding.",
             kind: Kind::Write,
             args_schema: schema::<check::AssignIdsArgs>,
             result_schema: schema::<CheckResult>,
@@ -850,6 +850,8 @@ pub fn operations() -> Vec<Operation> {
                     ws,
                     &CheckArgs {
                         fix: true,
+                        // Every finding is `check`'s answer, asked for when wanted.
+                        summary: true,
                         paths: a.paths,
                         ..CheckArgs::default()
                     },
