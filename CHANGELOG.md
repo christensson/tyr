@@ -157,9 +157,9 @@ pre-release and builds from source.
   `tyr list --full --format json`. KI-9 affects U7 too: `tyr events` reads the same
   exception. KI-10: when both directories hold the linked item, no check reports it.
 - U2: two messages of `check` say more, no decision changed. The hint of a project to take
-  definitions from that cannot be read says `--local` when the model gives its `path:`; case
-  `shared-unavailable` changed accordingly. `link-by-key` says that the item has no id yet instead of
-  naming an empty one; no case changed.
+  definitions from that cannot be read is a command that works where a location is there but
+  wrong, too; case `shared-unavailable` changed accordingly. `link-by-key` says that the item has
+  no id yet instead of naming an empty one; no case changed.
 
 ### Added
 
@@ -311,8 +311,8 @@ pre-release and builds from source.
 - `tyr create --heading` (MCP `tyr_create`) writes nothing when the heading cannot be written: the
   item stayed in the document without it.
 - Messages that did not help: the hint for a project to take definitions from that is not found
-  says `--local` when the model gives its `path:`; `link-by-key` says that the target has no id yet,
-  instead of an empty id; what a write says of text out of date has the codes of `tyr check`
+  is a command that works where a location is there but wrong, too, such as `--local` for a `path:`
+  of the model; `link-by-key` says that the target has no id yet, instead of an empty id; what a write says of text out of date has the codes of `tyr check`
   (`stale-ref`, `stale-query`, `stale-table`), not `stale`; of two equal headings, the command line
   names `--line`.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.

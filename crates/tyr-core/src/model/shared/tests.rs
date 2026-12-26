@@ -227,8 +227,9 @@ externals:
 
 /// <tyr-item id="4a8f1c3e-7d2b-4e65-9c0a-3b5e8d1f7a29" type="unittest">
 /// A project the model takes definitions from that cannot be found is an error naming the
-/// project, where tyr looked and the command that says where it is, with `--local` when the
-/// model gives a path and in the directory of the project that gives it; one that holds another
+/// project, where tyr looked and the command that says where it is, one that is looked at
+/// before what is wrong now: `--local` in the directory of the project whose model gives a
+/// path, with `--force` over a wrong entry there; one that holds another
 /// project is named too; an external the model takes nothing from is no error.
 /// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
 /// </tyr-item>
@@ -256,10 +257,11 @@ fn a_source_that_cannot_be_found() {
     let e = load(&a).unwrap_err().message;
     assert!(e.contains("holds project 'tyr/other', not 'tyr/p'"), "{e}");
     // The model's own `path:` comes before the user's file, so only a file of the project helps.
-    assert!(
-        e.ends_with("Say where it is: `tyr projects add --local tyr/p PATH`"),
-        "{e}"
-    );
+    let hint = |e: &str, dir: &Path, command: &str| {
+        let there = crate::api::projects::in_own_directory(dir, command);
+        assert!(e.ends_with(&format!("Say where it is: `{there}`")), "{e}");
+    };
+    hint(&e, &a, "projects add --local tyr/p PATH");
     assert!(
         super::sources::without_hint(&e).ends_with("not 'tyr/p'."),
         "{e}"
@@ -270,11 +272,13 @@ fn a_source_that_cannot_be_found() {
         "id: tyr/p\nexternals:\n  - {id: tyr/q, path: ../q, uses: {field_types: [verdict]}}\n",
     );
     let e = load(&a).unwrap_err().message;
-    let there = crate::api::projects::in_own_directory(
-        &d.path().join("p"),
-        "projects add --local tyr/q PATH",
-    );
-    assert!(e.ends_with(&format!("Say where it is: `{there}`")), "{e}");
+    hint(&e, &d.path().join("p"), "projects add --local tyr/q PATH");
+    // A wrong entry in a file of the project is replaced.
+    let entry = "projects:\n  tyr/p: ../gone\n";
+    std::fs::write(a.join("tyr-projects.yml"), entry).unwrap();
+    let e = load(&a).unwrap_err().message;
+    hint(&e, &a, "projects add --local --force tyr/p PATH");
+    std::fs::remove_file(a.join("tyr-projects.yml")).unwrap();
 
     project(
         &a,

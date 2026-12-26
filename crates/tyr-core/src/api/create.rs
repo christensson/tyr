@@ -1011,7 +1011,11 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
                     "item {} of {}: {}; {kept}",
                     n + 1,
                     args.items.len(),
-                    e.message
+                    // The heading of the item's own entry, else of the flags around them.
+                    match it.under.is_some() || it.after.is_some() || it.before.is_some() {
+                        true => super::flags_as_arguments(&e.message),
+                        false => e.message,
+                    }
                 ),
             )
         })?;

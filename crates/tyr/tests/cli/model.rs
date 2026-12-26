@@ -390,7 +390,8 @@ fn autolinks_in_the_model_command() {
 /// <tyr-item id="68a81fb9-ce1c-4f59-8e88-a87d71ea8992" type="integrationtest">
 /// `init --index PATH` waits for a writer of the project in PATH, whether that directory is
 /// there or not, and at its limit writes nothing, in PATH or here; a PATH that is a link back to
-/// this directory does not make it wait for itself.
+/// this directory does not make it wait for itself. It waits for a writer of this directory
+/// too, and a writer in PATH does not.
 /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -416,7 +417,15 @@ fn init_with_an_index_locks_both_projects() {
         assert!(!sub.join("tyr-model.yaml").exists());
         drop(held);
     }
-    // A writer in the project below holds its lock only, never waiting for the outer one.
+    // This directory's lock is held too; a writer in the project below needs only its own.
+    let held = tyr_core::lock::WriteLock::acquire(top).unwrap();
+    let r = tyr_env(top, &args, &wait);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(!sub.join("tyr-model.yaml").exists());
+    let r = tyr_env(&sub, &["init", "--id", "acme/docs"], &wait);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    std::fs::remove_file(sub.join("tyr-model.yaml")).unwrap();
+    drop(held);
     let r = tyr_env(top, &args, &wait);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(sub.join("tyr-model.yaml").is_file() && top.join("tyr-index.yaml").is_file());

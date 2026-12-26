@@ -1107,6 +1107,12 @@ fn one_of_two_equal_headings() {
         assert_eq!((code, after.as_str()), (2, text), "{args:?}");
         assert!(err.contains(two), "{args:?}: {err}");
     }
+    // An entry of a list has `line`, no flag.
+    let edits = serde_json::json!([{"file": f, "add": "New.", "after": "Tests"}]);
+    std::fs::write(p.join("edits.json"), edits.to_string()).unwrap();
+    let (_, err, after) = run(&["doc", f, "--from", "edits.json"]);
+    assert_eq!(after, text);
+    assert!(err.contains("say which with `line`, such as 15"), "{err}");
     let (code, err, after) = run(&["doc", f, "--add", "New.", "--after", "Tests", "--line", "8"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(after, text.replace("Two.\n", "Two.\n\nNew.\n"));

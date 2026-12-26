@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::super::{ExternalDecl, MODEL_NAMES};
-use crate::resolver::{self, Locations};
+use crate::resolver::{self, Locations, Source};
 use crate::{Error, err};
 
 /// A source project's model as read.
@@ -24,6 +24,9 @@ pub trait Sources {
     /// The model of the project `decl` names, as declared by the model in
     /// `declaring_root`; the error says what is wrong and where tyr looked.
     fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String>;
+
+    /// What says where that project is, right or wrong; `None` when nothing does.
+    fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source>;
 }
 
 /// The model files read in one load, by path, so that a project read for its definitions
@@ -82,6 +85,13 @@ impl Sources for Live {
             text,
             note: None,
         })
+    }
+
+    fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source> {
+        resolver::locate(declaring_root, declaring_root, decl, &self.locations)
+            .ok()
+            .flatten()
+            .map(|at| at.source)
     }
 }
 
@@ -145,14 +155,19 @@ impl<'a> AtRevision<'a> {
             stands_for: None,
         }
     }
+
+    /// The directory `root` stands for, else `root`.
+    fn real<'p>(&'p self, root: &'p Path) -> &'p Path {
+        match &self.stands_for {
+            Some((given, real)) if given == root => real,
+            _ => root,
+        }
+    }
 }
 
 impl Sources for AtRevision<'_> {
     fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String> {
-        let declaring_root = match &self.stands_for {
-            Some((given, real)) if given == declaring_root => real.as_path(),
-            _ => declaring_root,
-        };
+        let declaring_root = self.real(declaring_root);
         let now = self.repositories.live.read(declaring_root, decl)?;
         match self.repositories.same(&now.dir) {
             Some(g) => match g.read_at(Some(&self.rev), &now.file) {
@@ -173,6 +188,10 @@ impl Sources for AtRevision<'_> {
                 ..now
             }),
         }
+    }
+
+    fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source> {
+        (self.repositories.live).found_through(self.real(declaring_root), decl)
     }
 }
 
@@ -222,18 +241,29 @@ fn not_found(declaring_root: &Path, decl: &ExternalDecl, locations: &Locations) 
     format!("not found: {}", looked.join("; "))
 }
 
-/// The error of the source `decl` that cannot be read. `elsewhere`: the directory of the
-/// project that declares it, when that is not the opened one. The hint's command records it
-/// where it is looked for before the `path:` of its declaration, if that has one: the
-/// user's file comes after it.
-pub(super) fn unavailable(decl: &ExternalDecl, why: &str, elsewhere: Option<&Path>) -> Error {
+/// The error of the source `decl` that cannot be read, which the project in `by_dir`
+/// declares. The hint says how to record it so that it is found before `found`, the
+/// location tyr has for it now.
+pub(super) fn unavailable(
+    decl: &ExternalDecl,
+    why: &str,
+    by_dir: &Path,
+    found: Option<Source>,
+) -> Error {
     let id = &decl.id;
-    let command = match (&decl.path, elsewhere) {
-        (None, _) => format!("tyr projects add {id} PATH"),
-        (Some(_), None) => format!("tyr projects add --local {id} PATH"),
-        (Some(_), Some(dir)) => {
-            crate::api::projects::in_own_directory(dir, &format!("projects add --local {id} PATH"))
-        }
+    // A file of the project comes before the model's `path:`, but only one of the project
+    // that declares it: the command names its directory, wherever it is run.
+    let local = |force: &str| {
+        let command = format!("projects add --local {force}{id} PATH");
+        crate::api::projects::in_own_directory(by_dir, &command)
+    };
+    let command = match found {
+        None => format!("tyr projects add {id} PATH"),
+        Some(Source::User(_)) => format!("tyr projects add --force {id} PATH"),
+        Some(Source::ModelPath) => local(""),
+        Some(Source::Local(_)) => local("--force "),
+        // Given for this run (or in `TYR_PROJECTS`), before any file.
+        Some(Source::Override) => format!("--project-path {id}=PATH"),
     };
     err!(
         Model,

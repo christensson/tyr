@@ -312,7 +312,7 @@ Projects shall be able to list each other as externals and take definitions from
 
 ### A project to take from that cannot be found
 
-When a project the model takes definitions from cannot be found or read, the model shall not be read: the error shall name the project, say why and where tyr looked (the run's locations, the `tyr-projects.yml` files, the model's path, the user's registry), and give the hint `tyr projects add ID PATH`, which shall work in that state: with `--local` when the model gives a `path:`, which comes before the user's registry, and with `tyr -C DIR` when another project's model gives it. An external the model takes nothing from shall stay unavailable as before, never an error.
+When a project the model takes definitions from cannot be found or read, the model shall not be read: the error shall name the project, say why and where tyr looked (the run's locations, the `tyr-projects.yml` files, the model's path, the user's registry), and give the hint `tyr projects add ID PATH`, which shall work in that state: where a location is there but wrong, the hint shall name what comes before it, for a `path:` of the model `tyr -C DIR projects add --local ID PATH`, DIR the directory of the project whose model gives it (with `--force` for an entry of a `tyr-projects.yml` there), and for a location of the run `--project-path ID=PATH`. An external the model takes nothing from shall stay unavailable as before, never an error.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-22</tyr-field>

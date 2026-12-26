@@ -1049,12 +1049,16 @@ mod tests {
             crate::render::for_tools("`tyr projects --all`"),
             "`tyr_projects (all: true)`"
         );
-        // A flag alone is the argument.
+        // A flag that tyr names is the argument; the project's text stays as written.
         assert_eq!(
             crate::render::error_for_tools(
-                "say which with `--line`, such as 7; `--group-by`, `--`, `--x y` and --line"
+                "2 headings read 'With `--line`'; say which with `--line`, such as 7"
             ),
-            "say which with `line`, such as 7; `group_by`, `--`, `--x y` and --line"
+            "2 headings read 'With `--line`'; say which with `line`, such as 7"
+        );
+        assert_eq!(
+            crate::render::error_for_tools("a heading: `--under` puts an item there"),
+            "a heading: `under` puts an item there"
         );
         assert_eq!(
             crate::render::for_tools("`tyr nope` and `x`"),

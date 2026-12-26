@@ -585,8 +585,9 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
     })
 }
 
-/// What `check --strict` reports about the document `key` (`code: message`), and the line
-/// about text out of date anywhere (a written tag moves the lines below it).
+/// What `check --strict` reports about the document `key` (`code: message`), and the lines
+/// about text out of date anywhere (a written tag moves the lines below it), but for a code
+/// whose every problem is in the document and so listed.
 pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     let scope = super::scope::Scope::resolve(ws, &[])?;
     let diags = super::check::diagnostics(ws, &scope, true, false);
@@ -601,7 +602,11 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
             out.push(line);
         }
     }
-    out.extend(super::stale_lines(&diags));
+    let elsewhere: Vec<_> = (diags.iter())
+        .filter(|d| diags.iter().any(|o| o.code == d.code && o.file != key))
+        .cloned()
+        .collect();
+    out.extend(super::stale_lines(&elsewhere));
     Ok(out)
 }
 

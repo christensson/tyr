@@ -24,26 +24,11 @@ pub fn for_tools(msg: &str) -> String {
     out
 }
 
-/// An error for MCP: [`for_tools`], and each flag that stands alone between backticks named
-/// as the argument it is there, `` `--group-by` `` as `` `group_by` ``. Only an error names
-/// flags so; other messages may quote the project's text, which stays as written.
+/// An error for MCP: [`for_tools`], and each flag it names as the argument it is there
+/// ([`tyr_core::api::flags_as_arguments`]).
 #[cfg(feature = "mcp")]
 pub fn error_for_tools(msg: &str) -> String {
-    let msg = for_tools(msg);
-    let mut out = String::new();
-    let mut rest = msg.as_str();
-    while let Some(at) = rest.find("`--") {
-        let (before, flag) = (&rest[..=at], &rest[at + 3..]);
-        out.push_str(before);
-        let end = (flag.find(|c: char| !c.is_ascii_lowercase() && c != '-')).unwrap_or(flag.len());
-        match end > 0 && flag[end..].starts_with('`') {
-            true => out.push_str(&flag[..end].replace('-', "_")),
-            false => out.push_str(&rest[at + 1..at + 3 + end]),
-        }
-        rest = &flag[end..];
-    }
-    out.push_str(rest);
-    out
+    for_tools(&tyr_core::api::flags_as_arguments(msg))
 }
 
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.

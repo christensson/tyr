@@ -1632,6 +1632,21 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
 }
 
 /// The lines of `after` that are not in `before`: what a write changed in its findings.
+/// An error of the edits with the flags it names (`` `--line` ``) as the arguments they are in
+/// JSON (`` `line` ``): for MCP, and for an entry of a list given with `--from`. Only the
+/// places where tyr names one, since an error may quote the project's text.
+pub fn flags_as_arguments(message: &str) -> String {
+    [
+        "with `--line`, such as",
+        "and `--line` says which",
+        "`--under` puts an item there",
+    ]
+    .iter()
+    .fold(message.to_string(), |m, says| {
+        m.replace(says, &says.replace("`--", "`"))
+    })
+}
+
 /// The lines of a write's findings counting the references, lists and tables out of date
 /// among `diags`: one for each code that `check` reports them by, none for a code not there.
 pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String> {

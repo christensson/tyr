@@ -463,6 +463,8 @@ fn normalised(v: &mut Value, roots: &[String]) {
         Value::String(s) => {
             if let Some(root) = roots.iter().find(|r| s.contains(r.as_str())) {
                 *s = s.replace(root.as_str(), "<case>").replace('\\', "/");
+                // A command quotes a directory with a space in it (`in_own_directory`).
+                *s = s.replace("-C \"<case>\"", "-C <case>");
             }
         }
         Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),

@@ -1186,6 +1186,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 }
             }
             run_edit_doc(ws, &p)
+                .map_err(|e| crate::Error::new(e.kind, super::flags_as_arguments(&e.message)))
         })();
         match outcome {
             Ok(r) => {
