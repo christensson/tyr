@@ -345,6 +345,8 @@ pre-release and builds from source.
 - The web UI's Review groups the links to review as the terminal UI does: the suspect ones under
   the item that changed, the unreviewed ones last.
 - The web UI's **Mark obsolete** asks first when active items link to the item, naming them.
+- In the web UI's rich text, `**x**` and `` `x` `` become bold and code as you type the closing
+  mark; Ctrl+Z gives back what was typed.
 
 ### Fixed
 

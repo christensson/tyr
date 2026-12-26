@@ -769,9 +769,12 @@ shows its error and a link to the Source.
   leaves it, as in a list. Shift+Enter is a `<br>`, written as a backslash at the line's end
   (`rich::Inline::Break`), drawn so in every view; in a heading, one line, it starts a
   paragraph.
+- **Typed marks** (`wysiwyg/mark.rs`): the closing mark of `**x**` or `` `x` `` makes the
+  element, the caret after it in a text of its own (a zero-width space, which Backspace steps
+  over). `*x*` stays: it would close on the first `*` of `**x**`'s last two.
 - **Undo is the editor's own** (`wysiwyg/history.rs`): a step is the content after a change
   and the caret before it, 100 of them, a pause's (1 s) typing in one block joined; a rule
-  (`- `, `# `) is a step after its marker. A block's source keeps its text area's undo.
+  (`- `, `# `, `**x**`) is a step after its marker. A block's source keeps its text area's undo.
 - **Paste goes through Markdown** (`wysiwyg/paste.rs`): HTML, parsed apart from the page,
   is read as the editor's own content is, written as Markdown, read as blocks, and those are
   put in, never the HTML. After a block kept as source the caret goes to the line after it, a

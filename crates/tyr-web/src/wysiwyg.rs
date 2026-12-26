@@ -7,9 +7,9 @@
 //!
 //! Keys: Ctrl+K (or `@`) inserts a reference, `/` in an empty line opens the block menu,
 //! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, ```` ``` ```` alone in a
-//! paragraph then Enter or a space a code block, Ctrl+B and Ctrl+I mark text, Ctrl+Enter
-//! saves. A key of an item written as plain text is underlined (the
-//! check's `plain-key`), with "Make a reference".
+//! paragraph then Enter or a space a code block, `**x**` and `` `x` `` as typed and Ctrl+B
+//! and Ctrl+I mark text, Ctrl+Enter saves. A key of an item written as plain text is
+//! underlined (the check's `plain-key`), with "Make a reference".
 
 use leptos::prelude::*;
 use tyr_core::api::wire::FindArgs;
@@ -23,6 +23,7 @@ use crate::state::store;
 
 mod code;
 mod history;
+mod mark;
 mod paste;
 mod quote;
 mod read;
@@ -39,6 +40,10 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
         "in the editor, on an empty line: headings, lists, code, tables, lists of items",
     ),
     ("Ctrl+B, Ctrl+I", "in the editor: bold, italic"),
+    (
+        "**x**, `x`",
+        "in the editor, typed: bold, code; Ctrl+Z takes it back to what was typed",
+    ),
     (
         "# - 1. > ```",
         "in the editor, at a line's start, then a space: heading, list, quote; ``` alone \
@@ -1096,6 +1101,9 @@ pub fn rich_editor(
         }
         if !ev.is_composing() {
             stand();
+            if ev.key() == "Backspace" {
+                mark::step_back();
+            }
         }
         // In a list item: Tab nests it, Shift+Tab (and Enter on an empty item, Backspace
         // at its start) moves it out, a paragraph at the top. Elsewhere Tab moves focus.
@@ -1221,6 +1229,15 @@ pub fn rich_editor(
         }));
         if let Some(r) = root.get_untracked() {
             unnest(&r);
+        }
+        // Two steps: undo brings the marks back as they were typed.
+        if (input
+            .filter(|e| !e.is_composing())
+            .and_then(web_sys::InputEvent::data))
+        .is_some_and(|d| mark::close(&d, emit))
+        {
+            emit();
+            return;
         }
         if typed_space
             && let Some(r) = root.get_untracked()
@@ -1657,7 +1674,11 @@ pub fn rich_editor(
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
                 on:drop=on_drop on:dragstart=move |_| dragging.set_value(true)
                 on:dragend=move |_| dragging.set_value(false)
-                on:compositionend=move |_| emit()
+                on:compositionend=move |ev| {
+                    // Some layouts compose a backtick.
+                    let _ = ev.data().is_some_and(|d| mark::close(&d, emit));
+                    emit();
+                }
                 on:beforeinput=on_before
                 on:blur=move |_| emit()></div>
             {move || plain_key.get().map(|(key, x, y)| view! {
@@ -1990,8 +2011,8 @@ mod tests {
     /// <tyr-item id="9723f38f-ca53-4a50-834c-2236151947bd" type="unittest">
     /// No key of the web UI or its editor needs AltGr on a Swedish, Norwegian, Danish or
     /// Finnish keyboard, except `@`, which Ctrl+K stands in for, and the typed fence
-    /// ```` ``` ````, which the toolbar's Code block stands in for; none is one the
-    /// browser keeps (Ctrl+L, T, W, N, R).
+    /// ```` ``` ```` and `` `x` ``, which the toolbar's Code block and Code stand in for; none
+    /// is one the browser keeps (Ctrl+L, T, W, N, R).
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2005,7 +2026,7 @@ mod tests {
                 assert!(
                     !altgr.contains(&c)
                         || (c == '@' && keys.contains("Ctrl+K"))
-                        || (c == '`' && keys.ends_with("```")),
+                        || (c == '`' && (keys.ends_with("```") || keys.contains("`x`"))),
                     "{keys}"
                 );
             }
