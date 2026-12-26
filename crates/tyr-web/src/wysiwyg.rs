@@ -12,6 +12,7 @@
 //! check's `plain-key`), with "Make a reference".
 
 use leptos::prelude::*;
+use tyr_core::api::wire::FindArgs;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, Node};
 
@@ -63,9 +64,16 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
     ("Ctrl+Enter", "save the text"),
 ];
 
-/// How an item's key or title is found for a reference's label.
+/// How an item's key or title is found for a reference's label; `target` as
+/// [`crate::finder::value`] gives it.
 fn label(target: &str) -> String {
     let s = store();
+    if let Some((_, id)) = target.rsplit_once(':') {
+        return match untrack(|| crate::finder::known(target)) {
+            Some(i) => i.key.unwrap_or(i.short_id),
+            None => id.chars().take(8).collect(),
+        };
+    }
     s.index.with_untracked(|i| {
         i.find(target)
             .map(|r| r.name())
@@ -139,15 +147,17 @@ pub fn inline_html(
                 escape(text)
             )),
             Inline::Ref(src) => {
-                let target = src
-                    .split("target=\"")
-                    .nth(1)
-                    .and_then(|t| t.split('"').next())
-                    .unwrap_or("");
+                let (target, project, text) = rich::ref_parts(src);
+                // Another project's item is not in the index: its reference's own words.
+                let shown = match project {
+                    Some(_) if !text.is_empty() => text.to_string(),
+                    Some(p) => label(&format!("{p}:{target}")),
+                    None => label(target),
+                };
                 out.push_str(&format!(
                     "<span class=\"ref\" contenteditable=\"false\" data-src=\"{}\">{}</span>",
                     escape(src),
-                    escape(&label(target))
+                    escape(&shown)
                 ));
             }
             Inline::Break => out.push_str("<br>"),
@@ -572,7 +582,7 @@ fn insert_at(r: &web_sys::Range, node: &Node) {
     restore(r);
 }
 
-/// A reference chip for a new reference to `id`.
+/// A reference chip for a new reference to `id` (`PROJECT:ID` in another project).
 fn chip(id: &str) -> Option<Element> {
     let e = document()?.create_element("span").ok()?;
     let _ = e.set_attribute("class", "ref");
@@ -730,6 +740,10 @@ pub fn rich_editor(
     let popup = RwSignal::new(None::<(Popup, f64, f64)>);
     let query = RwSignal::new(String::new());
     let chosen = RwSignal::new(0usize);
+    // The row the arrows went to stays chosen while others come; `entered`: Enter was
+    // pressed before the answer to what is typed, whose best is then taken.
+    let held = StoredValue::new(String::new());
+    let entered = RwSignal::new(false);
     let plain_key = RwSignal::new(None::<(String, f64, f64)>);
     let is_key = move |w: &str| s.index.with_untracked(|i| i.by_key.contains_key(w));
     let render = move |md: &str| {
@@ -908,6 +922,8 @@ pub fn rich_editor(
         };
         query.set(selected);
         chosen.set(0);
+        held.set_value(String::new());
+        entered.set(false);
         popup.set(Some((p, x.max(0.0), y.max(0.0))));
         // Typing goes to the popup's field.
         set_timeout(
@@ -949,9 +965,34 @@ pub fn rich_editor(
             emit();
         }
     };
-    let matches = crate::effects::memo(move || {
-        let q = query.get();
-        s.index.with(|i| picked(&i.rows, &q))
+    // Items of this project and of the others it lists, asked of the server while the
+    // picker is open.
+    let args = crate::effects::memo(move || {
+        let picking = popup.with(|p| matches!(p, Some((Popup::Picker { .. }, ..))));
+        picking.then(|| FindArgs {
+            words: query.get(),
+            limit: Some(8),
+            ..FindArgs::default()
+        })
+    });
+    let found = crate::finder::finder(args.into());
+    crate::effects::effect(move || {
+        let at = found.with(|f| {
+            let held = held.get_value();
+            (f.items.iter())
+                .position(|i| crate::finder::value(i) == held)
+                .unwrap_or(0)
+        });
+        if untrack(|| args.with(Option::is_none)) {
+            return;
+        }
+        chosen.set(at);
+        if entered.get() && !found.with(|f| f.busy) {
+            entered.set(false);
+            if let Some(i) = found.with_untracked(|f| f.items.get(at).map(crate::finder::value)) {
+                pick_item(i);
+            }
+        }
     });
     let menu = crate::effects::memo(move || {
         let q = query.get().to_lowercase();
@@ -1637,17 +1678,28 @@ pub fn rich_editor(
                             on:blur=move |_| { let _ = popup.try_set(None); }
                             placeholder=if is_picker { "Item: key or words of its title" } else { "Block: heading, list, table…" }
                             prop:value=move || query.get()
-                            on:input=move |ev| { query.set(event_target_value(&ev)); chosen.set(0); }
+                            on:input=move |ev| { held.set_value(String::new()); entered.set(false); query.set(event_target_value(&ev)); chosen.set(0); }
                             on:keydown=move |ev| {
-                                let n = if is_picker { matches.with(Vec::len) } else { menu.with(Vec::len) };
+                                let n = if is_picker { found.with_untracked(|f| f.items.len()) } else { menu.with(Vec::len) };
+                                let hold = move || {
+                                    // This row is meant now, not the best of what comes.
+                                    entered.set(false);
+                                    let on = found.with_untracked(|f| f.items.get(chosen.get_untracked()).map(crate::finder::value));
+                                    held.set_value(on.unwrap_or_default());
+                                };
                                 match ev.key().as_str() {
-                                    "ArrowDown" => { ev.prevent_default(); chosen.update(|c| *c = (*c + 1).min(n.saturating_sub(1))); }
-                                    "ArrowUp" => { ev.prevent_default(); chosen.update(|c| *c = c.saturating_sub(1)); }
+                                    "ArrowDown" => { ev.prevent_default(); chosen.update(|c| *c = (*c + 1).min(n.saturating_sub(1))); hold(); }
+                                    "ArrowUp" => { ev.prevent_default(); chosen.update(|c| *c = c.saturating_sub(1)); hold(); }
                                     "Enter" => {
                                         ev.prevent_default();
                                         let c = chosen.get_untracked();
                                         if is_picker {
-                                            if let Some(m) = matches.with_untracked(|m| m.get(c).cloned()) { pick_item(m.1); }
+                                            // Not a row of an older answer, unless it was gone to.
+                                            if found.with_untracked(|f| f.busy) && held.with_value(String::is_empty) {
+                                                entered.set(query.with_untracked(|q| !q.trim().is_empty()));
+                                            } else if let Some(i) = found.with_untracked(|f| f.items.get(c).map(crate::finder::value)) {
+                                                pick_item(i);
+                                            }
                                         } else if let Some((k, _)) = menu.with_untracked(|m| m.get(c).copied()) {
                                             apply_block(k);
                                         }
@@ -1662,12 +1714,15 @@ pub fn rich_editor(
                             }/>
                         <ul class="popup-list" id=list_id.clone() role="listbox">
                             {move || if is_picker {
-                                matches.get().into_iter().enumerate().map(|(k, (_, id, name, title))| view! {
+                                found.with(|f| f.items.clone()).into_iter().enumerate().map(|(k, i)| {
+                                    let id = crate::finder::value(&i);
+                                    view! {
                                     <li role="option" id=opt_id(k) aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
                                         on:mousedown=|ev| ev.prevent_default() on:click=move |_| pick_item(id.clone())>
-                                        <span class="key">{name}</span>" "{title}
+                                        <span class="key">{i.key.unwrap_or(i.short_id)}</span>" "{i.title}
+                                        {i.project.map(|p| view! { " "<span class="written">{p}</span> })}
                                     </li>
-                                }).collect_view().into_any()
+                                }}).collect_view().into_any()
                             } else {
                                 menu.get().into_iter().enumerate().map(|(k, (what, l))| view! {
                                     <li role="option" id=opt_id(k) aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
@@ -1676,10 +1731,14 @@ pub fn rich_editor(
                             }}
                         </ul>
                         // Outside the list, which holds options only.
-                        <p class="muted small none" role="status">{move || {
-                            let none = if is_picker { matches.with(Vec::is_empty) } else { menu.with(Vec::is_empty) };
-                            none.then_some(if is_picker { "No item matches" } else { "No block matches" })
-                        }}</p>
+                        <div class="muted small" role="status">{move || {
+                            let notes = match is_picker {
+                                true => found.with(crate::finder::Found::notes),
+                                false if menu.with(Vec::is_empty) => vec!["no block matches".to_string()],
+                                false => Vec::new(),
+                            };
+                            notes.into_iter().map(|n| view! { <p class="none">{n}</p> }).collect_view()
+                        }}</div>
                     </div>
                 }
             })}
@@ -1695,54 +1754,38 @@ fn cannot_keep(line: usize) -> String {
     )
 }
 
-/// The item picker's first eight choices for `q`: the best matches of key and title, or
-/// with nothing typed the items with keys first (in file order), which a reference
-/// names readably.
-fn picked(rows: &[crate::state::Row], q: &str) -> Vec<(i32, String, String, String)> {
-    let q = q.trim().to_lowercase();
-    let mut v: Vec<(i32, String, String, String)> = (rows.iter())
-        .filter(|r| !r.obsolete)
-        .filter_map(|r| {
-            let score = if q.is_empty() {
-                Some(i32::from(r.key.is_some()))
-            } else {
-                crate::shell::fuzzy(&q, &format!("{} {}", r.name(), r.title()).to_lowercase())
-            };
-            score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
-        })
-        .collect();
-    crate::sort::by_key(&mut v, |x| std::cmp::Reverse(x.0));
-    v.truncate(8);
-    v
-}
-
 #[cfg(test)]
 mod tests {
     use super::read::level;
     use super::*;
 
     /// <tyr-item id="d40998f0-f389-4691-a734-f0ed6c8f141f" type="unittest">
-    /// The reference picker offers, with nothing typed, the items with keys first; typed
-    /// text (such as the selection Ctrl+K starts with) finds the item by key or title, in
-    /// any case.
+    /// The reference picker asks the server for the items of this project and the ones it
+    /// lists, only while it is open; Enter waits for the answer to what is typed, unless
+    /// the arrows went to a row, and what could not be looked in is said below. A chosen
+    /// item of another project becomes a chip that is read back as written.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn picker_offers_keyed_items_first() {
-        let mut test = crate::state::Row::test("7bb0a1c2-0000", "x", "t.rs", 1, &[]);
-        test.key = None;
-        let rows = vec![
-            test,
-            crate::state::Row::test("s5", "STK-5", "s.md", 1, &[]),
-            crate::state::Row::test("s6", "STK-6", "s.md", 2, &[]),
-        ];
-        let ids =
-            |v: Vec<(i32, String, String, String)>| v.into_iter().map(|x| x.1).collect::<Vec<_>>();
-        assert_eq!(ids(picked(&rows, "")), ["s5", "s6", "7bb0a1c2-0000"]);
-        for q in ["STK-6", "stk-6", " Stk-6 "] {
-            assert_eq!(ids(picked(&rows, q))[0], "s6", "{q}");
+    fn picker_finds_items_of_every_project() {
+        let src = include_str!("wysiwyg.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        for w in [
+            "matches!(p, Some((Popup::Picker { .. }, ..)))",
+            "picking.then(|| FindArgs {",
+            "found.with_untracked(|f| f.busy) && held.with_value(String::is_empty)",
+            "found.with(crate::finder::Found::notes)",
+        ] {
+            assert!(src.contains(w), "{w}");
         }
-        assert!(picked(&rows, "zzz").is_empty());
+        let id = "00000005-0000-4000-8000-000000000005";
+        let far = format!("demo/lib:{id}");
+        let h = |r: Inline| inline_html(&[r], &|_| false, &|t| format!("<{t}>"));
+        let new = h(Inline::NewRef(far.clone()));
+        assert!(new.contains(&format!("data-new-ref=\"{far}\"")), "{new}");
+        let src = |text| format!("<tyr-ref target=\"{id}\" project=\"demo/lib\">{text}</tyr-ref>");
+        assert!(h(Inline::Ref(src("L-5"))).ends_with(">L-5</span>"));
+        assert!(h(Inline::Ref(src(""))).ends_with(&format!(">&lt;{far}&gt;</span>")));
     }
 
     /// <tyr-item id="a2b7eac8-d0ae-46f8-9641-f0ca808ac017" type="unittest">

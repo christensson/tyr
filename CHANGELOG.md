@@ -340,6 +340,8 @@ pre-release and builds from source.
   where such text was damaged without a word. Text both bold and italic (`***a***`) can be
   edited as rich text and is drawn so. Bold and italic also stay on code, links and
   references when a text is edited (code that was all of a bold text lost its bold).
+- The web UI's `@` finds the items of the other projects the model lists too, and says which
+  of these are not available. A reference to one no longer shows as missing.
 - The web UI's `@` finds items by their titles in any case (only lower-case words matched),
   and says when none does.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key

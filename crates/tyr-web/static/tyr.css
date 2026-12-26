@@ -497,7 +497,7 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .md table, table.coverage, table.diff-fields { border-collapse: collapse; margin: .5em 0; }
 .md th, .md td, table.coverage th, table.coverage td { border: 1px solid var(--border); padding: 4px var(--s2); }
 .md th, table.coverage th { background: var(--panel-2); text-align: left; font-weight: 600; }
-.md a.ref { font-family: var(--mono); font-size: .9em; background: var(--accent-soft); border-radius: var(--r-sm); padding: 0 4px; }
+.md .ref:not(.missing) { font-family: var(--mono); font-size: .9em; background: var(--accent-soft); border-radius: var(--r-sm); padding: 0 4px; }
 .md .ref.missing { color: var(--muted); border-bottom: 1px dashed var(--muted); }
 .md .link { text-decoration: underline dotted; }
 /* An image, named and never loaded (ADR 0020); a front matter block, as written. */
@@ -1121,6 +1121,7 @@ button.mini { height: 22px; padding: 0 6px; font: var(--t-xs) var(--sans); }
 .popup-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow: auto; }
 .popup-list li { padding: 4px var(--s2); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popup-list li.on, .popup-list li:hover { background: var(--accent-soft); }
+.popup .none { margin: var(--s1) 0 0; }
 .popup-list .key { font: var(--t-sm) var(--mono); color: var(--muted); }
 pre.wdiff { white-space: pre-wrap; }
 pre.wdiff del { background: var(--mark-del); text-decoration: line-through; }

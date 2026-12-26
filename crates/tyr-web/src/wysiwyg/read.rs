@@ -182,9 +182,8 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
             out.push(marked(Inline::Ref(src)));
         }
         "SPAN"
-            if e.get_attribute("data-new-ref").is_some_and(|id| {
-                !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-            }) =>
+            if e.get_attribute("data-new-ref")
+                .is_some_and(|id| rich::is_ref_target(&id)) =>
         {
             let id = e.get_attribute("data-new-ref").unwrap_or_default();
             out.push(marked(Inline::NewRef(id)));

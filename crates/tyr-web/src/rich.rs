@@ -916,7 +916,10 @@ pub fn write_inline(runs: &[Inline]) -> String {
                 out.push_str(&format!("[{}]({href})", escape_text(text, false)));
             }
             Inline::Ref(src) => out.push_str(src),
-            Inline::NewRef(id) => out.push_str(&format!("<tyr-ref target=\"{id}\"/>")),
+            Inline::NewRef(to) => out.push_str(&match to.rsplit_once(':') {
+                Some((p, id)) => format!("<tyr-ref target=\"{id}\" project=\"{p}\"/>"),
+                None => format!("<tyr-ref target=\"{to}\"/>"),
+            }),
             // Its parts are looked at: none holds another.
             Inline::Marked { .. } => {}
         }
@@ -1318,6 +1321,31 @@ pub fn editable(b: &Block) -> bool {
         _ => true,
     };
     runs_kept && list_kept
+}
+
+/// The target, the project and the words shown of a `<tyr-ref>` as written.
+pub fn ref_parts(src: &str) -> (&str, Option<&str>, &str) {
+    let (head, rest) = src.split_once('>').unwrap_or((src, ""));
+    let attr = |name: &str| head.split_once(name)?.1.split('"').next();
+    let text = rest.split("</tyr-ref").next().unwrap_or("").trim();
+    // `tyr check --fix` writes a link to the item: its words.
+    let text = (text.strip_prefix('['))
+        .and_then(|t| t.rsplit_once("]("))
+        .map_or(text, |(words, _)| words);
+    (attr(" target=\"").unwrap_or(""), attr(" project=\""), text)
+}
+
+/// Whether `to` names an item as a new reference does: its id, `PROJECT:ID` in another
+/// project. Nothing else on a page (pasted, say) is written into a tag.
+pub fn is_ref_target(to: &str) -> bool {
+    let (project, id) = match to.rsplit_once(':') {
+        Some((p, id)) => (Some(p), id),
+        None => (None, to),
+    };
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+    !id.is_empty()
+        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        && project.is_none_or(|p| !p.is_empty() && p.chars().all(word))
 }
 
 #[cfg(test)]
@@ -2333,5 +2361,30 @@ pub(crate) mod tests {
         );
         // Left alone, the gaps stay byte for byte.
         assert_eq!(read_with(titled, None), titled);
+    }
+
+    /// <tyr-item id="253c43cb-e62b-4d14-b336-11b534168a5e" type="unittest">
+    /// A reference made in the editor to an item of another project is written with the
+    /// project beside the id, and its parts are read back; a target that is none, pasted
+    /// from a page, is not written.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_reference_names_its_project() {
+        let to = "demo/lib:8b8e724f";
+        assert!(is_ref_target(to) && is_ref_target("8b8e724f"));
+        for bad in ["", "SW-1", "demo/lib:", ":8b8e", "a\"b:8b8e", "a b:8b8e"] {
+            assert!(!is_ref_target(bad), "{bad}");
+        }
+        let src = write_inline(&[Inline::NewRef(to.into())]);
+        assert_eq!(src, r#"<tyr-ref target="8b8e724f" project="demo/lib"/>"#);
+        assert_eq!(ref_parts(&src), ("8b8e724f", Some("demo/lib"), ""));
+        assert_eq!(
+            ref_parts(r#"<tyr-ref project="p" target="8b8e">L-5</tyr-ref>"#),
+            ("8b8e", Some("p"), "L-5")
+        );
+        let link = r#"<tyr-ref target="8b8e" project="p">[L-5: A](../l/a.md#a)</tyr-ref>"#;
+        assert_eq!(ref_parts(link), ("8b8e", Some("p"), "L-5: A"));
+        assert_eq!(inline(&src), Some(vec![Inline::Ref(src.clone())]));
     }
 }

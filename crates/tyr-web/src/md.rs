@@ -1368,6 +1368,16 @@ fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     };
     Some(match r.item(target) {
         Some((key, title)) => (item_link(&key, &inline(shown, r), Some(&title)), len),
+        // Another project's item: this one's index, which lacks it, says nothing about it.
+        None if attr(head, "project").is_some() => {
+            let shown = match inner.trim() {
+                "" => target.chars().take(8).collect(),
+                _ => inline(shown, r),
+            };
+            let project = escape(attr(head, "project").unwrap_or(""));
+            let html = format!("<span class=\"ref\" title=\"in {project}\">{shown}</span>");
+            (html, len)
+        }
         None => (
             format!(
                 "<span class=\"ref missing\" title=\"no item {}\">{}</span>",
@@ -1605,6 +1615,13 @@ mod tests {
         );
         assert!(html.contains("class=\"ref\""), "{html}");
         assert!(html.contains("ref missing"), "{html}");
+        // Another project's item is not missing: this project's items don't tell.
+        let far = |t: &str| {
+            let src = format!("<tyr-ref target=\"abcdef0123\" project=\"demo/lib\">{t}</tyr-ref>");
+            render(&src, &(), false)
+        };
+        assert!(far("L-5").contains("<span class=\"ref\" title=\"in demo/lib\">L-5</span>"));
+        assert!(far("").contains(">abcdef01</span>"));
         assert!(html.contains("tyr-block"), "{html}");
         // A table shows its rows, not the references that name them.
         let table = render(
