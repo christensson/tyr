@@ -363,6 +363,8 @@ fn check_fields(
         code,
         message,
     };
+    // A copy of an item, id and all, is reported once: as the `duplicate-id` it is.
+    let same_item = |first: &str| first.starts_with(&format!("by {name} at "));
     let mut seen_names: HashSet<&str> = HashSet::new();
     for f in raw_fields {
         if !seen_names.insert(&f.name) {
@@ -468,6 +470,7 @@ fn check_fields(
                 } else if fd.unique {
                     let v = value_text(&fields[&f.name]);
                     match unique_seen.get(&(f.name.clone(), v.clone())) {
+                        Some(first) if same_item(first) => {}
                         Some(first) => out.push(d(
                             f.line,
                             f.col,
@@ -494,6 +497,7 @@ fn check_fields(
         };
         let v = value_text(v);
         match unique_seen.get(&(fd.name.clone(), v.clone())) {
+            Some(first) if same_item(first) => {}
             Some(first) => out.push(d(
                 line,
                 col,
@@ -588,7 +592,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         e,
                         Code::DuplicateId,
                         format!(
-                            "id {} is also used at {}",
+                            "id {} is also used at {}: keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
                             it.short_id(),
                             items[first].location()
                         ),

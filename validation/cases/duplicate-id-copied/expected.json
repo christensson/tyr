@@ -1,0 +1,152 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "b.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000001",
+        "line": 1,
+        "message": "id aaaaaaaa-0000-4000-8000-000000000001 is also used at a.md:1: keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
+        "severity": "error"
+      },
+      {
+        "code": "duplicate-unique-value",
+        "col": 1,
+        "file": "b.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000004",
+        "line": 5,
+        "message": "field 'key' must be unique, but 'R-3' is also used by aaaaaaaa-0000-4000-8000-000000000003 at a.md:5; the next free is R-4 (`tyr set aaaaaaaa-0000-4000-8000-000000000004 --field key=R-4`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 3,
+    "items": 4,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "duplicate-id",
+    "duplicate-unique-value"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 2
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 4,
+    "items_by_type": {
+      "req": 4
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "a.md",
+          "hash": "01b5feb97ca83d10",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first.",
+          "type": "req"
+        },
+        {
+          "file": "a.md",
+          "hash": "fee0c27082697c2e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 5,
+          "title": "Its key is used again by an item with an id of its own.",
+          "type": "req"
+        },
+        {
+          "file": "b.md",
+          "hash": "1bd7355fcbbf2e56",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The copy, with the id and the key of the first.",
+          "type": "req"
+        },
+        {
+          "file": "b.md",
+          "hash": "ae9f92cdbd88a425",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-3",
+          "line": 5,
+          "title": "No copy: an id of its own, and the key of another item.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2637abc2a3ba8e1d5f9afa74d8565ec634326f3967a61818109bd4021914d70a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "duplicate-id",
+            "col": 1,
+            "file": "b.md",
+            "item": "aaaaaaaa-0000-4000-8000-000000000001",
+            "line": 1,
+            "message": "id aaaaaaaa-0000-4000-8000-000000000001 is also used at a.md:1: keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
+            "severity": "error"
+          },
+          {
+            "code": "duplicate-unique-value",
+            "col": 1,
+            "file": "b.md",
+            "item": "aaaaaaaa-0000-4000-8000-000000000004",
+            "line": 5,
+            "message": "field 'key' must be unique, but 'R-3' is also used by aaaaaaaa-0000-4000-8000-000000000003 at a.md:5; the next free is R-4 (`tyr set aaaaaaaa-0000-4000-8000-000000000004 --field key=R-4`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

@@ -95,6 +95,40 @@ impl Graph {
         self.copies.binary_search(&i).is_ok()
     }
 
+    /// The item `id` (or a unique prefix) means where it is only read or shown: the first,
+    /// where several have it.
+    pub fn first_with_id(&self, items: &[Item], id: &str) -> Option<usize> {
+        if let Some(&i) = self.by_id.get(id) {
+            return Some(i);
+        }
+        let mut found = (self.by_id.iter()).filter(|(x, _)| x.starts_with(id));
+        match (found.next(), found.next()) {
+            (Some((_, &i)), None) if id.len() >= 8 => Some(i),
+            _ => self.resolve(items, id).ok(),
+        }
+    }
+
+    /// The refusal of item `i` by its id, when several items have it: the id names none of
+    /// them, and an edit finds the first in the file.
+    pub fn shared_id(&self, items: &[Item], i: usize) -> Option<crate::Error> {
+        if self.copies.is_empty() {
+            return None;
+        }
+        let id = &items[i].id;
+        let holders: Vec<String> = (items.iter().filter(|it| it.id == *id))
+            .map(Item::location)
+            .collect();
+        (!id.is_empty() && holders.len() > 1).then(|| {
+            crate::err!(
+                Ambiguous,
+                "'{}' is the id of {} items: {} (see `tyr check`)",
+                items[i].short_id(),
+                holders.len(),
+                holders.join(", ")
+            )
+        })
+    }
+
     /// The items' ids, sorted for telling an id or a short id in text (autolinks skip
     /// them); made once, when first asked for.
     pub fn sorted_ids(&self) -> &crate::autolink::Ids {
@@ -181,15 +215,16 @@ impl Graph {
     }
 
     /// Resolve a reference given on the command line: full id, value of a unique field, or a
-    /// unique id prefix.
+    /// unique id prefix; an id that several items have is refused ([`Graph::shared_id`]).
     pub fn resolve(&self, items: &[Item], reference: &str) -> Result<usize> {
         let r = reference.trim();
         if r.is_empty() {
             bail!(InvalidInput, "empty item reference");
         }
         let canon = crate::scan::canonical_id(r);
+        let one = |i: usize| self.shared_id(items, i).map_or(Ok(i), Err);
         if let Some(&i) = self.by_id.get(&canon) {
-            return Ok(i);
+            return one(i);
         }
         if let Some(v) = self.unique_values.get(r) {
             if v.len() == 1 {
@@ -214,7 +249,7 @@ impl Graph {
             .collect();
         match matches.len() {
             0 => bail!(NotFound, "no item matches '{r}'"),
-            1 => Ok(matches[0]),
+            1 => one(matches[0]),
             n => {
                 let mut m = matches;
                 m.sort();

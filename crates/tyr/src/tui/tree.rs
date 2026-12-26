@@ -1241,7 +1241,8 @@ fn find(ws: &Workspace, k: usize, id: &str) -> Option<ItemRef> {
     let snap = ws.snapshot();
     let w = snap.world();
     let m = w.member(k)?;
-    let item = m.graph.resolve(&m.project.items, id).ok()?;
+    // By its id also where another item has it too.
+    let item = m.graph.first_with_id(&m.project.items, id)?;
     Some(ItemRef { project: k, item })
 }
 

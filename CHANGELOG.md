@@ -26,6 +26,10 @@ pre-release and builds from source.
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
   count it (KI-8, found and fixed in 0.2.0). Case `duplicate-id` changed accordingly, with
   a near miss added: an item with an id of its own and no link is still reported.
+- U2: `duplicate-id` says both ways out: keep one of the two items, or give the later one an
+  id of its own. A copy that also has the key of the item it copies is reported as
+  `duplicate-id` only, no longer as `duplicate-unique-value` too, whose hint named the
+  original. Case `duplicate-id` changed accordingly, new case `duplicate-id-copied`.
 - U7: `tyr events --query` (ADR 0050) lists only the items a query matches and the targets
   linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
   New cases `events-query`, `events-query-strict`, `events-query-tests`,
@@ -263,6 +267,9 @@ pre-release and builds from source.
   that stood there before the call. Each line was read in the file as the items before it had
   left it, which put an item above other code, even inside a function. A line that no item can
   go to is refused before anything is written.
+- An id that two items have, as after copying one, is refused, with both places, where an
+  item is asked for: `set`, `move`, `obsolete`, `delete` and `show` took the first of the two
+  without a word, also when the copy was named by a key of its own.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

@@ -1377,6 +1377,9 @@ impl Workspace {
             .then(|| model.rel_path(&path))
     }
 
+    /// [`Workspace::resolve`] for a write: an item of another project is refused with what to
+    /// do, and one found by its key whose id another item has too, since the edit finds the
+    /// item by its id.
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
         self.resolve_own_hinted(reference, what, |_, _| "do it there".to_string())
     }
@@ -1390,7 +1393,7 @@ impl Workspace {
         there: impl FnOnce(&str, &str) -> String,
     ) -> Result<usize> {
         match self.resolve(reference) {
-            Ok(i) => Ok(i),
+            Ok(i) => (self.graph().shared_id(&self.project().items, i)).map_or(Ok(i), Err),
             Err(e) if e.kind == crate::ErrorKind::NotFound => match self.resolve_any(reference) {
                 Ok(r) if !r.is_local() => {
                     let s = self.summary_ref(r);

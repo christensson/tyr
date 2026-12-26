@@ -386,12 +386,22 @@
     },
     {
       "case": "duplicate-id",
-      "hash": "4899c5ca69cf354f",
+      "hash": "9638831739bc9ccb",
       "id": "fe633c63-13bc-49d4-853e-85fc0ae827c9",
       "title": "The later of two items with one id is reported",
       "verifies": [
         "SW-CHECK-1",
         "SW-CHECK-3"
+      ]
+    },
+    {
+      "case": "duplicate-id-copied",
+      "hash": "2cb7b50039843564",
+      "id": "c2cad6c7-ba64-43c4-a097-7aeac0dd8cae",
+      "title": "A copy with the id and key of its original is one finding",
+      "verifies": [
+        "SW-CHECK-18",
+        "SW-CHECK-1"
       ]
     },
     {
@@ -1829,6 +1839,7 @@
         "dangling-link",
         "duplicate-field",
         "duplicate-id",
+        "duplicate-id-copied",
         "duplicate-id-documents",
         "duplicate-link",
         "file-type-not-allowed",
@@ -2040,12 +2051,13 @@
     },
     {
       "cases": [
+        "duplicate-id-copied",
         "duplicate-link",
         "duplicate-unique-value",
         "missing-id",
         "nested-item"
       ],
-      "hash": "a726f709f30d408e",
+      "hash": "09eb26fd9e422cb8",
       "id": "66eb2c29-42bc-4c9d-aa12-cce7533fd90a",
       "key": "SW-CHECK-18",
       "title": "One diagnostic per cause, named by item",

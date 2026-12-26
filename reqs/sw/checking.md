@@ -293,7 +293,7 @@ With `link_text: true` in the model, `tyr link`, `tyr create --link` and `tyr ch
 
 ### One diagnostic per cause, named by item
 
-Each diagnostic of `tyr check` shall name the item it is in: by key, else by short id, else (an item without an id) by its title, quoted and cut at 40 characters. An item whose key another item shares shall be named by its short id instead, in the diagnostic and in the commands it gives, so that the name finds one item. An item missing its closing tag shall give one `nested-item` error naming the item read as part of it (by short id), and not also `duplicate-field`, `duplicate-link` or `text-in-tag-block` for what follows in that item.
+Each diagnostic of `tyr check` shall name the item it is in: by key, else by short id, else (an item without an id) by its title, quoted and cut at 40 characters. An item whose key another item shares shall be named by its short id instead, in the diagnostic and in the commands it gives, so that the name finds one item. An item missing its closing tag shall give one `nested-item` error naming the item read as part of it (by short id), and not also `duplicate-field`, `duplicate-link` or `text-in-tag-block` for what follows in that item. A copy of an item, its id and its unique values, shall give one `duplicate-id` error, and not also `duplicate-unique-value` for a value it shares with the item it copies; one shared with a third item shall still be reported.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-18</tyr-field>
@@ -321,7 +321,7 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 
 ### A problem names its remedy
 
-A diagnostic about something a command can change shall end with that command in backticks, written for the item it is about: `dangling-link` the `tyr unlink` that removes the link (with the missing target's id), `link-to-obsolete` the `tyr unlink` of the link, or linking the item that replaced the target, `missing-outgoing-link` the `tyr link` that the rule asks for (with `TARGET` to fill in), `dangling-ref` the text the reference reads and the `tyr ref FROM --remove` of its target, and `duplicate-unique-value` the other item by short id and `tyr set` on this item by short id, since the shared value names neither, with the next free value when the value ends in a number.
+A diagnostic about something a command can change shall end with that command in backticks, written for the item it is about: `dangling-link` the `tyr unlink` that removes the link (with the missing target's id), `link-to-obsolete` the `tyr unlink` of the link, or linking the item that replaced the target, `missing-outgoing-link` the `tyr link` that the rule asks for (with `TARGET` to fill in), `dangling-ref` the text the reference reads and the `tyr ref FROM --remove` of its target, `duplicate-id` both ways out, keeping one of the two items or giving the later one an id of its own (the attribute to remove and `tyr check --fix`), and `duplicate-unique-value` the other item by short id and `tyr set` on this item by short id, since the shared value names neither, with the next free value when the value ends in a number.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-21</tyr-field>

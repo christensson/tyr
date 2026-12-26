@@ -944,6 +944,115 @@ mod tests {
         assert_eq!(d["operations"][0]["args"]["required"][0], "item");
     }
 
+    /// <tyr-item id="c7f4a9d1-52e8-4b06-83ad-1e9b60d5f274" type="unittest">
+    /// An id that two items have names neither: every operation refuses it, by the id, a
+    /// prefix of it or the key of the copy, naming both places, and writes nothing; the
+    /// copy with the first's key is one finding. What the check advises, step by step, ends
+    /// in a clean check with the first item untouched, and `check --fix` writes to neither.
+    /// <tyr-link type="verifies" target="3c943c1a-272c-4d93-8361-747647f53bd3"></tyr-link>
+    /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_shared_id_names_no_item() {
+        const ID: &str = "5fe15014-0a1b-4c2d-8e3f-000000000001";
+        let item = |key: &str, text: &str| {
+            format!("<tyr-item id=\"{ID}\" type=\"req\" key=\"{key}\">\n{text}\n</tyr-item>\n")
+        };
+        let first = item("S-1", "The first.");
+        let other = "<tyr-item id=\"6aa15014-0a1b-4c2d-8e3f-000000000002\" type=\"req\" key=\"S-3\">\nAnother.\n</tyr-item>\n";
+        for (file, line) in [("app.md", 9), ("copy.md", 1)] {
+            let d = tempfile::tempdir().unwrap();
+            let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
+            write(
+                "tyr-model.yaml",
+                concat!(
+                    "files:\n  - {name: markdown, tags: hidden}\n",
+                    "items:\n  - name: req\n    fields:\n",
+                    "      - {name: key, type: {type: pattern, regex: 'S-\\d+'}, unique: true}\n",
+                    "      - {name: note, type: string}\n",
+                    "links:\n  - {name: refines, from: req, to: req, review: true}\n",
+                ),
+            );
+            write("app.md", &format!("{first}\n{other}"));
+            let copy = |text: &str| {
+                let old = if file == "app.md" {
+                    format!("{first}\n{other}\n")
+                } else {
+                    String::new()
+                };
+                write(file, &format!("{old}{text}"));
+            };
+            copy(&item("S-2", "The copy."));
+            let before = contents(d.path());
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let says = format!(
+                "'5fe15014' is the id of 2 items: app.md:1, {file}:{line} (see `tyr check`)"
+            );
+            for name in [ID, "5fe15014", "S-1", "S-2"] {
+                for (op, args) in [
+                    ("set", json!({"item": name, "fields": ["note=x"]})),
+                    ("set", json!({"item": name, "title": "X"})),
+                    (
+                        "link",
+                        json!({"from": name, "link_type": "refines", "to": "S-3"}),
+                    ),
+                    ("unlink", json!({"from": name, "to": "S-3"})),
+                    ("ref", json!({"from": name, "to": ["S-3"]})),
+                    ("obsolete", json!({"item": name})),
+                    ("delete", json!({"items": ["S-3", name]})),
+                    ("move", json!({"items": [name], "to": "b.md"})),
+                    ("move", json!({"items": ["S-3"], "after": name})),
+                    ("review", json!({"items": [name]})),
+                    (
+                        "create",
+                        json!({"type": "req", "title": "X", "before": name}),
+                    ),
+                    (
+                        "edit_doc",
+                        json!({"file": "app.md", "add": "X", "after": name}),
+                    ),
+                ] {
+                    let e = find(op).unwrap().run(&mut ws, args.clone()).err();
+                    let e = e.unwrap_or_else(|| panic!("{op} {args} was done"));
+                    assert_eq!(e.kind, ErrorKind::Ambiguous, "{op} {args}: {e}");
+                    assert!(e.to_string().contains(&says), "{op} {args}: {e}");
+                }
+            }
+            for (op, args) in [
+                ("show", json!({"item": ID})),
+                ("trace", json!({"item": ID})),
+            ] {
+                let e = find(op).unwrap().run(&mut ws, args).err().unwrap();
+                assert!(e.to_string().contains(&says), "{op}: {e}");
+            }
+            let run = |ws: &mut Workspace, op: &str, args: Value| {
+                (find(op).unwrap().run(ws, args)).unwrap_or_else(|e| panic!("{op}: {e}"))
+            };
+            // By a key of its own each can be read.
+            run(&mut ws, "show", json!({"item": "S-1"}));
+            assert_eq!(contents(d.path()), before);
+
+            let codes = |ws: &Workspace| -> Vec<String> {
+                let found = crate::check::check(&ws.snapshot().world());
+                found.iter().map(|d| d.code.as_str().to_string()).collect()
+            };
+            copy(&item("S-1", "The copy."));
+            ws.refresh().unwrap();
+            assert_eq!(codes(&ws), ["duplicate-id"]);
+            // As it says: the id out of the tag, `check --fix`, then the key's own finding.
+            copy(&item("S-1", "The copy.").replace(&format!("id=\"{ID}\" "), ""));
+            ws.refresh().unwrap();
+            run(&mut ws, "assign_ids", json!({}));
+            assert_eq!(codes(&ws), ["duplicate-unique-value"]);
+            let copied = ws.project().items.iter().find(|i| i.title == "The copy.");
+            let id = copied.unwrap().id.clone();
+            run(&mut ws, "set", json!({"item": id, "fields": ["key=S-#"]}));
+            assert!(codes(&ws).is_empty());
+            let text = std::fs::read_to_string(d.path().join("app.md")).unwrap();
+            assert!(text.starts_with(&first), "{text}");
+        }
+    }
+
     /// <tyr-item id="5a7d2e90-1c4b-4b3f-9e68-c20f7d81a5b6" type="unittest">
     /// No operation takes an argument it does not have, in its nested objects neither: the
     /// refusal names it with the one meant or those there are, and nothing is written.

@@ -423,14 +423,23 @@ pub fn add_unscanned(scope: &Scope, found: &[Diagnostic], diagnostics: &mut Vec<
     }
 }
 
+/// Whether another item has the id of item `i`: the fixes, written by the id, leave it.
+fn is_shared(ws: &Workspace, i: usize) -> bool {
+    (ws.graph().shared_id(&ws.project().items, i)).is_some()
+}
+
 /// The reviewed links between items of this project that are current: (source id, index
 /// of the link among its links, target id).
-fn current_links(project: &crate::scan::Project) -> Vec<(String, usize, String)> {
+fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
+    let project = ws.project();
     let by_id: std::collections::HashMap<&str, &crate::scan::Item> = (project.items.iter())
         .map(|it| (it.id.as_str(), it))
         .collect();
     let mut out = Vec::new();
-    for it in &project.items {
+    for (i, it) in project.items.iter().enumerate() {
+        if is_shared(ws, i) {
+            continue;
+        }
         for (k, l) in it.links.iter().enumerate() {
             let Some(target) = by_id.get(l.target.as_str()).filter(|_| l.project.is_none()) else {
                 continue;
@@ -517,13 +526,14 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         {
             let project = ws.project();
             let model = &project.model;
-            for it in &project.items {
+            for (i, it) in project.items.iter().enumerate() {
                 let Some(def) = model.item_type(&it.item_type) else {
                     continue;
                 };
                 for f in &it.raw_fields {
                     if scope.contains(&it.file)
                         && !it.id.is_empty()
+                        && !is_shared(ws, i)
                         && def.field(&f.name).is_some_and(|d| d.derive.is_some())
                     {
                         (written.entry(it.file.clone()))
@@ -668,7 +678,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         let mut keep_current = Vec::new();
         let mut hosts = std::collections::HashSet::new();
         if ws.project().model.plain_keys == Some(crate::model::PlainKeys::Fix) {
-            keep_current = current_links(ws.project());
+            keep_current = current_links(ws);
             let index = crate::check::key_index(ws.project());
             let keys: std::collections::HashMap<&str, &str> = (index.iter())
                 .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -792,7 +802,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         {
             let world = ws.snapshot().world();
             let keep = |it: &crate::scan::Item| scope.contains(&it.file);
-            for (i, k, value) in crate::review::upgrades(&world, &keep) {
+            let upgrades = crate::review::upgrades(&world, &keep);
+            for (i, k, value) in upgrades.into_iter().filter(|u| !is_shared(ws, u.0)) {
                 by_item.entry(i).or_default().push((k, value));
             }
         }

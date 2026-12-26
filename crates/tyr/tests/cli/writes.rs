@@ -1791,3 +1791,31 @@ fn a_shared_runtime_directory_is_refused_and_a_bare_environment_writes() {
     let locks = locks.filter(|n| n.to_string_lossy().ends_with(".lock"));
     assert_eq!(locks.count(), 2);
 }
+
+/// <tyr-item id="9cb641df-9ccf-4d14-8996-c2978a6e8526" type="integrationtest">
+/// A copied item's id names neither item: `tyr set` and `tyr show` name both places, exit
+/// with 2 and write nothing, and the check says what to do.
+/// <tyr-link type="verifies" target="3c943c1a-272c-4d93-8361-747647f53bd3"></tyr-link>
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_copied_id_names_no_item() {
+    let d = example();
+    let p = d.path();
+    let file = "requirements/software/brake-sw.md";
+    let text = read(p, file);
+    std::fs::write(p.join("requirements/software/copy.md"), &text).unwrap();
+    let id = &text.split("<tyr-item id=\"").nth(1).unwrap()[..8];
+    for args in [&["set", id, "status=draft"][..], &["show", id]] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        let says = format!("'{id}' is the id of 2 items: {file}:");
+        assert!(r.stderr.contains(&says), "{}", r.stderr);
+        assert!(r.stderr.contains("software/copy.md:"), "{}", r.stderr);
+    }
+    assert_eq!(read(p, file), text);
+    let r = tyr(p, &["check"]);
+    let says = "keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)";
+    assert!(r.stdout.contains(says), "{}", r.stdout);
+    assert!(!r.stdout.contains("duplicate-unique-value"), "{}", r.stdout);
+}

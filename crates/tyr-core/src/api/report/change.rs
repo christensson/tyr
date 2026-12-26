@@ -14,9 +14,9 @@ use crate::api::diff::LinkChange;
 /// not count, a project not available): the link is missing in both versions.
 fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
     let item = match &d.item {
-        Some(name) => match ws.resolve(name) {
-            Ok(i) => ws.item(i).id.clone(),
-            Err(_) => name.clone(),
+        Some(name) => match ws.graph().first_with_id(&ws.project().items, name) {
+            Some(i) => ws.item(i).id.clone(),
+            None => name.clone(),
         },
         None => format!("file {}", d.file),
     };
@@ -623,7 +623,7 @@ fn reviews_done(
                     Some(p) => {
                         let snap = head.snapshot();
                         let key = (snap.external(p).and_then(|e| e.loaded())).and_then(|e| {
-                            let i = e.graph.resolve(&e.project.items, t).ok()?;
+                            let i = e.graph.first_with_id(&e.project.items, t)?;
                             Some(crate::graph::key_or_short(&e.project, &e.project.items[i]))
                         });
                         format!(
@@ -631,9 +631,9 @@ fn reviews_done(
                             key.unwrap_or_else(|| crate::scan::short_id(t).to_string())
                         )
                     }
-                    None => match head.resolve(t) {
-                        Ok(k) => crate::graph::key_or_short(project, head.item(k)),
-                        Err(_) => crate::scan::short_id(t).to_string(),
+                    None => match head.graph().first_with_id(&project.items, t) {
+                        Some(k) => crate::graph::key_or_short(project, head.item(k)),
+                        None => crate::scan::short_id(t).to_string(),
                     },
                 }
             };

@@ -506,3 +506,17 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3c943c1a-272c-4d93-8361-747647f53bd3" type="sw-req" status="implemented">
+```
+
+### An id that two items have names neither
+
+An id that more than one item of the project has (a copied item, or a merge that kept an item in two places) shall name none of them: an item given by that id or a prefix of it shall be refused, by reads too, as `'5fe15014' is the id of 2 items: app.md:2, copy.md:2`, and a write shall also refuse an item given by a key of its own when its id is shared, since the edit finds an item by its id. Nothing shall be written then, also not the other items of the call, and `check --fix` shall leave such items. Links to the id shall still reach the first item.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-21</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```

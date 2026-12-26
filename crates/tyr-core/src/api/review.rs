@@ -359,6 +359,12 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             stamp: None,
         });
     }
+    // Written by the item's id, which two items have.
+    for p in &pending {
+        if let Some(e) = ws.graph().shared_id(&ws.project().items, p.item) {
+            return Err(e);
+        }
+    }
     // One edit per item, with the fingerprints of all its links.
     let world = ws.snapshot().world();
     let mut by_item: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
