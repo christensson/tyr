@@ -329,6 +329,9 @@ pre-release and builds from source.
 - Ctrl+Z in the web UI's rich text takes back every change, also what a button, the block
   menu or a rule such as `- ` made: the browser's undo stopped at those, or left an empty
   list. Ctrl+Shift+Z and Ctrl+Y bring it back.
+- Text pasted into the web UI's rich text is put in as it will be saved: a table becomes a
+  Markdown table (its cells ran together into one word), paragraphs and lines pasted in a
+  list become items (they were joined), and an image left out is said.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

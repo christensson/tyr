@@ -460,7 +460,7 @@ fn split_cells(t: &str) -> Vec<&str> {
     let (mut start, mut code, mut prev) = (0, false, ' ');
     for (i, c) in t.char_indices() {
         match c {
-            '`' => code = !code,
+            '`' if code || prev != '\\' => code = !code,
             '|' if !code && prev != '\\' => {
                 cells.push(t[start..i].trim());
                 start = i + 1;

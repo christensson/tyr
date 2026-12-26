@@ -746,6 +746,10 @@ shows its error and a link to the Source.
 - **Undo is the editor's own** (`wysiwyg/history.rs`): a step is the content after a change
   and the caret before it, 100 of them, a pause's (1 s) typing in one block joined; a rule
   (`- `, `# `) is a step after its marker. A block's source keeps its text area's undo.
+- **Paste goes through Markdown** (`wysiwyg/paste.rs`): HTML, parsed apart from the page,
+  is read as the editor's own content is, written as Markdown, read as blocks, and those are
+  put in, never the HTML. After a block kept as source the caret goes to the line after it, a
+  new one if need be: beside the block it would type at the text's start.
 - **Lists and tables at the caret.** `/` List of items… and Table of items… open the
   builder below the editor in insert mode (`build::insert_form`: List | Table, no
   Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and
