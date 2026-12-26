@@ -263,7 +263,7 @@ fn text_replaced(
     if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
             InvalidInput,
-            "the text may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>; change fields with `set` and links with `link` and `unlink`"
+            "the text may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>, unless as code, between backticks; change fields with `set` and links with `link` and `unlink`"
         );
     }
     let doc = Doc::load(model, path)?;

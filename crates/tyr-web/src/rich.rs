@@ -507,6 +507,12 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
             }
             '~' if c.get(i + 1) == Some(&'~') => return None,
             '!' if c.get(i + 1) == Some(&'[') => return None,
+            // As [`escape_text`] writes it.
+            '&' if tag_at(&c, i + 4) && c[i..i + 4] == ['&', 'l', 't', ';'] => {
+                buf.push('<');
+                i += 4;
+                continue;
+            }
             '&' => {
                 let rest: String = c[i + 1..].iter().take(32).collect();
                 let name: String = rest
@@ -745,14 +751,24 @@ fn text_run(t: &str) -> Inline {
     text(t)
 }
 
+/// Whether what follows a `<` at `k` makes it a tyr tag: tyr finds one whatever is before it.
+fn tag_at(c: &[char], k: usize) -> bool {
+    let c = c.get(k..).unwrap_or_default();
+    c.strip_prefix(&['/'])
+        .unwrap_or(c)
+        .starts_with(&['t', 'y', 'r', '-'])
+}
+
 /// Text written so that it reads back as the same text: Markdown's characters escaped,
-/// `_` only where it would start or end emphasis.
+/// `_` only where it would start or end emphasis, and the `<` of a tyr tag, which is a tag
+/// after a backslash too, as `&lt;`.
 fn escape_text(t: &str, line_start: bool) -> String {
     let c: Vec<char> = t.chars().collect();
     let mut out = String::new();
     for (k, &ch) in c.iter().enumerate() {
         let alnum = |x: Option<&char>| x.is_some_and(|c| c.is_alphanumeric());
         match ch {
+            '<' if tag_at(&c, k + 1) => out.push_str("&lt;"),
             '\\' | '*' | '`' | '[' | ']' | '<' => {
                 out.push('\\');
                 out.push(ch);
@@ -1664,6 +1680,26 @@ pub(crate) mod tests {
         assert_eq!(
             write_inline(&[t("see "), Inline::NewRef("8b8e724f".into())]),
             "see <tyr-ref target=\"8b8e724f\"/>"
+        );
+    }
+
+    /// <tyr-item id="b161fa56-c803-4def-855b-e22c9a41a32a" type="unittest">
+    /// A tyr tag typed as text is written so that tyr reads none (`&lt;tyr-`), and reads back
+    /// as typed; any other `<` keeps its backslash, and other entities are left to Markdown.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_tag_typed_is_text() {
+        let typed = [text("a <tyr-item> or </tyr-ref>, <b> <tyrant>")];
+        let md = write_inline(&typed);
+        assert_eq!(md, "a &lt;tyr-item> or &lt;/tyr-ref>, \\<b> \\<tyrant>");
+        assert_eq!(inline(&md).unwrap(), typed);
+        assert!(editable(&blocks(&md).0[0]));
+        assert_eq!(inline("a &lt;b>"), None);
+        let shown = crate::md::inline(&md, &());
+        assert!(
+            shown.contains("a &lt;tyr-item&gt; or &lt;/tyr-ref&gt;"),
+            "{shown}"
         );
     }
 

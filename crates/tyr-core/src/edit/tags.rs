@@ -197,6 +197,7 @@ pub(super) fn others_of_kept(
 /// or into prose may name items (`<tyr-ref>`, `<tyr-list>`), but not make items, fields or
 /// links.
 pub(super) fn has_structure_tags(t: &str) -> bool {
+    let t = crate::formats::code_blanked(t);
     t.match_indices("<").any(|(i, _)| {
         let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
         rest.strip_prefix("tyr-").is_some_and(|name| {

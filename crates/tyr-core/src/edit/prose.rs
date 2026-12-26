@@ -36,7 +36,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option
         if has_structure_tags(t) {
             bail!(
                 InvalidInput,
-                "prose may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>; create items with `create`"
+                "prose may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>, unless as code, between backticks; create items with `create`"
             );
         }
         Ok(())

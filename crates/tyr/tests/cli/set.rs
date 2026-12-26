@@ -603,6 +603,44 @@ fn set_fails_before_its_first_write() {
     }
 }
 
+/// <tyr-item id="e60502be-d77d-44f6-a7c0-332a97d00a08" type="integrationtest">
+/// A text may name a tyr tag as code, between backticks, in an item and in a document's text,
+/// and a text that does can be changed; a tag that is none is refused, saying so.
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_tag_as_code_is_text() {
+    let d = example();
+    let p = d.path();
+    let doc = "requirements/system/brake.md";
+    let r = tyr(
+        p,
+        &["set", "SYS-BRK-2", "--text", "An `<tyr-item>` is one."],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let with = ["--with", "An `<tyr-item>` or `</tyr-item>`"];
+    let r = tyr(
+        p,
+        &[
+            &["set", "SYS-BRK-2", "--replace", "An `<tyr-item>`"][..],
+            &with,
+        ]
+        .concat(),
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["doc", doc, "--add", "Written as `<tyr-item>`."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, doc);
+    assert!(text.contains("An `<tyr-item>` or `</tyr-item>` is one."));
+    let r = tyr(p, &["doc", doc, "--add", "Written as <tyr-item>."]);
+    assert!(
+        r.stderr.contains("unless as code, between backticks"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, doc), text);
+}
+
 /// <tyr-item id="b109d62b-7f11-41c6-8114-37f1b3c00890" type="integrationtest">
 /// `set` and `create` on a multiple field: `=` replaces, `+=` adds and `-=` removes, adding
 /// a value already there or removing one that is not changes nothing, and each mistake is

@@ -350,6 +350,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A tyr tag typed as text in the web UI's rich text stays text: `<tyr-ref …/>` became a live
+  reference after a stray backslash, `<tyr-item>` was refused. `&lt;` reads as `<` in both UIs.
+- `tyr set` and `tyr doc` take a text that names a tyr tag as code, between backticks; such a text
+  could not be changed.
 - A relative `TYR_RUNTIME_DIR` gave each directory tyr was started in a write lock of its own, so
   that two tyrs could write to a project at the same time. Every write refuses it now, saying what
   to set. A relative path in `XDG_RUNTIME_DIR` (`HOME` on macOS, `LOCALAPPDATA` on Windows) is

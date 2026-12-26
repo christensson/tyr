@@ -1001,6 +1001,14 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
             text_start = i;
             continue;
         }
+        // A `<` as text, as one before `tyr-` is written.
+        if s[i..].starts_with("&lt;") {
+            push_text(&mut out, text_start, i);
+            out.push_str("&lt;");
+            i += 4;
+            text_start = i;
+            continue;
+        }
         // A backslash at a line's end: a line break that is kept.
         if c == b'\\' && b.get(i + 1) == Some(&b'\n') {
             push_text(&mut out, text_start, i);

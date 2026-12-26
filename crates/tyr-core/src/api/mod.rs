@@ -1664,7 +1664,7 @@ const NAMES_A_FLAG: [(&str, &str); 3] = [
 /// What an error says to do on the command line that a reader in the browser can't use as it
 /// stands (a listing the page itself is, a hash, `ITEM` for a name): from the first text to
 /// the second, and what the web UI says there. A command to run as it is stays.
-const SAYS_A_COMMAND: [(&str, &str, &str); 10] = [
+const SAYS_A_COMMAND: [(&str, &str, &str); 12] = [
     (
         " (its hash is ",
         "; read it again with `tyr ",
@@ -1695,6 +1695,8 @@ const SAYS_A_COMMAND: [(&str, &str, &str); 10] = [
         " `--next`",
         "; open the log again",
     ),
+    ("; change fields with `set` and links", " `unlink`", ""),
+    ("; create items with", " `create`", ""),
 ];
 
 /// `message` with what stands from `start` to the next `end` said as `words`, and to the

@@ -448,7 +448,8 @@ block (what you type after them is its language), `/` on an empty line for a blo
 Ctrl+K or `@` to insert a reference to an item, of this project or of another one the model
 lists (written with its text when you save; Ctrl+K on selected text, such as a key,
 searches for it). Ctrl+B and Ctrl+I mark bold and italic, and `**x**` and `` `x` `` become
-bold and code when you type the closing mark; Ctrl+Z gives back what you typed.
+bold and code when you type the closing mark; Ctrl+Z gives back what you typed. A tyr tag
+typed as text, such as `<tyr-item>`, stays text (written `&lt;tyr-item>`).
 
 The toolbar's **Code block** turns the paragraphs or headings at the caret, or the selected
 ones, into one code block of their text as shown (a link or reference becomes its label); in

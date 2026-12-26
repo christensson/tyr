@@ -2813,6 +2813,14 @@ fn errors_name_no_command_of_no_use() {
             "R-1 has no id; assign ids first (`tyr check --fix`)",
         ),
         ("no item 'a (its hash is b'", "no item 'a (its hash is b'"),
+        (
+            "the text may not contain tyr tags other than <tyr-ref>, unless as code, between backticks; change fields with `set` and links with `link` and `unlink`",
+            "the text may not contain tyr tags other than <tyr-ref>, unless as code, between backticks",
+        ),
+        (
+            "prose may not contain tyr tags other than <tyr-ref>, unless as code, between backticks; create items with `create`",
+            "prose may not contain tyr tags other than <tyr-ref>, unless as code, between backticks",
+        ),
     ] {
         assert_eq!(tyr_core::api::flags_in_words(error), said);
     }

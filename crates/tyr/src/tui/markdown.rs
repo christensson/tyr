@@ -738,6 +738,11 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                 cur.push(b[i + 1] as char);
                 i += 2;
             }
+            // A `<` as text, as one before `tyr-` is written.
+            b'&' if text[i..].starts_with("&lt;") => {
+                cur.push('<');
+                i += 4;
+            }
             b'`' => {
                 let n = b[i..].iter().take_while(|&&x| x == b'`').count();
                 let open = i + n;
@@ -1389,12 +1394,14 @@ mod tests {
 
     /// <tyr-item id="693fcfd4-e21b-4c45-b133-b5788a12f2b8" type="unittest">
     /// Emphasis, code and link markers that are never closed are shown as the text they
-    /// are.
+    /// are, and `&lt;`, as a tyr tag is written that is text, as `<`.
     /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn unclosed_markers_are_text() {
         let t = text(&render("a **b and `c and [d", 80));
         assert_eq!(t, ["a **b and `c and [d"]);
+        let t = text(&render("a &lt;tyr-item> `&lt;`", 80));
+        assert_eq!(t, ["a <tyr-item> &lt;"]);
     }
 }
