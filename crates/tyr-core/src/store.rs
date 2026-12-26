@@ -167,6 +167,11 @@ pub(crate) fn remove(path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
+/// Remove an empty directory; one that holds anything stays.
+pub(crate) fn remove_empty_dir(dir: &Path) -> io::Result<()> {
+    std::fs::remove_dir(dir)
+}
+
 // Looks
 
 /// Whether `path` is there, links followed.

@@ -337,7 +337,10 @@ pub fn form_body() -> AnyView {
                     Some(p) => new_item::down_file(p, &t),
                     None => new_item::start_file(&t),
                 };
-                if !untrack(|| st().file_typed.get()) && to != n.file.file && !to.is_empty() {
+                if !untrack(|| st().file_typed.get())
+                    && to != n.file.file
+                    && (named || !to.is_empty())
+                {
                     n.file = Places {
                         file: to,
                         ..Default::default()
@@ -543,8 +546,10 @@ pub fn form_body() -> AnyView {
         let one = |k: usize, it: &Planned| {
             let mut f = all.clone();
             per_item.with(|p| {
+                // One of the type before whose field is a choice now is no answer.
+                let typed = |n: &str| fields.with(|f| f.iter().any(|x| x.name == n && x.typed()));
                 for (name, x) in p.get(k).into_iter().flatten() {
-                    if !x.trim().is_empty() {
+                    if !x.trim().is_empty() && typed(name) {
                         f.push(format!("{name}={x}"));
                     }
                 }
@@ -754,7 +759,7 @@ pub fn form_body() -> AnyView {
                 .map(|f| format!("<option value=\"{}\">", escape(f)))
                 .collect();
             let now = escape(&file_now.get_untracked());
-            let row = format!("<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-file list=\"new-item-files\" required placeholder=\"reqs/new.md\" value=\"{now}\"></label><datalist id=\"new-item-files\">{files}</datalist>", label("file"));
+            let row = format!("<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-file list=\"new-item-files\" aria-describedby=\"new-item-file-note\" required placeholder=\"reqs/new.md\" value=\"{now}\"></label><datalist id=\"new-item-files\">{files}</datalist>", label("file"));
             // Those without items yet come later.
             let project = s.project();
             leptos::task::spawn_local(async move {
@@ -765,6 +770,13 @@ pub fn form_body() -> AnyView {
                         .map(|f| format!("<option value=\"{}\">", escape(f)))
                         .collect();
                     let _ = list.insert_adjacent_html("beforeend", &more);
+                }
+            });
+            crate::effects::effect(move || {
+                let wrong = file_note.with(|n| n.as_ref().is_some_and(|n| n.1));
+                let e = doc().and_then(|d| d.query_selector(".make-items [data-file]").ok()?);
+                if let Some(e) = e {
+                    let _ = e.set_attribute("aria-invalid", if wrong { "true" } else { "false" });
                 }
             });
             let note = move || match file_note.get() {
@@ -783,7 +795,7 @@ pub fn form_body() -> AnyView {
             };
             view! {
                 <div class="asked" inner_html=row></div>
-                <div class="asked" role="status" inner_html=note></div>
+                <div class="asked" id="new-item-file-note" role="status" inner_html=note></div>
                 <div class="asked" inner_html=title></div>
             }
         });
@@ -1702,10 +1714,18 @@ fn show_in(opened: bool, tries: u32) {
         });
         // The first the selectors find, in their order.
         let find = |sel: &str| f.query_selector(sel).ok().flatten();
-        let first = find("[data-title]").or_else(|| match opened {
-            true => find("select.unchosen, .seg button.active, select, input"),
-            false => find("select, input"),
-        });
+        // What a document is asked first, while it is empty; else the item's title.
+        let empty = |sel: &str| {
+            let e = find(sel)?;
+            (e.dyn_ref::<web_sys::HtmlInputElement>()?.value().is_empty()).then_some(e)
+        };
+        let first = empty("[data-file]").or_else(|| empty("[data-doc-title]"));
+        let first = first
+            .or_else(|| find("[data-title]"))
+            .or_else(|| match opened {
+                true => find("select.unchosen, .seg button.active, select, input"),
+                false => find("select, input"),
+            });
         if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
             let _ = e.focus();
         }

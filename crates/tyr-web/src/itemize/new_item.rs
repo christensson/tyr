@@ -628,7 +628,7 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
 /// Whether a new item can be started in a document to be named: some type may be in one,
 /// and the project may be written (tracked).
 fn starts() -> bool {
-    crate::edit::writable() && (store().model).with(|m| !types_for(m, DOCUMENT).is_empty())
+    crate::edit::writable() && (store().model).with(|m| !document_types(m).is_empty())
 }
 
 /// Open the form for a new item in a document to be named, on Document's page without one.
@@ -724,10 +724,12 @@ fn opened(new: New, opener: String, page: Option<String>) {
     state.draft.set(drafts::name());
     let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
     let on_no_document = new.ask == Ask::File;
+    let was = store().route.get_untracked();
     state.new.set(Some(new));
     if on_no_document {
         state.host.set(String::new());
         state.stand.set(Some((0, None)));
+        state.back.set(Some(was));
         return reveal();
     }
     if let Some(item) = page {
@@ -1139,7 +1141,8 @@ fn start_file_in(m: &Value, ty: &str) -> String {
 }
 
 /// What keeps an item of type `ty` out of `file` as typed, by the model `m`, and whether that
-/// is wrong or only not complete yet; none for a file it may go in, or an empty one.
+/// is wrong or only not complete yet; none for a file it may go in, or an empty one. The
+/// path is not repeated: the words are read out when they change, not at every letter.
 pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool)> {
     let file = file.trim();
     if file.is_empty() {
@@ -1156,10 +1159,8 @@ pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool
             "" | "." => {}
             ".." => {
                 if parts.pop().is_none() {
-                    let why = format!(
-                        "{file} is outside the project: give a path within it, such as reqs/new.md"
-                    );
-                    return Some((why, true));
+                    let why = "Outside the project: give a path within it, such as reqs/new.md";
+                    return Some((why.to_string(), true));
                 }
             }
             p => parts.push(p),
@@ -1183,7 +1184,7 @@ pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool
         l.into_iter().flatten().filter_map(Value::as_str).collect()
     };
     let (files, paths) = (list("files"), list("paths"));
-    let mut why = format!("No {ty} may be in {file}");
+    let mut why = format!("No {ty} may be in this file");
     let only = [
         (!files.is_empty()).then(|| format!("{} files", files.join(" or "))),
         (!paths.is_empty()).then(|| paths.join(" or ")),
@@ -1233,7 +1234,8 @@ pub(super) fn follow_changes() {
         let file = st().new.with(|n| n.as_ref().map(|n| n.file.file.clone()));
         let key = crate::state::doc_key(&s.project(), file.as_deref().unwrap_or_default());
         let v = s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0));
-        (file, v, s.rev.get())
+        // And again once the server is back.
+        (file, v, s.rev.get(), s.live.get())
     });
     crate::effects::effect(move || {
         // At once too: the file may have changed while the form was not shown.
@@ -1261,7 +1263,7 @@ pub(super) fn follow_changes() {
             let now = match places(&file).await {
                 Ok(now) => now,
                 // Said at the file that is asked for.
-                Err(e) if asks => Places {
+                Err(e) if asks && !matches!(e.kind.as_str(), "io" | "unauthorized") => Places {
                     file,
                     refused: Some(e.message),
                     ..Default::default()
@@ -1360,7 +1362,11 @@ pub(super) fn close_form() {
         return;
     }
     let opener = state.opener.get_untracked();
+    let back = state.back.get_untracked();
     let_go();
+    if let Some(r) = back {
+        store().go(r);
+    }
     request_animation_frame(move || {
         let e = doc().and_then(|d| d.query_selector(&opener).ok().flatten());
         let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
@@ -1837,7 +1843,8 @@ mod tests {
     /// A new item in a document to be named starts in the folder its type's paths name, says
     /// what is wrong with a file while it is typed (outside the project, not one its type may
     /// be in, naming where that may be and which types may), and asks for the title of a
-    /// document it makes, sent in the same `create`; not of one that is there, nor of a source
+    /// document it makes, sent in the same `create`; it can be started where every type has
+    /// `paths` too, and is offered on every page without a document; not of one that is there, nor of a source
     /// file. Its draft goes on wherever it was asked for, one kept before it had a document's title too.
     /// <tyr-link type="verifies" target="48b73bb8-2068-4f84-b378-bfb086bc5b08"></tyr-link>
     /// </tyr-item>
@@ -1854,6 +1861,20 @@ mod tests {
             ]
         });
         assert_eq!(document_types(&m), ["need", "plan", "spec", "note"]);
+        // Every type kept to a folder: none may be in just any document.
+        let kept = json!({"files": m["files"], "items": [m["items"][0]]});
+        assert!(types_for(&kept, DOCUMENT).is_empty());
+        assert_eq!(document_types(&kept), ["need"]);
+        let starts = include_str!("new_item.rs");
+        let starts = &starts[starts.find("fn starts()").unwrap()..];
+        assert!(starts[..300].contains("document_types(m)"));
+        for page in [
+            include_str!("../views/overview.rs"),
+            include_str!("../views/document.rs"),
+            include_str!("../shell/navigator.rs"),
+        ] {
+            assert!(page.contains("crate::itemize::start"));
+        }
         assert_eq!(start_file_in(&m, "need"), "reqs/system/requirements.md");
         assert_eq!(start_file_in(&m, "plan"), "docs/plan.md");
         assert_eq!(start_file_in(&m, "spec"), "");
@@ -1865,14 +1886,14 @@ mod tests {
         assert_eq!(note("need", "reqs/system").map(|n| n.1), Some(false));
         assert_eq!(note("need", "reqs/v1.2/").map(|n| n.1), Some(false));
         for out in ["../a.md", "reqs/../../a.md"] {
-            assert!(note("need", out).unwrap().0.contains("outside the project"));
+            assert!(note("need", out).unwrap().0.contains("Outside the project"));
         }
         assert!(note("need", "/tmp/a.md").unwrap().0.contains("within"));
         assert_eq!(
             note("need", "a.md").unwrap().0,
-            "No need may be in a.md, only in markdown files at reqs/system/**; note may"
+            "No need may be in this file, only in markdown files at reqs/system/**; note may"
         );
-        let unknown = "No note may be in a.txt: tyr reads no items from such a file";
+        let unknown = "No note may be in this file: tyr reads no items from such a file";
         assert_eq!(note("note", "a.txt"), Some((unknown.to_string(), true)));
 
         let new = |file: &str, fresh| {

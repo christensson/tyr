@@ -136,6 +136,15 @@ pub fn remove_file(path: &Path) -> std::io::Result<()> {
     crate::store::remove(path)
 }
 
+/// Take back a file just made, recorded as [`remove_file`] does, and the folders made for it,
+/// from the innermost, while they are empty: a folder holds nothing the project reads.
+pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
+    let _ = remove_file(file);
+    for dir in folders {
+        let _ = crate::store::remove_empty_dir(dir);
+    }
+}
+
 /// Write via a temporary file in the same directory and a rename, which replaces the target
 /// on Windows as well as on Unix. Every write of a project file goes through here or
 /// [`remove_file`], which record it ([`recording_writes`]).
@@ -164,6 +173,24 @@ pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
         );
     }
     Ok(p)
+}
+
+/// Refuse a file that is not there yet at `path`, given as `file`, when its folder is a link
+/// to one outside the project: it would be written where the project does not read it.
+pub fn new_file_inside(model: &Model, path: &Path, file: &Path) -> Result<()> {
+    let real = |p: &Path| crate::store::canonical(p).ok();
+    let folder = path.ancestors().skip(1).find_map(real);
+    if let (Some(folder), Some(root)) = (folder, real(&model.root))
+        && !folder.starts_with(root)
+    {
+        bail!(
+            NotAllowed,
+            "'{}' is in a linked folder outside the project at {}; name a file in the project's own folders",
+            file.display(),
+            model.root.display()
+        );
+    }
+    Ok(())
 }
 
 /// Lexical normalisation: remove `.` and resolve `..` without touching the file system.

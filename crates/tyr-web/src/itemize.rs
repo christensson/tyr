@@ -111,6 +111,8 @@ struct State {
     /// A new item asked for, and where its form stands (set and gone together).
     new: ArcRwSignal<Option<new_item::New>>,
     stand: ArcRwSignal<Option<new_item::Stand>>,
+    /// Where the user was before the page without a document, for Cancel.
+    back: ArcRwSignal<Option<crate::state::Route>>,
     /// The item whose page in Browse the form stands on instead, as the address names it.
     page: ArcRwSignal<Option<String>>,
     /// The document it stands in, where it is on no item's page.
@@ -161,6 +163,7 @@ fn st() -> State {
             made: ArcRwSignal::new(None),
             new: ArcRwSignal::new(None),
             stand: ArcRwSignal::new(None),
+            back: ArcRwSignal::new(None),
             page: ArcRwSignal::new(None),
             host: ArcRwSignal::new(String::new()),
             draft: ArcRwSignal::new(String::new()),
@@ -209,6 +212,7 @@ fn put_aside() {
     s.choice.set(None);
     s.form.set(false);
     s.stand.set(None);
+    s.back.set(None);
     s.page.set(None);
     s.new.set(None);
     forget();
@@ -899,11 +903,9 @@ fn glob(pat: &str, path: &str) -> bool {
             [b'*', b'*', b'/', rest @ ..] => {
                 go(rest, s) || (0..s.len()).any(|i| s[i] == b'/' && go(rest, &s[i + 1..]))
             }
-            [b'*', b'*', rest @ ..] => (0..=s.len()).any(|i| go(rest, &s[i..])),
-            [b'*', rest @ ..] => (0..=s.len())
-                .take_while(|&i| i == 0 || s[i - 1] != b'/')
-                .any(|i| go(rest, &s[i..])),
-            [b'?', rest @ ..] => s.first().is_some_and(|c| *c != b'/') && go(rest, &s[1..]),
+            // As the core matches `paths`: `*` and `?` take a `/` too.
+            [b'*', rest @ ..] => (0..=s.len()).any(|i| go(rest, &s[i..])),
+            [b'?', rest @ ..] => !s.is_empty() && go(rest, &s[1..]),
             [c, rest @ ..] => s.first() == Some(c) && go(rest, &s[1..]),
         }
     }
@@ -956,7 +958,7 @@ mod tests {
 
     /// <tyr-item id="4c59efd2-b886-4249-89fc-87099dff4759" type="unittest">
     /// The form offers the types whose files and paths allow the file, as the model's
-    /// globs write them (`*`, `**`, `?`; other wildcards left to the core).
+    /// globs write them and the core matches them (`*`, `**`, `?`, all of which take a `/`; other wildcards left to the core).
     /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -965,7 +967,8 @@ mod tests {
         assert!(glob("sources/**", "sources/x/a.md"));
         assert!(!glob("sources/**", "reqs/a.md"));
         assert!(glob("reqs/*.md", "reqs/a.md"));
-        assert!(!glob("reqs/*.md", "reqs/x/a.md"));
+        assert!(glob("reqs/*.md", "reqs/x/a.md"));
+        assert!(!glob("reqs/*.md", "reqs/a.rs"));
         assert!(glob("**/*.md", "a/b/c.md"));
         assert!(glob("**/*.md", "c.md"));
         assert!(glob("req?.md", "req1.md"));

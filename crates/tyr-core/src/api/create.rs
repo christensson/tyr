@@ -191,31 +191,27 @@ fn run_in_list(
     args: &CreateArgs,
     list: Option<&UnderList>,
 ) -> Result<CreateResult> {
-    let root = &ws.project().model.root;
-    let new = (args.file.as_ref())
-        .and_then(|f| edit::project_path(&ws.project().model, ws.cwd(), &ws.locate(f)).ok())
-        .filter(|p| !crate::store::exists(p));
-    // Its folder may be a link: the file would be written where the project does not read it.
-    let real = |p: &std::path::Path| crate::store::canonical(p).ok();
-    if let Some(folder) = (new.iter().flat_map(|p| p.ancestors().skip(1))).find_map(real)
-        && real(root).is_some_and(|r| !folder.starts_with(r))
+    if let Some(f) = &args.file
+        && let Ok(p) = edit::project_path(&ws.project().model, ws.cwd(), &ws.locate(f))
+        && !crate::store::exists(&p)
     {
-        bail!(
-            NotAllowed,
-            "'{}' is in a linked folder outside the project at {}; name a file in the project's own folders",
-            args.file.as_deref().unwrap_or(root).display(),
-            root.display()
-        );
+        edit::new_file_inside(&ws.project().model, &p, f)?;
     }
-    let titled = args.doc_title.is_some() || args.intro.is_some();
-    write_one(ws, args, list).inspect_err(|_| {
-        if let Some(p) = new.filter(|_| titled).filter(|p| crate::store::exists(p)) {
-            let _ = edit::remove_file(&p);
+    let mut made = Vec::new();
+    write_one(ws, args, list, &mut made).inspect_err(|_| {
+        if let Some((file, folders)) = made.split_first() {
+            edit::take_back(file, folders);
         }
     })
 }
 
-fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Result<CreateResult> {
+/// [`run_in_list`]; `made` gets the document it starts and the folders that needs.
+fn write_one(
+    ws: &Workspace,
+    args: &CreateArgs,
+    list: Option<&UnderList>,
+    made: &mut Vec<std::path::PathBuf>,
+) -> Result<CreateResult> {
     if args.expected.is_some() {
         bail!(
             InvalidInput,
@@ -316,6 +312,10 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 .into_iter()
                 .flatten()
                 .collect();
+                let dirs = p.ancestors().skip(1);
+                let dirs = dirs.take_while(|d| !crate::store::exists(d));
+                let new = std::iter::once(p.as_path()).chain(dirs);
+                let new = new.map(std::path::Path::to_path_buf).collect();
                 edit::edit_prose(
                     model,
                     p,
@@ -323,6 +323,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                         text: text.join("\n\n"),
                     },
                 )?;
+                *made = new;
             }
             let (p, line) = edit::insert_item(model, &pl, &item)?;
             for (k, v) in &long_fields {

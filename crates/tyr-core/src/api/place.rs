@@ -23,6 +23,9 @@ pub fn outline_if_any(ws: &Workspace, file: &str) -> Result<Option<Outline>> {
 /// [`outline_if_any`] of a Markdown document; refused for another file.
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
     let (path, rel) = super::document::rel_file(ws, file)?;
+    if !crate::store::exists(&path) {
+        crate::edit::new_file_inside(&ws.project().model, &path, Path::new(file))?;
+    }
     // Refused as `doc` refuses it: a link to a file outside the project.
     super::document::read(ws.project(), &rel)?;
     crate::edit::places::outline(&ws.project().model, &path)

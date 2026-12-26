@@ -198,24 +198,31 @@ fn a_document_on_the_command_line() {
 /// <tyr-item id="7d824a9f-5b0b-4350-9088-a3fc3a83a599" type="integrationtest">
 /// A new document comes with its item or not at all: when the item cannot be written below
 /// the introduction (its code block is not closed), or its type or fields are refused, no
-/// file is left.
+/// file and no folder made for it is left.
 /// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn no_document_without_its_item() {
     let d = example();
     let p = d.path();
+    // The first fails after the document is written, the second before it.
     for more in [&["--intro", "```\nnot closed"][..], &["-f", "nothing=1"]] {
-        let mut args = vec!["create", "note", "requirements/new.md", "--title", "First"];
+        let mut args = vec![
+            "create",
+            "note",
+            "requirements/a/b/new.md",
+            "--title",
+            "First",
+        ];
         args.extend(["--doc-title", "Notes"]);
         args.extend(more);
         let r = tyr(p, &args);
         assert_ne!(r.code, 0, "{}", r.stdout);
-        assert!(!p.join("requirements/new.md").exists(), "{}", r.stderr);
+        assert!(!p.join("requirements/a").exists(), "{}", r.stderr);
     }
 }
 
-/// <tyr-item id="a598c522-2afb-483d-9672-b7e2204259fc" type="integrationtest">
+/// <tyr-item id="a598c522-2afb-483d-9672-b7e2204259fc" type="integrationtest" runs_on="linux, macos">
 /// `create` writes no new file outside the project: not above it, nor through a folder that
 /// is a link to one outside, which the project's files are not read from.
 /// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"></tyr-link>

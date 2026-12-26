@@ -427,7 +427,7 @@ The `delete` operation and `tyr delete ITEM…` shall remove one or several item
 
 ### A document in one or two calls
 
-`create` shall write, with the item and in the same call, a section `heading` before it and, for a new Markdown file, the document's `doc_title` and `intro` (`--heading`, `--doc-title`, `--intro`), refusing them for a file that exists or is not Markdown before anything is written; when the item cannot be written, the new file shall not stay with its title alone. `edit_doc` shall take `edits`, several edits applied in order (`tyr doc FILE --from FILE|-`), all or nothing: when one fails, the files are put back and the error names the edit.
+`create` shall write, with the item and in the same call, a section `heading` before it and, for a new Markdown file, the document's `doc_title` and `intro` (`--heading`, `--doc-title`, `--intro`), refusing them for a file that exists or is not Markdown before anything is written; when the item cannot be written, neither the new file with its title alone nor a folder made for it shall stay. `edit_doc` shall take `edits`, several edits applied in order (`tyr doc FILE --from FILE|-`), all or nothing: when one fails, the files are put back and the error names the edit.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-10</tyr-field>

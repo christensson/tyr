@@ -324,7 +324,8 @@ one, and says at once when the item may not go there.
 A new Markdown file, there or with **New downstream**, also asks for its **Document title**.
 The document is written together with its first item, or not at all.
 
-All open the same form, where the item will be: in the document shown, else in Browse below
+All open the same form, where the item will be: in the document shown (on Document's page for
+a document you name), else in Browse below
 the item. The cursor is in its title. **Place** says where in the words `tyr create --under`
 answers with (`under Limits, after SW-PED-1`) and offers the other places there, such as
 first under the heading, above its text, and before its first item; then the type, title,
