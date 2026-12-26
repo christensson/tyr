@@ -105,7 +105,8 @@ added behind the same interface (see `docs/architecture.md`).
 A merge that stopped on a conflict leaves the lines `<<<<<<<`, `=======` and `>>>>>>>` in the
 file. `tyr check` reports each such conflict as an error (`conflict-marker`), and tyr refuses
 to write to the file until it is resolved: keep one side, or both joined, and delete the
-three lines. For a table tyr generates, `tyr check --fix` does it: the table is written anew.
+three lines, before any other change to the file. For a table tyr generates, `tyr check --fix`
+does it: the table is written anew, and what else there is to fix in that file by a second run.
 This needs no version control. To show a conflict in a document, put it in a code fence or
 indent it.
 
@@ -116,7 +117,8 @@ other, and the links to the item with it.
 
 `tyr log` lists a merge only for what it changed itself: the items that differ in it from
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
-in is listed under the branch's own commits.
+in is listed under the branch's own commits. `tyr diff -c MERGE` compares the merge with the
+first of them only, so it also shows what the others brought in.
 
 ## Evidence reports
 

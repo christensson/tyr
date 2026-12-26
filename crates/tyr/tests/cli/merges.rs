@@ -91,7 +91,7 @@ fn an_item_moved_on_two_branches() {
         let r = tyr(&p, &["delete", &format!("z.md:{}", at[1])]);
         assert_eq!(r.code, 0, "{}", r.stderr);
         let says = format!(
-            "the one at z.md:{} is gone; the one at z.md:{} stays",
+            "the one at z.md:{} is gone; the other stays, now at z.md:{}",
             at[1], at[0]
         );
         assert!(r.stdout.contains(&says), "{}", r.stdout);
@@ -139,15 +139,45 @@ fn a_merge_that_stops_on_a_conflict() {
     assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
 }
 
+/// <tyr-item id="b61f0c8e-27d4-4a93-8e15-3f9a07c2d5b4" type="integrationtest">
+/// A place the check prints never names another item in a subdirectory with a file of the
+/// same name: it is refused there, and `./` says which is meant.
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_place_from_a_subdirectory() {
+    let d = tempfile::tempdir().unwrap();
+    let p = real_path(d.path());
+    let sub = p.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(p.join("tyr-model.yaml"), MODEL.replace("vcs: git\n", "")).unwrap();
+    std::fs::write(p.join("a.md"), item(1, "One", "")).unwrap();
+    std::fs::write(p.join("b.md"), item(1, "One", "")).unwrap();
+    std::fs::write(sub.join("b.md"), item(5, "Five", "")).unwrap();
+    let r = tyr(&sub, &["delete", "b.md:2"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let says = "b.md is sub/b.md from here and b.md from the project's root; give `./b.md:2`";
+    assert!(r.stderr.contains(says), "{}", r.stderr);
+    assert!(sub.join("b.md").exists() && p.join("b.md").exists());
+    // From the root, or where only one file has the name, it is that file.
+    let r = tyr(&sub, &["delete", "a.md:2"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!p.join("a.md").exists() && p.join("b.md").exists());
+    assert_eq!(tyr(&sub, &["delete", "./b.md:2"]).code, 0);
+    assert!(!sub.join("b.md").exists() && p.join("b.md").exists());
+}
+
 /// Merge `branches` into the current one without committing, whatever conflicts there are,
-/// then write `z` as the merge has it and commit it as "Merge".
+/// then (with no `branches`, for the merge under way) write `z` as the merge has it and commit it as "Merge".
 fn merge_as(p: &std::path::Path, branches: &[&str], z: &str) {
     let strategy: &[&str] = match branches.len() {
         1 => &["merge", "-q", "--no-ff", "--no-commit"],
         // Takes nothing from the others itself: what is committed is written below.
         _ => &["merge", "-q", "--no-commit", "-s", "ours"],
     };
-    let _ = git(p, &[strategy, branches].concat());
+    if !branches.is_empty() {
+        let _ = git(p, &[strategy, branches].concat());
+    }
     std::fs::write(p.join("z.md"), z).unwrap();
     git_ok(p, &["add", "-A"]);
     git_ok(p, &["commit", "-q", "-m", "Merge"]);
@@ -160,7 +190,7 @@ fn read(p: &std::path::Path) -> String {
 /// <tyr-item id="8f31b2d7-4a6e-4c05-91fb-e07d6c5a3b92" type="integrationtest">
 /// The log lists a merge with the items that differ in it from every branch it joined: a
 /// key changed in the merge, a text neither side had, a deleted item, one of three branches
-/// joined at once; and leaves out the merge of edits to two items of one file, and a
+/// joined at once, an item lost between the files of two sides; and leaves out the merge of edits to two items of one file, and a
 /// conflict resolved to one side's text. An item new on the main line is shown against the
 /// branch that has it. `--next` goes on past a merge, and `--depth` counts it.
 /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
@@ -244,6 +274,31 @@ fn log_of_merges() {
     let z = two("Ours.")(five(base)).replace("The text of Five.", "Both.");
     merge_as(&p, &["side"], &z);
     assert_eq!(merge(&p), Some(vec!["R-5 modified".to_string()]));
+
+    // Moved to another file on the branch, and each file taken from one side: it is gone,
+    // though neither file is the merge's own. Both files from the branch: nothing.
+    let (_d, p) = repository().unwrap();
+    std::fs::write(p.join("b.md"), item(5, "Five", "")).unwrap();
+    commit(&p, "Second");
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    assert_eq!(tyr(&p, &["move", "R-3", "--to", "b.md"]).code, 0);
+    commit(&p, "Theirs");
+    let moved = std::fs::read_to_string(p.join("b.md")).unwrap();
+    git_ok(&p, &["switch", "-q", "main"]);
+    std::fs::write(p.join("b.md"), item(5, "Fifth", "")).unwrap();
+    commit(&p, "Ours");
+    git_ok(&p, &["checkout", "-q", "side", "--", "z.md"]);
+    let z = read(&p);
+    git_ok(&p, &["reset", "-q", "--hard"]);
+    let _ = git(&p, &["merge", "-q", "--no-commit", "side"]);
+    std::fs::write(p.join("b.md"), item(5, "Fifth", "")).unwrap();
+    merge_as(&p, &[], &z);
+    assert_eq!(merge(&p), Some(vec!["R-3 removed".to_string()]));
+    git_ok(&p, &["reset", "-q", "--hard", "HEAD^1"]);
+    let _ = git(&p, &["merge", "-q", "--no-commit", "side"]);
+    std::fs::write(p.join("b.md"), &moved).unwrap();
+    merge_as(&p, &[], &z);
+    assert_eq!(merge(&p), None);
 
     // Three branches at once.
     let (_d, p, base) = branches(&two("Theirs."), &three).unwrap();

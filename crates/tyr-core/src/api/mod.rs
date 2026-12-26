@@ -1379,17 +1379,31 @@ impl Workspace {
 
     /// The item at `FILE:LINE`, any line of it with its tag blocks' fences; `None` when
     /// `reference` is not a line of a file of this project. The one way to name one of
-    /// several items with the same id.
+    /// several items with the same id. A path that is one file from the current directory and
+    /// another from the project's root, as the check writes it, is refused.
     pub fn resolve_place(&self, reference: &str) -> Result<Option<usize>> {
         let Some((file, line)) = reference.trim().rsplit_once(':') else {
             return Ok(None);
         };
         // Also `FILE:25-34`, as MCP shows an item's place: its first line.
         let line = line.split('-').next().unwrap_or(line);
-        let (Some(file), Ok(line)) = (self.doc_path(file), line.parse::<usize>()) else {
+        let Ok(line) = line.parse::<usize>() else {
             return Ok(None);
         };
         let project = self.project();
+        let here = self.doc_path(file);
+        // `./` and `../` say that it is from the current directory.
+        let of_root = (!file.starts_with('.'))
+            .then(|| self.doc_path(&project.model.root.join(file).to_string_lossy()))
+            .flatten();
+        let file = match (here, of_root) {
+            (Some(here), Some(other)) if here != other => bail!(
+                Ambiguous,
+                "{file} is {here} from here and {other} from the project's root; give `./{file}:{line}` for the first, or run this in the root"
+            ),
+            (Some(f), _) | (None, Some(f)) => f,
+            (None, None) => return Ok(None),
+        };
         // In a file's order, as the edit counts them.
         let in_file: Vec<usize> = (project.items.iter().enumerate())
             .filter(|(_, it)| it.file == file)

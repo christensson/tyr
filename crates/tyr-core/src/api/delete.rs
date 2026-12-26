@@ -55,8 +55,9 @@ pub struct KeptText {
 /// Where another item with the id of a deleted one stays.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Stays {
-    /// The place of the deleted one, `file:line`.
+    /// The place the deleted one had, `file:line`.
     pub deleted: String,
+    /// Where the other is now.
     pub file: String,
     pub line: usize,
 }

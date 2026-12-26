@@ -27,7 +27,7 @@ impl Text for DeleteResult {
         }
         for k in &self.stays {
             out.push_str(&format!(
-                "  the one at {} is gone; the one at {}:{} stays\n",
+                "  the one at {} is gone; the other stays, now at {}:{}\n",
                 k.deleted, k.file, k.line
             ));
         }

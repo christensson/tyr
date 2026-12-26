@@ -7,7 +7,7 @@ use crate::formats::Format;
 
 /// The unresolved merge conflicts of `text`, from the start of the line `<<<<<<<` to the end
 /// of the line `>>>>>>>`: these two and a `=======` between them, each at the start of a line.
-/// None of an example, whose three lines are all in ordinary code blocks (blank in the
+/// None of an example, all of it in ordinary code (blank in the
 /// view tags are searched in, `scan`, made here when not given; a tag block is no such block) or in string literals of
 /// `format`: with only some of them in code, the conflict is around the code.
 pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> Vec<Range<usize>> {
@@ -17,33 +17,36 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
     }
     let made = scan.is_none().then(|| format.views(text).scan);
     let scan = scan.or(made.as_deref()).unwrap_or_default();
-    let (comments, strings) = match format.comments() {
-        Some(spec) => crate::formats::comment::comment_ranges(spec, text),
-        None => (vec![0..text.len()], Vec::new()),
+    // In Markdown every line is text; in a source file only those in comments.
+    let source =
+        (format.comments()).map(|spec| crate::formats::comment::comment_ranges(spec, text));
+    // Whether one of `ranges` holds the whole of `r`.
+    let within = |ranges: &[Range<usize>], r: &Range<usize>| {
+        let i = ranges.partition_point(|x| x.start <= r.start);
+        i > 0 && r.end <= ranges[i - 1].end
     };
-    let within = |ranges: &[Range<usize>], at: usize| {
-        let i = ranges.partition_point(|r| r.start <= at);
-        i > 0 && at < ranges[i - 1].end
+    let example = |r: &Range<usize>| {
+        let blank =
+            || (scan.get(r.clone())).is_some_and(|t| t.bytes().all(|b| b.is_ascii_whitespace()));
+        match &source {
+            None => blank(),
+            Some((comments, strings)) => within(strings, r) || (within(comments, r) && blank()),
+        }
     };
-    let in_code =
-        |at: usize| within(&strings, at) || (within(&comments, at) && scan.as_bytes()[at] == b' ');
     let mut out = Vec::new();
-    // The conflict being read: its first line, whether its sides are parted yet, and
-    // whether all its marker lines so far are in code.
-    let mut open: Option<(usize, bool, bool)> = None;
+    // The conflict being read: its first line, and whether its sides are parted yet.
+    let mut open: Option<(usize, bool)> = None;
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let t = line.trim_end_matches(['\n', '\r']);
         let end = at + t.len();
         match (marker(t), &mut open) {
-            (Some('<'), _) => open = Some((at, false, in_code(at))),
-            (Some('='), Some((_, parted @ false, code))) => {
-                *parted = true;
-                *code &= in_code(at);
-            }
-            (Some('>'), Some((start, true, code))) => {
-                if !(*code && in_code(at)) {
-                    out.push(*start..end);
+            (Some('<'), _) => open = Some((at, false)),
+            (Some('='), Some((_, parted))) => *parted = true,
+            (Some('>'), Some((start, true))) => {
+                let all = *start..end;
+                if !example(&all) {
+                    out.push(all);
                 }
                 open = None;
             }
@@ -97,6 +100,12 @@ mod tests {
                 "a.md",
                 "<<<<<<< a\n```\nx\n=======\n```\ny\n>>>>>>> b\n```\n".into(),
                 vec![1],
+            ),
+            // From one code block into another.
+            (
+                "a.md",
+                "```\n<<<<<<< a\nx\n```\ntext\n```\n=======\n>>>>>>> b\n```\n".into(),
+                vec![2],
             ),
             // Never closed, before one that is.
             ("a.md", format!("<<<<<<< a\nx\n{c}"), vec![3]),

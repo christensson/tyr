@@ -364,8 +364,8 @@ all or nothing, in any order. It is refused:
 
 Of two items with the same id, an id or a key names neither: give the place of the one to
 delete, `tyr delete FILE:LINE`, by any line of it. `tyr check` prints the command for both
-places (`duplicate-id`). Links and references then lead to the one that stays, so they do not
-refuse it.
+places (`duplicate-id`), with the file as seen from the project's root. Links and references
+then lead to the one that stays, so they do not refuse it.
 
 `--keep-text` keeps each item's text in its place as the document's prose: only its tags,
 fields and links go (it turns an item made with `--prose` back into text).

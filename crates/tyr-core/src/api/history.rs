@@ -1715,8 +1715,8 @@ pub fn project_log_each(
         for files in &mut sides {
             files.retain(relevant);
         }
-        let files = &sides[0];
-        if model_lines.is_empty() && !files.iter().any(|c| scope.contains(&c.path)) {
+        let in_scope = |c: &FileChange| scope.contains(&c.path);
+        if model_lines.is_empty() && !sides.iter().flatten().any(in_scope) {
             continue;
         }
         cache.next_generation();
@@ -1824,28 +1824,39 @@ fn of_the_commit(
     sides: &[Vec<FileChange>],
     mut changed: impl FnMut(&[FileChange]) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)>,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
-    let (mut items, mut diffs) = changed(&sides[0])?;
-    for files in &sides[1..] {
-        if items.is_empty() {
-            break;
+    // The fewest files first: mostly they alone tell that the merge changed nothing itself.
+    let mut order: Vec<usize> = (0..sides.len()).collect();
+    order.sort_by_key(|&k| sides[k].len());
+    let mut found: Vec<(usize, Vec<ChangedItem>, Vec<ItemDiff>)> = Vec::new();
+    for k in order {
+        let (mut items, diffs) = changed(&sides[k])?;
+        if let Some((_, before, _)) = found.last() {
+            items.retain(|c| before.iter().any(|b| b.item.id == c.item.id));
         }
-        let (other, other_diffs) = changed(files)?;
-        items.retain_mut(|c| {
-            let Some(o) = other.iter().find(|o| o.item.id == c.item.id) else {
-                return false;
-            };
-            if c.change == Change::Added && o.change != Change::Added {
-                *c = o.clone();
-                let was = diffs.iter_mut().find(|d| d.item.id == o.item.id);
-                let now = other_diffs.iter().find(|d| d.item.id == o.item.id);
-                if let (Some(was), Some(now)) = (was, now) {
-                    *was = now.clone();
-                }
-            }
-            true
-        });
+        if items.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        found.push((k, items, diffs));
     }
-    diffs.retain(|d| items.iter().any(|c| c.item.id == d.item.id));
+    // The last has the items that all have.
+    let own: HashSet<String> = (found.last().iter())
+        .flat_map(|(_, items, _)| items.iter().map(|c| c.item.id.clone()))
+        .collect();
+    found.sort_by_key(|(k, ..)| *k);
+    let (mut items, mut diffs) = (Vec::new(), Vec::new());
+    for c in found.first().map_or(&[][..], |f| &f.1) {
+        if !own.contains(&c.item.id) {
+            continue;
+        }
+        let (c, of) = (found.iter())
+            .find_map(|(_, items, diffs)| {
+                let c = items.iter().find(|o| o.item.id == c.item.id)?;
+                (c.change != Change::Added).then_some((c, diffs))
+            })
+            .unwrap_or((c, &found[0].2));
+        items.push(c.clone());
+        diffs.extend(of.iter().filter(|d| d.item.id == c.item.id).cloned());
+    }
     Ok((items, diffs))
 }
 
