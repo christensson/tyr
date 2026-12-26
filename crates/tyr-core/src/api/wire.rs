@@ -194,7 +194,8 @@ pub enum Event {
         check: CheckCounts,
     },
     /// What is served changed in itself: a project can't be read any more, or can again
-    /// ([`ServedProject::broken`]). All of them, as in [`Hello`].
+    /// ([`ServedProject::broken`]), or the opened project's model gained an external, or
+    /// one became available. All of them, as in [`Hello`].
     Projects {
         projects: Vec<ServedProject>,
     },

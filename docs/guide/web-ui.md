@@ -530,6 +530,9 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
   suspect or left pointing to an obsolete or deleted item. An external this project's
   model marks `readonly: true` is read-only (" · read-only" in the selector). An item of
   another project shown here is edited in its project: "edit it there" goes to it.
+  A project added to the model's `externals` while `tyr webui` runs is offered in the
+  selector at once, and one that was not available as soon as it is; one taken out of the
+  model stays there until `tyr webui` is started again.
   `--write-externals` (with `--mcp`) lets the agent change the external projects too.
   Where a project is read-only, the web UI says why in place of what would write
   (Read-only; on Review's card, for a marked external, the `tyr -C DIR review ITEM --to

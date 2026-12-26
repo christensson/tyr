@@ -482,8 +482,8 @@ async fn a_restarted_server_counts_on() {
     out.unwrap();
     let after = open().await;
     assert_ne!(before.instance, after.instance);
-    assert_eq!(after.projects.len(), 2);
-    for p in &after.projects {
+    assert_eq!(after.projects().len(), 2);
+    for p in &after.projects() {
         assert!(
             p.revision() > last,
             "{}: {} after {last}",
@@ -491,6 +491,116 @@ async fn a_restarted_server_counts_on() {
             p.revision()
         );
     }
+}
+
+/// <tyr-item id="94129004-7428-46f4-b9b6-11ad2715a832" type="unittest">
+/// An external the opened project's model gains while the server runs is served from then
+/// on, and every window is told: read, watched like the others, written only where the
+/// server and the model allow it. One listed without a location is served once it has one,
+/// and one that is not there yet once it is.
+/// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn an_external_added_is_served() {
+    let (d, root) = example();
+    let lib = |name: &str| {
+        let dir = d.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let model = format!(
+            "id: demo/{name}\nname: Lib {name}\nitems:\n  - name: req\n    files: [markdown]\n"
+        );
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let id = uuid::Uuid::new_v4();
+        std::fs::write(
+            dir.join("r.md"),
+            format!("<tyr-item id=\"{id}\" type=\"req\">\n\n## One\n\n</tyr-item>\n"),
+        )
+        .unwrap();
+        dir
+    };
+    let one = lib("one");
+    lib("two");
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, true, Locations::default()).unwrap()).await,
+    );
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let mut rx = hub.subscribe(&Principal::local());
+    let mut told = || {
+        let (mut projects, mut changed) = (None, Vec::new());
+        while let Ok(e) = rx.try_recv() {
+            match e {
+                Event::Projects { projects: p } => projects = Some(p),
+                Event::Changed { project, .. } => changed.push(project),
+                other => panic!("{other:?}"),
+            }
+        }
+        (projects, changed)
+    };
+    let file = root.join("tyr-model.yaml");
+    let base = std::fs::read_to_string(&file).unwrap();
+    let with = |more: &str| {
+        assert!(base.contains("externals:\n"));
+        let text = base.replacen("externals:\n", &format!("externals:\n{more}"), 1);
+        std::fs::write(&file, text).unwrap();
+    };
+    let count = |id: &str| {
+        hub.project(id)
+            .and_then(|p| p.workspace())
+            .map(|(w, _)| w.project().items.len())
+    };
+
+    // Added, one of them read-only, one that is not there, one without a location.
+    let listed = concat!(
+        "  - {id: demo/one, path: ../one}\n",
+        "  - {id: demo/two, path: ../two, readonly: true}\n",
+        "  - {id: demo/later, path: ../later}\n",
+    );
+    with(&format!("{listed}  - {{id: demo/lost}}\n"));
+    hub.rescan(Source::Disk).await;
+    let (projects, changed) = told();
+    assert_eq!(changed, [hub.home().id.clone()]);
+    let projects = projects.unwrap();
+    let of = |id: &str| projects.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(
+        (of("demo/one").name.as_str(), of("demo/one").readonly),
+        ("Lib one", false)
+    );
+    assert!(of("demo/two").readonly && of("demo/two").maintained_in.is_some());
+    assert!(of("demo/later").unavailable.is_some() && of("demo/lost").unavailable.is_some());
+    assert_eq!(count("demo/one").unwrap(), 1);
+    assert!(
+        hub.watched().iter().any(|w| w.ends_with("one")),
+        "{:?}",
+        hub.watched()
+    );
+
+    // The files just written are looked at once more; then nothing is told. Its own change
+    // is.
+    hub.rescan(Source::Disk).await;
+    told();
+    hub.rescan(Source::Disk).await;
+    assert_eq!(told().1, Vec::<String>::new());
+    let text = std::fs::read_to_string(one.join("r.md")).unwrap();
+    std::fs::write(one.join("r.md"), text.replace("## One", "## Another")).unwrap();
+    hub.rescan(Source::Disk).await;
+    assert!(told().1.contains(&"demo/one".to_string()));
+
+    // There now, and with a location now.
+    lib("later");
+    lib("lost");
+    with(&format!("{listed}  - {{id: demo/lost, path: ../lost}}\n"));
+    hub.rescan(Source::Disk).await;
+    let projects = told().0.unwrap();
+    assert!(
+        projects.iter().all(|p| p.unavailable.is_none()),
+        "{projects:?}"
+    );
+    assert_eq!(
+        count("demo/later").unwrap() + count("demo/lost").unwrap(),
+        2
+    );
 }
 
 /// <tyr-item id="186271e0-95a9-4567-9684-db9d5e3c88e4" type="unittest">
@@ -692,7 +802,7 @@ async fn access_comes_from_the_authenticator() {
         blocking(move || Hub::open(&root, false, false, Locations::default()).unwrap()).await,
     );
     let local = LocalSession::new(0);
-    for p in &hub.projects {
+    for p in &hub.projects() {
         assert_eq!(local.access(&Principal::local(), p), p.access, "{}", p.id);
     }
     let home = hub.home();

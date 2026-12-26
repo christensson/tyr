@@ -422,7 +422,7 @@ fn hello_of(app: &App, who: &Principal) -> Hello {
     Hello {
         instance: app.hub.instance.clone(),
         build: build_id().to_string(),
-        projects: app.hub.projects.iter().map(|p| p.served()).collect(),
+        projects: app.hub.served(),
         user: who.name.clone(),
         mcp: app.mcp_url.clone(),
         requests: app.hub.points.all(),

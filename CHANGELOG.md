@@ -284,6 +284,8 @@ pre-release and builds from source.
   retired item, with a finding per project; it named only the project's own. `tyr obsolete`
   and `tyr delete` say when links may be in a project that is not available, and a refused
   `delete` names another project's item as `PROJECT:KEY`.
+- The web UI offers a project the model gains while the server runs, and one that becomes
+  available; it took a new start.
 - The web UI's Add link, the links in the form of a new item and the builder of references,
   lists and tables offer the items of other projects the model lists. Add link offered none
   for a link into another project and cut off a `PROJECT:KEY` typed in full, and the form
