@@ -1,0 +1,578 @@
+//! Chapters of a Markdown document: a heading with everything below it, up to the next
+//! heading of the same or a higher level (ADR 0053). A move is planned in memory
+//! ([`plan_chapter`]), so that a front end can show it and a refusal writes nothing, and
+//! then written to both files or to none ([`ChapterPlan::write`]).
+
+use super::moving::{
+    blank, in_own_blocks, overlaps, ready_beside, shares_lines, with_line_endings,
+};
+use super::*;
+use crate::parse::RawItem as Raw;
+
+/// Where text goes in a document, beside a heading or an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SectionTo {
+    /// Before or after the item with this id.
+    Item { id: String, after: bool },
+    /// Before this heading, or after its whole chapter.
+    Heading {
+        text: String,
+        after: bool,
+        /// Of several that read the same, the first on or after this line.
+        line: Option<usize>,
+    },
+    /// At the end of the file.
+    End,
+}
+
+/// The heading `want` (its text, or its whole line with `#`s) among those of `heads` outside
+/// items that `takes` takes: its index. `line` takes the first one on or after it.
+fn find_head(
+    model: &Model,
+    path: &Path,
+    heads: &[Head],
+    want: &str,
+    line: Option<usize>,
+    takes: impl Fn(usize) -> bool,
+) -> Result<usize> {
+    let want = want.trim();
+    let found: Vec<usize> = (0..heads.len())
+        .filter(|&k| heads[k].item.is_none() && takes(k))
+        .filter(|&k| heads[k].text == want || heads[k].whole == want)
+        .collect();
+    let rel = || model.rel_path(path);
+    match (found.as_slice(), line) {
+        (many @ [.., last], Some(n)) => match many.iter().find(|&&k| heads[k].line >= n) {
+            Some(&one) => Ok(one),
+            None => bail!(
+                NotFound,
+                "no heading '{want}' on or after line {n} of {}; the last one is on line {}",
+                rel(),
+                heads[*last].line
+            ),
+        },
+        ([one], None) => Ok(*one),
+        ([], _) => bail!(
+            NotFound,
+            "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
+            rel(),
+            rel()
+        ),
+        (many, None) => {
+            let lines: Vec<String> = many.iter().map(|&k| heads[k].line.to_string()).collect();
+            bail!(
+                Ambiguous,
+                "{} headings read '{want}' in {}, on lines {}; say which with `--line`, such as {}",
+                many.len(),
+                rel(),
+                lines.join(", "),
+                heads[many[1]].line
+            )
+        }
+    }
+}
+
+/// The chapter of the heading `k` of `heads` in `doc`: from its line to the next heading of
+/// the same or a higher level, or to the start of the item whose title (its first heading) is
+/// such a heading; with that item's start.
+fn chapter_span(doc: &Doc, heads: &[Head], k: usize) -> (Range<usize>, Option<usize>) {
+    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
+    let start = heads[k].at.max(bom);
+    let next = (heads[k + 1..].iter())
+        .filter(|h| h.level <= heads[k].level)
+        .find(|h| h.item.unwrap_or(h.at) > heads[k].at);
+    match next {
+        Some(h) => (start..h.item.unwrap_or(h.at), h.item),
+        None => (start..doc.text.len(), None),
+    }
+}
+
+/// The chapter of `heading` in a Markdown document (`find_head`, `chapter_span`), from the
+/// start of the file when it is on the first line.
+pub(super) fn section_span(
+    model: &Model,
+    doc: &Doc,
+    heading: &str,
+    line: Option<usize>,
+) -> Result<Range<usize>> {
+    let heads = heads(doc);
+    let k = find_head(model, &doc.path, &heads, heading, line, |_| true)?;
+    let (span, _) = chapter_span(doc, &heads, k);
+    Ok(heads[k].at..span.end)
+}
+
+/// `e`, of a heading to go next to that stands several times, when `line` already says
+/// which chapter moves and cannot say this too.
+fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
+    match e.message.split_once("; say which") {
+        Some((several, _)) if line.is_some() => err!(
+            Ambiguous,
+            "{several}, and `--line` says which section moves; go next to an item, or a heading \
+             that stands once"
+        ),
+        _ => e,
+    }
+}
+
+/// `doc` with the item that ends the chapter of heading `k` in tag blocks of its own, where
+/// it shares one with the chapter's last item. The headings stay the same, in number and
+/// order.
+fn end_apart(model: &Model, doc: Doc, k: usize) -> Result<Doc> {
+    let Some(start) = chapter_span(&doc, &heads(&doc), k).1 else {
+        return Ok(doc);
+    };
+    let ends = |raw: &&Raw| doc.item_span(raw).start == start;
+    // Of the items of one block, the one whose title ends the chapter.
+    let shared = (doc.parsed.raw.iter())
+        .zip(&doc.parsed.items)
+        .filter(|(raw, _)| ends(raw))
+        .last();
+    let Some((raw, it)) = shared.filter(|(raw, _)| overlaps(&doc, raw)) else {
+        return Ok(doc);
+    };
+    if it.raw_id.is_none() {
+        bail!(
+            NotAllowed,
+            "the item on line {} of {} shares a tag block with the one above it; `tyr check \
+             --fix` gives it an id first",
+            doc.text[..raw.open.start].matches('\n').count() + 1,
+            model.rel_path(&doc.path)
+        );
+    }
+    let id = it.id.clone();
+    match in_own_blocks(model, &doc, &id)? {
+        Some((apart, _)) if !overlaps(&apart, apart.item(&id)?) => Ok(apart),
+        _ => Err(shares_lines(model, &doc, &id)),
+    }
+}
+
+/// A chapter's move as it would be written: nothing is yet.
+#[derive(Debug, Clone)]
+pub struct ChapterPlan {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    /// The text of `from` and of `to` as they are; `None` for a file not there.
+    pub was_from: String,
+    pub was_to: Option<String>,
+    /// Their text after the move; `None` for a file left empty, which is removed. In one
+    /// file both are the same.
+    pub now_from: Option<String>,
+    pub now_to: String,
+    /// The heading's text.
+    pub heading: String,
+    /// Its line in `from` as it is, and in `to` after the move.
+    pub was_line: usize,
+    pub line: usize,
+}
+
+impl ChapterPlan {
+    /// Whether the chapter stands there already: nothing to write.
+    pub fn unchanged(&self) -> bool {
+        self.from == self.to && self.was_from == self.now_to
+    }
+
+    /// Write both files, or neither: where one cannot be written, the other is put back.
+    pub fn write(&self, model: &Model) -> Result<()> {
+        if self.unchanged() {
+            return Ok(());
+        }
+        // The folders made for a new file, the innermost first.
+        let folders: Vec<PathBuf> = (self.to.ancestors().skip(1))
+            .take_while(|d| !d.as_os_str().is_empty() && !crate::store::exists(d))
+            .map(Path::to_path_buf)
+            .collect();
+        let undo = |e: crate::Error| match &self.was_to {
+            Some(was) => put_back(
+                &[
+                    (&self.to, was.as_bytes()),
+                    (&self.from, self.was_from.as_bytes()),
+                ],
+                "",
+                e,
+            ),
+            None => {
+                take_back(&self.to, &folders);
+                put_back(&[(&self.from, self.was_from.as_bytes())], "", e)
+            }
+        };
+        crate::store::create_parent(&self.to)
+            .and_then(|()| self.save(model, &self.to, &self.now_to))
+            .map_err(undo)?;
+        if self.from != self.to {
+            match &self.now_from {
+                Some(text) => self.save(model, &self.from, text).map_err(undo)?,
+                None => remove_file(&self.from).map_err(|e| undo(e.into()))?,
+            }
+        }
+        Ok(())
+    }
+
+    fn save(&self, model: &Model, path: &Path, text: &str) -> Result<()> {
+        write_checked(
+            model,
+            path,
+            text,
+            Doc::from_text(model, path, text.to_string())?,
+        )
+    }
+}
+
+/// The ids of the items of `doc`, sorted.
+fn ids(doc: &Doc) -> Vec<String> {
+    let all = doc.parsed.items.iter().filter_map(|it| it.raw_id.clone());
+    let mut all: Vec<String> = all.collect();
+    all.sort();
+    all
+}
+
+/// Plan the move of the chapter of `heading` (its heading, text, items and subchapters) from
+/// the Markdown file `from` to `to` (the same file or another, created if missing), as `place`
+/// says. Its text moves as it is, with the blank lines below it; an item that shares a tag
+/// block across an end of it gets one of its own. Refused where an item would be lost, split
+/// or changed. `line`: of several such headings, the first on or after it.
+pub fn plan_chapter(
+    model: &Model,
+    from: &Path,
+    heading: &str,
+    line: Option<usize>,
+    to: &Path,
+    place: &SectionTo,
+) -> Result<ChapterPlan> {
+    let same_file = from == to;
+    let mut src = Doc::load(model, from)?;
+    if !src.layout.markdown {
+        bail!(
+            NotAllowed,
+            "sections are moved in Markdown documents; {} is not one",
+            model.rel_path(from)
+        );
+    }
+    let was_from = src.text.clone();
+    let src_heads = heads(&src);
+    let chapter = find_head(model, from, &src_heads, heading, line, |_| true)?;
+    let (title, was_line) = (src_heads[chapter].text.clone(), src_heads[chapter].line);
+    let span = chapter_span(&src, &src_heads, chapter).0;
+    // Beside a heading the chapter holds is no place for it.
+    let holds = |k: usize| same_file && k >= chapter && src_heads[k].at < span.end;
+    let inside = || {
+        err!(
+            InvalidInput,
+            "the section '{}' cannot be moved next to what it holds",
+            heading.trim()
+        )
+    };
+
+    let was_to = match (same_file, crate::store::exists(to)) {
+        (true, _) => Some(was_from.clone()),
+        (false, true) => Some(
+            read_text(to)
+                .with_context(|| format!("cannot read {}", to.display()))?
+                .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?,
+        ),
+        (false, false) => None,
+    };
+    let mut other = match same_file {
+        true => None,
+        false => Some(Doc::from_text(
+            model,
+            to,
+            was_to.clone().unwrap_or_default(),
+        )?),
+    };
+    if let Some(d) = other.as_ref().filter(|d| !d.layout.markdown) {
+        bail!(
+            NotAllowed,
+            "a section goes into a Markdown document; {} is not one",
+            model.rel_path(&d.path)
+        );
+    }
+    // The heading it goes next to, by its number, which stays while tag blocks are taken apart.
+    let beside = match place {
+        SectionTo::Heading { text, line: at, .. } => {
+            let there = other.as_ref().map(heads);
+            let all = there.as_deref().unwrap_or(&src_heads);
+            let find = |takes: &dyn Fn(usize) -> bool| find_head(model, to, all, text, *at, takes);
+            match find(&|k| !holds(k)) {
+                // Where the chapter holds the one meant, first, its line names it.
+                Ok(_) if at.is_some() && find(&|_| true).is_ok_and(holds) => return Err(inside()),
+                Ok(k) => Some(k),
+                Err(e) if e.kind == crate::ErrorKind::Ambiguous => {
+                    return Err(line_is_taken(line, e));
+                }
+                // Only what the chapter holds reads so, or nothing does.
+                Err(e) => match find(&|_| true) {
+                    Err(all) if all.kind == crate::ErrorKind::NotFound => return Err(e),
+                    _ => return Err(inside()),
+                },
+            }
+        }
+        SectionTo::Item { id, .. } => {
+            if same_file && (src.item(id)).is_ok_and(|r| span.contains(&src.item_span(r).start)) {
+                return Err(inside());
+            }
+            None
+        }
+        SectionTo::End => None,
+    };
+
+    src = end_apart(model, src, chapter)?;
+    let ready = |doc: Doc| match (place, beside) {
+        (SectionTo::Item { id, .. }, _) => ready_beside(model, doc, id),
+        (_, Some(k)) => end_apart(model, doc, k),
+        _ => Ok(doc),
+    };
+    match other {
+        Some(d) => other = Some(ready(d)?),
+        None => src = ready(src)?,
+    }
+    let dest = other.as_ref().unwrap_or(&src);
+    let span = chapter_span(&src, &heads(&src), chapter).0;
+    let at = match (place, beside) {
+        (SectionTo::Item { id, after }, _) => {
+            let s = dest.item_span(dest.editable(id)?);
+            if *after { s.end } else { s.start }
+        }
+        (SectionTo::Heading { after, .. }, Some(k)) => {
+            let s = chapter_span(dest, &heads(dest), k).0;
+            if *after { s.end } else { s.start }
+        }
+        _ => dest.text.len(),
+    };
+    if let (false, Some(tag), Some(_)) = (same_file, &src.parsed.doc, &dest.parsed.doc)
+        && span.contains(&tag.span.start)
+    {
+        bail!(
+            NotAllowed,
+            "the section '{}' holds the document's own tag (`<tyr-doc>`), and {} has one: a \
+             document has one tag; take it out of the section first",
+            heading.trim(),
+            model.rel_path(to)
+        );
+    }
+    let plan = |now_from, now_to, line| ChapterPlan {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+        was_from: was_from.clone(),
+        was_to: was_to.clone(),
+        now_from,
+        now_to,
+        heading: title.clone(),
+        was_line,
+        line,
+    };
+    if same_file && (at == span.start || at == span.end) {
+        return Ok(plan(Some(was_from.clone()), was_from.clone(), was_line));
+    }
+
+    let nl = src.nl;
+    let mut rest = src.text.clone();
+    rest.replace_range(span.clone(), "");
+    if span.end == src.text.len() {
+        // The last chapter: no blank line left at the end.
+        while rest.ends_with(&format!("{nl}{nl}")) {
+            rest.truncate(rest.len() - nl.len());
+        }
+    }
+    let left = Doc::from_text(model, from, rest.clone())?;
+    let nl = dest.nl;
+    let mut block = with_line_endings(&src.text[span.clone()], nl);
+    let (mut out, at) = match same_file {
+        true => {
+            let at = if at > span.start { at - span.len() } else { at };
+            (rest.clone(), at.min(rest.len()))
+        }
+        false => (dest.text.clone(), at),
+    };
+    // A blank line around it; at the end of the file none below it.
+    if at >= out.len() {
+        block.truncate(block.trim_end_matches(['\r', '\n']).len());
+        block.push_str(nl);
+    } else {
+        for _ in 0..2 {
+            if !block.ends_with(&format!("{nl}{nl}")) {
+                block.push_str(nl);
+            }
+        }
+    }
+    let above = out[..at].trim_start_matches('\u{feff}');
+    let lead = if above.is_empty() || above.ends_with(&format!("{nl}{nl}")) {
+        String::new()
+    } else if above.ends_with('\n') {
+        nl.to_string()
+    } else {
+        format!("{nl}{nl}")
+    };
+    out.insert_str(at, &format!("{lead}{block}"));
+    let line = out[..at + lead.len()].matches('\n').count() + 1;
+
+    let check = Doc::from_text(model, to, out.clone())?;
+    let mut expected = ids(dest);
+    if !same_file {
+        let stay = ids(&left);
+        expected.extend(ids(&src).into_iter().filter(|i| !stay.contains(i)));
+        expected.sort();
+    }
+    let (was, now) = match same_file {
+        true => (parse_problems(&src), parse_problems(&check)),
+        false => (
+            parse_problems(&src) + parse_problems(dest),
+            parse_problems(&left) + parse_problems(&check),
+        ),
+    };
+    if ids(&check) != expected || now > was {
+        bail!(
+            NotAllowed,
+            "moving the section '{}' into {} would change its items; move it by editing the files",
+            heading.trim(),
+            model.rel_path(to)
+        );
+    }
+    dest.resolves(&out, model)?;
+    if same_file {
+        return Ok(plan(Some(out.clone()), out, line));
+    }
+    src.resolves(&rest, model)?;
+    Ok(plan((!blank(&rest)).then_some(rest), out, line))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "aaaaaaaa-0000-4000-8000-00000000000a";
+    const B: &str = "bbbbbbbb-0000-4000-8000-00000000000b";
+
+    fn model(dir: &Path) -> Model {
+        let yaml =
+            "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n";
+        Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    /// The chapter `heading` of `from` moved, read again after the write.
+    fn moved(m: &Model, from: &str, heading: &str, to: &str, place: SectionTo) -> Result<()> {
+        let at = |f: &str| m.root.join(f);
+        plan_chapter(m, &at(from), heading, None, &at(to), &place)?.write(m)
+    }
+
+    fn beside(text: &str, after: bool) -> SectionTo {
+        SectionTo::Heading {
+            text: text.into(),
+            after,
+            line: None,
+        }
+    }
+
+    /// <tyr-item id="fab59ef7-d0f2-4d9e-8461-71f615acb81d" type="unittest">
+    /// A chapter whose last item shares a tag block with the item that ends the chapter
+    /// moves with its own items: the block is taken apart between them, with LF and with CRLF,
+    /// and one put after such a chapter goes between the two items. An item without an id there
+    /// is refused with the command that gives it one.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chapter_that_shares_a_tag_block() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = m.root.join("a.md");
+        let text = format!(
+            "# T\n\n## Heating\n\n```xml tyr\n<tyr-item id=\"{A}\" type=\"req\">\n```\n\n### One\n\n```xml tyr\n</tyr-item>\n<tyr-item id=\"{B}\" type=\"req\">\n```\n\n## Two\n\n```xml tyr\n</tyr-item>\n```\n\n## Last\n\nEnd.\n"
+        );
+        let one = format!(
+            "## Heating\n\n```xml tyr\n<tyr-item id=\"{A}\" type=\"req\">\n```\n\n### One\n\n```xml tyr\n</tyr-item>\n```\n"
+        );
+        let two = format!(
+            "```xml tyr\n<tyr-item id=\"{B}\" type=\"req\">\n```\n\n## Two\n\n```xml tyr\n</tyr-item>\n```\n"
+        );
+        for crlf in [false, true] {
+            let nl = |t: &str| {
+                if crlf {
+                    t.replace('\n', "\r\n")
+                } else {
+                    t.to_string()
+                }
+            };
+            std::fs::write(&path, nl(&text)).unwrap();
+            moved(&m, "a.md", "Heating", "a.md", beside("Last", true)).unwrap();
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(now, nl(&format!("# T\n\n{two}\n## Last\n\nEnd.\n\n{one}")));
+            std::fs::write(&path, nl(&text)).unwrap();
+            moved(&m, "a.md", "Last", "a.md", beside("Heating", true)).unwrap();
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(now, nl(&format!("# T\n\n{one}\n## Last\n\nEnd.\n\n{two}")));
+        }
+        let bare = text.replace(&format!(" id=\"{B}\""), "");
+        std::fs::write(&path, &bare).unwrap();
+        let e = moved(&m, "a.md", "Heating", "a.md", beside("Last", true)).unwrap_err();
+        assert!(
+            e.message.contains("`tyr check --fix` gives it an id"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bare);
+    }
+
+    /// <tyr-item id="23e66be3-e791-4d33-a9a7-4f9d68b6fd5c" type="unittest">
+    /// A chapter that holds the document's own tag is refused where the other document has one
+    /// too, in words, and goes to one that has none; a byte order mark stays the file's.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chapter_with_the_documents_tag() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let write = |f: &str, t: &str| std::fs::write(m.root.join(f), t).unwrap();
+        let read = |f: &str| std::fs::read_to_string(m.root.join(f)).unwrap();
+        let tagged = "\u{feff}## About\n\n<tyr-doc tyr-layout=\"x\"/>\n\n## Rest\n\nR.\n";
+        write("a.md", tagged);
+        write("b.md", "\u{feff}# B\n\n<tyr-doc tyr-layout=\"y\"/>\n");
+        let e = moved(&m, "a.md", "About", "b.md", SectionTo::End).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::NotAllowed);
+        assert!(e.message.contains("a document has one tag"), "{e}");
+        assert_eq!(read("a.md"), tagged);
+        write("b.md", "\u{feff}## B\n");
+        moved(&m, "a.md", "About", "b.md", beside("B", false)).unwrap();
+        assert_eq!(read("a.md"), "\u{feff}## Rest\n\nR.\n");
+        assert_eq!(
+            read("b.md"),
+            "\u{feff}## About\n\n<tyr-doc tyr-layout=\"x\"/>\n\n## B\n"
+        );
+    }
+
+    /// <tyr-item id="6989c788-eac7-452f-b4d0-b178264f812b" type="unittest" runs_on="linux, macos">
+    /// A chapter's move over two files is made in both or in none: where the second file
+    /// cannot be written, the first is put back, and one made for it is taken back with its
+    /// folder.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_chapters_move_is_made_in_both_files_or_in_none() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let shut = m.root.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        let (from, text) = (shut.join("a.md"), "# A\n\n## One\n\nO.\n\n## Two\n");
+        std::fs::write(&from, text).unwrap();
+        std::fs::write(m.root.join("b.md"), "# B\n").unwrap();
+        let mode = |bits| std::fs::set_permissions(&shut, PermissionsExt::from_mode(bits)).unwrap();
+        mode(0o555);
+        // Root writes there all the same.
+        let can = std::fs::write(shut.join("probe"), "").is_ok();
+        let there = moved(&m, "shut/a.md", "One", "b.md", SectionTo::End);
+        let made = moved(&m, "shut/a.md", "One", "new/c.md", SectionTo::End);
+        mode(0o755);
+        if can {
+            return;
+        }
+        for r in [there, made] {
+            let e = r.unwrap_err();
+            assert!(e.message.ends_with("nothing was changed"), "{e}");
+        }
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), text);
+        assert_eq!(
+            std::fs::read_to_string(m.root.join("b.md")).unwrap(),
+            "# B\n"
+        );
+        assert!(!m.root.join("new").exists());
+    }
+}

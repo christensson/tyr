@@ -1018,6 +1018,47 @@ pub(crate) fn check_prose_expected(
     Ok(())
 }
 
+/// Refuse the move `plan` where an item would not read as it does, or its type may not be in
+/// the file it goes to.
+fn items_stay(
+    ws: &crate::api::Workspace,
+    plan: &crate::edit::ChapterPlan,
+    heading: &str,
+) -> Result<()> {
+    let model = &ws.project().model;
+    let (from, to) = (model.rel_path(&plan.from), model.rel_path(&plan.to));
+    let read = |from_text: Option<&str>, to_text: Option<&str>| {
+        let from = from_text.filter(|_| from != to).map(|t| (from.as_str(), t));
+        let to = to_text.map(|t| (to.as_str(), t));
+        Project::of_texts(model.clone(), from.into_iter().chain(to))
+    };
+    let was = read(Some(&plan.was_from), plan.was_to.as_deref());
+    let now = read(plan.now_from.as_deref(), Some(&plan.now_to));
+    // Every item of the files keeps its fingerprint and its links.
+    let shape = |p: &Project| -> Vec<(String, String, usize)> {
+        let each = p.items.iter().map(|it| {
+            let print = crate::review::fingerprint(model, it);
+            (it.id.clone(), print, it.links.len())
+        });
+        let mut each: Vec<_> = each.collect();
+        each.sort();
+        each
+    };
+    if shape(&was) != shape(&now) {
+        bail!(
+            NotAllowed,
+            "moving the section '{}' would change the items in it; move it by editing the files",
+            heading.trim()
+        );
+    }
+    if from != to {
+        let there = |it: &&Item| was.items.iter().any(|w| w.file == to && w.id == it.id);
+        let come = (now.items.iter()).filter(|it| it.file == to && !there(it));
+        crate::api::moving::allowed_in(model, come, &plan.to)?;
+    }
+    Ok(())
+}
+
 /// `edit_doc` with `move`: a section to another place, its items reading as they did.
 fn move_section(
     ws: &mut crate::api::Workspace,
@@ -1085,22 +1126,9 @@ fn move_section(
     {
         *line = own.take();
     }
-    // Every item of the files keeps its fingerprint, fields and links.
-    let shape = |ws: &crate::api::Workspace| -> Vec<(String, String, usize)> {
-        let mut v: Vec<(String, String, usize)> = (ws.project().items.iter())
-            .filter(|it| it.path == from || it.path == to)
-            .map(|it| {
-                (
-                    it.id.clone(),
-                    crate::review::fingerprint(&ws.project().model, it),
-                    it.links.len(),
-                )
-            })
-            .collect();
-        v.sort();
-        v
-    };
-    let was = shape(ws);
+    let model = &ws.project().model;
+    let plan = crate::edit::plan_chapter(model, &from, heading, own, &to, &place)?;
+    items_stay(ws, &plan, heading)?;
     let in_from: Vec<String> = (ws.project().items.iter())
         .filter(|it| it.path == from)
         .map(|it| it.id.clone())
@@ -1109,50 +1137,11 @@ fn move_section(
         let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
         ws.findings(&ids, false, false)?
     };
-    let saved: Vec<(std::path::PathBuf, Option<String>)> = [&from, &to]
-        .iter()
-        .map(|p| ((*p).clone(), crate::store::read_string(p).ok()))
-        .collect();
-    let restore = |ws: &mut crate::api::Workspace| {
-        for (p, t) in &saved {
-            match t {
-                Some(t) => {
-                    let _ = crate::edit::write_atomic(p, t);
-                }
-                None => {
-                    let _ = crate::edit::remove_file(p);
-                }
-            }
-        }
-        let _ = ws.refresh_written();
-    };
-    let line =
-        match crate::edit::move_section(&ws.project().model, &from, heading, own, &to, &place) {
-            Ok(line) => line,
-            Err(e) => {
-                restore(ws);
-                return Err(e);
-            }
-        };
+    plan.write(&ws.project().model)?;
     ws.refresh_written()?;
-    if from != to {
-        let moved =
-            (ws.project().items.iter()).filter(|it| it.path == to && in_from.contains(&it.id));
-        if let Err(e) = crate::api::moving::allowed_in(&ws.project().model.clone(), moved, &to) {
-            restore(ws);
-            return Err(e);
-        }
-    }
-    if shape(ws) != was {
-        restore(ws);
-        bail!(
-            NotAllowed,
-            "moving the section '{}' would change the items in it; move it by editing the files",
-            heading.trim()
-        );
-    }
-    let new_file = saved.iter().any(|(p, t)| *p == to && t.is_none());
-    let hint = (new_file.then(|| crate::edit::places::outline(&ws.project().model, &to).ok()))
+    let line = plan.line;
+    let hint = (plan.was_to.is_none())
+        .then(|| crate::edit::places::outline(&ws.project().model, &to).ok())
         .flatten()
         .and_then(|o| untitled(&to_rel, o.headings().next()?));
     let place = text_place(ws, &to_rel, line);
@@ -1168,7 +1157,7 @@ fn move_section(
     let findings = crate::api::new_findings(&checked, ws.findings(&ids, false, false)?);
     Ok(EditDocResult {
         file: rel,
-        changed: true,
+        changed: !plan.unchanged(),
         edits: None,
         files,
         files_removed,

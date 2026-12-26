@@ -340,7 +340,7 @@ fn with_blank_above(doc: &Doc, span: Range<usize>) -> Range<usize> {
 }
 
 /// `block` (whole lines) with `nl` line endings.
-fn with_line_endings(block: &str, nl: &str) -> String {
+pub(super) fn with_line_endings(block: &str, nl: &str) -> String {
     let lf = block.replace("\r\n", "\n");
     if nl == "\n" { lf } else { lf.replace('\n', nl) }
 }
@@ -429,7 +429,7 @@ fn as_new_item(raw: &RawItem) -> NewItem<'_> {
 /// between them, and nothing else changes; a comment there stays with those. With it, per cut, the 1-based line it follows
 /// and how many lines it adds and takes out. `None` when the item shares no block.
 #[allow(clippy::type_complexity)]
-fn in_own_blocks(
+pub(super) fn in_own_blocks(
     model: &Model,
     doc: &Doc,
     id: &str,
@@ -515,7 +515,7 @@ pub(super) fn ready_beside(model: &Model, doc: Doc, id: &str) -> Result<Doc> {
 }
 
 /// Whether the lines of the item `raw`, its tag blocks included, hold a tag of another.
-fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
+pub(super) fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
     let own = doc.item_span(raw);
     (doc.parsed.raw.iter())
         .filter(|r| r.open != raw.open)
@@ -524,7 +524,7 @@ fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
 }
 
 /// Why an item whose tags share a line, or a block that cannot be taken apart, stays.
-fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
+pub(super) fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
     let name = (doc.position(id).ok())
         .and_then(|k| crate::graph::key_in(model, &doc.parsed.items[k]))
         .unwrap_or_else(|| crate::scan::short_id(id).to_string());
@@ -586,7 +586,7 @@ pub fn not_movable(
 }
 
 /// Whether nothing is left in `text`, a byte order mark aside.
-fn blank(text: &str) -> bool {
+pub(super) fn blank(text: &str) -> bool {
     text.trim_start_matches('\u{feff}').trim().is_empty()
 }
 
@@ -758,284 +758,6 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     write_source(&src, &rest, model, Some(left))?;
     insert_item(model, &placement, &item)?;
     Ok(())
-}
-
-/// Where [`move_section`] puts a section.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SectionTo {
-    /// Before or after the item with this id.
-    Item { id: String, after: bool },
-    /// Before this heading, or after its whole section.
-    Heading {
-        text: String,
-        after: bool,
-        /// Of several that read the same, the first on or after this line.
-        line: Option<usize>,
-    },
-    /// At the end of the file.
-    End,
-}
-
-/// The section of `heading` in a Markdown document: from its line to the next heading of
-/// the same or a higher level outside items and code, or to the start of an item whose
-/// title (its first heading) is such a heading. `heading` is the heading's text, or its
-/// whole line with `#`s, outside items; `line` takes the first one on or after it.
-pub(super) fn section_span(
-    model: &Model,
-    doc: &Doc,
-    heading: &str,
-    line: Option<usize>,
-) -> Result<Range<usize>> {
-    section_beside(model, doc, heading, line, &(0..0))
-}
-
-/// [`section_span`] of a heading outside `moving`, the section that goes next to it.
-fn section_beside(
-    model: &Model,
-    doc: &Doc,
-    heading: &str,
-    line: Option<usize>,
-    moving: &Range<usize>,
-) -> Result<Range<usize>> {
-    let want = heading.trim();
-    let lines = heads(doc);
-    let found: Vec<&Head> = (lines.iter())
-        .filter(|h| h.item.is_none() && (h.text == want || h.whole == want))
-        .filter(|h| !moving.contains(&h.at))
-        .collect();
-    let one = match (found.as_slice(), line) {
-        (many @ [.., last], Some(n)) => match many.iter().find(|h| h.line >= n) {
-            Some(one) => *one,
-            None => bail!(
-                NotFound,
-                "no heading '{want}' on or after line {n} of {}; the last one is on line {}",
-                model.rel_path(&doc.path),
-                last.line
-            ),
-        },
-        ([one], None) => *one,
-        ([], _) => bail!(
-            NotFound,
-            "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
-            model.rel_path(&doc.path),
-            model.rel_path(&doc.path)
-        ),
-        (many, None) => {
-            let lines: Vec<String> = many.iter().map(|h| h.line.to_string()).collect();
-            bail!(
-                Ambiguous,
-                "{} headings read '{want}' in {}, on lines {}; say which with `--line`, such as {}",
-                many.len(),
-                model.rel_path(&doc.path),
-                lines.join(", "),
-                many[1].line
-            )
-        }
-    };
-    let end = (lines.iter())
-        .filter(|h| h.at > one.at && h.level <= one.level)
-        .map(|h| h.item.unwrap_or(h.at))
-        .find(|&e| e > one.at)
-        .unwrap_or(doc.text.len());
-    Ok(one.at..end)
-}
-
-/// `e`, of a heading to go next to that stands several times, when `line` already says
-/// which section moves and cannot say this too.
-fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
-    match e.message.split_once("; say which") {
-        Some((several, _)) if line.is_some() => err!(
-            Ambiguous,
-            "{several}, and `--line` says which section moves; go next to an item, or a heading \
-             that stands once"
-        ),
-        _ => e,
-    }
-}
-
-/// Move the section of `heading` (its heading, prose and items) from the Markdown file at
-/// `from` to `to` (the same file or another, created if missing), as `place` says. Its bytes
-/// move as they are; each file is parsed again and the move refused if an item would be
-/// lost, split or changed. `line`: of several such headings, the first on or after it.
-/// Returns the line of `to` it starts on now.
-pub fn move_section(
-    model: &Model,
-    from: &Path,
-    heading: &str,
-    line: Option<usize>,
-    to: &Path,
-    place: &SectionTo,
-) -> Result<usize> {
-    let src = Doc::load(model, from)?;
-    if !src.layout.markdown {
-        bail!(
-            NotAllowed,
-            "sections are moved in Markdown documents; {} is not one",
-            model.rel_path(from)
-        );
-    }
-    let span = section_span(model, &src, heading, line)?;
-    let mut block = src.text[span.clone()].to_string();
-    while block.ends_with(&format!("{0}{0}", src.nl)) {
-        block.truncate(block.len() - src.nl.len());
-    }
-    if !block.ends_with('\n') {
-        block.push_str(src.nl);
-    }
-    let mut rest = src.text.clone();
-    rest.replace_range(span.clone(), "");
-    if span.end == src.text.len() {
-        // The last section: no blank line left at the end.
-        while rest.ends_with(&format!("{0}{0}", src.nl)) {
-            rest.truncate(rest.len() - src.nl.len());
-        }
-    }
-    // The heading it goes next to, looked for in the text as it is, so that a message
-    // gives the lines the user sees; not next to what the section holds.
-    let mut beside = None;
-    if from == to {
-        let inside = match place {
-            SectionTo::Item { id, .. } => src
-                .item(id)
-                .is_ok_and(|r| span.contains(&src.item_span(r).start)),
-            SectionTo::Heading { text, line: at, .. } => {
-                match section_beside(model, &src, text, *at, &span) {
-                    Ok(s) => {
-                        // Where the section was the first, its line names it.
-                        let own = at.is_some()
-                            && section_span(model, &src, text, *at)
-                                .is_ok_and(|s| span.contains(&s.start));
-                        beside = Some(src.text[..s.start].matches('\n').count() + 1);
-                        own
-                    }
-                    Err(e) if e.kind == crate::ErrorKind::Ambiguous => {
-                        return Err(line_is_taken(line, e));
-                    }
-                    // Only what the section holds reads so, or nothing does.
-                    Err(e) => match section_span(model, &src, text, *at) {
-                        Err(all) if all.kind == crate::ErrorKind::NotFound => return Err(e),
-                        _ => true,
-                    },
-                }
-            }
-            SectionTo::End => false,
-        };
-        if inside {
-            bail!(
-                InvalidInput,
-                "the section '{}' cannot be moved next to what it holds",
-                heading.trim()
-            );
-        }
-    }
-    let ids = |d: &Doc| -> Vec<String> {
-        let mut v: Vec<String> = d
-            .parsed
-            .items
-            .iter()
-            .filter_map(|it| it.raw_id.clone())
-            .collect();
-        v.sort();
-        v
-    };
-    let left = Doc::from_text(model, from, rest.clone())?;
-    let moving: Vec<String> = {
-        let after = ids(&left);
-        ids(&src)
-            .into_iter()
-            .filter(|i| !after.contains(i))
-            .collect()
-    };
-    let dest_text = |left: &Doc| -> Result<Doc> {
-        if from == to {
-            return Doc::from_text(model, to, left.text.clone());
-        }
-        let text = if crate::store::exists(to) {
-            read_text(to)
-                .with_context(|| format!("cannot read {}", to.display()))?
-                .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?
-        } else {
-            String::new()
-        };
-        Doc::from_text(model, to, text)
-    };
-    let dest = dest_text(&left)?;
-    if !dest.layout.markdown {
-        bail!(
-            NotAllowed,
-            "a section goes into a Markdown document; {} is not one",
-            model.rel_path(to)
-        );
-    }
-    let block = with_line_endings(&block, dest.nl);
-    let nl = dest.nl;
-    let at = match place {
-        SectionTo::End => None,
-        SectionTo::Item { id, after: false } => Some(dest.item_span(dest.editable(id)?).start),
-        SectionTo::Item { id, after: true } => Some(dest.item_span(dest.editable(id)?).end),
-        SectionTo::Heading {
-            text,
-            after,
-            line: at_line,
-        } => {
-            // In one file, that line once the section is out of the text above it.
-            let first = src.text[..span.start].matches('\n').count() + 1;
-            let gone = src.text[span.clone()].matches('\n').count();
-            let at = beside.map(|l| if l > first { l - gone } else { l });
-            let s = section_span(model, &dest, text, at.or(*at_line))
-                .map_err(|e| line_is_taken(line, e))?;
-            Some(if *after { s.end } else { s.start })
-        }
-    };
-    let mut out = dest.text.clone();
-    let put = match at {
-        None => {
-            if !out.is_empty() {
-                if !out.ends_with('\n') {
-                    out.push_str(nl);
-                }
-                if !out.ends_with(&format!("{nl}{nl}")) {
-                    out.push_str(nl);
-                }
-            }
-            out.push_str(&block);
-            out.len() - block.len()
-        }
-        Some(at) => {
-            let lead = if at == 0 || out[..at].ends_with(&format!("{nl}{nl}")) {
-                String::new()
-            } else if out[..at].ends_with('\n') {
-                nl.to_string()
-            } else {
-                format!("{nl}{nl}")
-            };
-            let trail = if at >= out.len() { "" } else { nl };
-            out.insert_str(at, &format!("{lead}{block}{trail}"));
-            at + lead.len()
-        }
-    };
-    let line = out[..put].matches('\n').count() + 1;
-    let check = Doc::from_text(model, to, out.clone())?;
-    let mut expected = ids(&dest);
-    expected.extend(moving.iter().cloned());
-    expected.sort();
-    if ids(&check) != expected || parse_problems(&check) > parse_problems(&dest) {
-        bail!(
-            Internal,
-            "moving the section '{}' into {} would change its items unexpectedly",
-            heading.trim(),
-            model.rel_path(to)
-        );
-    }
-    if from != to {
-        dest.resolves(&out, model)?;
-        write_source(&src, &rest, model, Some(left))?;
-        crate::store::create_parent(to)?;
-        write_checked(model, to, &out, check)?;
-    } else {
-        src.save_checked(&out, model, check)?;
-    }
-    Ok(line)
 }
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.

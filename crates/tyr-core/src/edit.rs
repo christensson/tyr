@@ -14,6 +14,7 @@ use crate::model::{FileType, Model, TagStyle};
 use crate::parse::{RawItem, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text};
 
+mod chapters;
 mod fields;
 mod io;
 mod item;
@@ -27,6 +28,7 @@ mod prose;
 mod refs;
 mod tags;
 
+pub use chapters::*;
 pub use fields::*;
 pub use io::*;
 pub use item::*;

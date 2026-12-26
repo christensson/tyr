@@ -365,6 +365,11 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr doc FILE --move HEADING` moves a chapter whose last item shares a tag block with the item
+  after it: the block is taken apart. It was refused with "would change its items unexpectedly",
+  as was a chapter with the document's own tag into a document that has one, which now gets a
+  clear reason. A move over two files is checked before the first is written, and made in both
+  or in none.
 - The web UI's form of a new item no longer offers obsolete items to link to, and, when the heading
   or item it was opened at is gone, offers every heading as the place, not the document's end alone.
 - A tyr tag typed as text in the web UI's rich text stays text: `<tyr-ref …/>` became a live

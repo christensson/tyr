@@ -1541,6 +1541,20 @@ impl Project {
         Project::scan_walking(model, Keep::Nothing, Some((over, known, found_extra)))
     }
 
+    /// A project of only these files (project-relative, each with its text), read with
+    /// `model` as [`Project::scan`] reads them, derived fields too: what an edit's texts say
+    /// before they are written.
+    pub(crate) fn of_texts<'a>(
+        model: Model,
+        texts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Project {
+        let found = Found::new(Keep::Nothing);
+        for (rel, text) in texts {
+            found.read_given(&model, &model.root.join(rel), rel.to_string(), text);
+        }
+        found.into_project(model, 0)
+    }
+
     /// [`Project::scan_with`], with the files of `overlay` read as it gives them, and what
     /// was found outside the walk added ([`Project::scan_overlaid`]).
     fn scan_walking(model: Model, keep: Keep, overlay: Option<Overlay<'_>>) -> Project {
