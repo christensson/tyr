@@ -793,6 +793,7 @@ mod tests {
 // The `doc` and `edit_doc` operations: a document as an outline, and its prose changed.
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DocArgs {
     /// The file to read (any Markdown file in the project, or a document).
     #[serde(default)]
@@ -1158,6 +1159,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditDocArgs {
     /// The Markdown file (not needed with an item as `before`/`after`).
     #[serde(default)]

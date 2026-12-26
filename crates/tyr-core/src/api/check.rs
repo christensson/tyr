@@ -10,6 +10,7 @@ use super::scope::Scope;
 use crate::diagnostic::{Diagnostic, Severity};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CheckArgs {
     /// Give a new UUIDv4 to every item that has no id, and rewrite Markdown tags in the style
     /// the model asks for (`files: tags`), then check. Not part of the `check` operation's
@@ -40,6 +41,7 @@ pub struct CheckArgs {
 
 /// The arguments of `assign_ids`, which is `check --fix` (for MCP and the web UI).
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AssignIdsArgs {
     /// Only change and report these files, directories or globs (default: all).
     #[serde(default)]

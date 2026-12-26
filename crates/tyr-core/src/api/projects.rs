@@ -11,6 +11,7 @@ use crate::resolver::{self, Locations, PROJECTS_FILE, Registry};
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectsArgs {
     /// Also list known projects this one does not use.
     #[serde(default)]

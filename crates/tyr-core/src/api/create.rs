@@ -21,6 +21,7 @@ pub mod prose;
 pub use key::{KeyAt, suggest_key};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateArgs {
     /// Item type, as in the model.
     #[serde(rename = "type", default)]

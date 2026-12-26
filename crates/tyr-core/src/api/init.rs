@@ -13,6 +13,7 @@ use crate::model::{MODEL_NAMES, Model, starter_model};
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InitArgs {
     /// Overwrite an existing model file (with `index`: an existing tyr-index.yaml).
     #[serde(default)]

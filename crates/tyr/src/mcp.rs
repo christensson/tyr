@@ -514,7 +514,8 @@ fn compact(v: Value) -> Value {
                 .filter(|(k, x)| match k.as_str() {
                     "$schema" | "format" => false,
                     "minimum" => x != &json!(0),
-                    "additionalProperties" => x != &json!(true),
+                    // Refused, and said so, when one is given.
+                    "additionalProperties" => !x.is_boolean(),
                     "default" => {
                         !matches!(x, Value::Null | Value::Bool(false))
                             && x != &json!([])

@@ -14,6 +14,7 @@ use crate::edit::MoveTo;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MoveArgs {
     /// The items, one or a list, kept in that order.
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]

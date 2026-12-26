@@ -84,6 +84,7 @@ fn parts() -> (&'static str, Vec<&'static str>) {
 /// Run `tyr_guide`: (structured result, text). Without `section`, or with an empty one,
 /// the introduction and the list of sections.
 pub(super) fn call(args: &Value) -> tyr_core::Result<(Value, String)> {
+    tyr_core::api::ops::only_known(args, &["section"])?;
     let (intro, texts) = parts();
     let asked = match &args["section"] {
         Value::Null => "",

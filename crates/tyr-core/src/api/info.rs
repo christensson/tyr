@@ -11,6 +11,7 @@ use super::coverage::RuleCoverage;
 use super::scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InfoArgs {
     /// Only count items in these files, directories or globs.
     #[serde(default)]

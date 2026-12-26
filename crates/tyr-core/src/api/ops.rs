@@ -47,10 +47,12 @@ pub enum Kind {
 
 /// Arguments of operations that take none.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NoArgs {}
 
 /// Arguments of `model`.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ModelArgs {
     /// Give the JSON Schema of tyr-model.yaml instead.
     #[serde(default)]
@@ -463,8 +465,52 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
     // A missing arguments object means "no arguments".
     let v = if v.is_null() { json!({}) } else { v };
     serde_json::from_value(v)
-        .map_err(|e| crate::Error::new(ErrorKind::InvalidInput, e.to_string()))
+        .map_err(|e| crate::Error::new(ErrorKind::InvalidInput, said(&e)))
         .context("invalid arguments")
+}
+
+/// What is wrong with arguments given as JSON. The argument types refuse a name they do
+/// not have (`deny_unknown_fields`): it is named with the one meant, where the change a
+/// caller asked for would else be left out without a word.
+pub fn said(e: &serde_json::Error) -> String {
+    let e = e.to_string();
+    let Some((name, rest)) =
+        (e.strip_prefix("unknown field `")).and_then(|rest| rest.split_once('`'))
+    else {
+        return e;
+    };
+    // "expected one of `a`, `b`", "expected `a`" or "there are no fields".
+    let known: Vec<&str> = rest.split('`').skip(1).step_by(2).collect();
+    let at = rest.rfind(" at line ").map_or("", |k| &rest[k..]);
+    unknown_argument(name, at, &known)
+}
+
+/// The refusal of the argument `name` (`at` its place in the JSON, if known) where only
+/// those in `known` may be given. They are listed beside a suggestion too: a short name is
+/// near many.
+fn unknown_argument(name: &str, at: &str, known: &[&str]) -> String {
+    let meant = crate::diagnostic::suggestion(name, known);
+    let known = match (known, meant.is_empty()) {
+        ([], _) => "; there are none".into(),
+        (_, true) => format!("; there are {}", known.join(", ")),
+        (_, false) => format!(" There are {}", known.join(", ")),
+    };
+    format!("unknown argument '{name}'{at}{meant}{known}")
+}
+
+/// Refuse a name in the object `v` that is not in `known`, for arguments read by hand.
+pub fn only_known(v: &Value, known: &[&str]) -> Result<()> {
+    let unknown = |m: &serde_json::Map<String, Value>| {
+        m.keys().find(|k| !known.contains(&k.as_str())).cloned()
+    };
+    match v.as_object().and_then(unknown) {
+        None => Ok(()),
+        Some(name) => Err(crate::err!(
+            InvalidInput,
+            "{}",
+            unknown_argument(&name, "", known)
+        )),
+    }
 }
 
 /// All operations, in a stable order.
@@ -896,6 +942,72 @@ mod tests {
         let d = describe(Some("show")).unwrap();
         assert_eq!(d["api_version"], API_VERSION);
         assert_eq!(d["operations"][0]["args"]["required"][0], "item");
+    }
+
+    /// <tyr-item id="5a7d2e90-1c4b-4b3f-9e68-c20f7d81a5b6" type="unittest">
+    /// No operation takes an argument it does not have, in its nested objects neither: the
+    /// refusal names it with the one meant or those there are, and nothing is written.
+    /// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unknown_arguments_are_refused() {
+        fn open_objects(v: &Value, at: &str, out: &mut Vec<String>) {
+            if v["properties"].is_object() && v["additionalProperties"] != json!(false) {
+                out.push(at.to_string());
+            }
+            for (k, x) in v.as_object().into_iter().flatten() {
+                open_objects(x, &format!("{at}.{k}"), out);
+            }
+        }
+        let mut open = Vec::new();
+        for o in operations() {
+            let schema = (o.args_schema)();
+            assert_eq!(schema["additionalProperties"], false, "{}", o.name);
+            open_objects(&schema, o.name, &mut open);
+        }
+        assert!(
+            open.is_empty(),
+            "without deny_unknown_fields, so that a misspelt argument is ignored: {open:?}"
+        );
+
+        let d = example();
+        let before = contents(d.path());
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        for (op, args, says) in [
+            (
+                "create",
+                json!({"type": "test", "file": "tests/test_x.py", "links": ["SW-BRK-1"]}),
+                "invalid arguments: unknown argument 'links'; did you mean 'link'?",
+            ),
+            (
+                "create",
+                json!({"type": "test", "file": "tests/test_x.py", "items": [
+                    {"title": "One"}, {"title": "Two", "txet": "x"}
+                ]}),
+                "unknown argument 'txet'; did you mean 'text'?",
+            ),
+            (
+                "set",
+                json!({"item": "SW-BRK-1", "edits": [{"replace": "a", "with": "b", "all": true}]}),
+                "unknown argument 'all'; there are replace, with",
+            ),
+            (
+                "projects",
+                json!({"every": true}),
+                "unknown argument 'every'; there are all",
+            ),
+            (
+                "pins",
+                json!({"x": 1}),
+                "unknown argument 'x'; there are none",
+            ),
+        ] {
+            let out = find(op).unwrap().run(&mut ws, args);
+            let e = out.err().expect(op);
+            assert_eq!(e.kind, ErrorKind::InvalidInput);
+            assert!(e.to_string().contains(says), "{op}: {e}");
+        }
+        assert_eq!(contents(d.path()), before);
     }
 
     /// <tyr-item id="e30abc6d-2d76-4dc1-8e2b-bd2758db39a9" type="unittest">
@@ -1510,8 +1622,8 @@ mod tests {
         );
         assert_eq!(
             kind("model", json!({"x": 1})),
-            None,
-            "unknown keys are ignored"
+            Some(InvalidInput),
+            "unknown keys are refused"
         );
         let e = Workspace::open(
             &d.path().parent().unwrap().join("no-such-dir"),

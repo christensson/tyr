@@ -131,6 +131,7 @@ impl DiffMarks {
 pub const DIFF_LIMIT: usize = 300;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReportArgs {
     /// Only items in these files, directories or globs.
     #[serde(default)]

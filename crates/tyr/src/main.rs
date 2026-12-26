@@ -201,8 +201,13 @@ fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> 
     } else {
         std::fs::read_to_string(from).with_context(|| format!("cannot read {from}"))?
     };
-    let list: Vec<T> = serde_json::from_str(&json)
-        .map_err(|e| tyr_core::err!(InvalidInput, "--from {from}: {e}"))?;
+    let list: Vec<T> = serde_json::from_str(&json).map_err(|e| {
+        tyr_core::err!(
+            InvalidInput,
+            "--from {from}: {}",
+            tyr_core::api::ops::said(&e)
+        )
+    })?;
     if list.is_empty() {
         return Err(tyr_core::err!(InvalidInput, "--from {from}: the list is empty").into());
     }

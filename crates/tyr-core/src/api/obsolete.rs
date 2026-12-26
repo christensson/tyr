@@ -11,6 +11,7 @@ use super::{ItemSummary, Workspace};
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ObsoleteArgs {
     /// The item.
     pub item: String,

@@ -327,6 +327,8 @@ pub fn point(
             "no UI is running for this project; ask the user to start it with `tyr webui` (or the terminal UI with `tyr tui --mcp`)"
         )
     };
+    // The names here only: a UI of another version takes what it knows.
+    tyr_core::api::point::only_known(&args)?;
     // The places are checked here first: the same refusals without a running UI.
     let asking = args["status"].is_null() && args["withdraw"].is_null();
     if asking {

@@ -21,9 +21,11 @@ pub const PERSONAL: [&str; 3] = ["pins", "pin", "unpin"];
 
 /// Arguments of `pins`: none.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PinsArgs {}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PinArgs {
     /// Items to pin: id, unique id prefix, key, PROJECT:KEY for an external project's
     /// item, a document's path, or PROJECT:path for an external project's.
@@ -36,6 +38,7 @@ pub struct PinArgs {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UnpinArgs {
     /// Items to unpin, named as for `pin`; a pinned item no longer in the project by the
     /// key it had.

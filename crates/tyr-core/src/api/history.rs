@@ -23,6 +23,7 @@ pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ImpactArgs {
     /// The version to compare with (default: the last commit).
     #[serde(default)]
@@ -890,6 +891,7 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
 // log
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LogArgs {
     /// One item. Without: the project's items, or those in `paths`.
     #[serde(default)]

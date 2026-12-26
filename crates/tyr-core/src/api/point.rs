@@ -415,6 +415,43 @@ impl Status {
     }
 }
 
+/// The arguments of `tyr point` and `tyr_point`.
+const ARGS: [&str; 9] = [
+    "item",
+    "file",
+    "line",
+    "perspective",
+    "targets",
+    "message",
+    "project",
+    "status",
+    "withdraw",
+];
+
+/// Refuse an argument `tyr_point` does not take, and a name a place of its kind does not
+/// have.
+pub fn only_known(args: &Value) -> Result<()> {
+    super::ops::only_known(args, &ARGS)?;
+    // The command line passes the list as JSON text; one that is none is refused later.
+    let listed = match &args["targets"] {
+        Value::String(t) => serde_json::from_str(t).unwrap_or_default(),
+        v => v.clone(),
+    };
+    for (k, place) in listed.as_array().into_iter().flatten().enumerate() {
+        let Some(kind) = (KINDS.iter()).find(|x| Some(x.name) == place["kind"].as_str()) else {
+            continue;
+        };
+        let known: Vec<&str> = (kind.fields.iter().map(|f| f.0))
+            .chain(["kind", "note"])
+            .collect();
+        super::ops::only_known(place, &known).map_err(|e| {
+            let name = kind.name;
+            err!(InvalidInput, "place {} ({name}): {}", k + 1, e.message)
+        })?;
+    }
+    Ok(())
+}
+
 /// The places and the message `args` ask for, as `tyr point` and `tyr_point` take them:
 /// `item`, `file`, `line` and `perspective` make one place (in that order before
 /// `targets`), `targets` gives any number of any kind. Notes and the message are cut to

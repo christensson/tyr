@@ -14,6 +14,7 @@ use crate::resolver::Locations;
 use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditModelArgs {
     /// A piece of tyr-model.yaml to replace, occurring once.
     #[serde(default)]

@@ -8,6 +8,7 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LinkArgs {
     /// Source item: the link is written in it.
     pub from: String,
@@ -52,6 +53,7 @@ impl LinkArgs {
 
 /// What `unlink` takes: the link's ends, and its type when only links of that type go.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UnlinkArgs {
     /// Source item: the link is written in it.
     pub from: String,

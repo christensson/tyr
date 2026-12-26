@@ -13,6 +13,7 @@ use crate::graph::value_text;
 use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetArgs {
     /// The item, or a document's path for its own fields.
     pub item: String,
@@ -43,6 +44,7 @@ pub struct SetArgs {
 
 /// One replacement in the item's text.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TextEdit {
     /// A piece of the text, occurring once.
     pub replace: String,

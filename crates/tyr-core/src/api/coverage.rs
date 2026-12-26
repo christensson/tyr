@@ -7,6 +7,7 @@ use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CoverageArgs {
     /// Only count items in these files, directories or globs.
     #[serde(default)]

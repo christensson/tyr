@@ -18,6 +18,7 @@ use crate::vcs::Commit;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReviewArgs {
     /// Items and paths whose links to mark (`.`: all). Without: list them.
     #[serde(default)]

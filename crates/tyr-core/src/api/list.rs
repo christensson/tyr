@@ -18,6 +18,7 @@ use sort::SortValue;
 // list
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListArgs {
     /// CEL expression, e.g. `type == "sw_req" && asil in ["C", "D"]`.
     #[serde(default)]
@@ -1066,6 +1067,7 @@ pub fn mentions_obsolete(query: &str) -> bool {
 // show
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ShowArgs {
     /// The item.
     pub item: String,
@@ -1470,6 +1472,7 @@ fn dangling(w: &World, r: ItemRef, dir: Direction) -> Vec<usize> {
 // trace
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TraceArgs {
     /// The item.
     pub item: String,

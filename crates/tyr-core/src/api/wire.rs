@@ -27,6 +27,7 @@ pub struct OpAnswer {
 /// [`Outline`](super::place::Outline): every place in it, for a new item or, with
 /// [`Outline::without`](super::place::Outline::without), for items being moved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlacesArgs {
     /// A Markdown file of the project.
     pub file: String,

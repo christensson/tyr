@@ -487,6 +487,59 @@ fn start_a_project_over_mcp() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("`init` creates one"));
 }
 
+/// <tyr-item id="d81f4c67-0e2a-4d95-b7c3-3a5b9f12e864" type="integrationtest">
+/// Over MCP an argument a tool does not take is refused by name, and nothing is written;
+/// so do the server's own tools, down to the names of a place. `project` goes with every
+/// tool, as before.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// </tyr-item>
+#[test]
+fn unknown_arguments_are_refused() {
+    let d = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read(&file).unwrap();
+    let mut c = Client::start(d.path(), false);
+    let mut tools = vec![
+        (
+            "tyr_move",
+            json!({"items": ["SW-BRK-1"], "file": "requirements/software/b.md"}),
+            "There are item, items, ",
+        ),
+        (
+            "tyr_list",
+            json!({"limitt": 3}),
+            "unknown argument 'limitt'; did you mean 'limit'?",
+        ),
+        (
+            "tyr_guide",
+            json!({"sections": "all"}),
+            "unknown argument 'sections'; did you mean 'section'?",
+        ),
+    ];
+    if cfg!(feature = "webui") {
+        tools.push((
+            "tyr_point",
+            json!({"item": "SW-BRK-1", "mesage": "Look"}),
+            "unknown argument 'mesage'; did you mean 'message'?",
+        ));
+        tools.push((
+            "tyr_point",
+            json!({"targets": [{"kind": "item", "item": "SW-BRK-1", "nota": "Look"}]}),
+            "place 1 (item): unknown argument 'nota'; did you mean 'note'?",
+        ));
+    }
+    for (tool, args, says) in tools {
+        let r = c.call(tool, args);
+        assert_eq!(r["isError"], true, "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(says), "{tool}: {text}");
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    let id = "tyr/brake-example";
+    let r = c.call("tyr_show", json!({"item": "SW-BRK-1", "project": id}));
+    assert_eq!(r["isError"], false, "{r}");
+}
+
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
 /// One `tyr_create` call with `items` writes them in order with counting keys and fields as
 /// an object, links to an item of the same call, keeps the level of a title given as a
@@ -1781,10 +1834,7 @@ fn the_projects_text_is_not_renamed() {
     );
     assert_eq!(r["isError"], false, "{r}");
     let calls = [
-        (
-            "tyr_doc",
-            json!({"file": "requirements/notes.md", "outline": true}),
-        ),
+        ("tyr_doc", json!({"file": "requirements/notes.md"})),
         ("tyr_show", json!({"item": "SW-BRK-2"})),
         (
             "tyr_list",

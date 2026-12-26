@@ -29,6 +29,7 @@ mod view;
 use scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EventsArgs {
     /// The run's files or globs (`logs/*.log`).
     #[serde(default)]

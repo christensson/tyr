@@ -10,6 +10,7 @@ use crate::refs::Show;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RefArgs {
     /// Where to write: an item, or a Markdown file for its text outside items.
     pub from: String,

@@ -370,6 +370,26 @@ fn create_next_free_key() {
     assert_eq!(tyr(p, &["check"]).code, 0);
 }
 
+/// <tyr-item id="70c9b3e5-46d8-4a1f-a2be-9d5e08f7c134" type="integrationtest">
+/// A name `create --from` does not know is refused with the one meant and its line, before
+/// anything is written, where the link it gave would be left out.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_from_a_file_refuses_unknown_names() {
+    let d = example();
+    let p = d.path();
+    let list = "[\n  {\"title\": \"Hold\", \"links\": [\"refines=SYS-BRK-1\"]}\n]\n";
+    std::fs::write(p.join("items.json"), list).unwrap();
+    let file = "requirements/software/many.md";
+    let r = tyr(p, &["create", "sw_req", file, "--from", "items.json"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    let says =
+        "--from items.json: unknown argument 'links' at line 2 column 27; did you mean 'link'?";
+    assert!(r.stderr.contains(says), "{}", r.stderr);
+    assert!(!p.join(file).exists());
+}
+
 /// <tyr-item id="c4a7e2b9-1d3f-4e6a-8b5c-7f0e9d2a1b63" type="integrationtest">
 /// `tyr create --from FILE` makes several items from a JSON list, as the `items` argument
 /// of the operation does: TYPE and FILE apply to all, keys count up, later items link to

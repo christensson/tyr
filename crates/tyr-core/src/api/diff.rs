@@ -50,6 +50,7 @@ impl Part {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DiffArgs {
     /// One item (a removed one too, or another project's: the versions are then that
     /// project's). Without: every changed item.

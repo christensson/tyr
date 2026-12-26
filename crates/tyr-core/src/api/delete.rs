@@ -16,6 +16,7 @@ use crate::graph::ItemRef;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeleteArgs {
     /// The items, one or a list.
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]
