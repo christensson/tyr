@@ -326,6 +326,9 @@ pre-release and builds from source.
   of Shift+Enter (dropped; written as a backslash at the line's end, which the web UI now
   also draws as a break), and code in several backticks (split over two lines). A line of a
   paragraph whose first word is changed stays a line.
+- Ctrl+Z in the web UI's rich text takes back every change, also what a button, the block
+  menu or a rule such as `- ` made: the browser's undo stopped at those, or left an empty
+  list. Ctrl+Shift+Z and Ctrl+Y bring it back.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

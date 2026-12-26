@@ -397,7 +397,8 @@ Shift+Tab moves it out; Enter on an empty item or Backspace at an item's start m
 too, and at the top level ends the list with a paragraph. In a quote, Enter starts another
 paragraph and Enter on an empty one leaves the quote; **Quote** pressed again takes the text
 out of it. Shift+Enter breaks the line within a paragraph, written as a backslash at the
-line's end.
+line's end. Ctrl+Z takes back what was typed or changed since the editor opened, a pause's
+typing at once, Ctrl+Shift+Z or Ctrl+Y brings it back.
 
 What it cannot show as written (tables, code blocks, HTML, footnotes, a list
 with an item of several paragraphs) stays as it is, as a

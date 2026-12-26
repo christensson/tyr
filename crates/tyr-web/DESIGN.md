@@ -743,13 +743,16 @@ shows its error and a link to the Source.
   leaves it, as in a list. Shift+Enter is a `<br>`, written as a backslash at the line's end
   (`rich::Inline::Break`), drawn so in every view; in a heading, one line, it starts a
   paragraph.
+- **Undo is the editor's own** (`wysiwyg/history.rs`): a step is the content after a change
+  and the caret before it, 100 of them, a pause's (1 s) typing in one block joined; a rule
+  (`- `, `# `) is a step after its marker. A block's source keeps its text area's undo.
 - **Lists and tables at the caret.** `/` List of items… and Table of items… open the
   builder below the editor in insert mode (`build::insert_form`: List | Table, no
   Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and
   "rows filled when you save (tyr check --fix FILE; none with write_results: false)"; Escape closes it); Insert hands the tags
   (`block_source`, tyr-core's `refs::new_block`) to the editor, which puts them as an atom
   in place of the empty paragraph the `/` was typed in, else after the top-level block at
-  the caret, by `insertHTML` so that Ctrl+Z takes it out. A block not filled yet is a
+  the caret. A block not filled yet is a
   `.tyr-block.unfilled` frame (accent border on accent-soft): "Table of items · query `…`
   · tyr check --fix fills it when you save" (`md::unfilled`), below the atom's Edit source.
   The save then runs `assign_ids` on the file (`edit::needs_fix`).

@@ -21,6 +21,7 @@ use crate::rich::{self, Edited, Inline, Kind, ReadBack};
 use crate::state::store;
 
 mod code;
+mod history;
 mod quote;
 
 /// The editor's keys, for the help. None needs AltGr on a Nordic keyboard (`@` does, so
@@ -50,6 +51,10 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
     (
         "Shift+Enter",
         "in the editor: a line break in the paragraph",
+    ),
+    (
+        "Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y",
+        "in the editor: undo, redo (in a block's source, its text's)",
     ),
     ("Ctrl+Enter", "save the text"),
 ];
@@ -1087,6 +1092,10 @@ pub fn rich_editor(
         shown.set_value(md.to_string());
         tail.set_value((l, t));
     };
+    // Its own undo ([`history`]): the content after each change, and the kind of the typing
+    // that made it, set just before.
+    let steps = StoredValue::new_local(history::History::default());
+    let typing = StoredValue::new(None::<(String, bool)>);
     // Also called after the editor closed (a blur as it goes): then it does nothing.
     let emit = move || {
         let Some(Some(r)) = root.try_get_untracked() else {
@@ -1096,6 +1105,15 @@ pub fn rich_editor(
             return;
         };
         let md = rich::assemble(&read_back(&r), &t.0, &t.1);
+        // Not while a character is being composed: the browser needs its text left alone,
+        // and half of one is no step.
+        let how = typing.try_update_value(Option::take).flatten();
+        if !how.as_ref().is_some_and(|(_, composing)| *composing) {
+            let step = history::step(&r, t);
+            let block = step.at.as_ref().and_then(|p| p[0].0.first().copied());
+            let how = how.map(|(k, _)| (k, block.into_iter().collect()));
+            steps.try_update_value(|s| s.record(step, how, js_sys::Date::now()));
+        }
         if md != was {
             shown.set_value(md.clone());
             changed.try_run(md);
@@ -1108,9 +1126,32 @@ pub fn rich_editor(
         let blank = |r: &web_sys::HtmlDivElement| r.first_element_child().is_none() && t.is_empty();
         if (root.get()).is_some_and(|r| blank(&r) || t != shown.get_value()) {
             render(&t);
+            if let Some(r) = root.get_untracked() {
+                steps.update_value(|s| s.start(history::step(&r, tail.get_value())));
+            }
         }
         exec("defaultParagraphSeparator", "p");
     });
+    // The caret as it is before the next change.
+    let stand = move || {
+        if let Some(r) = root.get_untracked() {
+            steps.update_value(|s| s.stand(history::place(&r)));
+        }
+    };
+    // Undo (`back`) or redo.
+    let go = move |back: bool| {
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        if let Some(step) = steps.try_update_value(|s| s.go(back)).flatten() {
+            plain_key.set(None);
+            tail.set_value(step.ends.clone());
+            history::show(&r, &step);
+            steps.update_value(|s| s.settle(r.inner_html()));
+            emit();
+            read_level();
+        }
+    };
     let open = move |p: Popup| {
         let Some(r) = root.get_untracked() else {
             return;
@@ -1274,6 +1315,15 @@ pub fn rich_editor(
         if in_source {
             return;
         }
+        let z = ctrl && !ev.alt_key() && ev.key().eq_ignore_ascii_case("z");
+        if z || ctrl && !ev.shift_key() && ev.key().eq_ignore_ascii_case("y") {
+            ev.prevent_default();
+            go(z && !ev.shift_key());
+            return;
+        }
+        if !ev.is_composing() {
+            stand();
+        }
         // In a list item: Tab nests it, Shift+Tab (and Enter on an empty item, Backspace
         // at its start) moves it out, a paragraph at the top. Elsewhere Tab moves focus.
         if !ctrl
@@ -1378,10 +1428,19 @@ pub fn rich_editor(
             emit();
             return;
         }
-        let typed_space = ev
-            .dyn_ref::<web_sys::InputEvent>()
-            .and_then(|e| e.data())
+        let input = ev.dyn_ref::<web_sys::InputEvent>();
+        let typed_space = input
+            .and_then(web_sys::InputEvent::data)
             .is_some_and(|d| d.ends_with(' '));
+        // Characters typed or taken out one by one; anything else is a step of its own.
+        typing.set_value(input.and_then(|e| {
+            let k = e.input_type();
+            let one = matches!(
+                k.as_str(),
+                "insertText" | "deleteContentBackward" | "deleteContentForward"
+            );
+            (one || e.is_composing()).then(|| (k, e.is_composing()))
+        }));
         if let Some(r) = root.get_untracked() {
             unnest(&r);
         }
@@ -1389,6 +1448,7 @@ pub fn rich_editor(
             && let Some(r) = root.get_untracked()
             && code::fence_typed(&r, false)
         {
+            typing.set_value(None);
             emit();
             return;
         }
@@ -1432,6 +1492,8 @@ pub fn rich_editor(
                     })
             });
             if let Some((m, what)) = rule {
+                // Two steps: undo brings the marker back as it was typed.
+                emit();
                 // The block is replaced by hand: the browser's commands, run from an
                 // input event, copy blocks around the caret in some cases.
                 let rest = t[m.len()..].to_string();
@@ -1569,7 +1631,7 @@ pub fn rich_editor(
     };
     // The builder's block, at the caret kept when `/` chose it: in place of the empty
     // paragraph or heading the `/` was typed in, else after the top-level block holding
-    // the caret. Inserted as the browser's edit, so that Ctrl+Z takes it out again.
+    // the caret.
     let insert_block = Callback::new(move |src: String| {
         inserting.set(None);
         let Some(r) = root.get_untracked() else {
@@ -1662,6 +1724,16 @@ pub fn rich_editor(
             restore(&rg);
         }
     });
+    // Undo from the browser's own menu.
+    let on_before = move |ev: web_sys::InputEvent| {
+        let k = ev.input_type();
+        let in_source = (ev.target().and_then(|t| t.dyn_into::<Element>().ok()))
+            .is_some_and(|t| t.tag_name() == "TEXTAREA");
+        if !in_source && k.starts_with("history") {
+            ev.prevent_default();
+            go(k == "historyUndo");
+        }
+    };
     // Markdown pasted as text becomes blocks; HTML is read back as the editor knows it.
     let on_paste = move |ev: web_sys::ClipboardEvent| {
         let Some(dt) = ev.clipboard_data() else {
@@ -1705,6 +1777,7 @@ pub fn rich_editor(
                 prop:disabled=move || cmd == "h2" && no_heading.get()
                 on:mousedown=move |ev| ev.prevent_default()
                 on:click=move |_| {
+                    stand();
                     match cmd {
                         "code" => {
                             if let Some(rg) = saved_range()
@@ -1759,6 +1832,8 @@ pub fn rich_editor(
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
                 aria-label=label_text spellcheck="true"
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
+                on:compositionend=move |_| emit()
+                on:beforeinput=on_before
                 on:blur=move |_| emit()></div>
             {move || plain_key.get().map(|(key, x, y)| view! {
                 <div class="popup" style=format!("--x:{x}px;--y:{y}px")>

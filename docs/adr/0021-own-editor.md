@@ -36,6 +36,8 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
   `refs::new_block` as `ref` writes them, and filled after the save by `check --fix` on
   that file, as a reference is; `ref` keeps placing new blocks at the end of an item's
   text or by `before`/`after` in a document.
+- **Undo** (amended 2026-12) is the editor's own: steps of its content and caret. The
+  browser's undo knows only the browser's edits, and the editor makes blocks itself.
 - **An item in a source comment** is edited on its data view, without comment markers;
   `set` writes it back with the comment's prefix (ADR 0008).
 - **Explicit save** (Ctrl+S, or Esc with a prompt) for text; fields and links are saved
