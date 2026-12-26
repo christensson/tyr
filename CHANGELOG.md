@@ -332,6 +332,10 @@ pre-release and builds from source.
 - Text pasted into the web UI's rich text is put in as it will be saved: a table becomes a
   Markdown table (its cells ran together into one word), paragraphs and lines pasted in a
   list become items (they were joined), and an image left out is said.
+- A text the web UI's rich text can't keep as written opens as Markdown, with the reason
+  above it, and a change it would not write as shown turns it to Markdown with a warning,
+  where such text was damaged without a word. Bold and italic also stay on code, links and
+  references when a text is edited (code that was all of a bold text lost its bold).
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

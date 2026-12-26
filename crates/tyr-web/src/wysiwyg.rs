@@ -151,6 +151,16 @@ pub fn inline_html(
                 ));
             }
             Inline::Break => out.push_str("<br>"),
+            Inline::Marked { bold, italic, of } => {
+                let mut h = inline_html(std::slice::from_ref(of), is_key, label);
+                if *italic {
+                    h = format!("<em>{h}</em>");
+                }
+                if *bold {
+                    h = format!("<strong>{h}</strong>");
+                }
+                out.push_str(&h);
+            }
             Inline::NewRef(id) => out.push_str(&format!(
                 "<span class=\"ref\" contenteditable=\"false\" data-new-ref=\"{}\">{}</span>",
                 escape(id),
@@ -717,6 +727,23 @@ pub fn rich_editor(
     let typing = StoredValue::new(None::<(String, bool)>);
     // While a paste takes out what was selected.
     let busy = StoredValue::new(false);
+    // What this editor cannot keep is edited as Markdown, in the text area of the form it is
+    // in, with the reason above it; the keyboard goes along.
+    let mode = use_context::<crate::edit::EditorMode>();
+    let as_markdown = move |why: String| {
+        let Some(mode) = mode else { return };
+        let form = wrap.get_untracked().and_then(|w| w.parent_element());
+        let had = (document().and_then(|d| d.active_element()))
+            .is_some_and(|a| root.get_untracked().is_some_and(|r| r.contains(Some(&a))));
+        mode.why.set(Some(why));
+        mode.rich.set(false);
+        if had {
+            set_timeout(
+                move || crate::shell::focus_in(form, "textarea"),
+                std::time::Duration::from_millis(0),
+            );
+        }
+    };
     // Also called after the editor closed (a blur as it goes): then it does nothing.
     let emit = move || {
         let Some(Some(r)) = root.try_get_untracked() else {
@@ -725,11 +752,13 @@ pub fn rich_editor(
         let (Some(t), Some(was)) = (tail.try_get_value(), shown.try_get_value()) else {
             return;
         };
-        let md = rich::assemble(&read_back(&r), &t.0, &t.1);
+        let read = read_back(&r);
+        let md = rich::assemble(&read, &t.0, &t.1);
         // Not while a character is being composed: the browser needs its text left alone,
         // and half of one is no step.
         let how = typing.try_update_value(Option::take).flatten();
-        if !how.as_ref().is_some_and(|(_, composing)| *composing) {
+        let composing = how.as_ref().is_some_and(|(_, composing)| *composing);
+        if !composing {
             let step = history::step(&r, t);
             let block = step.at.as_ref().and_then(|p| p[0].0.first().copied());
             let how = how.map(|(k, _)| (k, block.into_iter().collect()));
@@ -738,6 +767,12 @@ pub fn rich_editor(
         if md != was {
             shown.set_value(md.clone());
             changed.try_run(md);
+            // Words on the page that are not in what is written: never without a word.
+            if !composing && let Some(word) = rich::lost(&read, &read::shown_words(&r)) {
+                as_markdown(format!(
+                    "Rich text could not keep all of your text (near “{word}”). Check it here before you save."
+                ));
+            }
         }
     };
     // Show the text; again when it changes from outside (Use theirs, the item followed).
@@ -746,8 +781,20 @@ pub fn rich_editor(
         // An empty text too: its first line is a paragraph, as those after it.
         let blank = |r: &web_sys::HtmlDivElement| r.first_element_child().is_none() && t.is_empty();
         if (root.get()).is_some_and(|r| blank(&r) || t != shown.get_value()) {
+            // A text it would damage is not opened here.
+            if let Some(line) = rich::unsafe_at(&t) {
+                as_markdown(cannot_keep(line));
+                return;
+            }
             render(&t);
             if let Some(r) = root.get_untracked() {
+                let t = t.clone();
+                let ends = tail.get_value();
+                let back = rich::assemble(&read_back(&r), &ends.0, &ends.1);
+                if let Some(line) = rich::differs_at(&t, &back).filter(|_| !t.trim().is_empty()) {
+                    as_markdown(cannot_keep(line));
+                    return;
+                }
                 steps.update_value(|s| s.start(history::step(&r, tail.get_value())));
             }
         }
@@ -1544,6 +1591,13 @@ pub fn rich_editor(
         </div>
     }
     .into_any()
+}
+
+/// Why a text is not opened as rich text.
+fn cannot_keep(line: usize) -> String {
+    format!(
+        "Rich text can't keep this text as written (from line {line}), so it is edited as Markdown."
+    )
 }
 
 /// The item picker's first eight choices for `q`: the best matches of key and title, or

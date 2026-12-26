@@ -750,6 +750,10 @@ shows its error and a link to the Source.
   is read as the editor's own content is, written as Markdown, read as blocks, and those are
   put in, never the HTML. After a block kept as source the caret goes to the line after it, a
   new one if need be: beside the block it would type at the text's start.
+- **What rich text can't keep is Markdown** (`rich/kept.rs`, `edit::EditorMode`): the
+  reason stands under Rich text | Markdown in the warning colour (`.mode-why`, a status),
+  the kept choice stays, and Rich text pressed again tries again. The keyboard goes along
+  from an editor that turns.
 - **Lists and tables at the caret.** `/` List of items… and Table of items… open the
   builder below the editor in insert mode (`build::insert_form`: List | Table, no
   Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and

@@ -16,10 +16,10 @@ pub(super) fn pipe_table(rows: &[Vec<Vec<Inline>>]) -> String {
     let cell = |runs: &[Inline]| {
         // A cell is one line, and a `|` in code would end it all the same.
         let runs: Vec<Inline> = (runs.iter())
-            .map(|r| match r {
+            .map(|r| match r.parts().0 {
                 Inline::Break => rich::text(" "),
                 Inline::Code(c) if c.contains('|') => rich::text(c),
-                r => r.clone(),
+                _ => r.clone(),
             })
             .collect();
         rich::write_inline(&rich::norm(&runs)).replace('|', "\\|")

@@ -41,6 +41,11 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
 - **Paste** (amended 2026-12) goes through Markdown: the editor shows the blocks that will
   be written, not the HTML it was given, so what Markdown cannot hold is gone when it is
   pasted, not when it is saved.
+- **What the editor can't keep is edited as Markdown** (amended 2026-12), decided three
+  times. Before it opens: each block is written with a word added and drawn between its
+  neighbours; without the word this must be what the text drew. Once drawn: read back, it
+  must be the same bytes. On each change: the words on the page must be those read and those
+  written. A test asks the first of every Markdown file of the repository: none is refused.
 - **An item in a source comment** is edited on its data view, without comment markers;
   `set` writes it back with the comment's prefix (ADR 0008).
 - **Explicit save** (Ctrl+S, or Esc with a prompt) for text; fields and links are saved

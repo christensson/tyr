@@ -7,6 +7,9 @@
 //! footnotes, line breaks written as two spaces, `_emphasis_`…) is an atom, shown rendered and edited as source.
 //! A block the user did not change is written back byte for byte.
 
+mod kept;
+pub use kept::{differs_at, lost, unsafe_at};
+
 use crate::md::{self, Marker, MarkerKind};
 
 /// What a block is.
@@ -46,6 +49,12 @@ pub enum Inline {
     NewRef(String),
     /// A line break that is kept (Shift+Enter): a backslash at the line's end.
     Break,
+    /// Code, a link or a reference in bold or italic text ([`marked`]).
+    Marked {
+        bold: bool,
+        italic: bool,
+        of: Box<Inline>,
+    },
 }
 
 pub fn text(t: &str) -> Inline {
@@ -148,7 +157,9 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
             return None;
         }
         let Some((m, rest)) = list_marker(t) else {
-            if blank {
+            // Nor a heading or a quote right under an item: written in its line, it would
+            // be text of the item.
+            if blank || interrupts(t) {
                 return None;
             }
             items.last_mut()?.2.push(l);
@@ -454,7 +465,7 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                     code = code[1..code.len() - 1].to_string();
                 }
                 flush(&mut buf, &mut out, bold, italic);
-                out.push(Inline::Code(code));
+                out.push(marked(Inline::Code(code), bold, italic));
                 i = end + n;
                 continue;
             }
@@ -519,7 +530,7 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                     rest[gt..].find("</tyr-ref>")? + gt + "</tyr-ref>".len()
                 };
                 flush(&mut buf, &mut out, bold, italic);
-                out.push(Inline::Ref(rest[..end].to_string()));
+                out.push(marked(Inline::Ref(rest[..end].to_string()), bold, italic));
                 i += rest[..end].chars().count();
                 continue;
             }
@@ -555,10 +566,11 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                     return None;
                 }
                 flush(&mut buf, &mut out, bold, italic);
-                out.push(Inline::Link {
+                let link = Inline::Link {
                     text: label_text,
                     href: href.to_string(),
-                });
+                };
+                out.push(marked(link, bold, italic));
                 // `rest` counts bytes, `i` characters.
                 i += 1 + rest[..close + 2 + href_end + 1].chars().count();
                 continue;
@@ -693,6 +705,16 @@ pub fn norm(runs: &[Inline]) -> Vec<Inline> {
     {
         out.truncate(k);
     }
+    // A space between two runs of the same marks has them too: one bold text, not two.
+    for k in 1..out.len().saturating_sub(1) {
+        let ((_, b, i), (_, b2, i2)) = (out[k - 1].parts(), out[k + 1].parts());
+        if blank(&out[k])
+            && (b, i) == (b2, i2)
+            && let Inline::Text { bold, italic, .. } = &mut out[k]
+        {
+            (*bold, *italic) = (b, i);
+        }
+    }
     merge(out)
 }
 
@@ -760,6 +782,29 @@ fn starts_block(t: &str) -> bool {
         || !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
 }
 
+/// Code, a link or a reference with the marks of the text it stands in.
+pub fn marked(of: Inline, bold: bool, italic: bool) -> Inline {
+    match bold || italic {
+        true => Inline::Marked {
+            bold,
+            italic,
+            of: Box::new(of),
+        },
+        false => of,
+    }
+}
+
+impl Inline {
+    /// The run and its marks: bold, italic.
+    pub fn parts(&self) -> (&Inline, bool, bool) {
+        match self {
+            Inline::Marked { bold, italic, of } => (of, *bold, *italic),
+            Inline::Text { bold, italic, .. } => (self, *bold, *italic),
+            _ => (self, false, false),
+        }
+    }
+}
+
 /// Runs written as Markdown, one line, or one more after each line break.
 pub fn write_inline(runs: &[Inline]) -> String {
     let runs = merge(runs.to_vec());
@@ -785,11 +830,24 @@ pub fn write_inline(runs: &[Inline]) -> String {
         out.push_str(&spaces);
     };
     for (k, r) in runs.iter().enumerate() {
-        let (b, i) = match r {
-            Inline::Text { bold, italic, .. } => (*bold, *italic),
-            _ => (false, false),
-        };
+        let (r, b, i) = r.parts();
         close(&mut out, &mut bold, &mut italic, b, i);
+        let mut open = |out: &mut String| {
+            if b && !bold {
+                out.push_str("**");
+                bold = true;
+            }
+            if i && !italic {
+                out.push('*');
+                italic = true;
+            }
+        };
+        if matches!(
+            r,
+            Inline::Code(_) | Inline::Link { .. } | Inline::Ref(_) | Inline::NewRef(_)
+        ) {
+            open(&mut out);
+        }
         match r {
             Inline::Break => {
                 out.truncate(out.trim_end_matches(' ').len());
@@ -804,17 +862,14 @@ pub fn write_inline(runs: &[Inline]) -> String {
                 if body.is_empty() {
                     continue;
                 }
-                if b && !bold {
-                    out.push_str("**");
-                    bold = true;
-                }
-                if i && !italic {
-                    out.push('*');
-                    italic = true;
-                }
+                open(&mut out);
                 let at_start = out.trim().is_empty() || out.ends_with('\n');
                 let mut t = escape_text(body, at_start);
-                if matches!(runs.get(k + 1), Some(Inline::Link { .. })) && t.ends_with('!') {
+                if matches!(
+                    runs.get(k + 1).map(|r| r.parts().0),
+                    Some(Inline::Link { .. })
+                ) && t.ends_with('!')
+                {
                     t.insert(t.len() - 1, '\\');
                 }
                 out.push_str(&t);
@@ -837,6 +892,8 @@ pub fn write_inline(runs: &[Inline]) -> String {
             }
             Inline::Ref(src) => out.push_str(src),
             Inline::NewRef(id) => out.push_str(&format!("<tyr-ref target=\"{id}\"/>")),
+            // Its parts are looked at: none holds another.
+            Inline::Marked { .. } => {}
         }
     }
     close(&mut out, &mut bold, &mut italic, false, false);
@@ -1230,7 +1287,7 @@ pub fn editable(b: &Block) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn t(s: &str) -> Inline {
@@ -1548,14 +1605,8 @@ mod tests {
         );
     }
 
-    /// <tyr-item id="7c100feb-5d60-4abb-a9f9-5992672c8701" type="unittest">
-    /// Every Markdown file of the repository and its examples splits into blocks that give
-    /// it back byte for byte, and each block offered as rich text writes back what it
-    /// says: its text read back, written and read again is the same.
-    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn every_document_round_trips() {
+    /// The Markdown files of the repository and its examples, by path.
+    pub(super) fn documents() -> Vec<(String, String)> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut files = Vec::new();
         let mut dirs = vec![root.clone()];
@@ -1574,20 +1625,64 @@ mod tests {
                 }
             }
         }
-        assert!(files.len() > 20, "{}", files.len());
-        let mut rich = 0;
+        let mut out = Vec::new();
         for f in files {
             // The cases of files that are not UTF-8 (validation/cases/not-utf8) are no text.
-            let Ok(text) = std::fs::read_to_string(&f) else {
-                continue;
-            };
+            if let Ok(text) = std::fs::read_to_string(&f) {
+                out.push((f.display().to_string(), text));
+            }
+        }
+        out
+    }
+
+    /// <tyr-item id="13d788dc-0a09-4b96-95b1-415440736e05" type="unittest">
+    /// Code, a link and a reference in bold or italic text keep the marks when the text
+    /// around them is edited: the marks were closed around them, and lost where they were
+    /// all of it.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn marks_go_over_code_and_links() {
+        for src in [
+            "**`--fix`** writes.",
+            "**A6. Set `vcs: git`, and [see](x.md) it.** Then.",
+            "*An `a` b* and `c`.",
+            "**<tyr-ref target=\"8b8e724f\"/>**",
+        ] {
+            let runs = inline(src).unwrap();
+            assert_eq!(write_inline(&norm(&runs)), src);
+            let html = crate::wysiwyg::inline_html(&runs, &|_| false, &|t| t.to_string());
+            assert!(
+                html.starts_with("<strong>") || html.starts_with("<em>"),
+                "{html}"
+            );
+        }
+        // Two bold texts with a space between read as one.
+        assert_eq!(
+            norm(&inline("**a** **`b`**").unwrap()),
+            norm(&inline("**a `b`**").unwrap())
+        );
+    }
+
+    /// <tyr-item id="7c100feb-5d60-4abb-a9f9-5992672c8701" type="unittest">
+    /// Every Markdown file of the repository and its examples splits into blocks that give
+    /// it back byte for byte, and each block offered as rich text writes back what it
+    /// says: its text read back, written and read again is the same.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_document_round_trips() {
+        let files = documents();
+        assert!(files.len() > 20, "{}", files.len());
+        let mut rich = 0;
+        for (f, text) in files {
             let (bs, tail) = blocks(&text);
             let back: String = bs
                 .iter()
                 .map(|b| format!("{}{}", b.gap, b.src))
                 .collect::<String>()
                 + &tail;
-            assert_eq!(back, text, "{}", f.display());
+            assert_eq!(back, text, "{}", f);
             for b in bs.iter().filter(|b| editable(b)) {
                 rich += 1;
                 if let Kind::List { ordered } = b.kind {
@@ -1602,7 +1697,7 @@ mod tests {
                     assert!(
                         same_items(&list_items(&w).unwrap(), &items),
                         "{}: {}",
-                        f.display(),
+                        f,
                         b.src
                     );
                 }
@@ -1612,7 +1707,7 @@ mod tests {
                         inline(&md).map(|r| norm(&r)),
                         Some(norm(&runs)),
                         "{}: {}",
-                        f.display(),
+                        f,
                         b.src
                     );
                 }

@@ -130,18 +130,19 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
         return;
     }
     let Some(e) = el(c) else { return };
+    let marked = |r: Inline| rich::marked(r, bold, italic);
     match e.tag_name().as_str() {
         "STRONG" | "B" => read_inline(c, true, italic, out),
         "EM" | "I" => read_inline(c, bold, true, out),
         "CODE" => match one_line(c) {
             t if t.is_empty() => {}
-            t => out.push(Inline::Code(t)),
+            t => out.push(marked(Inline::Code(t))),
         },
         // A link without text (around an image, say) or without an address is no link.
         "A" => match (one_line(c), e.get_attribute("href").unwrap_or_default()) {
             (t, _) if t.trim().is_empty() => {}
             (_, href) if href.is_empty() => read_inline(c, bold, italic, out),
-            (text, href) => out.push(Inline::Link { text, href }),
+            (text, href) => out.push(marked(Inline::Link { text, href })),
         },
         "BR" => out.push(Inline::Break),
         // A chip pasted from elsewhere counts only if it holds a reference.
@@ -151,16 +152,16 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
                     && rich::inline(&s).is_some_and(|r| matches!(r.as_slice(), [Inline::Ref(_)]))
             }) =>
         {
-            out.push(Inline::Ref(e.get_attribute("data-src").unwrap_or_default()))
+            let src = e.get_attribute("data-src").unwrap_or_default();
+            out.push(marked(Inline::Ref(src)));
         }
         "SPAN"
             if e.get_attribute("data-new-ref").is_some_and(|id| {
                 !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
             }) =>
         {
-            out.push(Inline::NewRef(
-                e.get_attribute("data-new-ref").unwrap_or_default(),
-            ))
+            let id = e.get_attribute("data-new-ref").unwrap_or_default();
+            out.push(marked(Inline::NewRef(id)));
         }
         "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE" | "IMG" => {}
         _ => read_inline(c, bold, italic, out),
@@ -236,6 +237,45 @@ pub(super) fn cell_runs(cell: &Element) -> Vec<Inline> {
     let mut v = Vec::new();
     walk(cell, &mut v);
     trimmed(v)
+}
+
+/// The words the editor shows, but not those of references and of blocks edited as source:
+/// what [`rich::lost`] compares with what is read and written.
+pub(super) fn shown_words(root: &Element) -> String {
+    fn walk(n: &Node, top: bool, out: &mut String) {
+        let kids = n.child_nodes();
+        for c in (0..kids.length()).filter_map(|k| kids.get(k)) {
+            let Some(e) = el(&c) else {
+                if c.node_type() == Node::TEXT_NODE {
+                    out.push_str(&c.text_content().unwrap_or_default());
+                }
+                continue;
+            };
+            let tag = e.tag_name();
+            let source = is_atom(e) || top && matches!(tag.as_str(), "PRE" | "TABLE" | "HR");
+            let chip =
+                e.has_attribute("data-new-ref") || tag == "SPAN" && e.has_attribute("data-src");
+            if source || chip || matches!(tag.as_str(), "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE")
+            {
+                continue;
+            }
+            let apart = is_block(&tag) || matches!(tag.as_str(), "BR" | "LI" | "TR" | "TD" | "TH");
+            if apart {
+                out.push(' ');
+            }
+            walk(
+                &c,
+                top && matches!(tag.as_str(), "DIV" | "P" | "BLOCKQUOTE"),
+                out,
+            );
+            if apart {
+                out.push(' ');
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(root, true, &mut out);
+    out
 }
 
 fn runs_of(n: &Node) -> Vec<Inline> {

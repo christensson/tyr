@@ -1,0 +1,242 @@
+//! Whether rich text keeps a text (ADR 0021): asked before the editor opens it, and of
+//! each change it makes. What it does not keep is edited as Markdown.
+
+use super::{
+    Block, Edited, Inline, Kind, ReadBack, blocks, content, editable, list_items, quoted, same_as,
+    write_block,
+};
+
+/// The word added to each paragraph and item to see what an edit would do.
+const ADDED: &str = " zq9q";
+
+/// A block as the editor shows it, before any change.
+fn shown(b: &Block) -> Option<Edited> {
+    let c = content(b)?;
+    Some(match b.kind {
+        Kind::Paragraph => Edited::Paragraph(c.into_iter().next()?),
+        Kind::Heading(n) => Edited::Heading(n, c.into_iter().next()?),
+        Kind::Quote => Edited::Quote(c.into_iter().map(Edited::Paragraph).collect()),
+        Kind::List { ordered } => Edited::List {
+            ordered,
+            items: list_items(&b.src)?,
+        },
+        Kind::Atom => return None,
+    })
+}
+
+/// `e` with a word added at the end of each of its paragraphs or items.
+fn with_a_word(e: &mut Edited) {
+    let add = |runs: &mut Vec<Inline>| runs.push(super::text(ADDED));
+    match e {
+        Edited::Paragraph(r) | Edited::Heading(_, r) => add(r),
+        Edited::Quote(parts) => parts.iter_mut().for_each(with_a_word),
+        Edited::List { items, .. } => items.iter_mut().for_each(|i| add(&mut i.runs)),
+        Edited::Source(_) => {}
+    }
+}
+
+/// The line (from 1) of the first block that rich text would damage: a word added to it,
+/// the text around it would no longer read as it did. Each block is written with that word
+/// and drawn between its neighbours, as the views draw them; without the word this must be
+/// what the text drew.
+pub fn unsafe_at(text: &str) -> Option<usize> {
+    let (bs, _) = blocks(text);
+    let drawn = |md: &str| {
+        let html = crate::md::render(md, &(), false).replace(ADDED, "");
+        let mut html = html.split_whitespace().collect::<Vec<_>>().join(" ");
+        // An item over several lines is drawn as a paragraph, one on a single line not.
+        // Two bold texts with a space between are written as one.
+        for (p, none) in [
+            ("</strong> <strong>", " "),
+            ("</em> <em>", " "),
+            ("<li><p>", "<li>"),
+            ("</p></li>", "</li>"),
+            ("</p><ul", "<ul"),
+            ("</p><ol", "<ol"),
+        ] {
+            html = html.replace(p, none);
+        }
+        html
+    };
+    let mut line = 1;
+    for (k, b) in bs.iter().enumerate() {
+        line += b.gap.matches('\n').count();
+        if editable(b)
+            && let Some(mut e) = shown(b)
+        {
+            with_a_word(&mut e);
+            let written = write_block(&e, Some(&b.src));
+            let (before, after) = (k.checked_sub(1).map(|p| &bs[p]), bs.get(k + 1));
+            let around = |src: &str| {
+                format!(
+                    "{}{}{src}{}{}",
+                    before.map_or("", |b| &b.src),
+                    b.gap,
+                    after.map_or("", |a| &a.gap),
+                    after.map_or("", |a| &a.src),
+                )
+            };
+            if drawn(&around(&b.src)) != drawn(&around(&written)) {
+                return Some(line);
+            }
+        }
+        line += b.src.matches('\n').count();
+    }
+    None
+}
+
+/// The line (from 1) where `b` stops being `a`; `None` when they are the same.
+pub fn differs_at(a: &str, b: &str) -> Option<usize> {
+    let same = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    (a != b).then(|| 1 + a.as_bytes()[..same].iter().filter(|c| **c == b'\n').count())
+}
+
+/// The words of runs, without those of references, which are their targets'.
+fn words(runs: &[Inline], out: &mut String) {
+    for r in runs {
+        match r.parts().0 {
+            Inline::Text { text, .. } | Inline::Link { text, .. } | Inline::Code(text) => {
+                out.push_str(text);
+            }
+            Inline::Break => out.push(' '),
+            Inline::Ref(_) | Inline::NewRef(_) | Inline::Marked { .. } => {}
+        }
+    }
+    out.push(' ');
+}
+
+/// The words read from the page.
+fn words_read(e: &Edited, out: &mut String) {
+    match e {
+        Edited::Paragraph(r) | Edited::Heading(_, r) => words(r, out),
+        Edited::Quote(parts) => parts.iter().for_each(|p| words_read(p, out)),
+        Edited::List { items, .. } => items.iter().for_each(|i| words(&i.runs, out)),
+        Edited::Source(_) => {}
+    }
+}
+
+/// The words of `e` once written and read again.
+fn words_written(e: &Edited, like: Option<&str>, out: &mut String) {
+    if let Edited::Source(_) = e {
+        return;
+    }
+    let src = write_block(e, like);
+    let src = match e {
+        Edited::Quote(parts) if parts.iter().any(|p| matches!(p, Edited::Source(_))) => {
+            // Its source blocks have no words of the editor's: the others one by one.
+            return parts.iter().for_each(|p| words_written(p, None, out));
+        }
+        Edited::Quote(_) => quoted(&src).unwrap_or_default(),
+        _ => src,
+    };
+    for b in blocks(&src).0 {
+        for runs in content(&b).unwrap_or_default() {
+            words(&runs, out);
+        }
+    }
+}
+
+/// The first word that is `shown` in the editor (blocks edited as source left out) but not
+/// read from it, or not in what is written of it; the last word when one too many is
+/// written. `None`: nothing is lost.
+pub fn lost(read: &[ReadBack], shown: &str) -> Option<String> {
+    let (mut got, mut kept) = (String::new(), String::new());
+    for r in read {
+        words_read(&r.edited, &mut got);
+        match r.src.as_deref().is_some_and(|s| same_as(s, &r.edited)) {
+            true => words_read(&r.edited, &mut kept),
+            false => words_written(&r.edited, r.src.as_deref(), &mut kept),
+        }
+    }
+    let plain = |s: &str| s.replace(['\u{200b}', '\u{feff}'], "");
+    let (shown, got, kept) = (plain(shown), plain(&got), plain(&kept));
+    [&got, &kept].into_iter().find_map(|s| {
+        let (mut a, mut b) = (shown.split_whitespace(), s.split_whitespace());
+        let mut last = "";
+        loop {
+            match (a.next(), b.next()) {
+                (None, None) => return None,
+                (Some(x), Some(y)) if x == y => last = x,
+                (Some(x), _) => return Some(x.to_string()),
+                (None, _) => return Some(last.to_string()),
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{assemble, text};
+    use super::*;
+
+    /// <tyr-item id="67d8cf93-2ca6-4395-aa4c-d89dfa2a3c3a" type="unittest">
+    /// Rich text is offered for a text only when a word added to any of its paragraphs or
+    /// items leaves the rest reading as it did; else the line of the first block that would
+    /// be damaged is named. All Markdown files of the repository and its examples are
+    /// offered.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rich_text_is_offered_where_it_keeps_the_text() {
+        for ok in [
+            "",
+            "One\ntwo.\n\n- a\n\n  - b\n- c\n\n> q\n>\n> r\n\n| a | b |\n| --- | --- |\n| 1 | 2 |",
+            "1. a\n\n   more\n2. b\n\nAfter **that**\\\nline.",
+        ] {
+            assert_eq!(unsafe_at(ok), None, "{ok:?}");
+        }
+        // A list whose first item stands further in than the next: written again, the two
+        // would nest otherwise than they do.
+        assert_eq!(unsafe_at("One.\n\nTwo.\n\n  - a\n- b\n"), Some(5));
+        let mut texts = 0;
+        let mut alarms = Vec::new();
+        for (name, text) in crate::rich::tests::documents() {
+            texts += 1;
+            if let Some(l) = unsafe_at(&text) {
+                alarms.push(format!("{name}:{l}"));
+            }
+        }
+        assert!(texts > 20, "{texts}");
+        assert!(
+            alarms.is_empty(),
+            "{} of {texts}: {alarms:#?}",
+            alarms.len()
+        );
+        assert_eq!(differs_at("a\nb\nc", "a\nb\nd"), Some(3));
+        assert_eq!(differs_at("a", "a"), None);
+    }
+
+    /// <tyr-item id="e0516a72-b90a-4170-857e-ea84738b5d12" type="unittest">
+    /// A word the editor shows that is not read from it, or not in what it writes, is
+    /// found: cells run together, a word dropped; what is written as shown, blocks edited
+    /// as source left out, loses nothing.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_lost_word_is_found() {
+        let read = |edited| ReadBack {
+            gap: None,
+            at: None,
+            src: None,
+            edited,
+        };
+        let p = |s: &str| read(Edited::Paragraph(vec![text(s)]));
+        let r = [
+            p("One # two"),
+            read(Edited::Source("| x |".into())),
+            read(Edited::Quote(vec![
+                Edited::Paragraph(vec![text("q"), Inline::Break, text("- r")]),
+                Edited::Source("```\nz\n```".into()),
+            ])),
+            read(Edited::Heading(
+                2,
+                vec![Inline::Code("a ` b".into()), text(" 1. c")],
+            )),
+        ];
+        assert_eq!(lost(&r, "One # two\nq\u{200b} - r a ` b 1.\u{a0}c"), None);
+        assert!(!assemble(&r, "", "").is_empty());
+        assert_eq!(lost(&[p("ZoneSet")], "Zone Set").as_deref(), Some("Zone"));
+        assert_eq!(lost(&[p("One")], "One two").as_deref(), Some("two"));
+        assert_eq!(lost(&[p("One two")], "One").as_deref(), Some("One"));
+    }
+}

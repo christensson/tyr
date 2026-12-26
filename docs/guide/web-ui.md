@@ -411,6 +411,11 @@ with an item of several paragraphs) stays as it is, as a
 block whose Markdown you edit with **Edit source**, a block you leave alone keeps its bytes,
 and a paragraph you edit keeps its line breaks.
 
+A text that rich text would damage opens as Markdown, with the reason and the line above
+it. Your choice of editor stays for other texts, and once the text there is changed,
+**Rich text** tries again. Should a change in rich text ever not be written as shown, the
+editor turns to Markdown at once and names the place: check the text there before you save.
+
 ### Write references, lists and tables
 
 **Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a

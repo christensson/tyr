@@ -1686,14 +1686,25 @@ pub fn needs_fix(before: &str, after: &str) -> bool {
         .any(|(t, k)| had.get(t).copied().unwrap_or(0) < k)
 }
 
+/// What the rich editor tells the switch above it: it cannot keep the text, and why. A
+/// context, so that each editor's own Markdown area takes over.
+#[derive(Clone, Copy)]
+pub struct EditorMode {
+    pub rich: RwSignal<bool>,
+    pub why: RwSignal<Option<String>>,
+}
+
 /// The text editors' **Rich text | Markdown** switch (an item's text, a document's prose),
 /// the choice kept in `tyr-editor`; `cr`: the text has CR line ends, which only the
-/// Markdown editor keeps. One view for both editors: two copies cost the wasm.
+/// Markdown editor keeps. Under it, why a text is edited as Markdown whatever the choice
+/// ([`EditorMode`]). One view for both editors: two copies cost the wasm.
 pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
+    let why = RwSignal::new(None::<String>);
+    provide_context(EditorMode { rich, why });
     view! {
         <div class="seg mode" role="group" aria-label="Editor">
             <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
-                on:click=move |_| { rich.set(true); save("tyr-editor", "rich"); }
+                on:click=move |_| { why.set(None); rich.set(true); save("tyr-editor", "rich"); }
                 disabled=move || cr.get()
                 title=move || if cr.get() {
                     "This text has CR LF line ends, which only the Markdown editor keeps"
@@ -1701,9 +1712,13 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
                     "Edit as rendered text; blocks it cannot keep are edited as Markdown"
                 }>"Rich text"</button>
             <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
-                on:click=move |_| { rich.set(false); save("tyr-editor", "plain"); }
+                on:click=move |_| { why.set(None); rich.set(false); save("tyr-editor", "plain"); }
                 title="Edit the Markdown as written in the file">"Markdown"</button>
         </div>
+        <p class="mode-why" role="status">{move || match cr.get() {
+            true => Some("This text has CR LF line ends, which Rich text can't keep, so it is edited as Markdown.".to_string()),
+            false => why.get(),
+        }}</p>
     }
     .into_any()
 }
