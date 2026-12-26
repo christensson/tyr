@@ -287,6 +287,11 @@ pre-release and builds from source.
   alone when the item cannot be written.
 - A click in a required text field of the web UI's form of a new item no longer looks for an item
   of the field's name.
+- `tyr review` of many links in one file writes the file once: 2,000 links in a file of
+  800 kB took 27 s and now take 0.1 s. While it ran, every other write to the project waited, and
+  gave up after 30 s. The bytes it writes are the same.
+- A link or shown field added after another one in a file with CRLF line endings left one line
+  ending of the wrong kind on either side of it.
 - Enter in the web UI's Go to no longer also presses the button that was used before it.
 - `tyr impact`, also in the terminal and web UI, lists the affected items of the other
   projects the model lists, sums them up per project, and says when some may be in a

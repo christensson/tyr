@@ -152,13 +152,25 @@ fn same_item(x: &crate::scan::Item, y: &crate::scan::Item) -> bool {
 /// problem (an item no longer closed, a stray closing tag) occurs more often than before.
 /// The number of items is not enough: an item that lost its closing tag is still counted.
 pub(super) fn others_kept(before: &Doc, after: &Doc, id: &str) -> bool {
-    let id = canonical_id(id);
+    others_of_kept(
+        before,
+        after,
+        &std::collections::HashSet::from([canonical_id(id)]),
+    )
+}
+
+/// [`others_kept`] of an edit of the items `ids` (canonical).
+pub(super) fn others_of_kept(
+    before: &Doc,
+    after: &Doc,
+    ids: &std::collections::HashSet<String>,
+) -> bool {
     // An item taken out by its place ([`Which`]) is gone after; another may keep its id.
     let others = |d: &'_ Doc, gone: Option<usize>| -> Vec<usize> {
         (0..d.parsed.items.len())
             .filter(|&k| match before.nth {
                 Some(_) => gone != Some(k),
-                None => d.parsed.items[k].id != id,
+                None => !ids.contains(&d.parsed.items[k].id),
             })
             .collect()
     };
@@ -244,13 +256,20 @@ pub fn wrap_long_tags(model: &Model, path: &Path) -> Result<usize> {
     Ok(count)
 }
 
-/// Apply non-overlapping edits, given in any order.
+/// Apply non-overlapping edits, given in any order, in one pass over the text.
 pub(super) fn apply_edits(text: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
-    edits.sort_by_key(|(r, _)| std::cmp::Reverse((r.start, r.end)));
-    let mut out = text.to_string();
+    // Of several insertions at one place, the last given comes first.
+    edits.reverse();
+    edits.sort_by_key(|(r, _)| (r.start, r.end));
+    let grown: usize = edits.iter().map(|(_, s)| s.len()).sum();
+    let mut out = String::with_capacity(text.len() + grown);
+    let mut from = 0;
     for (r, s) in edits {
-        out.replace_range(r, &s);
+        out.push_str(&text[from..r.start]);
+        out.push_str(&s);
+        from = r.end;
     }
+    out.push_str(&text[from..]);
     out
 }
 

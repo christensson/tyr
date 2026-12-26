@@ -16,7 +16,8 @@ pub struct NewItem<'a> {
     pub links: Vec<NewLink>,
 }
 
-/// A link of a new item.
+/// A link of a new item, or one to add.
+#[derive(Debug, Clone)]
 pub struct NewLink {
     pub link_type: String,
     /// The canonical target id.

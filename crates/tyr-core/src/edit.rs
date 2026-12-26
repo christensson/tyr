@@ -20,6 +20,7 @@ mod item;
 mod itemize;
 mod keys;
 mod links;
+mod many;
 mod moving;
 pub mod places;
 mod prose;
@@ -32,6 +33,7 @@ pub use item::*;
 pub use itemize::*;
 pub use keys::*;
 pub use links::*;
+pub use many::*;
 pub use moving::*;
 use places::{Head, heads, put_at, under_at};
 pub use prose::*;
@@ -404,6 +406,8 @@ impl Doc {
         let (parsed, views) = match made_before(model, path, &text) {
             Some(parsed) => (parsed, ft.format.views(&text)),
             None => {
+                #[cfg(test)]
+                PARSES.with(|n| n.set(n.get() + 1));
                 let rel = model.rel_path(path);
                 let (parsed, views) =
                     crate::scan::scan_text_views(model, path, &rel, &text).ok_or_else(unknown)?;
@@ -456,6 +460,11 @@ impl Doc {
     /// ([`RawItem::in_quote`]).
     fn editable(&self, id: &str) -> Result<&RawItem> {
         let raw = self.item(id)?;
+        self.refuse_quoted(raw, id)?;
+        Ok(raw)
+    }
+
+    fn refuse_quoted(&self, raw: &RawItem, id: &str) -> Result<()> {
         if self.quoted(raw) {
             bail!(
                 NotAllowed,
@@ -464,7 +473,7 @@ impl Doc {
                 crate::parse::IN_QUOTE
             );
         }
-        Ok(raw)
+        Ok(())
     }
 
     /// The comments of a source file, markers included, and its string literals; none in
@@ -645,8 +654,9 @@ pub(crate) struct Handed {
     at: Mark,
 }
 
-/// How many handed parses a thread keeps: an edit writes one file, a move two.
-const HANDED_LEN: usize = 4;
+/// How many handed parses a thread keeps: an edit writes one file, a move two, a change of
+/// many items every file they are in.
+const HANDED_LEN: usize = 256;
 
 thread_local! {
     static HANDED: std::cell::RefCell<std::collections::VecDeque<(PathBuf, Handed)>> =
@@ -735,6 +745,8 @@ thread_local! {
     /// before (but for the read after a write taking the check's), for the tests that
     /// compare the two.
     pub(crate) static REUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// How many texts the edits on this thread parsed.
+    pub(crate) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The parses a workspace's projects keep, by model file.
@@ -855,7 +867,32 @@ fn paired_in_doc_comments(
         }
         None => (0, new.len(), 0),
     };
-    if start >= new_end {
+    let changed = Changed {
+        new: start..new_end,
+        old: start..old_end,
+    };
+    paired_where(format, styles, old, new, &[changed])
+}
+
+/// A part of a text an edit changed, in the text after and before it.
+struct Changed {
+    new: Range<usize>,
+    old: Range<usize>,
+}
+
+/// [`paired_in_doc_comments`] of several edits: the tags in each part of `changed`, by what
+/// stood in that part before.
+fn paired_where(
+    format: &dyn crate::formats::Format,
+    styles: &[CommentStyle],
+    old: Option<&str>,
+    new: &str,
+    changed: &[Changed],
+) -> Option<(String, usize)> {
+    if !styles.iter().any(CommentStyle::is_doc)
+        || !new.contains("/>")
+        || changed.iter().all(|c| c.new.is_empty())
+    {
         return Some((new.to_string(), 0));
     }
     let self_closing = |text: &str| {
@@ -865,31 +902,35 @@ fn paired_in_doc_comments(
         (lines.self_closing_in_doc(&parsed), parsed)
     };
     let (spans, parsed) = self_closing(new);
-    let touched = |r: &Range<usize>, end: usize| r.start < end && start < r.end;
-    let candidates: Vec<Range<usize>> = spans.into_iter().filter(|r| touched(r, new_end)).collect();
-    if candidates.is_empty() {
-        return Some((new.to_string(), 0));
-    }
-    // The user's tags in the old part, by text, counted once.
-    let mut kept: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    if let Some(old) = old {
-        for r in self_closing(old)
-            .0
-            .into_iter()
-            .filter(|r| touched(r, old_end))
-        {
-            *kept.entry(&old[r]).or_insert(0) += 1;
-        }
-    }
+    // The spans, sorted, that a part touches.
+    let touched = |spans: &[Range<usize>], part: &Range<usize>| -> Range<usize> {
+        let from = spans.partition_point(|r| r.end <= part.start);
+        from..spans.partition_point(|r| r.start < part.end).max(from)
+    };
     let mut edits = Vec::new();
-    for r in candidates {
-        let t = &new[r.clone()];
-        if let Some(n) = kept.get_mut(t).filter(|n| **n > 0) {
-            *n -= 1;
+    let mut before: Option<Vec<Range<usize>>> = None;
+    for c in changed.iter().filter(|c| !c.new.is_empty()) {
+        let candidates = &spans[touched(&spans, &c.new)];
+        if candidates.is_empty() {
             continue;
         }
-        if let Some(p) = paired_tag(t) {
-            edits.push((r, p));
+        // The user's tags in the old part, by text, counted once.
+        let mut kept: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        if let Some(old) = old {
+            let was = before.get_or_insert_with(|| self_closing(old).0);
+            for r in &was[touched(was, &c.old)] {
+                *kept.entry(&old[r.clone()]).or_insert(0) += 1;
+            }
+        }
+        for r in candidates {
+            let t = &new[r.clone()];
+            if let Some(n) = kept.get_mut(t).filter(|n| **n > 0) {
+                *n -= 1;
+                continue;
+            }
+            if let Some(p) = paired_tag(t) {
+                edits.push((r.clone(), p));
+            }
         }
     }
     let n = edits.len();

@@ -766,3 +766,143 @@ fn round_trip_inner(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &C
     assert!(!t.contains("<tyr-item type="), "{what}: {t}");
     assert!(!t.replace("\r\n", "").contains('\n'), "{what}: CRLF kept");
 }
+
+/// <tyr-item id="7d3f2b64-0c0f-4f0e-9d0a-5e4a1c6f7b21" type="unittest">
+/// Changes to several items in one pass write the bytes that the same changes one by one
+/// write, in every format and comment style and in Markdown with either tag style, with and
+/// without `line_width`: fields added, changed and removed as attributes and as nodes,
+/// links added, removed and marked reviewed, several changes of one item, CRLF line endings
+/// and a byte order mark; and doing it again changes nothing.
+/// <tyr-link type="verifies" target="a4ea218a-3234-45ff-bd8f-a68d6407150e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn many_changes_write_what_one_by_one_does() {
+    use crate::edit::{Change, ItemChanges, NewLink};
+    let base = tempfile::tempdir().unwrap();
+    let m = model(base.path());
+    let mut cases = comment_cases(&m);
+    let (_, markdown, ext) = (file_types(&m).into_iter())
+        .find(|(n, ..)| n == "markdown")
+        .unwrap();
+    for style in ["fenced", "hidden"] {
+        let marker = style.to_string();
+        let style = CommentStyle::Line { marker };
+        cases.push(("markdown".into(), markdown.clone(), ext.clone(), style));
+    }
+    in_parallel(cases, |(name, f, ext, style)| {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let setting = match (&style, name.as_str()) {
+            (CommentStyle::Line { marker }, "markdown") => format!("tags: {marker}"),
+            _ => format!("comment: '{}'", style.name()),
+        };
+        for width in ["", "\n    line_width: 80"] {
+            let m = model_with(dir, &name, &format!("{setting}{width}"));
+            let what = format!("{name} {setting}{width}");
+            let mut reqs = Vec::new();
+            for title in ["R", "Q"] {
+                let args = json!({"type": "req", "file": "r.md", "title": title});
+                let id = op(dir, "create", args).unwrap()["id"].clone();
+                reqs.push(id.as_str().unwrap().to_string());
+            }
+            let file = format!("impl{ext}");
+            let path = dir.join(&file);
+            let s = sample(f.as_ref(), f.comments());
+            let header = format!("\u{feff}{}\r\ncode\r\n", (s.comment)("header"));
+            std::fs::write(&path, header).unwrap();
+            let mut ids = Vec::new();
+            for title in ["One", "Two", "Three", "Four"] {
+                let args = json!({"type": "impl", "file": file, "title": title,
+                    "fields": ["status=draft", "asil=A"], "link": [format!("implements={}", reqs[0])]});
+                let made = op(dir, "create", args).unwrap_or_else(|e| panic!("{what}: {e}"));
+                ids.push(made["id"].as_str().unwrap().to_string());
+            }
+            let field = |name: &str, value: &str| Change::Field {
+                name: name.into(),
+                value: (!value.is_empty()).then(|| value.to_string()),
+                node: name == "note",
+            };
+            let link = || {
+                Change::Link(NewLink {
+                    link_type: "implements".into(),
+                    target: reqs[1].clone(),
+                    project: None,
+                    reviewed: Some("v2:sha256:0123456789abcdef".into()),
+                    text: None,
+                })
+            };
+            let unlink = || Change::Unlink {
+                link_type: None,
+                target: reqs[0].clone(),
+            };
+            let print = || Change::Reviewed(vec![(0, "v2:sha256:00112233445566".into())]);
+            // Not in the order of the file, and several of one item.
+            let changes: Vec<ItemChanges> = [
+                (1, vec![field("status", "approved"), field("asil", "")]),
+                (
+                    0,
+                    vec![
+                        field("owner", "someone-with-a-long-name"),
+                        field("note", "a & b"),
+                        link(),
+                        print(),
+                    ],
+                ),
+                (3, vec![field("status", "draft")]),
+                (
+                    2,
+                    vec![
+                        unlink(),
+                        field("asil", ""),
+                        field("status", ""),
+                        link(),
+                        field("note", "x"),
+                        field("note", ""),
+                    ],
+                ),
+            ]
+            .into_iter()
+            .map(|(n, changes): (usize, _)| ItemChanges {
+                id: ids[n].clone(),
+                changes,
+            })
+            .collect();
+            let before = std::fs::read(&path).unwrap();
+            for it in &changes {
+                for c in &it.changes {
+                    let one = [ItemChanges {
+                        id: it.id.clone(),
+                        changes: vec![c.clone()],
+                    }];
+                    crate::edit::change_items(&m, &path, &one)
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                }
+            }
+            let one_by_one = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                !one_by_one.replace("\r\n", "").contains('\n'),
+                "{what}: {one_by_one:?}"
+            );
+            std::fs::write(&path, &before).unwrap();
+            let done = crate::edit::change_items(&m, &path, &changes).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                one_by_one,
+                "{what}"
+            );
+            assert_eq!(
+                done,
+                [
+                    vec![1, 1],
+                    vec![1, 1, 1, 1],
+                    vec![0],
+                    vec![1, 1, 1, 1, 1, 1]
+                ],
+                "{what}"
+            );
+            let done = crate::edit::change_items(&m, &path, &changes[..1]).unwrap();
+            assert_eq!(done, [[0, 0]], "{what}");
+            std::fs::remove_file(&path).unwrap();
+        }
+    });
+}

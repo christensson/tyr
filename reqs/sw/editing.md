@@ -451,6 +451,20 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 ```
 
 ```xml tyr
+<tyr-item id="a4ea218a-3234-45ff-bd8f-a68d6407150e" type="sw-req" status="implemented">
+```
+
+### One pass over a file for many changes
+
+A write that changes several items (`tyr review`, `tyr check --fix` where it writes fingerprints, `tyr set`, `tyr link` and `tyr unlink` of many items) shall write each file once, with the bytes that changing the items one by one would write, in every format and tag style, CRLF line endings, a byte order mark and tags in documentation comments included. The time shall grow with the size of the files, not with the items times the size of their file. When a file cannot be written, or would not read back as asked, every file written before it shall be put back as it was, byte for byte, and the error say that nothing was changed.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-24</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d" type="sw-req" status="implemented">
 ```
 

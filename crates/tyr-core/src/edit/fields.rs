@@ -127,15 +127,23 @@ pub fn set_links_reviewed(
     id: &str,
     values: &[(usize, String)],
 ) -> Result<usize> {
-    let doc = Doc::load(model, path)?;
-    let raw = doc.editable(id)?;
+    change_item(model, path, id, Change::Reviewed(values.to_vec()))
+}
+
+/// The edit of [`set_links_reviewed`]; `None` when every link has its value already.
+pub(super) fn reviewed_edit(
+    doc: &Doc,
+    raw: &RawItem,
+    values: &[(usize, String)],
+) -> Result<Option<ItemEdit>> {
+    let id = || crate::scan::short_id(raw.attr("id").unwrap_or_default()).to_string();
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for (index, value) in values {
         let Some(link) = raw.links.get(*index) else {
             bail!(
                 Internal,
                 "internal error: item {} has no link {index}",
-                crate::scan::short_id(id)
+                id()
             );
         };
         if link.reviewed.as_deref() == Some(value.as_str()) {
@@ -146,7 +154,7 @@ pub fn set_links_reviewed(
             err!(
                 Internal,
                 "internal error: cannot read a link tag of {}",
-                crate::scan::short_id(id)
+                id()
             )
         })?;
         match attrs.iter().find(|a| a.name == "reviewed") {
@@ -157,26 +165,22 @@ pub fn set_links_reviewed(
             }
         }
     }
-    if edits.is_empty() {
-        return Ok(0);
-    }
     let count = edits.len();
-    let out = apply_edits(&doc.text, edits);
-    let check = Doc::from_text(model, path, out.clone())?;
-    let back = check.item(id)?;
-    let as_set = values
-        .iter()
-        .all(|(i, v)| back.links.get(*i).and_then(|l| l.reviewed.as_deref()) == Some(v.as_str()));
-    if !as_set || !same_items(&doc.parsed, &check.parsed) {
-        bail!(
-            Internal,
-            "internal error: marking links of {} reviewed would change {} unexpectedly",
-            crate::scan::short_id(id),
-            path.display()
-        );
-    }
-    doc.save_checked(&out, model, check)?;
-    Ok(count)
+    let start = edits.iter().map(|(r, _)| r.start).min();
+    let end = edits.iter().map(|(r, _)| r.end).max();
+    let (Some(start), Some(end)) = (start, end) else {
+        return Ok(None);
+    };
+    // One edit, from the first link changed to the last.
+    let edits = (edits.into_iter())
+        .map(|(r, t)| (r.start - start..r.end - start, t))
+        .collect();
+    Ok(Some(ItemEdit {
+        range: start..end,
+        text: apply_edits(&doc.text[start..end], edits),
+        tag: false,
+        count,
+    }))
 }
 
 /// The attributes of the link tag starting `span` (which may run on to a closing tag), and
@@ -187,20 +191,28 @@ fn link_attrs(scan: &str, span: Range<usize>) -> Option<(Vec<crate::parse::AttrS
         .find_map(|(i, _)| crate::parse::attr_spans(scan, span.start..span.start + i + 1))
 }
 
-/// The text with node or attribute `span` removed: the whole line(s) when it stands alone
-/// on them, else just the span.
-fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
+/// What to remove from the text for node or attribute `span` to go: the whole line(s) when
+/// it stands alone on them, else just the span.
+fn removed_with(doc: &Doc, span: Range<usize>) -> Range<usize> {
     let (ls, first) = doc.line_info(span.start);
     let le = doc.line_end(span.end);
-    if first == span.start && doc.scan_view[span.end..le].trim().is_empty() {
-        let end = if le < out.len() { le + 1 } else { le };
-        out.replace_range(ls..end, "");
-        if doc.layout.markdown {
-            collapse_blank_lines(out, ls);
-        }
-    } else {
-        out.replace_range(span, "");
+    if first != span.start || !doc.scan_view[span.end..le].trim().is_empty() {
+        return span;
     }
+    let mut end = if le < doc.text.len() { le + 1 } else { le };
+    // In Markdown, not two blank lines where it was between blank lines.
+    if doc.layout.markdown
+        && ls > 0
+        && end < doc.text.len()
+        && Doc::blank_line(
+            &doc.text,
+            doc.text[..ls - 1].rfind('\n').map_or(0, |p| p + 1),
+        )
+        && Doc::blank_line(&doc.text, end)
+    {
+        end = (doc.text[end..].find('\n')).map_or(doc.text.len(), |p| end + p + 1);
+    }
+    ls..end
 }
 
 /// Replace `old` with `new` in the text of item `id`: the prose between its tags, title
@@ -679,28 +691,48 @@ pub fn set_field(
     value: Option<&str>,
     node: bool,
 ) -> Result<bool> {
+    let change = Change::Field {
+        name: name.to_string(),
+        value: value.map(str::to_string),
+        node,
+    };
+    Ok(change_item(model, path, id, change)? > 0)
+}
+
+/// The value of field `name` as written: the attribute, else the node's, trimmed.
+pub(super) fn field_value(raw: &RawItem, name: &str) -> Option<String> {
+    raw.attr(name).map(str::to_string).or_else(|| {
+        (raw.fields.iter())
+            .find(|f| f.name.as_deref() == Some(name))
+            .map(|f| f.value.trim().to_string())
+    })
+}
+
+/// The edit of [`set_field`]; `None` when the field has the value already.
+pub(super) fn field_edit(
+    doc: &Doc,
+    raw: &RawItem,
+    name: &str,
+    value: Option<&str>,
+    node: bool,
+) -> Result<Option<ItemEdit>> {
     if value.is_some_and(|v| v.contains(['\n', '\r'])) {
         bail!(InvalidInput, "a field value is one line");
     }
-    let doc = Doc::load(model, path)?;
-    let raw = doc.editable(id)?;
+    let id = || crate::scan::short_id(raw.attr("id").unwrap_or_default()).to_string();
     let open = raw.open.clone();
     let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone()).ok_or_else(|| {
         err!(
             Internal,
             "internal error: cannot read the opening tag of {}",
-            crate::scan::short_id(id)
+            id()
         )
     })?;
+    if field_value(raw, name).as_deref() == value {
+        return Ok(None);
+    }
     let attr = attrs.iter().find(|a| a.name == name);
     let field = raw.fields.iter().find(|f| f.name.as_deref() == Some(name));
-    let current = raw
-        .attr(name)
-        .map(str::to_string)
-        .or_else(|| field.map(|f| f.value.trim().to_string()));
-    if current.as_deref() == value {
-        return Ok(false);
-    }
     // A value that would not read back as text in a node goes in its value attribute; a
     // link such as `title <https://…>` reads back as it is.
     let node_tag = |v: &str| {
@@ -714,30 +746,40 @@ pub fn set_field(
             format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(name))
         }
     };
-    let wrapped = doc.text[open.clone()].contains('\n');
-    let mut out = doc.text.clone();
-    let mut tag_changed = false;
-    match (attr, field, value) {
-        (Some(a), _, Some(v)) => {
-            out.replace_range(a.span.clone(), &format!("{name}=\"{}\"", escape_attr(v)));
-            tag_changed = true;
-        }
+    // The opening tag with `r` of it replaced.
+    let in_tag = |r: Range<usize>, t: &str| ItemEdit {
+        range: open.clone(),
+        text: format!(
+            "{}{t}{}",
+            &doc.text[open.start..r.start],
+            &doc.text[r.end..open.end]
+        ),
+        tag: true,
+        count: 1,
+    };
+    let at = |range: Range<usize>, text: String| ItemEdit {
+        range,
+        text,
+        tag: false,
+        count: 1,
+    };
+    Ok(Some(match (attr, field, value) {
+        (Some(a), _, Some(v)) => in_tag(a.span.clone(), &format!("{name}=\"{}\"", escape_attr(v))),
         (Some(a), _, None) => {
             // With the whitespace before it, which in a wrapped tag holds a line break and
             // the comment marker of its line (blank in the scan view).
             let start = doc.scan_view[..a.span.start].trim_end().len();
-            out.replace_range(start..a.span.end, "");
-            tag_changed = true;
+            in_tag(start..a.span.end, "")
         }
-        (None, Some(f), Some(v)) => out.replace_range(f.span.clone(), &node_tag(v)),
-        (None, Some(f), None) => remove_node(&doc, &mut out, f.span.clone()),
-        (None, None, None) => return Ok(false),
+        (None, Some(f), Some(v)) => at(f.span.clone(), node_tag(v)),
+        (None, Some(f), None) => at(removed_with(doc, f.span.clone()), String::new()),
+        (None, None, None) => return Ok(None),
         (None, None, Some(v)) if node => {
             if raw.close.as_ref().is_none_or(|c| c.start == c.end) {
                 bail!(
                     NotAllowed,
                     "item {} has no body to hold <tyr-field>; give it </tyr-item> first",
-                    crate::scan::short_id(id)
+                    id()
                 );
             }
             // After the other fields, else before the links, else above the close tag.
@@ -747,15 +789,16 @@ pub fn set_field(
                 (None, Some(l)) => Place::Before(l.span.clone()),
                 (None, None) => Place::Close,
             };
-            out = insert_node(&doc, raw, &node_tag(v), place);
+            let (p, text) = insert_node(doc, raw, &node_tag(v), place);
+            at(p..p, text)
         }
         (None, None, Some(v)) => {
             // After the last attribute: on a line of its own in a wrapped tag.
-            let at = attrs
+            let end = attrs
                 .last()
                 .map_or(open.start + "<tyr-item".len(), |a| a.span.end);
             let text = format!("{name}=\"{}\"", escape_attr(v));
-            let insert = if wrapped {
+            let insert = if doc.text[open.clone()].contains('\n') {
                 format!(
                     "{}{}  {text}",
                     doc.nl,
@@ -764,39 +807,9 @@ pub fn set_field(
             } else {
                 format!(" {text}")
             };
-            out.insert_str(at, &insert);
-            tag_changed = true;
+            in_tag(end..end, &insert)
         }
-    }
-    // With a line width, a changed open tag is laid out again, as `obsolete` does.
-    let mut check = Doc::from_text(model, path, out.clone())?;
-    if tag_changed && let Some(width) = doc.line_width {
-        let raw = check.item(id)?;
-        if let Some((r, t)) = check
-            .lines()
-            .layout_edit(raw.open.clone(), width, check.nl, true)
-        {
-            out.replace_range(r, &t);
-            check = Doc::from_text(model, path, out.clone())?;
-        }
-    }
-    let back = check.item(id)?;
-    let now = back.attr(name).map(str::to_string).or_else(|| {
-        back.fields
-            .iter()
-            .find(|f| f.name.as_deref() == Some(name))
-            .map(|f| f.value.trim().to_string())
-    });
-    if now.as_deref() != value || !others_kept(&doc, &check, id) {
-        bail!(
-            Internal,
-            "setting field '{name}' of {} would change {} unexpectedly",
-            crate::scan::short_id(id),
-            path.display()
-        );
-    }
-    doc.save_checked(&out, model, check)?;
-    Ok(true)
+    }))
 }
 
 /// Set (or with `None` remove) the field `name` of item `id`, a `text` or `markdown` field
@@ -886,7 +899,7 @@ pub fn set_long_field(
             out.replace_range(start..a.span.end, "");
         }
     } else if let Some(f) = field {
-        remove_node(&doc, &mut out, f.span.clone());
+        out.replace_range(removed_with(&doc, f.span.clone()), "");
     }
     if let Some(v) = &value {
         let now = Doc::from_text(model, path, out.clone())?;

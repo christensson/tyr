@@ -517,16 +517,35 @@ fn keep_reviewed(
     if by_item.is_empty() {
         return Ok(Vec::new());
     }
+    let files = write_reviewed(ws.project(), by_item)?;
+    ws.refresh_written()?;
+    Ok(files)
+}
+
+/// Write the fingerprints `by_item` (item → its links and their values), each file once.
+/// Returns the files written, with how many links in each.
+fn write_reviewed(
+    project: &crate::scan::Project,
+    by_item: BTreeMap<usize, Vec<(usize, String)>>,
+) -> Result<Vec<(String, usize)>> {
     let mut files: Vec<(String, usize)> = Vec::new();
-    for (s, values) in &by_item {
-        let it = &project.items[*s];
-        let n = crate::edit::set_links_reviewed(&project.model, &it.path, &it.id, values)?;
-        match files.iter_mut().find(|(f, _)| *f == it.file) {
+    let items: Vec<usize> = by_item.keys().copied().collect();
+    let changes = (by_item.into_iter())
+        .map(|(i, values)| {
+            let it = &project.items[i];
+            let changes = vec![crate::edit::Change::Reviewed(values)];
+            let id = it.id.clone();
+            (it.path.clone(), crate::edit::ItemChanges { id, changes })
+        })
+        .collect();
+    let written = crate::edit::change_files(&project.model, changes)?;
+    for (i, done) in items.into_iter().zip(written.done) {
+        let (file, n) = (&project.items[i].file, done.iter().sum::<usize>());
+        match files.iter_mut().find(|(f, _)| f == file) {
             Some((_, m)) => *m += n,
-            None => files.push((it.file.clone(), n)),
+            None => files.push((file.clone(), n)),
         }
     }
-    ws.refresh_written()?;
     Ok(files)
 }
 
@@ -872,11 +891,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if !by_item.is_empty() {
-            for (i, values) in &by_item {
-                let project = ws.project();
-                let it = &project.items[*i];
-                let n = crate::edit::set_links_reviewed(&project.model, &it.path, &it.id, values)?;
-                let rel = it.file.clone();
+            for (rel, n) in write_reviewed(ws.project(), by_item)? {
                 match fixed.iter_mut().find(|f| f.file == rel) {
                     Some(f) => f.upgraded += n,
                     None => fixed.push(Fixed {

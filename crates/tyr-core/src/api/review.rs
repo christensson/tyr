@@ -365,14 +365,18 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             return Err(e);
         }
     }
-    // One edit per item, with the fingerprints of all its links.
+    // One change per item, with the fingerprints of all its links; each target's is
+    // calculated once.
     let world = ws.snapshot().world();
+    let mut prints: HashMap<ItemRef, String> = HashMap::new();
     let mut by_item: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
     for p in &pending {
-        let value = (p.link, fingerprint_in(&world, p.target));
-        match by_item.iter_mut().find(|(i, _)| *i == p.item) {
-            Some((_, v)) => v.push(value),
-            None => by_item.push((p.item, vec![value])),
+        let print = (prints.entry(p.target))
+            .or_insert_with(|| fingerprint_in(&world, p.target))
+            .clone();
+        match by_item.last_mut().filter(|(i, _)| *i == p.item) {
+            Some((_, v)) => v.push((p.link, print)),
+            None => by_item.push((p.item, vec![(p.link, print)])),
         }
     }
     let ids: Vec<String> = by_item
@@ -380,27 +384,23 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         .map(|(i, _)| ws.item(*i).id.clone())
         .collect();
     let before = ws.findings_around(&ids, &[])?;
-    // Each file's bytes before its first write: when a later item or the read after the
-    // writes fails, every file is put back.
-    let mut saved: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
-    let mut write = |ws: &mut Workspace| -> Result<Vec<String>> {
-        for (i, values) in &by_item {
-            let it = ws.item(*i);
-            if !saved.iter().any(|(p, _)| *p == it.path)
-                // Unread, it is not written: the edit says why.
-                && let Ok(bytes) = crate::store::read(&it.path)
-            {
-                saved.push((it.path.clone(), bytes));
-            }
-            crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
-        }
-        ws.refresh_written()?;
-        ws.findings_around(&ids, &[])
-    };
-    let after = match write(ws) {
+    let changes = (by_item.into_iter())
+        .map(|(i, values)| {
+            let it = ws.item(i);
+            let changes = vec![crate::edit::Change::Reviewed(values)];
+            let id = it.id.clone();
+            (it.path.clone(), crate::edit::ItemChanges { id, changes })
+        })
+        .collect();
+    let read = crate::edit::change_files(&ws.project().model, changes).and_then(|written| {
+        // When the read after the writes fails, every file is put back too.
+        (ws.refresh_written())
+            .and_then(|()| ws.findings_around(&ids, &[]))
+            .map_err(|e| crate::edit::put_back(&written.saved, "", e))
+    });
+    let after = match read {
         Ok(after) => after,
         Err(e) => {
-            let e = crate::edit::put_back(&saved, "", e);
             // What the workspace shows follows the files put back.
             let _ = ws.refresh_written();
             return Err(e);
