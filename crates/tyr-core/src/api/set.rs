@@ -498,6 +498,17 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
         plan.push((name, Some(value)));
     }
     if args.check {
+        // Not a document yet: what its tag will make of it.
+        let d = ws.doc_index(key).ok_or_else(|| {
+            crate::err!(
+                InvalidInput,
+                "{key} is no document yet, and `check` writes nothing; set its fields without it"
+            )
+        })?;
+        let path = model.root.join(key);
+        for (name, value) in &plan {
+            crate::edit::doc_field(model, &path, name, value.as_deref(), true)?;
+        }
         let changed = (plan.into_iter())
             .map(|(name, new)| {
                 let old = (raw_fields.iter())
@@ -514,13 +525,6 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
                 removed: Vec::new(),
             })
             .collect();
-        // Not a document yet: what its tag will make of it.
-        let d = ws.doc_index(key).ok_or_else(|| {
-            crate::err!(
-                InvalidInput,
-                "{key} is no document yet, and `check` writes nothing; set its fields without it"
-            )
-        })?;
         let w = ws.snapshot().world();
         return Ok(SetResult {
             item: super::list::doc_summary(&w, 0, &ws.project().docs[d]),
@@ -609,6 +613,25 @@ fn put_back(path: &std::path::Path, before: &[u8], what: &str, e: crate::Error) 
     crate::edit::put_back(&[(path, before)], what, e)
 }
 
+/// Refuse what writing `p` to item `it` refuses, and write nothing.
+fn try_field(ws: &Workspace, it: &crate::scan::Item, p: &Planned) -> Result<()> {
+    let model = &ws.project().model;
+    if let Some(markdown) = p.long {
+        let value = p.value.as_deref();
+        crate::edit::long_field(model, &it.path, &it.id, &p.name, value, markdown, true)?;
+        return Ok(());
+    }
+    let one = crate::edit::ItemChanges {
+        id: it.id.clone(),
+        changes: vec![p.edit()],
+    };
+    let tried = crate::edit::plan_files(model, vec![(it.path.clone(), one)]);
+    match tried.refused.into_iter().next() {
+        Some((_, e)) => Err(e),
+        None => Ok(()),
+    }
+}
+
 fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if args.fields.is_empty()
         && args.title.is_none()
@@ -652,6 +675,15 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     let suspect = many::turning_suspect(ws, i, &plan);
     let named = names::of(ws, std::iter::once((i, plan.as_slice())));
     if args.check {
+        for p in &plan {
+            try_field(ws, &it, p).map_err(|e| {
+                let what = format!("field '{}'", p.name);
+                match e.message.contains(&what) {
+                    true => e,
+                    false => crate::Error::new(e.kind, format!("{what}: {}", e.message)),
+                }
+            })?;
+        }
         return Ok(SetResult {
             item: ws.summary(i),
             changed: (plan.into_iter())
@@ -849,6 +881,15 @@ impl Planned {
             None => v.clone(),
         };
         one(&self.old) != one(&self.value) || !self.exact && self.long.is_none()
+    }
+
+    /// The change to the item's tags, for a field of one line.
+    pub fn edit(&self) -> crate::edit::Change {
+        crate::edit::Change::Field {
+            name: self.name.clone(),
+            value: self.value.clone(),
+            node: self.show,
+        }
     }
 
     /// The change as an answer lists it.

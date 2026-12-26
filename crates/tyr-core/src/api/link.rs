@@ -96,9 +96,16 @@ pub fn from_positional(
                 .and_then(|f| ws.resolve(f).ok())
                 .is_some_and(|f| ws.item(f).links.iter().any(|l| l.link_type == t))
     };
+    // And a target that is gone, by the id a link is written with.
+    let gone = |t: &str| {
+        let id = crate::scan::canonical_id(t);
+        (from.first())
+            .and_then(|f| ws.resolve(f).ok())
+            .is_some_and(|f| ws.item(f).links.iter().any(|l| l.target == id))
+    };
     let (link_type, to) = match rest {
         [t, to @ ..] if !to.is_empty() && known(t) => (Some(t.clone()), to),
-        [t, to @ ..] if !to.is_empty() && ws.resolve_named(t).is_err() => bail!(
+        [t, to @ ..] if !to.is_empty() && !gone(t) && ws.resolve_named(t).is_err() => bail!(
             InvalidInput,
             "'{t}' is neither a link type (the model defines: {}) nor an item",
             model.link_names().join(", ")

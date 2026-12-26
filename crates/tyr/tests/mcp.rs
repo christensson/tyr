@@ -2122,6 +2122,25 @@ fn set_many_over_mcp() {
     let text = r["content"][0]["text"].as_str().unwrap();
     assert_eq!(r["isError"], true, "{r}");
     assert!(text.contains("2 of 2 items cannot be"), "{r}");
+    // An argument given as null is one left out.
+    for (tool, args) in [
+        (
+            "tyr_set",
+            json!({"items": "SW-BRK-1", "fields": {"status": "draft"}, "expected": null}),
+        ),
+        (
+            "tyr_link",
+            json!({"from": "SW-BRK-1", "to": "SYS-BRK-1", "expected": null}),
+        ),
+        (
+            "tyr_unlink",
+            json!({"from": "SW-BRK-1", "to": "SYS-BRK-1", "expected": null}),
+        ),
+    ] {
+        let r = c.call(tool, args);
+        assert_ne!(r["isError"], true, "{tool}: {r}");
+        assert!(r.get("structuredContent").is_some(), "{tool}: {r}");
+    }
 }
 
 /// <tyr-item id="2712a3a8-0ccc-4c66-9d02-27a75bacfa37" type="integrationtest">

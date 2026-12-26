@@ -316,6 +316,76 @@ fn check_says_what_set_does() {
     assert_eq!(r.code, 2, "{}", r.stdout);
 }
 
+/// <tyr-item id="0514e025-18db-4494-a5d5-fb28827a987b" type="integrationtest">
+/// What only the writing of a tag finds, an item in a blockquote, one without a body for a
+/// visible field and a field given twice, `tyr set` refuses with `--check` in the same
+/// words as without, for one item and for many, where each such item is named; `tyr link`
+/// names each too.
+/// <tyr-link type="verifies" target="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7"></tyr-link>
+/// <tyr-link type="verifies" target="d8527060-e25a-4d8c-b460-9d4bbff04cd7"></tyr-link>
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_refuses_what_set_refuses() {
+    let d = lamps(3);
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml").replace(
+        "      - {name: why, type: text}\n",
+        "      - {name: why, type: text}\n      - {name: note, type: string, show: true}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let id = |n: u32| format!("{n:08x}-0000-4000-8000-0000000000cc");
+    std::fs::write(
+        p.join("c.md"),
+        format!(
+            "# C\n\n<tyr-item id=\"{}\" type=\"sw\" key=\"BARE\"/>\n\n> <tyr-item id=\"{}\" type=\"sw\" key=\"QUOTED\">\n>\n> Text\n>\n> </tyr-item>\n\n<tyr-item id=\"{}\" type=\"sw\" key=\"TWICE\" note=\"a\">\n<tyr-field name=\"note\">b</tyr-field>\n\nText\n\n</tyr-item>\n",
+            id(1),
+            id(2),
+            id(3)
+        ),
+    )
+    .unwrap();
+    let was = files(p);
+    for (args, named) in [
+        (&["set", "BARE", "note=x"][..], &["no body"][..]),
+        (&["set", "BARE", "why=x"], &["no body"]),
+        (&["set", "QUOTED", "status=draft"], &["blockquote"]),
+        (&["set", "TWICE", "note="], &["unexpectedly"]),
+        (
+            &["set", "SW-1", "BARE", "QUOTED", "TWICE", "SW-2", "note="],
+            &["1 of 5 items cannot be: ", "TWICE: "],
+        ),
+        (
+            &["set", "-q", "type == \"sw\"", "note=x"],
+            &["2 of 6 items cannot be: ", "BARE: ", "QUOTED: "],
+        ),
+    ] {
+        let looked = tyr(p, &[args, &["--check"]].concat());
+        let did = tyr(p, args);
+        assert_eq!(
+            (looked.code, did.code),
+            (2, 2),
+            "{args:?}: {}",
+            looked.stdout
+        );
+        let words = |t: &str| t.trim_end().replace("; nothing was changed", "");
+        assert_eq!(words(&looked.stderr), words(&did.stderr), "{args:?}");
+        for n in named {
+            assert!(did.stderr.contains(n), "{args:?}: {}", did.stderr);
+        }
+        assert_eq!(files(p), was, "{args:?}");
+    }
+    let r = tyr(p, &["link", "-q", "type == \"sw\"", "refines", "SYS-3"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    for n in ["2 of 6 items cannot be: ", "BARE: ", "QUOTED: "] {
+        assert!(r.stderr.contains(n), "{}", r.stderr);
+    }
+    assert_eq!(files(p), was);
+    // The others alone go.
+    let r = tyr(p, &["set", "SW-1", "SW-2", "note=x"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+}
+
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a05" type="integrationtest">
 /// When a key changes, `tyr set` and its `--check` say what names the old one: the
 /// references, lists, tables and link texts that `tyr check --fix` then writes, which are
@@ -522,6 +592,19 @@ fn link_many_items() {
         r.stdout
     );
     assert_eq!(files(p), was);
+    // A target that is gone, by the id its link has, first or last.
+    let gone = "00000003-0000-4000-8000-0000000000dd";
+    let b = read(p, "b.md");
+    let link = |id: &str| format!("<tyr-link type=\"refines\" target=\"{id}\"");
+    let sys = "00000003-0000-4000-8000-0000000000aa";
+    assert_eq!(b.matches(&link(sys)).count(), 1, "{b}");
+    for args in [[gone, "SYS-1"], ["SYS-1", gone]] {
+        std::fs::write(p.join("b.md"), b.replace(&link(sys), &link(gone))).unwrap();
+        let r = tyr(p, &["unlink", "SW-3", args[0], args[1]]);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        assert!(!read(p, "b.md").contains(gone), "{args:?}");
+    }
+    std::fs::write(p.join("b.md"), &b).unwrap();
     // Links needing a review, and links there already.
     let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3", "--unreviewed"]);
     assert!(r.stdout.contains("  2 links to review\n"), "{}", r.stdout);

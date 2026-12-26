@@ -1716,14 +1716,15 @@ pub fn heading_and_rest(text: &str) -> Option<(String, String, u8)> {
     })
 }
 
-/// Read a one-or-several argument as a list.
+/// Read a one-or-several argument as a list; null, as an argument left out, is none.
 pub(crate) fn one_or_many<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Vec<String>, D::Error> {
     use serde::Deserialize;
-    Ok(match OneOrMany::deserialize(d)? {
-        OneOrMany::One(s) => vec![s],
-        OneOrMany::Many(v) => v,
+    Ok(match Option::<OneOrMany>::deserialize(d)? {
+        None => Vec::new(),
+        Some(OneOrMany::One(s)) => vec![s],
+        Some(OneOrMany::Many(v)) => v,
     })
 }
 

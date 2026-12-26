@@ -1128,6 +1128,43 @@ fn one_of_two_equal_headings() {
         .replace(limits, "")
         .replace("## Last", &format!("{limits}## Last"));
     assert_eq!(after, want);
+    // Two others below the section that moves: the lines named are the file's, and the
+    // second of them takes the second.
+    let below = text.replace("# Top\n\n", "# Top\n\n## First\n\nF.\n\n");
+    std::fs::write(p.join(f), &below).unwrap();
+    let r = tyr(p, &["doc", f, "--move", "First", "--before", "Tests"]);
+    assert!(
+        r.stderr
+            .contains("on lines 11, 19; say which with `line`, such as 19"),
+        "{}",
+        r.stderr
+    );
+    let args = [
+        "doc", f, "--move", "First", "--before", "Tests", "--line", "19",
+    ];
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let want = text.replace("### Tests\n\nTwo.", "## First\n\nF.\n\n### Tests\n\nTwo.");
+    assert_eq!(read(p, f), want);
+    // `line` tells the section to move, so not the heading it goes next to as well.
+    let twice = below.replace("## Last", "## First");
+    std::fs::write(p.join(f), &twice).unwrap();
+    let r = tyr(
+        p,
+        &[
+            "doc", f, "--move", "First", "--before", "Tests", "--line", "3",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains(
+            "on lines 11, 19, and `line` says which section moves; go next to an item, or a \
+             heading that stands once"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, f), twice);
     let args = [
         "ref",
         f,

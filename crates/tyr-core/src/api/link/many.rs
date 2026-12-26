@@ -2,14 +2,14 @@
 //! `to`, all or nothing. A link that is there already, or none to remove, is counted.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 
 use serde::Serialize;
 
 use super::{LinkOne, Target};
 use crate::api::Workspace;
-use crate::api::chosen::{self, CodeCount, Findings};
-use crate::edit::{Change, ItemChanges};
+use crate::api::chosen::{self, CodeCount};
+use crate::api::set::many::{plan_all, write_all};
+use crate::edit::Change;
 use crate::{Result, bail, err};
 
 /// How many different links the answer lists, and how many sources each names.
@@ -71,7 +71,8 @@ pub(super) struct Many<'a> {
 /// The links of a call as they are planned, before a file is written.
 #[derive(Default)]
 struct Plan {
-    out: Vec<(PathBuf, ItemChanges)>,
+    /// The items that change, with their changes.
+    out: Vec<(usize, Vec<Change>)>,
     groups: Vec<LinkChange>,
     at: HashMap<(String, String), usize>,
     more: usize,
@@ -109,8 +110,9 @@ impl Plan {
         ws: &mut Workspace,
         unchanged: usize,
         obsolete: usize,
+        total: usize,
     ) -> Result<LinkManyResult> {
-        let files: HashSet<&PathBuf> = self.out.iter().map(|(f, _)| f).collect();
+        let files: HashSet<_> = self.out.iter().map(|(i, _)| &ws.item(*i).path).collect();
         let mut done = LinkManyResult {
             links: self.links,
             items: self.out.len(),
@@ -124,8 +126,8 @@ impl Plan {
             findings: Vec::new(),
         };
         if !self.out.is_empty() {
-            let before = Findings::now(ws)?;
-            done.findings = crate::api::set::many::write_all(ws, self.out, &before)?;
+            let files = plan_all(ws, self.out, total)?;
+            done.findings = write_all(ws, files)?;
         }
         Ok(done)
     }
@@ -195,15 +197,13 @@ pub(super) fn link(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> {
             }));
         }
         if !changes.is_empty() {
-            let id = from.id.clone();
-            plan.out
-                .push((from.path.clone(), ItemChanges { id, changes }));
+            plan.out.push((f, changes));
         }
     }
     if !refused.is_empty() {
         return Err(chosen::in_the_way(total, refused));
     }
-    let done = plan.write(ws, unchanged, chosen.obsolete)?;
+    let done = plan.write(ws, unchanged, chosen.obsolete, total)?;
     Ok(LinkManyResult {
         reviewed,
         unreviewed,
@@ -271,15 +271,13 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
             });
         }
         if !changes.is_empty() {
-            let id = from.id.clone();
-            plan.out
-                .push((from.path.clone(), ItemChanges { id, changes }));
+            plan.out.push((f, changes));
         }
     }
     if plan.out.is_empty() {
         return Err(err!(NotFound, "none of the items has such a link"));
     }
-    plan.write(ws, unchanged, 0)
+    plan.write(ws, unchanged, 0, total)
 }
 
 /// The one link a call names, when it names one: the answer is then about that link.

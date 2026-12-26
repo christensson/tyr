@@ -870,6 +870,20 @@ pub fn set_long_field(
     value: Option<&str>,
     markdown: bool,
 ) -> Result<bool> {
+    long_field(model, path, id, name, value, markdown, false)
+}
+
+/// [`set_long_field`]; with `dry` nothing is written, and what the write refuses is
+/// refused.
+pub(crate) fn long_field(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    name: &str,
+    value: Option<&str>,
+    markdown: bool,
+    dry: bool,
+) -> Result<bool> {
     let value = value
         .map(crate::model::long_value)
         .filter(|v| !v.is_empty());
@@ -995,7 +1009,10 @@ pub fn set_long_field(
             path.display()
         );
     }
-    doc.save_checked(&out, model, check)?;
+    match dry {
+        true => doc.resolves(&out, model)?,
+        false => doc.save_checked(&out, model, check)?,
+    }
     Ok(true)
 }
 
@@ -1004,6 +1021,17 @@ pub fn set_long_field(
 /// file type's tag style, below the first heading or at the top; in a source file, in a
 /// line comment at the top (after a `#!` line). Returns whether the file changed.
 pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>) -> Result<bool> {
+    doc_field(model, path, name, value, false)
+}
+
+/// [`set_doc_field`]; with `dry` nothing is written, and what the write refuses is refused.
+pub(crate) fn doc_field(
+    model: &Model,
+    path: &Path,
+    name: &str,
+    value: Option<&str>,
+    dry: bool,
+) -> Result<bool> {
     if value.is_some_and(|v| v.contains(['\n', '\r'])) {
         bail!(InvalidInput, "a field value is one line");
     }
@@ -1156,7 +1184,10 @@ pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>
             path.display()
         );
     }
-    doc.save_checked(&out, model, check)?;
+    match dry {
+        true => doc.resolves(&out, model)?,
+        false => doc.save_checked(&out, model, check)?,
+    }
     Ok(true)
 }
 

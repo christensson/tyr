@@ -58,45 +58,99 @@ pub struct Written {
     pub saved: Vec<(PathBuf, Vec<u8>)>,
 }
 
-/// Make the changes of `items`, each with the file it is in, every file written once: all
-/// or nothing, so that when one file cannot be written, those before it are put back.
-pub fn change_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> Result<Written> {
-    let mut files: Vec<(PathBuf, Vec<usize>)> = Vec::new();
+/// The changes of many items, made in memory by [`plan_files`] and not written yet.
+pub struct FilesPlan {
+    /// The items that cannot be changed, by their place in the order given, each with why.
+    /// With one, nothing can be written.
+    pub refused: Vec<(usize, crate::Error)>,
+    done: Vec<Vec<usize>>,
+    /// Each file that changes: its path, its text now and as it will be.
+    files: Vec<(PathBuf, String, Doc)>,
+}
+
+/// Make the changes of `items`, each with the file it is in, in memory: what
+/// [`FilesPlan::write`] then writes, and every item that is in its way.
+pub fn plan_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> FilesPlan {
+    let mut of_file: Vec<(PathBuf, Vec<usize>)> = Vec::new();
     let mut place: HashMap<PathBuf, usize> = HashMap::new();
     let mut changes = Vec::with_capacity(items.len());
     for (n, (path, item)) in items.into_iter().enumerate() {
         let f = *place.entry(path.clone()).or_insert_with(|| {
-            files.push((path, Vec::new()));
-            files.len() - 1
+            of_file.push((path, Vec::new()));
+            of_file.len() - 1
         });
-        files[f].1.push(n);
+        of_file[f].1.push(n);
         changes.push(Some(item));
     }
-    let mut out = Written {
+    let mut out = FilesPlan {
+        refused: Vec::new(),
         done: vec![Vec::new(); changes.len()],
-        saved: Vec::new(),
+        files: Vec::new(),
     };
-    for (path, of) in files {
+    for (path, of) in of_file {
         let here: Vec<ItemChanges> = of.iter().filter_map(|&n| changes[n].take()).collect();
-        // Unread, it is not written: the edit says why.
-        let before = crate::store::read(&path).ok();
-        match change_items(model, &path, &here) {
-            Ok(done) => {
-                let wrote = done.iter().flatten().any(|n| *n > 0);
-                out.saved
-                    .extend(before.filter(|_| wrote).map(|b| (path, b)));
-                for (n, d) in of.into_iter().zip(done) {
+        let made = Doc::load(model, &path).and_then(|first| {
+            let made = changed(model, &first, &here)?;
+            if let Some(now) = &made.now {
+                first.resolves(&now.text, model)?;
+            }
+            Ok((first.text, made))
+        });
+        match made {
+            Ok((text, made)) => {
+                (out.refused).extend(made.refused.into_iter().map(|(n, e)| (of[n], e)));
+                out.files.extend(made.now.map(|now| (path, text, now)));
+                for (n, d) in of.into_iter().zip(made.done) {
                     out.done[n] = d;
                 }
             }
+            // The file's fault: every item of it.
             Err(e) => {
-                // This one too: its write may have failed after it was made.
-                out.saved.extend(before.map(|b| (path, b)));
-                return Err(put_back(&out.saved, "", e));
+                let why = |&n: &usize| (n, crate::Error::new(e.kind, e.message.clone()));
+                out.refused.extend(of.iter().map(why));
             }
         }
     }
-    Ok(out)
+    out.refused.sort_by_key(|(n, _)| *n);
+    out
+}
+
+impl FilesPlan {
+    /// Write the files: all or nothing, so that when one cannot be written, those before
+    /// it are put back. With an item refused, its error and nothing written.
+    pub fn write(mut self, model: &Model) -> Result<Written> {
+        let nothing: &[(PathBuf, Vec<u8>)] = &[];
+        if !self.refused.is_empty() {
+            return Err(put_back(nothing, "", self.refused.swap_remove(0).1));
+        }
+        let mut saved: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(self.files.len());
+        for (path, was, now) in self.files {
+            // Not over what another program wrote since it was read.
+            match crate::store::read(&path) {
+                Ok(before) if before == was.as_bytes() => saved.push((path.clone(), before)),
+                Ok(_) => {
+                    let e = err!(Conflict, "{} changed meanwhile", model.rel_path(&path));
+                    return Err(put_back(&saved, "", e));
+                }
+                Err(e) => return Err(put_back(&saved, "", e.into())),
+            }
+            let text = now.text.clone();
+            if let Err(e) = write_checked(model, &path, &text, now) {
+                // This one too: its write may have failed after it was made.
+                return Err(put_back(&saved, "", e));
+            }
+        }
+        Ok(Written {
+            done: self.done,
+            saved,
+        })
+    }
+}
+
+/// Make the changes of `items`, each with the file it is in, every file written once: all
+/// or nothing ([`plan_files`], [`FilesPlan::write`]).
+pub fn change_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> Result<Written> {
+    plan_files(model, items).write(model)
 }
 
 /// Make the changes of `items`, all in the file at `path`, and write it once. Items that
@@ -106,39 +160,77 @@ pub fn change_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> Result
 /// that is all of them. On an error nothing is written.
 pub fn change_items(model: &Model, path: &Path, items: &[ItemChanges]) -> Result<Vec<Vec<usize>>> {
     let first = Doc::load(model, path)?;
-    let mut done: Vec<Vec<usize>> = items.iter().map(|i| vec![0; i.changes.len()]).collect();
-    // The next change of each item.
-    let mut next = vec![0; items.len()];
-    let mut now: Option<Doc> = None;
-    loop {
-        let doc = now.as_ref().unwrap_or(&first);
-        let Some(after) = pass(model, doc, items, &mut next, &mut done)? else {
-            break;
-        };
-        now = Some(after);
+    let mut made = changed(model, &first, items)?;
+    if let Some((_, e)) = made.refused.pop_first() {
+        return Err(e);
     }
-    if let Some(now) = now {
+    if let Some(now) = made.now {
         let text = now.text.clone();
         first.resolves(&text, model)?;
         write_checked(model, path, &text, now)?;
     }
-    Ok(done)
+    Ok(made.done)
+}
+
+/// The text of a file with the changes of items made, as [`changed`] gives it.
+struct Changes {
+    /// `None` when nothing changes, or an item is refused.
+    now: Option<Doc>,
+    done: Vec<Vec<usize>>,
+    refused: BTreeMap<usize, crate::Error>,
+}
+
+/// Make the changes of `items` on `first`, in as many passes as they take. An item that
+/// cannot be changed is left out of the passes after, so that every such item is found.
+fn changed(model: &Model, first: &Doc, items: &[ItemChanges]) -> Result<Changes> {
+    let mut out = Changes {
+        now: None,
+        done: items.iter().map(|i| vec![0; i.changes.len()]).collect(),
+        refused: BTreeMap::new(),
+    };
+    // The next change of each item.
+    let mut next = vec![0; items.len()];
+    loop {
+        let refused = out.refused.len();
+        let doc = out.now.as_ref().unwrap_or(first);
+        let after = pass(
+            model,
+            doc,
+            items,
+            &mut next,
+            &mut out.done,
+            &mut out.refused,
+        )?;
+        match after {
+            Some(after) => out.now = Some(after),
+            // Refused as it was read back: the others again, without it.
+            None if out.refused.len() > refused => {}
+            None => break,
+        }
+    }
+    if !out.refused.is_empty() {
+        out.now = None;
+    }
+    Ok(out)
 }
 
 /// One pass: the next change of every item that shares no line with an item before it in
-/// this pass, each on `doc`. `None` when no change is left.
+/// this pass, each on `doc`. An item whose change cannot be made goes to `refused`, and no
+/// change of it is left. `None` when nothing changed: no change is left, or one was refused.
 fn pass(
     model: &Model,
     doc: &Doc,
     items: &[ItemChanges],
     next: &mut [usize],
     done: &mut [Vec<usize>],
+    refused: &mut BTreeMap<usize, crate::Error>,
 ) -> Result<Option<Doc>> {
     let mut at: HashMap<&str, usize> = HashMap::with_capacity(doc.parsed.items.len());
     for (k, it) in doc.parsed.items.iter().enumerate() {
         at.entry(&it.id).or_insert(k);
     }
-    // The lines of the items changed or left for the next pass, by their first byte.
+    // The lines of the items changed in this pass, by their first byte. An item that shares
+    // one waits for the next pass, and holds up no other.
     let mut lines: BTreeMap<usize, usize> = BTreeMap::new();
     let mut edits: Vec<(usize, ItemEdit)> = Vec::new();
     for (n, item) in items.iter().enumerate() {
@@ -146,11 +238,18 @@ fn pass(
             continue;
         }
         let id = canonical_id(&item.id);
-        let raw = match at.get(id.as_str()) {
-            Some(&k) => &doc.parsed.raw[k],
-            None => doc.item(&id)?, // says that it is gone
+        let raw = raw_of(doc, &at, &id).and_then(|raw| {
+            doc.refuse_quoted(raw, &id)?;
+            Ok(raw)
+        });
+        let raw = match raw {
+            Ok(raw) => raw,
+            Err(e) => {
+                next[n] = item.changes.len();
+                refused.insert(n, e);
+                continue;
+            }
         };
-        doc.refuse_quoted(raw, &id)?;
         let end = raw.close.as_ref().map_or(raw.open.end, |c| c.end);
         let from = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
         let to = doc.line_end(end.max(raw.open.end));
@@ -158,30 +257,24 @@ fn pass(
             .range(..=to)
             .next_back()
             .is_some_and(|(_, &e)| e >= from);
-        if !shared {
-            let mut edit = None;
-            while edit.is_none() && next[n] < item.changes.len() {
-                edit = match &item.changes[next[n]] {
-                    Change::Field { name, value, node } => {
-                        field_edit(doc, raw, name, value.as_deref(), *node)?
-                    }
-                    Change::Link(link) => Some(link_edit(doc, raw, link)?),
-                    Change::Unlink { link_type, target } => {
-                        unlink_edit(doc, raw, link_type.as_deref(), target)
-                    }
-                    Change::Reviewed(values) => reviewed_edit(doc, raw, values)?,
-                };
-                if edit.is_none() {
-                    next[n] += 1;
+        if shared {
+            continue;
+        }
+        while next[n] < item.changes.len() {
+            match edit_of(doc, raw, &item.changes[next[n]]) {
+                Ok(None) => next[n] += 1,
+                Ok(Some(edit)) => {
+                    edits.push((n, edit));
+                    let e = lines.entry(from).or_insert(to);
+                    *e = (*e).max(to);
+                    break;
+                }
+                Err(e) => {
+                    next[n] = item.changes.len();
+                    refused.insert(n, e);
                 }
             }
-            let Some(edit) = edit else {
-                continue;
-            };
-            edits.push((n, edit));
         }
-        let e = lines.entry(from).or_insert(to);
-        *e = (*e).max(to);
     }
     if edits.is_empty() {
         return Ok(None);
@@ -223,14 +316,31 @@ fn pass(
         .map(|(n, _)| canonical_id(&items[*n].id))
         .collect();
     let kept = others_of_kept(doc, &check, &ids);
+    let mut misread = false;
     for (n, edit) in &edits {
         let id = &items[*n].id;
         let change = &items[*n].changes[next[*n]];
         let now = raw_of(&check, &positions, id)?;
         let was = raw_of(doc, &at, id)?;
-        if !reads_as_asked(change, was, now, edit) || !kept {
-            return Err(unexpected(doc, change, id, edits.len(), kept));
+        if !reads_as_asked(change, was, now, edit) {
+            refused.insert(*n, unexpected(doc, change, id));
+            next[*n] = items[*n].changes.len();
+            misread = true;
         }
+    }
+    if misread {
+        return Ok(None);
+    }
+    if !kept {
+        let (n, path) = (edits.len(), doc.path.display());
+        if let [(n, _)] = edits.as_slice() {
+            let item = &items[*n];
+            return Err(unexpected(doc, &item.changes[next[*n]], &item.id));
+        }
+        bail!(
+            Internal,
+            "changing {n} items would change {path} unexpectedly"
+        );
     }
     for (n, edit) in &edits {
         done[*n][next[*n]] = edit.count;
@@ -336,16 +446,21 @@ fn reads_as_asked(change: &Change, was: &RawItem, now: &RawItem, edit: &ItemEdit
     }
 }
 
-/// The error of a change that does not read back: of the item alone, or of `n` items
-/// together when another item reads differently after them.
-fn unexpected(doc: &Doc, change: &Change, id: &str, n: usize, kept: bool) -> crate::Error {
-    let (id, path) = (crate::scan::short_id(id), doc.path.display());
-    if n > 1 && !kept {
-        return err!(
-            Internal,
-            "changing {n} items would change {path} unexpectedly"
-        );
+/// The edit that makes `change` of the item `raw`; `None` when it is so already.
+fn edit_of(doc: &Doc, raw: &RawItem, change: &Change) -> Result<Option<ItemEdit>> {
+    match change {
+        Change::Field { name, value, node } => field_edit(doc, raw, name, value.as_deref(), *node),
+        Change::Link(link) => Ok(Some(link_edit(doc, raw, link)?)),
+        Change::Unlink { link_type, target } => {
+            Ok(unlink_edit(doc, raw, link_type.as_deref(), target))
+        }
+        Change::Reviewed(values) => reviewed_edit(doc, raw, values),
     }
+}
+
+/// The error of a change that does not read back.
+fn unexpected(doc: &Doc, change: &Change, id: &str) -> crate::Error {
+    let (id, path) = (crate::scan::short_id(id), doc.path.display());
     match change {
         Change::Field { name, .. } => err!(
             Internal,
@@ -506,6 +621,69 @@ mod tests {
                 assert_eq!(text.matches(&value).count(), many, "{file}");
             }
         }
+    }
+
+    /// <tyr-item id="7e2c4d10-58a3-4b7e-9a61-2f8f0b7c3d25" type="unittest">
+    /// Items that each start on the line where the one before ends are changed in a few
+    /// passes, not one each, as one by one; and of the items that cannot be changed, each is
+    /// found, in every file.
+    /// <tyr-link type="verifies" target="a4ea218a-3234-45ff-bd8f-a68d6407150e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_in_a_chain() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = d.path().join("c.md");
+        let item = |n: usize| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\">\nText\n</tyr-item> ",
+                id(n)
+            )
+        };
+        let text = format!("{}\n", (0..60).map(item).collect::<String>());
+        let changes: Vec<ItemChanges> = (0..60)
+            .flat_map(|n| [status(n, "new"), link(n, 99)])
+            .collect();
+        std::fs::write(&path, &text).unwrap();
+        for c in &changes {
+            change_items(&m, &path, std::slice::from_ref(c)).unwrap();
+        }
+        let one_by_one = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        drop_handed();
+        PARSES.with(|p| p.set(0));
+        change_items(&m, &path, &changes).unwrap();
+        let parses = PARSES.with(std::cell::Cell::get);
+        assert!(parses <= 8, "{parses}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), one_by_one);
+
+        // Quoted, and gone.
+        let other = d.path().join("q.md");
+        let quoted = format!(
+            "> <tyr-item id=\"{}\" type=\"req\">\n> Q\n> </tyr-item>\n",
+            id(70)
+        );
+        std::fs::write(&other, &quoted).unwrap();
+        let all = [
+            (&other, 70),
+            (&path, 80),
+            (&path, 1),
+            (&path, 81),
+            (&other, 82),
+        ];
+        let all = all.map(|(p, n)| (p.clone(), status(n, "x")));
+        let plan = plan_files(&m, all.to_vec());
+        let refused: Vec<usize> = plan.refused.iter().map(|(n, _)| *n).collect();
+        assert_eq!(refused, [0, 1, 3, 4]);
+        assert!(plan.write(&m).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), one_by_one);
+
+        // Changed by another program since: not written over.
+        let plan = plan_files(&m, vec![(path.clone(), status(1, "x"))]);
+        std::fs::write(&path, &text).unwrap();
+        let e = plan.write(&m).unwrap_err();
+        assert!(e.message.contains("changed meanwhile"), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     /// <tyr-item id="5f0c8b1e-2b0a-4c0d-8f6e-3f6d2f6f9b10" type="unittest">

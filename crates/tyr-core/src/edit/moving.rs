@@ -595,10 +595,22 @@ pub(super) fn section_span(
     heading: &str,
     line: Option<usize>,
 ) -> Result<Range<usize>> {
+    section_beside(model, doc, heading, line, &(0..0))
+}
+
+/// [`section_span`] of a heading outside `moving`, the section that goes next to it.
+fn section_beside(
+    model: &Model,
+    doc: &Doc,
+    heading: &str,
+    line: Option<usize>,
+    moving: &Range<usize>,
+) -> Result<Range<usize>> {
     let want = heading.trim();
     let lines = heads(doc);
     let found: Vec<&Head> = (lines.iter())
         .filter(|h| h.item.is_none() && (h.text == want || h.whole == want))
+        .filter(|h| !moving.contains(&h.at))
         .collect();
     let one = match (found.as_slice(), line) {
         (many @ [.., last], Some(n)) => match many.iter().find(|h| h.line >= n) {
@@ -637,6 +649,19 @@ pub(super) fn section_span(
     Ok(one.at..end)
 }
 
+/// `e`, of a heading to go next to that stands several times, when `line` already says
+/// which section moves and cannot say this too.
+fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
+    match e.message.split_once("; say which") {
+        Some((several, _)) if line.is_some() => err!(
+            Ambiguous,
+            "{several}, and `line` says which section moves; go next to an item, or a heading \
+             that stands once"
+        ),
+        _ => e,
+    }
+}
+
 /// Move the section of `heading` (its heading, prose and items) from the Markdown file at
 /// `from` to `to` (the same file or another, created if missing), as `place` says. Its bytes
 /// move as they are; each file is parsed again and the move refused if an item would be
@@ -673,14 +698,33 @@ pub fn move_section(
             rest.truncate(rest.len() - src.nl.len());
         }
     }
-    // Not next to what the section holds.
+    // The heading it goes next to, looked for in the text as it is, so that a message
+    // gives the lines the user sees; not next to what the section holds.
+    let mut beside = None;
     if from == to {
         let inside = match place {
             SectionTo::Item { id, .. } => src
                 .item(id)
                 .is_ok_and(|r| span.contains(&src.item_span(r).start)),
-            SectionTo::Heading { text, line, .. } => {
-                section_span(model, &src, text, *line).is_ok_and(|s| span.contains(&s.start))
+            SectionTo::Heading { text, line: at, .. } => {
+                match section_beside(model, &src, text, *at, &span) {
+                    Ok(s) => {
+                        // Where the section was the first, its line names it.
+                        let own = at.is_some()
+                            && section_span(model, &src, text, *at)
+                                .is_ok_and(|s| span.contains(&s.start));
+                        beside = Some(src.text[..s.start].matches('\n').count() + 1);
+                        own
+                    }
+                    Err(e) if e.kind == crate::ErrorKind::Ambiguous => {
+                        return Err(line_is_taken(line, e));
+                    }
+                    // Only what the section holds reads so, or nothing does.
+                    Err(e) => match section_span(model, &src, text, *at) {
+                        Err(all) if all.kind == crate::ErrorKind::NotFound => return Err(e),
+                        _ => true,
+                    },
+                }
             }
             SectionTo::End => false,
         };
@@ -737,15 +781,17 @@ pub fn move_section(
         SectionTo::End => None,
         SectionTo::Item { id, after: false } => Some(dest.item_span(dest.editable(id)?).start),
         SectionTo::Item { id, after: true } => Some(dest.item_span(dest.editable(id)?).end),
-        SectionTo::Heading { text, after, line } => {
+        SectionTo::Heading {
+            text,
+            after,
+            line: at_line,
+        } => {
             // In one file, that line once the section is out of the text above it.
             let first = src.text[..span.start].matches('\n').count() + 1;
             let gone = src.text[span.clone()].matches('\n').count();
-            let line = line.map(|l| match from == to && l > first {
-                true => l.saturating_sub(gone).max(first),
-                false => l,
-            });
-            let s = section_span(model, &dest, text, line)?;
+            let at = beside.map(|l| if l > first { l - gone } else { l });
+            let s = section_span(model, &dest, text, at.or(*at_line))
+                .map_err(|e| line_is_taken(line, e))?;
             Some(if *after { s.end } else { s.start })
         }
     };

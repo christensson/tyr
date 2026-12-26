@@ -10,6 +10,7 @@ use super::names::KeyNames;
 use super::{Batch, Planned, SetArgs, plan_fields};
 use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount, Findings};
+use crate::edit::FilesPlan;
 use crate::graph::ItemRef;
 use crate::{Result, bail, err};
 
@@ -156,43 +157,56 @@ pub(super) fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
         names: super::names::of(ws, plans.iter().map(|(i, p)| (*i, p.as_slice()))),
         findings: Vec::new(),
     };
-    if args.check || plans.is_empty() {
-        return Ok(out);
-    }
-    let before = Findings::now(ws)?;
-    let changes = (plans.into_iter())
+    // Tried in memory, for `check` too: it refuses what the write would.
+    let changes = (plans.iter())
         .map(|(i, plan)| {
+            let changes = plan.iter().filter(|p| p.changes()).map(Planned::edit);
+            (*i, changes.collect())
+        })
+        .collect();
+    let files = plan_all(ws, changes, total)?;
+    if !args.check && !plans.is_empty() {
+        out.findings = write_all(ws, files)?;
+    }
+    Ok(out)
+}
+
+/// The files with the `changes` of each item made in memory; refused when one of the
+/// `total` items cannot take its own, with every such item named.
+pub(crate) fn plan_all(
+    ws: &Workspace,
+    changes: Vec<(usize, Vec<crate::edit::Change>)>,
+    total: usize,
+) -> Result<FilesPlan> {
+    let items: Vec<usize> = changes.iter().map(|(i, _)| *i).collect();
+    let changes = (changes.into_iter())
+        .map(|(i, changes)| {
             let it = ws.item(i);
-            let changes = (plan.into_iter())
-                .filter(Planned::changes)
-                .map(|p| crate::edit::Change::Field {
-                    name: p.name,
-                    value: p.value,
-                    node: p.show,
-                })
-                .collect();
             let id = it.id.clone();
             (it.path.clone(), crate::edit::ItemChanges { id, changes })
         })
         .collect();
-    out.findings = write_all(ws, changes, &before)?;
-    Ok(out)
+    let mut files = crate::edit::plan_files(&ws.project().model, changes);
+    if files.refused.is_empty() {
+        return Ok(files);
+    }
+    let refused = (files.refused.drain(..))
+        .map(|(n, e)| (chosen::name(ws, items[n]), e))
+        .collect();
+    Err(chosen::in_the_way(total, refused))
 }
 
-/// Make `changes`, all or nothing, read the files again, and say what the check reports
-/// that it did not `before`.
-pub(crate) fn write_all(
-    ws: &mut Workspace,
-    changes: Vec<(std::path::PathBuf, crate::edit::ItemChanges)>,
-    before: &Findings,
-) -> Result<Vec<CodeCount>> {
-    let done = crate::edit::change_files(&ws.project().model, changes).and_then(|written| {
+/// Write `files`, all or nothing, read them again, and say what the check reports that it
+/// did not before.
+pub(crate) fn write_all(ws: &mut Workspace, files: FilesPlan) -> Result<Vec<CodeCount>> {
+    let before = Findings::now(ws)?;
+    let done = files.write(&ws.project().model).and_then(|written| {
         (ws.refresh_written())
             .and_then(|()| Findings::now(ws))
             .map_err(|e| crate::edit::put_back(&written.saved, "", e))
     });
     match done {
-        Ok(now) => Ok(now.new_since(before)),
+        Ok(now) => Ok(now.new_since(&before)),
         Err(e) => {
             // What the workspace shows follows the files put back.
             let _ = ws.refresh_written();
