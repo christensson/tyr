@@ -390,10 +390,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   (`tyr-open-nav-search`).
 - Change N items… (`change.rs`, ADR 0052; Lucide `pencil`, after Pin chosen, from two chosen
   items on): an `.edit-form` between the search box and the matches, at most half the height,
-  scrolling within; under 760 px as tall as it is. Top down: the items (five names, all in a
-  `details`), a line when others are chosen now, Field / Do / the value in one wrapping row
-  of up to 220 px each, the fields not offered, the preview (`set` with `check`, 200 ms after
-  typing rests; half as strong while a newer one is awaited), the command, the buttons. The
+  scrolling within under its buttons, which stay in view; under 760 px as tall as it is. Top down: the items (five names, all in a
+  `details`), a line when others are chosen now, the `.seg` Set a field / Add a link / Move
+  (Move is `moving.rs`'s form in this one, its buttons in place of these), Field / Do / the value in one wrapping row
+  of up to 220 px each, the preview (`set` with `check`, 200 ms after typing rests; half as
+  strong while a newer one is awaited; its counts before its list), the fields not offered,
+  the command, the buttons. The
   main button counts the items that change ("Set 9 items") and is enabled only by a preview
   of just what is given; after the write the preview's place lists old → new and Cancel reads
   Close. It keeps its ids apart from Search's choice, for as long as the app is open.
@@ -634,7 +636,8 @@ shows its error and a link to the Source.
   headings and a list of places are too much for one; the headings are stepped in by three
   no-break spaces a level. It opens on where the item stands, the keyboard in Chapter, **Move**
   disabled and "SW-1 is there already" beside it; a chapter chosen starts on its last place.
-  The places come in the document's order. The command shows once there is something to move;
+  The last file is "a new file…", which shows a box for its path in place of Chapter and
+  Place. The places come in the document's order. The command shows once there is something to move;
   the form then scrolls so that its buttons stay in view.
   Document has **Move…** in the item's margin beside **Edit** (`.margin-tools`), shown and
   hidden as that is: only the ↕ icon, its name in the tooltip and for screen readers, since a

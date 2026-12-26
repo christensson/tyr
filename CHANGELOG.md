@@ -261,7 +261,7 @@ pre-release and builds from source.
   reviewed links would turn suspect, and writes nothing (ADR 0052). An answer about one item
   is as before.
 - Web UI: **Change 32 items…** in Search sets, adds to or removes a field of all the chosen
-  items together, and shows first how many change, from which value, and how many reviewed
+  items together, or links them to one item or moves them, and shows first how many change, from which value, and how many reviewed
   links turn suspect.
 - `tyr set` says, when a key changes, how many references show the old one, where it stays in
   plain words, queries or the model, and which other projects show it.
@@ -332,6 +332,8 @@ pre-release and builds from source.
   gave up after 30 s. The bytes it writes are the same.
 - A link or shown field added after another one in a file with CRLF line endings left one line
   ending of the wrong kind on either side of it.
+- Add link in the web UI says that the link is there already; it said "Linked".
+- Move… in the web UI also moves into a new file.
 - Enter in the web UI's Go to no longer also presses the button that was used before it.
 - `tyr impact`, also in the terminal and web UI, lists the affected items of the other
   projects the model lists, sums them up per project, and says when some may be in a

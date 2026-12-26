@@ -196,7 +196,15 @@ fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
                 .collect()
         })
         .unwrap_or_default();
-    let mut t = if let Some(n) = many {
+    // The link was there before: nothing was written.
+    let there = v["link_types"].is_array() && v["changed"] == false;
+    let several = v["moved"].as_array().filter(|m| m.len() > 1);
+    let mut t = if let Some(m) = several {
+        let file = m[0]["file"].as_str().unwrap_or("");
+        format!("{done} {} items to {file}", m.len())
+    } else if there && done == "Linked" {
+        format!("{item} is there already")
+    } else if let Some(n) = many {
         format!("{done} {n}")
     } else if item.is_empty() {
         match (v["file"].as_str(), v["line"].as_u64()) {
@@ -1575,7 +1583,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
                 view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
-        {move || is_moving.get().then(|| new_from.with_value(|(i, n)| crate::moving::form(i, n, &ty)))}
+        {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(n)))}
     }
     .into_any()
 }
@@ -2384,7 +2392,8 @@ mod tests {
     /// type without `from` allows every type), and a write's notice names the item, the
     /// link with its type and target, or where a new item went, the project when it is an
     /// external, and the first line of what the check now finds about it, with how many
-    /// more, for every write; a move says where the item is now.
+    /// more, for every write; a move says where the item is now, a write of many items how
+    /// many, and a link that was there before that nothing was written.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
     /// </tyr-item>
@@ -2436,6 +2445,20 @@ mod tests {
         );
         let linked = json!({"from": {"key": "TEST-1"}, "link_types": ["verifies"],
             "to": {"key": "SW-1"}, "changed": true});
+        let there = json!({"from": {"key": "SW-1"}, "link_types": ["refines"],
+            "to": {"key": "SYS-1"}, "changed": false});
+        assert_eq!(
+            told(&there, "Linked", None).0,
+            "SW-1 refines SYS-1 is there already"
+        );
+        let many = json!({"items": 30, "changed": [], "findings": [
+            {"code": "suspect-link", "count": 9, "message": "m"}]});
+        assert_eq!(
+            told(&many, "Changed", None).0,
+            "Changed 30 items — check: m (+8 more: Check)"
+        );
+        let two = json!({"moved": [{"file": "a.md"}, {"file": "a.md"}]});
+        assert_eq!(told(&two, "Moved", None).0, "Moved 2 items to a.md");
         assert_eq!(
             told(&linked, "Linked", None),
             ("Linked: TEST-1 verifies SW-1".to_string(), false)

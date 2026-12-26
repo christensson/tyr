@@ -194,14 +194,18 @@ CEL, and opens on a query typed by hand when it is made of its conditions, `&&`,
 #### Change many items at once
 
 With two or more items chosen, **Change 32 items…** (also in Go to) opens a form above the
-matches for a field of all of them: choose the field, what to do (set it, remove the value;
+matches for all of them. **Set a field**: choose the field, what to do (set it, remove the value;
 add to or take from a field of several values) and the value. Before you write, it shows how
 many items change, from which value to which, how many have the value already, how many
 reviewed links turn suspect, and the command. If one item can't take the change, nothing is
 written and the form says which and why. An item somebody changes meanwhile stops the write
 too: the form shows the change anew.
 
-There is no undo: after the write the form lists the old values. It is about the items you
+**Add a link** links every chosen item to one target; those that have the link already are
+counted, not refused. **Move** asks for the place as [for one item](#move-an-item) and keeps
+the items in the order of the matches.
+
+There is no undo: after setting a field the form lists the old values. It is about the items you
 opened it for, also when you search or choose others then (it says so, and can take those
 instead), and stays open for a next field. Fields that not every chosen item's type has are
 not offered; **Leave these out** goes on without the items that lack one.
@@ -365,7 +369,8 @@ goes on with it, **Drop it** drops it. **New item** at the same place goes on wi
 **Move…** moves an item. It stands beside **Edit** at the item in Document (↕ where the key
 stands beside the text), in the item pane, and in Go to (`Ctrl+K`, "move"). It opens in the
 item pane, with three lists: the **File**, the **Chapter** (its headings) and the **Place**
-under it, in the document's order, starting where the item is now. **Move** (`Ctrl+Enter`)
+under it, in the document's order, starting where the item is now. **a new file…**, last in
+the first list, asks for the path of one to make. **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
 ### Change fields, text and links

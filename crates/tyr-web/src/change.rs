@@ -1,5 +1,5 @@
-//! **Change 32 items…** in Search: a form above the matches that changes the items chosen
-//! together (ADR 0052). What would change is looked at first (`set` with `check`), with the
+//! **Change 32 items…** in Search: a form above the matches that sets a field of the items
+//! chosen, links them to one item or moves them, together (ADR 0052). What would change is looked at first (`set` with `check`), with the
 //! items' hashes, and that is what is written: an item changed meanwhile refuses all, and
 //! the form shows anew. The form keeps the items it was opened for, whatever is searched or
 //! chosen after, and says so.
@@ -21,6 +21,16 @@ use crate::md::escape;
 use crate::shell::{counted, focus_in};
 use crate::state::store;
 
+/// What the form does with the items.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Mode {
+    #[default]
+    Set,
+    Link,
+    /// By `moving.rs`, whose form stands in this one.
+    Move,
+}
+
 /// What to do with the field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 enum How {
@@ -37,6 +47,10 @@ pub struct Change {
     /// The items, by id, in the order of the matches; `None`: no form.
     ids: RwSignal<Option<Vec<String>>>,
     project: StoredValue<String>,
+    mode: RwSignal<Mode>,
+    /// The link's type, and its target as `finder::value` has it.
+    link: RwSignal<String>,
+    to: RwSignal<String>,
     field: RwSignal<String>,
     how: RwSignal<How>,
     value: RwSignal<String>,
@@ -58,6 +72,9 @@ impl Change {
         Change {
             ids: RwSignal::new(None),
             project: StoredValue::new(String::new()),
+            mode: RwSignal::new(Mode::Set),
+            link: RwSignal::new(String::new()),
+            to: RwSignal::new(String::new()),
             field: RwSignal::new(String::new()),
             how: RwSignal::new(How::Set),
             value: RwSignal::new(String::new()),
@@ -72,6 +89,9 @@ impl Change {
 
     /// Nothing given, nothing said.
     fn clear(&self) {
+        self.mode.set(Mode::Set);
+        self.link.set(String::new());
+        self.to.set(String::new());
         self.field.set(String::new());
         self.how.set(How::Set);
         self.value.set(String::new());
@@ -85,13 +105,16 @@ impl Change {
 
     /// The form goes from the page; its draft stays.
     fn put_aside(&self) {
+        crate::moving::leave_many();
         self.ids.set(None);
         self.clear();
     }
 
     /// Whether something was given that Escape would lose (followed).
     fn given(&self) -> bool {
-        self.how.get() == How::Remove || self.value.with(|v| !v.trim().is_empty())
+        self.how.get() == How::Remove
+            || self.value.with(|v| !v.trim().is_empty())
+            || self.to.with(|t| !t.is_empty())
     }
 }
 
@@ -100,9 +123,14 @@ impl Change {
 #[serde(default)]
 struct Kept {
     ids: Vec<String>,
+    mode: Mode,
     field: String,
     how: How,
     value: String,
+    link: String,
+    to: String,
+    /// What the target is called, where it is another project's.
+    item: Option<tyr_core::api::ItemSummary>,
 }
 
 fn state() -> Change {
@@ -145,6 +173,10 @@ fn open(ids: Vec<String>) {
         c.project.set_value(project.clone());
         if let Some(k) = kept(&project) {
             let _ = drafts::open(&project, &Of::Many);
+            crate::finder::remember(k.item.as_slice());
+            c.mode.set(k.mode);
+            c.link.set(k.link);
+            c.to.set(k.to);
             c.field.set(k.field);
             c.how.set(k.how);
             c.value.set(k.value);
@@ -154,14 +186,38 @@ fn open(ids: Vec<String>) {
     c.done.set(None);
     c.said.set(String::new());
     c.ids.set(Some(ids));
-    focus_in(None, FIRST);
+    focus_first();
 }
 
-/// Where the keyboard goes as the form opens, and after a write.
-const FIRST: &str = ".change-form .choice-btn";
+/// The keyboard to the first thing to give, where there is one, else to the kind of change.
+fn focus_first() {
+    focus_in(None, ".change-form .seg .active");
+    focus_in(None, ".change-form .change-rows .choice-btn");
+}
+
+/// [`focus_first`] after a write, whose button is off: not from what the user has gone on
+/// to.
+fn focus_after() {
+    let gone = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_none_or(|e| e.tag_name() == "BODY" || matches!(e.closest(".change-form"), Ok(Some(_))));
+    if gone {
+        focus_first();
+    }
+}
+
+/// The items were moved, as `v`, the answer of `move`, says.
+pub fn moved(v: &Value) {
+    let c = state();
+    if c.ids.with_untracked(Option::is_some) {
+        c.done.set(Some(v.clone()));
+        focus_after();
+    }
+}
 
 /// Cancelled: the form goes, with its draft.
-fn close() {
+pub fn close() {
     let c = state();
     drafts::drop(&c.project.get_value(), &Of::Many);
     c.put_aside();
@@ -239,6 +295,120 @@ fn field_arg(field: &str, how: How, value: &str) -> Option<String> {
     })
 }
 
+/// The link types every one of `types` may have.
+fn common_links(m: &Value, types: &[String]) -> Vec<String> {
+    let of = |t: &String| -> Vec<String> {
+        let l = crate::edit::link_types_in(m, t);
+        l.into_iter().map(|(n, _)| n).collect()
+    };
+    let mut all = types.iter().map(of);
+    let mut out = all.next().unwrap_or_default();
+    for l in all {
+        out.retain(|n| l.contains(n));
+    }
+    out
+}
+
+/// What a link of type `link` to `to` of the items does, given how many `have` it already,
+/// as HTML.
+fn link_html(link: &str, to: &str, items: usize, have: usize) -> String {
+    let what = format!("{} → {}", escape(link), escape(to));
+    let mut h = match items - have {
+        0 => format!("<p><strong>Nothing to link</strong>: {what}."),
+        1 => format!("<p><strong>1 item gets the link</strong> {what}."),
+        n => format!("<p><strong>{n} items get the link</strong> {what}."),
+    };
+    h.push_str(&already(have));
+    h + "</p>"
+}
+
+fn already(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        1 => " 1 has it already.".into(),
+        n => format!(" {n} have it already."),
+    }
+}
+
+/// What the check says after a write, as HTML; suspect links have a line of their own.
+fn check_html(v: &Value) -> String {
+    let mut h = String::new();
+    for f in v["findings"].as_array().into_iter().flatten() {
+        if f["code"] != "suspect-link" {
+            let m = f.as_str().or(f["message"].as_str()).unwrap_or("");
+            let more = match f["count"].as_u64().unwrap_or(1) {
+                0 | 1 => String::new(),
+                n => format!(" (and {} more)", n - 1),
+            };
+            h.push_str(&format!(
+                "<p class=\"turns\">Check: {}{more}</p>",
+                escape(m)
+            ));
+        }
+    }
+    h
+}
+
+/// What `link` did, as HTML.
+fn linked_html(v: &Value, link: &str, to: &str) -> String {
+    // One item: whether it changed.
+    let (links, have) = match v["changed"].as_bool() {
+        Some(new) => (u64::from(new), u64::from(!new)),
+        None => (
+            v["links"].as_u64().unwrap_or(0),
+            v["unchanged"].as_u64().unwrap_or(0),
+        ),
+    };
+    let what = format!("{} → {}", escape(link), escape(to));
+    let mut h = match links {
+        0 => format!("<p><strong>Nothing was linked</strong>: {what}."),
+        n => format!(
+            "<p><strong>Linked {}</strong>: {what}.",
+            counted(n as usize, "item", "items")
+        ),
+    };
+    h.push_str(&already(have as usize));
+    h + "</p>" + &check_html(v)
+}
+
+/// What `move` did, as HTML.
+fn moved_html(v: &Value) -> String {
+    let moved = v["moved"].as_array().cloned().unwrap_or_default();
+    let n = counted(moved.len(), "item", "items");
+    let Some(first) = moved.first() else {
+        return String::new();
+    };
+    let file = escape(first["file"].as_str().unwrap_or(""));
+    let mut h = match first["place"]["text"].as_str() {
+        Some(p) => format!(
+            "<p><strong>Moved {n}</strong> to {file}, {}.</p>",
+            escape(p)
+        ),
+        None => format!("<p><strong>Moved {n}</strong> to {file}.</p>"),
+    };
+    for f in v["files_removed"].as_array().into_iter().flatten() {
+        let f = escape(f.as_str().unwrap_or(""));
+        h.push_str(&format!("<p>Removed {f}, which held nothing else.</p>"));
+    }
+    h + &check_html(v)
+}
+
+/// `tyr link` of several items: named by a query, since it takes one source.
+fn link_command(names: &[String], link: &str, to: &str) -> String {
+    let rest = format!("{} {}", shell_word(link), shell_word(to));
+    if let [one] = names {
+        return format!("tyr link {} {rest}", shell_word(one));
+    }
+    let cut = if names.len() > 6 { 3 } else { names.len() };
+    let some: Vec<String> = names[..cut].iter().map(|n| format!("\"{n}\"")).collect();
+    let more = match cut < names.len() {
+        true => format!(", … ({} items)", names.len()),
+        false => String::new(),
+    };
+    let q = format!("key in [{}{more}]", some.join(", "));
+    format!("tyr link -q {} {rest}", shell_word(&q))
+}
+
 /// The first `n` of `names`, and how many more there are.
 fn some_names<S: AsRef<str>>(names: &[S], total: usize, n: usize) -> String {
     let first: Vec<&str> = names.iter().take(n).map(AsRef::as_ref).collect();
@@ -301,12 +471,18 @@ fn changed_html(v: &Value, field: &str, word: &dyn Fn(&str, &str) -> String) -> 
             counted(items, "item", "items")
         ),
     };
-    match n("unchanged") {
-        0 => {}
-        1 => h.push_str(" 1 has it already."),
-        k => h.push_str(&format!(" {k} have it already.")),
-    }
+    h.push_str(&already(n("unchanged")));
     let changed: Vec<&Value> = v["changed"].as_array().into_iter().flatten().collect();
+    let turn = match (n("suspect"), checked) {
+        (0, _) => String::new(),
+        (1, true) => "1 reviewed link turns suspect.".to_string(),
+        (1, false) => "1 reviewed link turned suspect.".to_string(),
+        (k, true) => format!("{k} reviewed links turn suspect."),
+        (k, false) => format!("{k} reviewed links turned suspect."),
+    };
+    if !turn.is_empty() {
+        h.push_str(&format!(" <span class=\"turns\">{turn}</span>"));
+    }
     if !checked && !changed.is_empty() {
         h.push_str(&format!(" {} before and now:", escape(field)));
     }
@@ -335,33 +511,7 @@ fn changed_html(v: &Value, field: &str, word: &dyn Fn(&str, &str) -> String) -> 
     if n("more") > 0 {
         h.push_str(&format!("<p>and {} more changes</p>", n("more")));
     }
-    let turn = match (n("suspect"), checked) {
-        (0, _) => String::new(),
-        (1, true) => "1 reviewed link turns suspect.".to_string(),
-        (1, false) => "1 reviewed link turned suspect.".to_string(),
-        (k, true) => format!("{k} reviewed links turn suspect."),
-        (k, false) => format!("{k} reviewed links turned suspect."),
-    };
-    if !turn.is_empty() {
-        h.push_str(&format!("<p class=\"turns\">{turn}</p>"));
-    }
-    // What the check then says besides.
-    for f in v["findings"].as_array().into_iter().flatten() {
-        if f["code"] != "suspect-link" {
-            let m = f["message"].as_str().unwrap_or("");
-            let n = f["count"].as_u64().unwrap_or(1) as usize;
-            let more = if n > 1 {
-                format!(" (and {} more)", n - 1)
-            } else {
-                String::new()
-            };
-            h.push_str(&format!(
-                "<p class=\"turns\">Check: {}{more}</p>",
-                escape(m)
-            ));
-        }
-    }
-    h
+    h + &check_html(v)
 }
 
 /// What is asked of the server: the items with their hashes as shown, and the change.
@@ -462,6 +612,9 @@ fn form() -> AnyView {
     let ty = move || types.with_untracked(|t| t.keys().next().cloned().unwrap_or_default());
     let title = move || format!("Change {}", counted(rows.with(Vec::len), "item", "items"));
     let asked = crate::effects::memo(move || {
+        if c.mode.get() != Mode::Set {
+            return None;
+        }
         let arg = c
             .value
             .with(|v| c.field.with(|f| field_arg(f, c.how.get(), v)))?;
@@ -490,6 +643,10 @@ fn form() -> AnyView {
         last.set_value(Some(a.clone()));
         let same = was.as_ref().is_some_and(|w| w.same(&a));
         if !same {
+            // Given anew: no longer what was there before.
+            if was.is_some() {
+                c.restored.set(false);
+            }
             c.said.set(String::new());
             c.done.set(None);
         } else if was.is_some_and(|w| w.hashes != a.hashes)
@@ -534,6 +691,10 @@ fn form() -> AnyView {
             field: c.field.get(),
             how: c.how.get(),
             value: c.value.get(),
+            mode: c.mode.get(),
+            link: c.link.get(),
+            to: c.to.get(),
+            item: c.to.with(|t| crate::finder::known(t)),
         };
         let p = c.project.get_value();
         match (c.given(), serde_json::to_string(&k)) {
@@ -541,19 +702,72 @@ fn form() -> AnyView {
             _ => drafts::drop(&p, &Of::Many),
         }
     });
+    // The link given: how many items there are, and how many have it already.
+    let linking = crate::effects::memo(move || {
+        let (link, to) = (c.link.get(), c.to.get());
+        if c.mode.get() != Mode::Link || link.is_empty() || to.is_empty() {
+            return None;
+        }
+        rows.with(|r| {
+            s.index.with(|i| {
+                let has = |id: &String| {
+                    i.find(id).is_some_and(|r| {
+                        r.links.iter().any(|l| {
+                            l.ty == link
+                                && match &l.project {
+                                    Some(p) => to == format!("{p}:{}", l.target),
+                                    None => to == l.target,
+                                }
+                        })
+                    })
+                };
+                let have = r.iter().filter(|r| has(&r.0)).count();
+                (!r.is_empty()).then_some((r.len(), have))
+            })
+        })
+    });
+    let itself =
+        crate::effects::memo(move || c.to.with(|t| rows.with(|r| r.iter().any(|r| r.0 == *t))));
+    let to_name = move || {
+        c.to.with(|t| crate::finder::known(t).map_or(t.clone(), |i| crate::finder::name(&i)))
+    };
+    // How many items the main button writes; it is off without.
+    let writes = crate::effects::memo(move || match c.mode.get() {
+        Mode::Set => ready.get().map(|n| n as usize),
+        Mode::Link => (linking.get())
+            .filter(|(n, have)| n > have && !itself.get())
+            .map(|(n, have)| n - have),
+        Mode::Move => None,
+    });
+    // Another answer: what was said of the one before goes.
+    crate::effects::effect(move || {
+        let _ = (c.mode.get(), c.link.get(), c.to.with(String::is_empty));
+        if c.mode.get_untracked() == Mode::Link && c.to.with_untracked(|t| !t.is_empty()) {
+            c.done.set(None);
+            c.said.set(String::new());
+        }
+    });
     let go = move || {
-        if c.busy.get_untracked() || ready.get_untracked().is_none() {
+        if c.busy.get_untracked() || writes.get_untracked().is_none() {
             return;
         }
-        let Some(a) = asked.get_untracked() else {
-            return;
+        let set = asked.get_untracked();
+        let (op, args, word) = match &set {
+            Some(a) => ("set", a.args(false), "Changed"),
+            None => {
+                let (ids, hashes): (Vec<String>, Vec<String>) =
+                    rows.with_untracked(|r| r.iter().map(|r| (r.0.clone(), r.3.clone())).unzip());
+                let a = json!({"from": ids, "to": [c.to.get_untracked()],
+                               "link_type": c.link.get_untracked(), "expected": hashes});
+                ("link", a, "Linked")
+            }
         };
         let mine = c.turn.get_value();
         let project = c.project.get_value();
         let sent = drafts::load(&project, &Of::Many);
         c.busy.set(true);
         c.said.set(String::new());
-        write_in_form("set", a.args(false), "Changed", move |r| {
+        write_in_form(op, args, word, move |r| {
             if r.is_ok() {
                 drafts::saved(&project, &Of::Many, sent.as_ref());
             }
@@ -567,18 +781,33 @@ fn form() -> AnyView {
             c.busy.set(false);
             match r {
                 Ok(v) => {
-                    // The items stay for the next field.
-                    c.value.set(String::new());
-                    c.how.set(How::Set);
+                    // The items stay for the next change.
+                    match set.is_some() {
+                        true => {
+                            c.value.set(String::new());
+                            c.how.set(How::Set);
+                            c.done.set(Some(as_many(&v)));
+                        }
+                        false => {
+                            let mut v = v;
+                            v["to_name"] = json!(untrack(to_name));
+                            v["link_type"] = json!(c.link.get_untracked());
+                            c.to.set(String::new());
+                            c.done.set(Some(v));
+                        }
+                    }
                     c.restored.set(false);
-                    c.done.set(Some(as_many(&v)));
-                    focus_in(None, FIRST);
+                    focus_after();
                 }
                 Err(e) if e.kind == "conflict" => {
                     c.said.set(ANEW.into());
                     let _ = again.try_update(|n| *n += 1);
+                    focus_after();
                 }
-                Err(e) => c.said.set(e.message),
+                Err(e) => {
+                    c.said.set(e.message);
+                    focus_after();
+                }
             }
         });
     };
@@ -594,7 +823,7 @@ fn form() -> AnyView {
             chosen.set(left.iter().cloned().collect());
         }
         c.ids.set(Some(left));
-        focus_in(None, FIRST);
+        focus_first();
     });
     view! {
         <div class="edit-form change-form" role="group" aria-label=title aria-busy=move || c.busy.get().to_string()
@@ -608,7 +837,9 @@ fn form() -> AnyView {
                     if c.armed.get_untracked() || !untrack(|| c.given()) { close(); } else { c.armed.set(true); }
                 } else {
                     c.armed.set(false);
-                    let in_text = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()).is_some();
+                    // Not the box a choice is filtered in: Enter picks there.
+                    let in_text = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                        .is_some_and(|e| matches!(e.closest(".choice"), Ok(None)));
                     if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key() || in_text) { ev.prevent_default(); go.run(()); }
                 }
             }>
@@ -616,16 +847,37 @@ fn form() -> AnyView {
             {items_line(names)}
             {others_chosen(rows)}
             {move || c.restored.get().then(|| view! { <p class="notice">"What you gave before is back."</p> })}
-            {field_rows(common, Callback::new(move |()| ty()))}
-            {move || lacking_lines(&common.get(), types, leave_out)}
+            <div class="seg" role="group" aria-label="What to do with them">
+                {[(Mode::Set, "Set a field"), (Mode::Link, "Add a link"), (Mode::Move, "Move")].map(|(m, w)| view! {
+                    <button type="button" class:active=move || c.mode.get() == m aria-pressed=move || (c.mode.get() == m).to_string()
+                        on:click=move |_| if c.mode.get_untracked() != m { c.done.set(None); c.said.set(String::new()); c.mode.set(m); }>{w}</button>
+                })}
+            </div>
+            {move || match c.mode.get() {
+                Mode::Set => view! {
+                    {field_rows(common, Callback::new(move |()| ty()))}
+                }.into_any(),
+                Mode::Link => link_rows(types),
+                Mode::Move => move_rows(rows),
+            }}
             <div class="answer" role="status">
                 {move || Some(c.said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
                 {move || {
                     let ty = ty();
                     let word = |f: &str, v: &str| crate::words::value_text(&ty, f, &Value::from(v));
                     if let Some(v) = c.done.get() {
+                        let link = v["link_type"].as_str().zip(v["to_name"].as_str());
+                        if let Some(h) = link.map(|(l, t)| linked_html(&v, l, t)).or_else(|| v["moved"].is_array().then(|| moved_html(&v))) {
+                            return view! { <div class="done" inner_html=h></div> }.into_any();
+                        }
                         let field = crate::words::column_text(v["changed"][0]["name"].as_str().unwrap_or(""));
                         return view! { <div class="done" inner_html=changed_html(&v, &field, &word)></div> }.into_any();
+                    }
+                    if let Some((n, have)) = linking.get() {
+                        if itself.get() {
+                            return view! { <p class="error-text">{format!("{} is one of these items: choose another target.", to_name())}</p> }.into_any();
+                        }
+                        return view! { <div inner_html=link_html(&c.link.get(), &to_name(), n, have)></div> }.into_any();
                     }
                     look.with(|l| match l {
                         Some((_, Ok(v))) => view! { <div class:old=waiting inner_html=answer_html(v, &word)></div> }.into_any(),
@@ -637,17 +889,25 @@ fn form() -> AnyView {
                     })
                 }}
             </div>
-            {move || ready.get().and_then(|_| asked.get()).map(|a| view! {
-                <pre class="cmd">{names.with(|n| command("set", n, &shell_word(&a.arg)))}</pre>
+            {move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out))}
+            {move || writes.get().map(|_| view! {
+                <pre class="cmd">{names.with(|n| match asked.get() {
+                    Some(a) => command("set", n, &shell_word(&a.arg)),
+                    None => link_command(n, &c.link.get(), &to_name()),
+                })}</pre>
             })}
             {move || c.armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop what you gave."</p> })}
-            <div class="form-actions">
-                <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Write it (Ctrl+Enter)"
-                    disabled=move || c.busy.get() || ready.get().is_none() aria-busy=move || c.busy.get().to_string()
+            // Move has buttons of its own.
+            <div class="form-actions" hidden=move || c.mode.get() == Mode::Move && crate::moving::many_open()>
+                <button type="button" class="primary" hidden=move || c.mode.get() == Mode::Move aria-keyshortcuts="Control+Enter" title="Write it (Ctrl+Enter)"
+                    disabled=move || c.busy.get() || writes.get().is_none() aria-busy=move || c.busy.get().to_string()
                     on:click=move |_| go.run(())>{move || c.busy.get().then(crate::icons::spinner)}
-                    {move || match ready.get() {
-                        Some(n) => format!("Set {}", counted(n as usize, "item", "items")),
-                        None => "Set".to_string(),
+                    {move || {
+                        let verb = if c.mode.get() == Mode::Link { "Link" } else { "Set" };
+                        match writes.get() {
+                            Some(n) => format!("{verb} {}", counted(n, "item", "items")),
+                            None => verb.to_string(),
+                        }
                     }}</button>
                 <button type="button" disabled=move || c.busy.get() on:click=move |_| close()>{move || if c.done.with(Option::is_some) { "Close" } else { "Cancel" }}</button>
                 {move || waiting().then(|| crate::shell::loading("Looking…"))}
@@ -692,12 +952,11 @@ fn items_line(names: Memo<Vec<String>>) -> AnyView {
 
 /// Said when other items are chosen in the matches than the form is about.
 fn others_chosen(rows: Memo<Rows>) -> AnyView {
-    let c = state();
     let chosen = store().search.selected;
     let now = crate::effects::memo(move || {
-        let n = chosen.with(HashSet::len);
-        let same = chosen.with(|x| c.ids.with(|i| same_items(i.as_deref(), x)));
-        (!same && !rows.with(Vec::is_empty)).then_some(n)
+        // Those deleted since are chosen no more either.
+        let ids: Vec<String> = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
+        chosen.with(|x| (!ids.is_empty() && !same_items(Some(&ids), x)).then_some(x.len()))
     });
     (move || {
         now.get().map(|n| {
@@ -714,6 +973,89 @@ fn others_chosen(rows: Memo<Rows>) -> AnyView {
                 </p>
             }
         })
+    })
+    .into_any()
+}
+
+/// The link's type and its target.
+fn link_rows(types: Memo<BTreeMap<String, Vec<String>>>) -> AnyView {
+    let c = state();
+    let names = crate::effects::memo(move || {
+        let types: Vec<String> = types.with(|t| t.keys().cloned().collect());
+        store().model.with(|m| common_links(m, &types))
+    });
+    // One type is chosen from the start.
+    crate::effects::effect(move || {
+        let first = names.with(|n| match n.contains(&c.link.get_untracked()) {
+            true => None,
+            false => Some(n.first().cloned().unwrap_or_default()),
+        });
+        if let Some(f) = first {
+            c.link.set(f);
+            c.to.set(String::new());
+        }
+    });
+    let ask = crate::effects::memo(move || tyr_core::api::wire::FindArgs {
+        from: types.with(|t| t.keys().next().cloned()),
+        link: Some(c.link.get()),
+        ..Default::default()
+    });
+    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
+        c.to.set(crate::finder::value(&i));
+    });
+    (move || {
+        names.with(|n| match n.is_empty() {
+            true => view! { <p class="muted">"The model has no link type that all these items may have."</p> }.into_any(),
+            false => view! {
+                <div class="change-rows">
+                    <label>"Link"<select on:change=move |ev| { c.link.set(event_target_value(&ev)); c.to.set(String::new()); }>
+                        {n.iter().map(|n| {
+                            let (v, me) = (n.clone(), n.clone());
+                            view! { <option value=v selected=move || c.link.with(|l| *l == me)>{n.clone()}</option> }
+                        }).collect_view()}
+                    </select></label>
+                    <div class="field-choice">"To"{crate::finder::target_box("To", ask.into(), c.to.into(), picked)}</div>
+                </div>
+            }.into_any(),
+        })
+    })
+    .into_any()
+}
+
+/// Move's form for these items, asked for again when the form is about others.
+fn move_rows(rows: Memo<Rows>) -> AnyView {
+    let c = state();
+    let ids = move || rows.with_untracked(|r| r.iter().map(|r| r.0.clone()).collect::<Vec<_>>());
+    crate::effects::effect(move || {
+        let _ = c.ids.with(Option::is_some);
+        let ids = ids();
+        // As it was before another perspective.
+        if !ids.is_empty() && !crate::moving::is_moving_many(&ids) {
+            crate::moving::ask_many(&ids);
+        }
+    });
+    on_cleanup(|| {
+        // Another way of changing them, not another perspective.
+        if state()
+            .mode
+            .try_get_untracked()
+            .is_some_and(|m| m != Mode::Move)
+        {
+            crate::moving::leave_many();
+        }
+    });
+    let name = crate::effects::memo(move || rows.with(|r| counted(r.len(), "item", "items")));
+    // Not drawn again with each choice in it.
+    let open = crate::effects::memo(crate::moving::many_open);
+    (move || match open.get() {
+        true => crate::moving::form(&name.get()),
+        false => {
+            let word = match c.done.with(Option::is_some) {
+                true => "Move them again…",
+                false => "Choose the place…",
+            };
+            view! { <p><button type="button" class="sm" on:click=move |_| { c.done.set(None); crate::moving::ask_many(&ids()); }>{word}</button></p> }.into_any()
+        }
     })
     .into_any()
 }
@@ -935,16 +1277,16 @@ mod tests {
             "findings": [{"severity": "warning", "code": "suspect-link", "count": 9, "message": "m"}]});
         assert_eq!(
             plain(&answer_html(&v, &word)),
-            "30 items change in 2 files. 2 have it already. \
+            "30 items change in 2 files. 2 have it already. 9 reviewed links turn suspect. \
              draft → in review 28 S-1, S-2, S-3 and 25 more \
-             no value → in review 2 S-8, S-9 9 reviewed links turn suspect."
+             no value → in review 2 S-8, S-9"
         );
         v["checked"] = json!(false);
         let done = plain(&changed_html(&v, "Status", &word));
         assert!(done.starts_with(
-            "Changed 30 items in 2 files. 2 have it already. Status before and now: draft →"
+            "Changed 30 items in 2 files. 2 have it already. \
+             9 reviewed links turned suspect. Status before and now: draft →"
         ));
-        assert!(done.ends_with("9 reviewed links turned suspect."));
         let one = json!({"item": {"key": "S-1"}, "checked": true,
             "changed": [{"name": "owner", "old": "<b>", "new": "me"}]});
         let one = answer_html(&as_many(&one), &word);
@@ -957,6 +1299,51 @@ mod tests {
         assert_eq!(
             plain(&answer_html(&none, &word)),
             "Nothing to change. 1 has it already."
+        );
+    }
+
+    /// <tyr-item id="5c29f804-16be-4d73-88fa-d2e4b7039f61" type="unittest">
+    /// A link of the chosen items: of a type every one's type may have; how many get it and
+    /// how many have it already is said before and after, also for one item; the command
+    /// names the items by a query. A move of them says where to, and a file it emptied.
+    /// <tyr-link type="verifies" target="12954266-19b4-4c7a-9fa6-4eebe2567ff7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_linked_and_moved() {
+        let m = json!({"links": [
+            {"name": "refines", "from": ["req", "spec"], "to": ["req"]},
+            {"name": "tests", "from": ["spec"], "to": ["req"]},
+            {"name": "relates", "from": [], "to": []},
+        ]});
+        assert_eq!(common_links(&m, &types(&["spec"])).len(), 3);
+        assert_eq!(
+            common_links(&m, &types(&["req", "spec"])),
+            ["refines", "relates"]
+        );
+        let h = link_html("refines", "S-1", 32, 4);
+        assert!(h.contains("28 items get the link</strong> refines → S-1. 4 have it already."));
+        assert!(link_html("refines", "S-1", 2, 2).contains("Nothing to link"));
+        let v = json!({"links": 28, "items": 28, "unchanged": 4, "changed": []});
+        let h = linked_html(&v, "refines", "S-1");
+        assert!(h.contains("Linked 28 items</strong>: refines → S-1. 4 have it already."));
+        let h = linked_html(&json!({"changed": false}), "refines", "S-1");
+        assert!(h.contains("Nothing was linked") && h.contains("1 has it already."));
+        let names = types(&["B-1", "B-2"]);
+        assert_eq!(
+            link_command(&names, "refines", "S-1"),
+            "tyr link -q 'key in [\"B-1\", \"B-2\"]' refines S-1"
+        );
+        assert_eq!(
+            link_command(&names[..1], "refines", "S-1"),
+            "tyr link B-1 refines S-1"
+        );
+        let v = json!({"moved": [{"file": "a.md", "place": {"text": "after S-9"}}, {"file": "a.md"}],
+            "files_removed": ["b.md"], "findings": ["stale-query: <x>"]});
+        assert_eq!(
+            moved_html(&v),
+            "<p><strong>Moved 2 items</strong> to a.md, after S-9.</p>\
+             <p>Removed b.md, which held nothing else.</p>\
+             <p class=\"turns\">Check: stale-query: &lt;x&gt;</p>"
         );
     }
 

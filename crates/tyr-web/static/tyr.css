@@ -1298,6 +1298,11 @@ main.main:focus { outline: none; }
 /* The chosen items changed together: above the matches, never taking more than half. */
 .change-form { flex: none; margin: 0 var(--s3); max-height: 50%; overflow: auto; }
 .change-form p { margin: 0; }
+.change-form > .seg { min-height: var(--h); }
+.change-form .form-actions { position: sticky; bottom: calc(-1 * var(--s3)); z-index: 1; padding: var(--s2) 0; margin: 0; background: var(--panel-2); }
+.change-form [hidden] { display: none; }
+.change-form .move-item { max-width: 480px; }
+.change-form .move-item .row { padding: 0; }
 .change-rows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); }
 .change-rows > * { flex: 0 1 220px; min-width: 0; }
 .change-form .of-items p { max-height: 8em; overflow: auto; overflow-wrap: anywhere; }

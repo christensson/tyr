@@ -1,5 +1,6 @@
 //! Move… in an item's actions, at the item in Document and in Go to: a form that asks for the file, the chapter and the place
-//! under it, in the words of the core's places (ADR 0051), and moves the item with `move`.
+//! under it, in the words of the core's places (ADR 0051), and moves the item with `move`; the
+//! items chosen in Search too, in the form of `change.rs` ([`ask_many`]).
 //! What is chosen is kept outside the item pane, which every change draws again.
 
 use leptos::prelude::*;
@@ -13,11 +14,14 @@ use crate::state::store;
 /// The chapter of a place: its heading's line, `None` above the first heading.
 type Chapter = Option<usize>;
 
-/// An item being moved: where it can go, and what is chosen.
+/// An item, or several, being moved: where to, and what is chosen.
 #[derive(Clone, Debug, PartialEq)]
 struct Moving {
-    id: String,
-    /// The file it is in.
+    /// The items, in the order they are to stand in.
+    ids: Vec<String>,
+    /// They are those of Search's form, not the item pane's.
+    many: bool,
+    /// The file they are in, empty when they are in several.
     from: String,
     /// The file chosen, as it is now.
     to: Places,
@@ -33,11 +37,12 @@ struct Moving {
 type Offer = (Chapter, Spot, String);
 
 impl Moving {
-    /// `id`, in `from`, on its way to `to`: at its own place there, or under its only
+    /// `ids`, in `from`, on their way to `to`: at their own place there, or under its only
     /// chapter.
-    fn open(id: &str, from: &str, to: Places, items: Vec<(String, String)>) -> Moving {
+    fn open(ids: &[String], from: &str, to: Places, items: Vec<(String, String)>) -> Moving {
         let mut m = Moving {
-            id: id.to_string(),
+            ids: ids.to_vec(),
+            many: false,
             from: from.to_string(),
             to,
             items,
@@ -66,13 +71,12 @@ impl Moving {
         if self.reading {
             return Vec::new();
         }
-        let me = std::slice::from_ref(&self.id);
         if let Some(o) = &self.to.outline {
-            return (o.without(me).places_down().into_iter())
+            return (o.without(&self.ids).places_down().into_iter())
                 .map(|(at, p)| (p.line, at, p.text))
                 .collect();
         }
-        let others = self.items.iter().filter(|(id, _)| *id != self.id);
+        let others = self.items.iter().filter(|(id, _)| !self.ids.contains(id));
         let name = self.to.file.rsplit('/').next().unwrap_or_default();
         let mut out: Vec<Offer> = others
             .map(|(id, n)| (None, Spot::After(id.clone()), format!("after {n}")))
@@ -120,15 +124,18 @@ impl Moving {
         self.at = own.or(places.last()).map(|(at, _)| at.clone());
     }
 
-    /// Whether it stands at `at` already.
+    /// Whether they stand at `at` already.
     fn stands(&self, at: &Spot) -> bool {
         if self.to.file != self.from {
             return false;
         }
         if let Some(o) = &self.to.outline {
-            return o.stand_at(std::slice::from_ref(&self.id), at);
+            return o.stand_at(&self.ids, at);
         }
-        let k = self.items.iter().position(|(id, _)| *id == self.id);
+        let [me] = self.ids.as_slice() else {
+            return false;
+        };
+        let k = self.items.iter().position(|(id, _)| id == me);
         let above = k.and_then(|k| self.items.get(k.checked_sub(1)?));
         matches!(at, Spot::After(id) if above.is_some_and(|(a, _)| a == id))
     }
@@ -155,7 +162,8 @@ impl Moving {
             at => at.clone(),
         };
         let mut m = Moving {
-            id: self.id.clone(),
+            ids: self.ids.clone(),
+            many: self.many,
             from: from.to_string(),
             to: now,
             items,
@@ -175,7 +183,7 @@ impl Moving {
 
     /// `move`'s arguments; `None` while something is to be chosen.
     fn args(&self) -> Option<Value> {
-        let mut a = json!({"items": [self.id]});
+        let mut a = json!({"items": self.ids});
         let elsewhere = self.to.file != self.from;
         match self.at.as_ref()? {
             Spot::After(id) => a["after"] = json!(id),
@@ -261,8 +269,50 @@ async fn read(file: &str) -> Result<(Places, Vec<(String, String)>), crate::api:
     Ok((to, items))
 }
 
-fn file_of(id: &str) -> Option<String> {
-    (store().index).with_untracked(|i| i.find(id).map(|r| r.file.clone()))
+/// The file `ids` are in, empty when they are in several; `None` when one is gone.
+fn file_of(ids: &[String]) -> Option<String> {
+    (store().index).with_untracked(|i| {
+        let mut files = ids.iter().map(|id| i.find(id).map(|r| r.file.clone()));
+        let first = files.next()??;
+        files.try_fold(first.clone(), |one, f| {
+            f.map(|f| if f == first { one } else { String::new() })
+        })
+    })
+}
+
+/// The types of `ids`, each once.
+fn types_of(ids: &[String]) -> Vec<String> {
+    let mut t: Vec<String> = (store().index)
+        .with_untracked(|i| (ids.iter().filter_map(|id| Some(i.find(id)?.ty.clone()))).collect());
+    crate::sort::plain(&mut t);
+    t.dedup();
+    t
+}
+
+/// Ask where the items `ids` go together, in Search's form.
+pub fn ask_many(ids: &[String]) {
+    OPENER.set(None);
+    DRAWER.set(false);
+    open(ids, true);
+}
+
+/// Whether [`ask_many`]'s items are being moved (followed), and not another form's.
+pub fn many_open() -> bool {
+    (st().0).with(|m| m.as_ref().is_some_and(|m| m.many))
+}
+
+/// Whether [`ask_many`] asked for just these.
+pub fn is_moving_many(ids: &[String]) -> bool {
+    (st().0).with_untracked(|m| m.as_ref().is_some_and(|m| m.many && m.ids == ids))
+}
+
+/// Search's form no longer asks where its items go.
+pub fn leave_many() {
+    if untrack(many_open) {
+        turn();
+        AT.set(None);
+        st().0.set(None);
+    }
 }
 
 /// Ask where the item `id` goes; again: close the form.
@@ -273,7 +323,7 @@ pub fn ask(id: &str) {
     }
     OPENER.set(None);
     DRAWER.set(false);
-    open(id);
+    open(&[id.to_string()], false);
 }
 
 /// Ask where the item in focus, `id`, goes from outside its pane, which opens for it (in
@@ -292,7 +342,7 @@ pub fn ask_from(id: &str) {
     if is_moving(id) {
         focus(FIRST);
     } else {
-        open(id);
+        open(&[id.to_string()], false);
     }
 }
 
@@ -313,30 +363,37 @@ pub fn ask_focused() {
 
 /// Whether the form is open for the item `id`.
 fn is_moving(id: &str) -> bool {
-    (st().0).with_untracked(|m| m.as_ref().is_some_and(|m| m.id == id))
+    (st().0).with_untracked(|m| m.as_ref().is_some_and(|m| !m.many && m.ids[0] == id))
 }
 
 /// The first list that has the keyboard as the form opens.
 const FIRST: &str = ".move-item select[data-chapter], .move-item select[data-place]";
 
-/// Open the form for the item `id`.
-fn open(id: &str) {
+/// Open the form for the items `ids`; `many`: Search's.
+fn open(ids: &[String], many: bool) {
     let (moving, said) = st();
     said.set(String::new());
-    let Some(from) = file_of(id) else { return };
+    let Some(from) = file_of(ids) else { return };
+    // Of several files, the first item's is offered first.
+    let at = match from.is_empty() {
+        true => file_of(&ids[..1]).unwrap_or_default(),
+        false => from.clone(),
+    };
     // Another item's form goes now: closing later (`is_open`), it would end this turn.
     moving.set(None);
-    let id = id.to_string();
+    let ids = ids.to_vec();
     let mine = turn();
     leptos::task::spawn_local(async move {
-        let read = read(&from).await;
+        let read = read(&at).await;
         if TURN.get() != mine {
             return;
         }
         match read {
             Ok((to, items)) => {
                 ASKED.set(true);
-                moving.set(Some(Moving::open(&id, &from, to, items)));
+                let mut m = Moving::open(&ids, &from, to, items);
+                m.many = many;
+                moving.set(Some(m));
             }
             Err(e) => store().toast(e.message, true),
         }
@@ -425,7 +482,13 @@ fn close() {
 /// Whether the item `id` is being moved. Another one's form closes.
 pub fn is_open(id: &str) -> bool {
     let moving = st().0;
-    let open = crate::effects::memo(move || moving.with(|m| m.as_ref().map(|m| m.id.clone())));
+    let open = crate::effects::memo(move || {
+        moving.with(|m| {
+            // Search's items are moved in its own form.
+            let m = m.as_ref().filter(|m| !m.many);
+            m.map(|m| m.ids[0].clone())
+        })
+    });
     match open.get() {
         Some(x) if x == id => true,
         Some(_) => {
@@ -435,7 +498,7 @@ pub fn is_open(id: &str) -> bool {
                     (store().index).with_untracked(|x| x.find(&i).map(|r| r.id.clone()))
                 });
                 st().0.update(|m| {
-                    if m.is_some() && m.as_ref().map(|m| &m.id) != shown.as_ref() {
+                    if (m.as_ref()).is_some_and(|m| !m.many && Some(&m.ids[0]) != shown.as_ref()) {
                         turn();
                         *m = None;
                     }
@@ -447,11 +510,14 @@ pub fn is_open(id: &str) -> bool {
     }
 }
 
-/// Whether the model lets an item of type `ty` be in `file`.
-fn may_hold(file: &str, ty: &str) -> bool {
-    (store().model)
-        .with_untracked(|m| (crate::itemize::types_for(m, file).iter()).any(|(t, _)| t == ty))
+/// Whether the model lets items of every one of `types` be in `file`.
+fn may_hold(file: &str, types: &[String]) -> bool {
+    let may = (store().model).with_untracked(|m| crate::itemize::types_for(m, file));
+    (types.iter()).all(|ty| may.iter().any(|(t, _)| t == ty))
 }
+
+/// The last of the files offered: one named in a box of its own.
+const NEW_FILE: &str = "a new file…";
 
 /// The options of a list, `now` chosen, or nothing yet.
 fn select(attr: &str, label: &str, options: &[String], now: Option<usize>) -> String {
@@ -476,26 +542,52 @@ fn select(attr: &str, label: &str, options: &[String], now: Option<usize>) -> St
     h + "</select></label>"
 }
 
-/// The form of [`ask`] for the item `id` named `name`, of type `ty`.
-pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
+/// Into the file `path`, which is to be made; none yet when it is empty.
+fn to_new(moving: RwSignal<Option<Moving>>, path: &str) {
+    turn();
+    let to = Places {
+        file: path.to_string(),
+        fresh: true,
+        ..Default::default()
+    };
+    moving.update(|m| {
+        if let Some(m) = m {
+            let many = m.many;
+            *m = Moving::open(&m.ids, &m.from, to, Vec::new());
+            m.many = many;
+            if path.is_empty() {
+                (m.chapter, m.at) = (None, None);
+            }
+        }
+    });
+}
+
+/// The form of [`ask`] and [`ask_many`]: `name`, the item or how many. Cancel and Escape of
+/// Search's items are its form's.
+pub fn form(name: &str) -> AnyView {
     let s = store();
     let (moving, said) = st();
     let moving = RwSignal::from(moving);
     let said = RwSignal::from(said);
     let busy = RwSignal::new(false);
-    let id = StoredValue::new(id.to_string());
     let name = StoredValue::new(name.to_string());
-    // The files its type may be in, those without items too.
-    let ty = ty.to_string();
+    let ids = move || moving.with_untracked(|m| m.as_ref().map(|m| m.ids.clone()));
+    let ids = move || ids().unwrap_or_default();
+    let many = moving.with_untracked(|m| m.as_ref().is_some_and(|m| m.many));
+    // The files their types may be in, those without items too.
+    let types = types_of(&ids());
+    let types2 = StoredValue::new(types.clone());
+    // What is typed for a new file, while that is chosen.
+    let making = RwSignal::new(None::<String>);
     let own = moving.with_untracked(|x| x.as_ref().map(|x| x.from.clone()));
     let files = RwSignal::new(s.index.with_untracked(|i| i.files()));
-    files.update_untracked(|f| f.retain(|f| Some(f) == own.as_ref() || may_hold(f, &ty)));
+    files.update_untracked(|f| f.retain(|f| Some(f) == own.as_ref() || may_hold(f, &types)));
     let project = s.project();
     leptos::task::spawn_local(async move {
         let Some(mut more) = crate::shell::unitemized_files(&project).await else {
             return;
         };
-        more.retain(|f| may_hold(f, &ty));
+        more.retain(|f| may_hold(f, &types));
         if !more.is_empty() {
             files.try_update(|f| {
                 f.append(&mut more);
@@ -521,6 +613,7 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
             words.into_iter().map(|(_, l)| l).collect::<Vec<_>>(),
         )
     });
+    let making_new = crate::effects::memo(move || making.with(Option::is_some));
     // Chosen by the user, or no longer there: which is said by the list itself.
     let chapter_there = crate::effects::memo(move || {
         moving.with(|m| m.as_ref().is_some_and(|m| m.chapter.is_some()))
@@ -530,8 +623,13 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
     let file_row = move || {
         let now = file.get_untracked();
         files.with(|f| {
-            let k = f.iter().position(|x| Some(x) == now.as_ref());
-            select("data-file", "File", f, k)
+            let k = match making.with_untracked(Option::is_some) {
+                true => Some(f.len()),
+                false => f.iter().position(|x| Some(x) == now.as_ref()),
+            };
+            let mut f = f.clone();
+            f.push(NEW_FILE.into());
+            select("data-file", "File", &f, k)
         })
     };
     let chapter_row = move || {
@@ -553,7 +651,8 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
         let _ = place_there.get();
         keep_keyboard();
         places.with(|(_, p)| {
-            if p.is_empty() {
+            // A new file has the one place.
+            if p.is_empty() || making.with_untracked(Option::is_some) {
                 return String::new();
             }
             let k = moving.with_untracked(|m| {
@@ -578,15 +677,21 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
         let Some(to) = file.get_untracked() else {
             return;
         };
-        let id = id.get_value();
+        // Those deleted meanwhile stay behind; the item pane's goes with its item.
+        let was = ids();
+        let mut left = was.clone();
+        if many {
+            left.retain(|id| s.index.with_untracked(|i| i.find(id).is_some()));
+        }
         leptos::task::spawn_local(async move {
-            let (Some(from), Ok((now, items))) = (file_of(&id), read(&to).await) else {
+            let (Some(from), Ok((now, items))) = (file_of(&left), read(&to).await) else {
                 return;
             };
             let next = moving.try_get_untracked().flatten();
-            let next = next.filter(|m| m.to.file == to && m.id == id);
+            let next = next.filter(|m| m.to.file == to && m.ids == was);
             if let Some(m) = next {
-                let new = m.follow(&from, now, items);
+                let mut new = m.follow(&from, now, items);
+                new.ids = left;
                 if new != m {
                     moving.try_set(Some(new));
                 }
@@ -605,10 +710,14 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
             return;
         };
         if e.has_attribute("data-file") {
+            let mine = turn();
             let Some(value) = files.with_untracked(|f| f.get(k).cloned()) else {
+                making.set(Some(String::new()));
+                to_new(moving, "");
+                focus(".move-item [data-new-file]");
                 return;
             };
-            let mine = turn();
+            making.set(None);
             let before = moving.get_untracked();
             moving.update(|m| {
                 if let Some(m) = m {
@@ -628,7 +737,9 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                     Ok((to, items)) => {
                         moving.try_update(|m| {
                             if let Some(m) = m {
-                                *m = Moving::open(&m.id, &m.from, to, items);
+                                let many = m.many;
+                                *m = Moving::open(&m.ids, &m.from, to, items);
+                                m.many = many;
                             }
                         });
                         request_animation_frame(whole);
@@ -673,11 +784,17 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
         if stands.get_untracked() {
             return;
         }
-        let hash =
-            id.with_value(|id| (s.index).with_untracked(|i| i.find(id).map(|r| r.hash.clone())));
-        a["expected"] = json!([hash]);
+        let ids = ids();
+        let hashes: Vec<String> = s.index.with_untracked(|i| {
+            (ids.iter().filter_map(|id| Some(i.find(id)?.hash.clone()))).collect()
+        });
+        // One is gone and the form does not know yet: it is asked for again.
+        if hashes.len() < ids.len() {
+            return;
+        }
+        a["expected"] = json!(hashes);
         busy.set(true);
-        let (mine, id) = (turn(), id.get_value());
+        let mine = turn();
         crate::edit::write_in_form("move", a, "Moved", move |r| {
             busy.try_set(false);
             // Closed, or another item's form meanwhile: that one stays as it is.
@@ -687,11 +804,15 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                 Ok(v) => {
                     turn();
                     st().0.set(None);
+                    if many {
+                        AT.set(None);
+                        return crate::change::moved(&v);
+                    }
                     close_drawer();
                     // What the user has gone on to keeps the keyboard.
                     let to = &v["moved"][0];
                     if let Some(f) = to["file"].as_str().filter(|_| has_keyboard()) {
-                        crate::itemize::land(&id, f, to["line"].as_u64());
+                        crate::itemize::land(&ids[0], f, to["line"].as_u64());
                     }
                     AT.set(None);
                 }
@@ -705,24 +826,39 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
         false => keep_keyboard(),
     }
     view! {
-        <div class="edit-form move-item" role="group" aria-label=move || format!("Move {}", name.get_value())
+        <div class="move-item" class:edit-form=!many role="group" aria-label=move || format!("Move {}", name.get_value())
             on:change=chosen
+            on:input=move |ev| {
+                let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
+                if let Some(e) = e {
+                    said.set(String::new());
+                    let f = e.value().trim().to_string();
+                    let ok = types2.with_value(|t| may_hold(&f, t));
+                    to_new(moving, if ok { &f } else { "" });
+                    making.set(Some(f));
+                }
+            }
             on:focusin=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
                 let has = |a: &str| e.as_ref().is_some_and(|e| e.has_attribute(a));
                 AT.set(Some(match () {
                     () if has("data-file") => ".move-item [data-file]",
+                    () if has("data-new-file") => ".move-item [data-new-file]",
                     () if has("data-chapter") => ".move-item [data-chapter]",
                     () if has("data-place") => ".move-item [data-place]",
                     () => ".move-item button.primary",
                 }));
             }
             on:keydown=move |ev| {
-                if ev.key() == "Escape" { ev.prevent_default(); ev.stop_propagation(); close(); }
+                if ev.key() == "Escape" && !many { ev.prevent_default(); ev.stop_propagation(); close(); }
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); go(); }
             }>
-            <h4>{format!("Move {}", name.get_value())}</h4>
+            {(!many).then(|| view! { <h4>{format!("Move {}", name.get_value())}</h4> })}
             <div class="asked" inner_html=file_row></div>
+            {move || making_new.get().then(|| view! {
+                <label class="row"><span class="label">"Its path"</span>
+                    <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
+            })}
             <div class="asked" inner_html=chapter_row></div>
             <div class="asked" inner_html=place_row></div>
             <pre class="cmd" hidden=move || stands.get() || args().is_none()>{move || {
@@ -735,11 +871,18 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                     aria-busy=move || busy.get().to_string()
                     disabled=move || busy.get() || stands.get() || args().is_none()
                     on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
-                <button type="button" on:click=move |_| close()>"Cancel"</button>
+                <button type="button" on:click=move |_| if many { crate::change::close() } else { close() }>"Cancel"</button>
                 <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.reading)) {
                     "Reading the file…".to_string()
                 } else if stands.get() {
-                    format!("{} is there already", name.get_value())
+                    format!("{} {} there already", name.get_value(), if many { "are" } else { "is" })
+                } else if let Some(f) = making.get() {
+                    let there = files.with(|x| x.contains(&f));
+                    match () {
+                        () if there => format!("This file is there: {} to its end", if many { "they go" } else { "it goes" }),
+                        () if place_there.get() => String::new(),
+                        () => format!("Name a Markdown or source file the model lets {} be in", if many { "them" } else { "it" }),
+                    }
                 } else if !chapter_there.get() {
                     "Choose the chapter first".to_string()
                 } else if !place_there.get() {
@@ -831,7 +974,7 @@ mod tests {
     #[test]
     fn move_offers_chapters_and_places() {
         let file = "reqs/pump.md";
-        let mut m = Moving::open("id-R-1", file, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-1".to_string()], file, pump(), Vec::new());
         assert_eq!(m.chapter, Some(Some(5)));
         assert!(m.stands(m.at.as_ref().unwrap()));
         let labels: Vec<String> = m.chapters().into_iter().map(|(_, l)| l).collect();
@@ -873,7 +1016,7 @@ mod tests {
     #[test]
     fn move_into_another_file() {
         let from = "reqs/other.md";
-        let mut m = Moving::open("id-R-9", from, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-9".to_string()], from, pump(), Vec::new());
         assert_eq!((m.chapter, &m.at), (None, &None));
         assert!(m.args().is_none() && m.places().is_empty());
         m.enter(Some(20));
@@ -882,7 +1025,7 @@ mod tests {
             "tyr move R-9 --to reqs/pump.md --under Tests --line 20"
         );
         let plain = doc("reqs/plain.md", &[(0, "", 0, &["t"])]);
-        let m = Moving::open("id-R-9", from, plain, Vec::new());
+        let m = Moving::open(&["id-R-9".to_string()], from, plain, Vec::new());
         assert_eq!(words(&m), ["at the end of plain.md"]);
         assert_eq!(cmd(&m), "tyr move R-9 --to reqs/plain.md");
         let code = Places {
@@ -893,9 +1036,48 @@ mod tests {
             ("id-T-1".to_string(), "T-1".to_string()),
             ("id-T-2".to_string(), "T-2".to_string()),
         ];
-        let m = Moving::open("id-T-2", "src/a.rs", code, items);
+        let m = Moving::open(&["id-T-2".to_string()], "src/a.rs", code, items);
         assert_eq!(words(&m), ["after T-1", "at the end of a.rs"]);
         assert!(m.stands(m.at.as_ref().unwrap()));
+    }
+
+    /// <tyr-item id="6d3a0915-27cf-4e84-99ab-e3f5c814a072" type="unittest">
+    /// Several items move together: the places are named without them, they stand there
+    /// already only when they follow each other in that place, and one command keeps their
+    /// order; from several files the file is always named. A new file has one place, its
+    /// end.
+    /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn several_moved_together() {
+        let two = ["id-R-1".to_string(), "id-R-2".to_string()];
+        let mut m = Moving::open(&two, "reqs/pump.md", pump(), Vec::new());
+        assert_eq!(m.chapter, Some(Some(5)));
+        assert!(m.stands(m.at.as_ref().unwrap()));
+        assert_eq!(
+            words(&m),
+            [
+                "first under Limits, above its text",
+                "under Limits, after its text"
+            ]
+        );
+        m.enter(Some(24));
+        assert_eq!(cmd(&m), "tyr move R-1 R-2 --under Faults");
+        let turned = [two[1].clone(), two[0].clone()];
+        let t = Moving::open(&turned, "reqs/pump.md", pump(), Vec::new());
+        assert!(!t.at.as_ref().is_some_and(|at| t.stands(at)));
+        let mut m = Moving::open(&two, "", pump(), Vec::new());
+        m.enter(Some(24));
+        assert_eq!(cmd(&m), "tyr move R-1 R-2 --to reqs/pump.md --under Faults");
+        let new = Places {
+            file: "reqs/new.md".into(),
+            fresh: true,
+            ..Default::default()
+        };
+        let m = Moving::open(&two[..1], "reqs/pump.md", new, Vec::new());
+        assert_eq!(cmd(&m), "tyr move R-1 --to reqs/new.md");
+        let code = include_str!("moving.rs");
+        assert!(code.contains("f.push(NEW_FILE.into())"));
     }
 
     /// <tyr-item id="4e445371-9bed-419e-b626-443c1bdfdd31" type="unittest">
@@ -906,7 +1088,7 @@ mod tests {
     #[test]
     fn move_follows_the_file() {
         let file = "reqs/pump.md";
-        let mut m = Moving::open("id-R-1", file, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-1".to_string()], file, pump(), Vec::new());
         m.enter(Some(24));
         m.at = Some(Spot::Before("id-R-3".into()));
         let moved = doc(
