@@ -25,8 +25,6 @@ struct Moving {
     from: String,
     /// The file chosen, as it is now.
     to: Places,
-    /// The items of a source file, which has no headings: (id, name), in order.
-    items: Vec<(String, String)>,
     chapter: Option<Chapter>,
     at: Option<Spot>,
     /// The file chosen is being read: it offers nothing yet.
@@ -44,13 +42,12 @@ type Offer = (Chapter, Spot, String);
 impl Moving {
     /// `ids`, in `from`, on their way to `to`: at their own place there, or under its only
     /// chapter.
-    fn open(ids: &[String], from: &str, to: Places, items: Vec<(String, String)>) -> Moving {
+    fn open(ids: &[String], from: &str, to: Places) -> Moving {
         let mut m = Moving {
             ids: ids.to_vec(),
             many: false,
             from: from.to_string(),
             to,
-            items,
             chapter: None,
             at: None,
             reading: false,
@@ -83,14 +80,8 @@ impl Moving {
                 .map(|(at, p)| (p.line, at, p.text))
                 .collect();
         }
-        let others = self.items.iter().filter(|(id, _)| !self.ids.contains(id));
         let name = self.to.file.rsplit('/').next().unwrap_or_default();
-        let mut out: Vec<Offer> = others
-            .map(|(id, n)| (None, Spot::After(id.clone()), format!("after {n}")))
-            .collect();
-        // After the last one is not the end of code.
-        out.push((None, Spot::End, format!("at the end of {name}")));
-        out
+        vec![(None, Spot::End, format!("at the end of {name}"))]
     }
 
     /// The chapters with a place, each once, with its heading, stepped in by its level.
@@ -136,20 +127,13 @@ impl Moving {
         if self.to.file != self.from {
             return false;
         }
-        if let Some(o) = &self.to.outline {
-            return o.stand_at(&self.ids, at);
-        }
-        let [me] = self.ids.as_slice() else {
-            return false;
-        };
-        let k = self.items.iter().position(|(id, _)| id == me);
-        let above = k.and_then(|k| self.items.get(k.checked_sub(1)?));
-        matches!(at, Spot::After(id) if above.is_some_and(|(a, _)| a == id))
+        let o = self.to.outline.as_ref();
+        o.is_some_and(|o| o.stand_at(&self.ids, at))
     }
 
     /// What is chosen in the file as it is `now`; no place once that is gone.
     /// While a document is missing its headings are kept, to find the chapter again.
-    fn follow(&self, from: &str, now: Places, items: Vec<(String, String)>) -> Moving {
+    fn follow(&self, from: &str, now: Places) -> Moving {
         if self.reading || self.to.outline.is_some() && now.outline.is_none() {
             return self.clone();
         }
@@ -166,6 +150,7 @@ impl Moving {
             Some(Spot::Under { line: l, first }) => {
                 line(*l).map(|l| new_item::under_line(l, *first))
             }
+            Some(Spot::Line(l)) => new_item::same_code(&self.to, *l, &now),
             at => at.clone(),
         };
         let mut m = Moving {
@@ -173,7 +158,6 @@ impl Moving {
             many: self.many,
             from: from.to_string(),
             to: now,
-            items,
             chapter,
             at,
             reading: false,
@@ -265,17 +249,6 @@ fn st() -> (ArcRwSignal<Option<Moving>>, ArcRwSignal<String>) {
 fn turn() -> u32 {
     TURN.set(TURN.get() + 1);
     TURN.get()
-}
-
-/// Read `file` and what it holds.
-async fn read(file: &str) -> Result<(Places, Vec<(String, String)>), crate::api::ApiError> {
-    let to = new_item::places(file).await?;
-    let items = store().index.with_untracked(|i| {
-        (i.rows.iter().filter(|r| r.file == file))
-            .map(|r| (r.id.clone(), r.name()))
-            .collect()
-    });
-    Ok((to, items))
 }
 
 /// The file `ids` are in, empty when they are in several; `None` when one is gone.
@@ -408,14 +381,14 @@ fn open(ids: &[String], many: bool, path: &str) {
     let (ids, path) = (ids.to_vec(), path.to_string());
     let mine = turn();
     leptos::task::spawn_local(async move {
-        let read = read(&at).await;
+        let read = new_item::places(&at).await;
         if TURN.get() != mine {
             return;
         }
         match read {
-            Ok((to, items)) => {
+            Ok(to) => {
                 ASKED.set(true);
-                let mut m = Moving::open(&ids, &from, to, items);
+                let mut m = Moving::open(&ids, &from, to);
                 m.many = many;
                 if !path.is_empty() {
                     to_new(&mut m, &path);
@@ -580,7 +553,7 @@ fn to_new(m: &mut Moving, typed: &str) {
         ..Default::default()
     };
     let many = m.many;
-    *m = Moving::open(&m.ids, &m.from, to, Vec::new());
+    *m = Moving::open(&m.ids, &m.from, to);
     (m.many, m.making, m.touched) = (many, Some(typed.to_string()), true);
     if !ok {
         (m.chapter, m.at) = (None, None);
@@ -686,7 +659,7 @@ pub fn form(name: Signal<String>) -> AnyView {
                     .iter()
                     .position(|(x, _)| Some(x) == m.at.as_ref())
             });
-            select("data-place", "Place", p, k)
+            select("data-place", "Place", &new_item::titled(p), k)
         })
     };
     let stands = crate::effects::memo(move || {
@@ -709,13 +682,13 @@ pub fn form(name: Signal<String>) -> AnyView {
             left.retain(|id| s.index.with_untracked(|i| i.find(id).is_some()));
         }
         leptos::task::spawn_local(async move {
-            let (Some(from), Ok((now, items))) = (file_of(&left), read(&to).await) else {
+            let (Some(from), Ok(now)) = (file_of(&left), new_item::places(&to).await) else {
                 return;
             };
             let next = moving.try_get_untracked().flatten();
             let next = next.filter(|m| m.to.file == to && m.ids == was);
             if let Some(m) = next {
-                let mut new = m.follow(&from, now, items);
+                let mut new = m.follow(&from, now);
                 new.ids = left;
                 if new != m {
                     moving.try_set(Some(new));
@@ -757,16 +730,16 @@ pub fn form(name: Signal<String>) -> AnyView {
                 }
             });
             leptos::task::spawn_local(async move {
-                let read = read(&value).await;
+                let read = new_item::places(&value).await;
                 if TURN.get() != mine {
                     return;
                 }
                 match read {
-                    Ok((to, items)) => {
+                    Ok(to) => {
                         moving.try_update(|m| {
                             if let Some(m) = m {
                                 let many = m.many;
-                                *m = Moving::open(&m.ids, &m.from, to, items);
+                                *m = Moving::open(&m.ids, &m.from, to);
                                 (m.many, m.touched) = (many, true);
                             }
                         });
@@ -959,6 +932,7 @@ mod tests {
                     whole: String::new(),
                     apart: apart.next().flatten(),
                 }),
+                code: None,
                 parts: c.3.iter().map(part).collect(),
             })
             .collect();
@@ -966,6 +940,7 @@ mod tests {
             file: file.to_string(),
             outline: Some(Outline {
                 file: file.to_string(),
+                source: false,
                 chapters,
             }),
             ..Default::default()
@@ -1008,7 +983,7 @@ mod tests {
     #[test]
     fn move_offers_chapters_and_places() {
         let file = "reqs/pump.md";
-        let mut m = Moving::open(&["id-R-1".to_string()], file, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-1".to_string()], file, pump());
         assert_eq!(m.chapter, Some(Some(5)));
         assert!(m.stands(m.at.as_ref().unwrap()));
         let labels: Vec<String> = m.chapters().into_iter().map(|(_, l)| l).collect();
@@ -1044,13 +1019,14 @@ mod tests {
 
     /// <tyr-item id="4740ed4e-7774-4f0e-a5a8-cd5f817505f7" type="unittest">
     /// Into another file: one with several chapters asks for one first, one with a single
-    /// place takes it; a source file offers the place after each of its items and its end.
+    /// place takes it; a source file offers the place after each of its items, above the code
+    /// that has none, and its end, and the code chosen is followed by its name.
     /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
     /// </tyr-item>
     #[test]
     fn move_into_another_file() {
         let from = "reqs/other.md";
-        let mut m = Moving::open(&["id-R-9".to_string()], from, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-9".to_string()], from, pump());
         assert_eq!((m.chapter, &m.at), (None, &None));
         assert!(m.args().is_none() && m.places().is_empty());
         m.enter(Some(20));
@@ -1059,20 +1035,60 @@ mod tests {
             "tyr move R-9 --to reqs/pump.md --under Tests --line 20"
         );
         let plain = doc("reqs/plain.md", &[(0, "", 0, &["t"])]);
-        let m = Moving::open(&["id-R-9".to_string()], from, plain, Vec::new());
+        let m = Moving::open(&["id-R-9".to_string()], from, plain);
         assert_eq!(words(&m), ["at the end of plain.md"]);
         assert_eq!(cmd(&m), "tyr move R-9 --to reqs/plain.md");
-        let code = Places {
-            file: "src/a.rs".into(),
-            ..Default::default()
+        let code = |line: usize| {
+            let part = |name: &str| Part::Item {
+                id: format!("id-{name}"),
+                name: name.to_string(),
+                level: None,
+            };
+            let above = |name: &str, line: usize, parts: Vec<Part>| place::Chapter {
+                heading: None,
+                code: Some(place::Code {
+                    name: name.to_string(),
+                    from: line,
+                    line,
+                    twice: false,
+                }),
+                parts,
+            };
+            Places {
+                file: "src/a.rs".into(),
+                outline: Some(Outline {
+                    file: "src/a.rs".into(),
+                    source: true,
+                    chapters: vec![
+                        above("fn a", 3, vec![part("T-1")]),
+                        above("fn b", line, Vec::new()),
+                        above("fn c", line + 9, vec![part("T-2")]),
+                        place::Chapter {
+                            heading: None,
+                            code: None,
+                            parts: Vec::new(),
+                        },
+                    ],
+                }),
+                ..Default::default()
+            }
         };
-        let items = vec![
-            ("id-T-1".to_string(), "T-1".to_string()),
-            ("id-T-2".to_string(), "T-2".to_string()),
-        ];
-        let m = Moving::open(&["id-T-2".to_string()], "src/a.rs", code, items);
-        assert_eq!(words(&m), ["after T-1", "at the end of a.rs"]);
+        let mut m = Moving::open(&["id-T-2".to_string()], "src/a.rs", code(9));
+        assert_eq!(
+            words(&m),
+            [
+                "after T-1",
+                "above fn b",
+                "above fn c",
+                "at the end of a.rs"
+            ]
+        );
+        assert_eq!(m.at, Some(Spot::Line(18)));
         assert!(m.stands(m.at.as_ref().unwrap()));
+        // Lines written above it: the code is found again by its name.
+        m.at = Some(Spot::Line(9));
+        let m = m.follow("src/a.rs", code(12));
+        assert_eq!(cmd(&m), "tyr move T-2 --line 12");
     }
 
     /// <tyr-item id="6d3a0915-27cf-4e84-99ab-e3f5c814a072" type="unittest">
@@ -1085,7 +1101,7 @@ mod tests {
     #[test]
     fn several_moved_together() {
         let two = ["id-R-1".to_string(), "id-R-2".to_string()];
-        let mut m = Moving::open(&two, "reqs/pump.md", pump(), Vec::new());
+        let mut m = Moving::open(&two, "reqs/pump.md", pump());
         assert_eq!(m.chapter, Some(Some(5)));
         assert!(m.stands(m.at.as_ref().unwrap()));
         assert_eq!(
@@ -1098,9 +1114,9 @@ mod tests {
         m.enter(Some(24));
         assert_eq!(cmd(&m), "tyr move R-1 R-2 --under Faults");
         let turned = [two[1].clone(), two[0].clone()];
-        let t = Moving::open(&turned, "reqs/pump.md", pump(), Vec::new());
+        let t = Moving::open(&turned, "reqs/pump.md", pump());
         assert!(!t.at.as_ref().is_some_and(|at| t.stands(at)));
-        let mut m = Moving::open(&two, "", pump(), Vec::new());
+        let mut m = Moving::open(&two, "", pump());
         m.enter(Some(24));
         assert_eq!(cmd(&m), "tyr move R-1 R-2 --to reqs/pump.md --under Faults");
         let new = Places {
@@ -1108,7 +1124,7 @@ mod tests {
             fresh: true,
             ..Default::default()
         };
-        let m = Moving::open(&two[..1], "reqs/pump.md", new, Vec::new());
+        let m = Moving::open(&two[..1], "reqs/pump.md", new);
         assert_eq!(cmd(&m), "tyr move R-1 --to reqs/new.md");
         let code = include_str!("moving.rs");
         assert!(code.contains("f.push(NEW_FILE.into())"));
@@ -1122,7 +1138,7 @@ mod tests {
     #[test]
     fn move_follows_the_file() {
         let file = "reqs/pump.md";
-        let mut m = Moving::open(&["id-R-1".to_string()], file, pump(), Vec::new());
+        let mut m = Moving::open(&["id-R-1".to_string()], file, pump());
         m.enter(Some(24));
         m.at = Some(Spot::Before("id-R-3".into()));
         let moved = doc(
@@ -1133,7 +1149,7 @@ mod tests {
                 (2, "Limits", 20, &["R-1"]),
             ],
         );
-        let f = m.follow(file, moved.clone(), Vec::new());
+        let f = m.follow(file, moved.clone());
         assert_eq!((f.chapter, &f.at), (Some(Some(9)), &m.at));
         let bare = doc(
             file,
@@ -1143,14 +1159,14 @@ mod tests {
                 (2, "Limits", 20, &["R-1"]),
             ],
         );
-        let g = f.follow(file, bare, Vec::new());
+        let g = f.follow(file, bare);
         assert_eq!((g.chapter, g.at), (Some(Some(9)), None));
         // The path typed for a new file outlasts any change of the project.
         let made = Moving {
             making: Some("reqs/ne".into()),
             ..f.clone()
         };
-        let kept = made.follow(file, moved.clone(), Vec::new()).making;
+        let kept = made.follow(file, moved.clone()).making;
         assert_eq!(kept.as_deref(), Some("reqs/ne"));
         // The file missing for a while keeps what is chosen.
         let missing = Places {
@@ -1158,7 +1174,7 @@ mod tests {
             fresh: true,
             ..Default::default()
         };
-        assert_eq!(f.follow(file, missing, Vec::new()), f);
+        assert_eq!(f.follow(file, missing), f);
         // One being read offers nothing, and nothing can be sent.
         let reading = Moving {
             reading: true,
@@ -1166,7 +1182,7 @@ mod tests {
         };
         assert!(reading.offers().is_empty());
         let gone = doc(file, &[(0, "", 0, &[]), (2, "Limits", 5, &["R-1"])]);
-        let g = f.follow(file, gone, Vec::new());
+        let g = f.follow(file, gone);
         assert_eq!((g.chapter, g.at), (None, None));
     }
 

@@ -450,7 +450,7 @@ fn move_items() {
         ),
         (
             &["move", "4a31d54d", "--before", "a40ea637"][..],
-            "goes after another",
+            "goes `--after` another, above the code on a `--line`",
         ),
         (
             &["move", "SW-BRK-1", "--after", "SW-BRK-1"][..],
@@ -464,6 +464,195 @@ fn move_items() {
     assert_eq!(read(p, sw), before);
     assert!(!p.join("requirements/system/x.md").exists());
     assert!(!p.join("src/x.rs").exists());
+}
+
+/// <tyr-item id="31ffc5fb-3b1c-4862-b096-838f7cb22dea" type="integrationtest">
+/// `tyr move ITEM --line N` puts a test's comment above the function on that line, of its
+/// own file or of `--to`: above the attributes, indented, joined to the comment there, the
+/// next items after it; the answer names the code. The line is the file's before the move, also
+/// below the item. Where it is already, nothing is written. A comment, a blank line, a
+/// Markdown document, a missing file and no `--line` beside `--after` are refused, and the
+/// file stays.
+/// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_above_code() {
+    let d = example();
+    let p = d.path();
+    let item = |k: u8, title: &str| {
+        format!(
+            "/// <tyr-item id=\"{0}{0}{0}{0}-0000-4000-8000-000000000001\" type=\"test\">\n/// {title}\n/// </tyr-item>\n",
+            format!("{k}{k}")
+        )
+    };
+    let text = format!(
+        "{}#[test]\nfn a() {{}}\n\nmod m {{\n    #[test]\n    #[ignore]\n    fn plain() {{}}\n}}\n\n{}#[test]\nfn b() {{}}\n",
+        item(1, "Horn"),
+        item(2, "Lamp"),
+    );
+    let file = "tests/moves.rs";
+    std::fs::write(p.join(file), &text).unwrap();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let line = |code: &str| {
+        let t = read(p, file);
+        (t.lines().position(|l| l.trim() == code).unwrap() + 1).to_string()
+    };
+    // Down, though the item stands above the line.
+    let out = ok(&["move", "11111111", "--line", &line("fn plain() {}")]);
+    assert_eq!(out, "moved 11111111 above fn plain, tests/moves.rs:5\n");
+    let own = item(1, "Horn");
+    let indented: String = own.lines().map(|l| format!("    {l}\n")).collect();
+    let moved =
+        (text.replace(&own, "")).replace("    #[test]\n", &format!("{indented}    #[test]\n"));
+    assert_eq!(read(p, file), moved);
+    // By its attribute's line it is the same place.
+    let out = ok(&["move", "11111111", "--line", &line("#[ignore]")]);
+    assert_eq!(out, "11111111 is already above fn plain; nothing written\n");
+    let out = ok(&[
+        "move",
+        "11111111",
+        "--to",
+        file,
+        "--line",
+        &line("fn a() {}"),
+    ]);
+    assert_eq!(out, "moved 11111111 above fn a, tests/moves.rs:1\n");
+    assert_eq!(read(p, file), text);
+    // Two from two places, the second after the first; it stands there already.
+    let out = ok(&[
+        "move",
+        "22222222",
+        "11111111",
+        "--line",
+        &line("fn plain() {}"),
+    ]);
+    assert_eq!(
+        out,
+        "moved 22222222 above fn plain, tests/moves.rs:5\nmoved 11111111 after 22222222, above fn plain, tests/moves.rs:9\n"
+    );
+    let out = ok(&["move", "11111111", "--line", &line("fn plain() {}")]);
+    assert!(out.ends_with("; nothing written\n"), "{out}");
+    ok(&["move", "22222222", "--line", &line("fn b() {}")]);
+    ok(&["move", "11111111", "--line", &line("fn a() {}")]);
+    assert_eq!(read(p, file), text);
+
+    let sw = "requirements/software/brake-sw.md";
+    for (args, says) in [
+        (
+            &["--line", "2"][..],
+            "line 2 of tests/moves.rs is in a comment",
+        ),
+        (&["--line", "6"], "line 6 of tests/moves.rs is blank"),
+        (
+            &["--line", "99"],
+            "line 99 is past the end of tests/moves.rs",
+        ),
+        (
+            &["--line", "1", "--to", sw],
+            "in a Markdown document it goes with `--under`",
+        ),
+        (
+            &["--line", "1", "--to", "tests/none.rs"],
+            "tests/none.rs does not exist",
+        ),
+        (
+            &["--line", "5", "--after", "22222222"],
+            "cannot be used with",
+        ),
+    ] {
+        let r = tyr(p, &[&["move", "11111111"], args].concat());
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, file), text);
+}
+
+/// <tyr-item id="67429c63-ab3c-4df8-9734-0a6559fd80e1" type="integrationtest">
+/// An item moved in a Markdown document and back leaves every byte as it was, with LF and
+/// CRLF: past an item in a list's entry, or one closed right above text or another item,
+/// to the end of a document that ends with a heading and a blank line, and from above three
+/// blank lines, at the top of the document or under a heading. Text that stood apart is not
+/// joined.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn moved_there_and_back() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(p.join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let item = |k: u8| {
+        format!(
+            "<tyr-item id=\"{0}{0}{0}{0}-0000-4000-8000-000000000001\" type=\"req\">\n### Item {k}\n</tyr-item>\n",
+            format!("{k}{k}")
+        )
+    };
+    let (one, two) = (item(1), item(2));
+    let nested: String = two.lines().map(|l| format!("  {l}\n")).collect();
+    let (a, b) = ("11111111", "22222222");
+    let top = format!("# R\n\n## A\n\n{one}\n");
+    for (text, there, back) in [
+        (
+            format!("{top}## B\n\n- a list\n{nested}- more\n"),
+            &["--after", b][..],
+            &["--under", "A"][..],
+        ),
+        (
+            format!("{top}## B\n\n{two}Text.\n"),
+            &["--after", b],
+            &["--under", "A"],
+        ),
+        (
+            format!("{top}## B\n\n{two}{}", item(3)),
+            &["--after", b],
+            &["--under", "A"],
+        ),
+        (
+            format!("{top}## B\n\n"),
+            &["--under", "B"],
+            &["--under", "A"],
+        ),
+        (
+            format!("{top}## B\n\n"),
+            &["--to", "r.md"],
+            &["--under", "A"],
+        ),
+        (
+            format!("{one}\n\n\n{two}\nText.\n"),
+            &["--after", b],
+            &["--before", b],
+        ),
+        (
+            format!("# R\n\n{one}\n\n\n## A\n\n{two}"),
+            &["--after", b],
+            &["--under", "R"],
+        ),
+    ] {
+        for text in [text.clone(), text.replace('\n', "\r\n")] {
+            std::fs::write(p.join("r.md"), &text).unwrap();
+            for (args, same) in [(there, false), (back, true)] {
+                let r = tyr(p, &[&["move", a], args].concat());
+                assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+                assert_eq!(
+                    read(p, "r.md") == text,
+                    same,
+                    "{args:?}: {:?}",
+                    read(p, "r.md")
+                );
+            }
+        }
+    }
+    // Between two paragraphs the blank line stays.
+    std::fs::write(
+        p.join("r.md"),
+        format!("# R\n\nAbove.\n\n{one}Below.\n\n## A\n"),
+    )
+    .unwrap();
+    assert_eq!(tyr(p, &["move", a, "--under", "A"]).code, 0);
+    assert!(read(p, "r.md").starts_with("# R\n\nAbove.\n\nBelow.\n"));
 }
 
 /// <tyr-item id="6d76ff95-9897-4d13-adc6-699163fc6398" type="integrationtest">

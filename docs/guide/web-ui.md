@@ -374,7 +374,8 @@ same place goes on with it too.
 **Move…** moves an item. It stands beside **Edit** at the item in Document (↕ where the key
 stands beside the text), in the item pane, and in Go to (`Ctrl+K`, "move"). It opens in the
 item pane, with three lists: the **File**, the **Chapter** (its headings) and the **Place**
-under it, in the document's order, starting where the item is now. **a new file…**, last in
+under it, in the document's order, starting where the item is now. A source file has no chapters: its places are after each
+item, above each test function without one, and its end. **a new file…**, last in
 the first list, asks for the path of one to make. **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 

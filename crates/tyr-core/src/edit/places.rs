@@ -1,10 +1,15 @@
-//! The places of a Markdown document an item can go to: under a heading, next to an item,
-//! at the end. One reading of them ([`outline`]) and one wording ([`Place`]) for every
+//! The places of a file an item can go to: in a Markdown document under a heading, next to
+//! an item, at the end; in a source file next to an item, above code, at the end
+//! ([`source`]). One reading of them ([`outline`]) and one wording ([`Place`]) for every
 //! front end (ADR 0051).
 
 use serde::{Deserialize, Serialize};
 
 use super::*;
+
+mod source;
+
+pub use source::Code;
 
 /// Where an item is or would go: in words, and as data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -31,7 +36,7 @@ pub struct Place {
     pub note: Option<String>,
 }
 
-/// A place asked for in a Markdown document, items by id.
+/// A place asked for in a document or a source file, items by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum At {
     /// Under the heading on this line (1-based): last in its own text, before its first
@@ -42,6 +47,8 @@ pub enum At {
     },
     Before(String),
     After(String),
+    /// In a source file: above the code on this line (1-based), after the items there.
+    Line(usize),
     /// At the end of the document.
     End,
 }
@@ -105,14 +112,21 @@ pub enum Part {
 pub struct Chapter {
     /// `None` above the document's first heading.
     pub heading: Option<Heading>,
+    /// In a source file, which has no headings: the code its items stand above, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<Code>,
     pub parts: Vec<Part>,
 }
 
-/// A Markdown document as the places an item can go to.
+/// A Markdown document or a source file as the places an item can go to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outline {
     /// Its path in the project.
     pub file: String,
+    /// A source file: each chapter is a piece of code with the items above it, the last
+    /// one the file's end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source: bool,
     pub chapters: Vec<Chapter>,
 }
 
@@ -211,21 +225,23 @@ fn doc_tag(doc: &Doc) -> Option<Range<usize>> {
     Some(start..(doc.item_end(&span) + 1).min(doc.text.len()))
 }
 
-/// The document at `path` as the places an item can go to; refused for a file that is not
-/// Markdown.
+/// The document or source file at `path` as the places an item can go to.
 pub fn outline(model: &Model, path: &Path) -> Result<Outline> {
     if !crate::store::exists(path) {
         bail!(NotFound, "{} does not exist", model.rel_path(path));
     }
     let doc = Doc::load(model, path)?;
     if !doc.layout.markdown {
-        bail!(
-            InvalidInput,
-            "`under` is for Markdown documents; {} is not one",
-            model.rel_path(path)
-        );
+        return Ok(source::outline_of(model, &doc));
     }
     Ok(outline_of(model, &doc))
+}
+
+/// The name of `it` in the words of a place: its key, else its short id, else its line.
+fn name_of(model: &Model, it: &crate::scan::Item) -> String {
+    crate::graph::key_in(model, it)
+        .or_else(|| (!it.id.is_empty()).then(|| it.short_id().to_string()))
+        .unwrap_or_else(|| format!("the item on line {}", it.line))
 }
 
 /// What tells each heading (level, text, line; in document order) from the others of the
@@ -257,9 +273,7 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let mut items: Vec<(Range<usize>, Part)> = (doc.parsed.raw.iter().zip(&doc.parsed.items))
         .map(|(raw, it)| {
             let span = doc.item_span(raw);
-            let name = crate::graph::key_in(model, it)
-                .or_else(|| (!it.id.is_empty()).then(|| it.short_id().to_string()))
-                .unwrap_or_else(|| format!("the item on line {}", it.line));
+            let name = name_of(model, it);
             let level = (heads.iter())
                 .find(|h| h.item == Some(span.start))
                 .map(|h| h.level);
@@ -313,6 +327,7 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
     );
     let mut chapters = vec![Chapter {
         heading: None,
+        code: None,
         parts: parts(0, end(0)),
     }];
     for ((n, h), apart) in own.iter().enumerate().zip(apart) {
@@ -324,11 +339,13 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
                 whole: h.whole.clone(),
                 apart,
             }),
+            code: None,
             parts: parts(h.end, end(n + 1)),
         });
     }
     Outline {
         file: model.rel_path(&doc.path),
+        source: false,
         chapters,
     }
 }
@@ -340,6 +357,7 @@ enum How {
     First,
     Before,
     After,
+    Line,
     End,
 }
 
@@ -350,6 +368,7 @@ impl From<&At> for How {
             At::Under { first: true, .. } => How::First,
             At::Before(_) => How::Before,
             At::After(_) => How::After,
+            At::Line(_) => How::Line,
             At::End => How::End,
         }
     }
@@ -404,6 +423,12 @@ impl Outline {
             bail!(InvalidInput, "name the heading: `under` is empty");
         }
         let file = &self.file;
+        if self.source {
+            bail!(
+                InvalidInput,
+                "`under` is for Markdown documents; {file} is not one"
+            );
+        }
         let equal: Vec<&Heading> = self
             .headings()
             .filter(|h| h.text == want || h.whole == want)
@@ -481,6 +506,14 @@ impl Outline {
             c.parts
                 .retain(|p| !matches!(p, Part::Item { id, .. } if ids.contains(id)));
         }
+        // What stood alone in the last comment of a source file stood at its end.
+        if let [.., before, _] = out.chapters.as_slice()
+            && out.source
+            && before.code.is_none()
+            && before.parts.is_empty()
+        {
+            out.chapters.pop();
+        }
         out
     }
 
@@ -518,6 +551,11 @@ impl Outline {
             }
             At::Before(id) => self.find(id),
             At::After(id) => self.find(id).map(|(c, i)| (c, i + 1)),
+            At::Line(line) => {
+                let on = |c: &Code| (c.from..=c.line).contains(line);
+                let c = (self.chapters.iter()).position(|c| c.code.as_ref().is_some_and(on))?;
+                Some((c, self.chapters[c].parts.len()))
+            }
             At::End => {
                 let c = self.chapters.len().checked_sub(1)?;
                 Some((c, self.chapters[c].parts.len()))
@@ -551,6 +589,10 @@ impl Outline {
                 after: Some(id.clone()),
                 ..none
             },
+            At::Line(line) => PlaceArgs {
+                line: Some(*line),
+                ..none
+            },
             At::End => none,
         })
     }
@@ -561,7 +603,12 @@ impl Outline {
         let (c, i) = self.find(id)?;
         let level = self.title_level(id);
         let rest = self.without(&[id.to_string()]);
-        Some(rest.describe(c, i, at.into(), level))
+        let mut place = rest.describe(c, i, at.into(), level);
+        // Next to an item of a source file: the code it is about now.
+        if let (false, Some(code)) = (matches!(at, At::Line(_)), &rest.chapters[c].code) {
+            place.text = format!("{}, above {}", place.text, code.label());
+        }
+        Some(place)
     }
 
     /// Whether the items `ids` stand at the place `at` already, in that order.
@@ -581,7 +628,8 @@ impl Outline {
     /// Every place an item can go to, by chapter, each once and in the words of the
     /// nearest way to say it: under each heading; first under it where that is above its
     /// text; before and after its items (after the last one is `under`); and at the end of a
-    /// document without headings. For items being moved, those of [`Outline::without`].
+    /// document without headings. In a source file after each item, above code that has none,
+    /// and at the end. For items being moved, those of [`Outline::without`].
     pub fn places(&self) -> Vec<(At, Place)> {
         let all = self.places_at().into_iter();
         all.map(|(_, at, place)| (at, place)).collect()
@@ -611,6 +659,21 @@ impl Outline {
                 if ch.parts.first() == Some(&Part::Text) {
                     add(At::Under { line, first: true }, 0);
                 }
+            }
+            if self.source {
+                for (i, p) in ch.parts.iter().enumerate() {
+                    if let Part::Item { id, .. } = p
+                        && !id.is_empty()
+                    {
+                        add(At::After(id.clone()), i + 1);
+                    }
+                }
+                match &ch.code {
+                    Some(code) if ch.parts.is_empty() => add(At::Line(code.line), 0),
+                    None if c + 1 == self.chapters.len() => add(At::End, ch.parts.len()),
+                    _ => {}
+                }
+                continue;
             }
             let last_said = ch.heading.is_some() || self.chapters.len() == 1;
             for (i, p) in ch.parts.iter().enumerate() {
@@ -671,6 +734,9 @@ impl Outline {
             }
             How::After => next_to("after", &after).or(under).unwrap_or_default(),
             How::Before => next_to("before", &before).or(under).unwrap_or_default(),
+            How::Line => (ch.code.as_ref())
+                .map(|c| format!("above {}", c.label()))
+                .unwrap_or_default(),
             How::End => {
                 let file = self.file.rsplit('/').next().unwrap_or(&self.file);
                 let end = format!("at the end of {file}");
@@ -742,6 +808,17 @@ pub(super) fn under_at(model: &Model, doc: &Doc, line: usize, first: bool) -> Re
 /// `text` with `block` (whole lines) put at `at`, the start of a line or the end, and a
 /// blank line before and after it where there is none.
 pub(super) fn put_at(text: &str, at: usize, block: &str, nl: &str) -> String {
+    // Of several blank lines above a heading, all but the first stay above it.
+    let mut at = at;
+    let mut kept = "";
+    if at < text.len() && text[..at].ends_with(&format!("{nl}{nl}{nl}")) {
+        let above = text[..at].trim_end_matches(['\r', '\n']);
+        let first = text[above.len()..].match_indices('\n').nth(1);
+        if let (false, Some((p, _))) = (above.trim_start_matches('\u{feff}').is_empty(), first) {
+            at = above.len() + p + 1;
+            kept = nl;
+        }
+    }
     let (before, after) = text.split_at(at);
     let lead = match before.strip_suffix('\n') {
         None if before.is_empty() => String::new(),
@@ -754,7 +831,7 @@ pub(super) fn put_at(text: &str, at: usize, block: &str, nl: &str) -> String {
         true => "",
         false => nl,
     };
-    format!("{before}{lead}{block}{trail}{after}")
+    format!("{before}{lead}{block}{kept}{trail}{after}")
 }
 
 #[cfg(test)]
@@ -828,8 +905,8 @@ mod tests {
             (
                 "## A\n\n\n## B\n".into(),
                 1,
-                "## A\n\n\nX\n\n## B\n".into(),
-                "## A\n\n\nX\n\n## B\n".into(),
+                "## A\n\nX\n\n\n## B\n".into(),
+                "## A\n\nX\n\n\n## B\n".into(),
             ),
             (
                 "## A\ntext\n## B".into(),

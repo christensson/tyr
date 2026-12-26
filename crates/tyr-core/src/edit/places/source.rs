@@ -1,0 +1,348 @@
+//! The places of a source file an item can go to: next to the items there, above code that
+//! holds none (a test function first of all), at the end. The same [`Outline`] as a
+//! Markdown document's, a [`Chapter`] being the code its items stand above.
+
+use super::super::item::{
+    attribute_line, code_after, code_name, code_top, comment_line, line_at, line_starts,
+};
+use super::*;
+
+/// The code that the items of a source file's [`Chapter`] stand above.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Code {
+    /// As [`super::super::code_below`] names it: `fn too_hot`.
+    pub name: String,
+    /// The line it starts on, its attributes and decorators first (1-based).
+    pub from: usize,
+    /// Its own line: what `line` names.
+    pub line: usize,
+    /// More than one piece of code offered reads so.
+    pub twice: bool,
+}
+
+impl Code {
+    /// Its name, with what tells it from its equals: `fn too_hot (line 23)`.
+    pub fn label(&self) -> String {
+        match self.twice {
+            true => format!("{} (line {})", self.name, self.line),
+            false => self.name.clone(),
+        }
+    }
+}
+
+impl Outline {
+    /// The code of `was` on `line`, where this outline of the same file has it: the one of
+    /// its name, of several the one with as many before it.
+    pub fn same_code(&self, was: &Outline, line: usize) -> Option<usize> {
+        let codes = |o: &Outline| -> Vec<(String, usize)> {
+            let all = o.chapters.iter().filter_map(|c| c.code.as_ref());
+            all.map(|c| (c.name.clone(), c.line)).collect()
+        };
+        let (old, new) = (codes(was), codes(self));
+        let name = &old.iter().find(|c| c.1 == line)?.0;
+        let equal = |all: &[(String, usize)]| -> Vec<usize> {
+            (all.iter().filter(|c| c.0 == *name)).map(|c| c.1).collect()
+        };
+        let (old, new) = (equal(&old), equal(&new));
+        let nth = old.iter().position(|&l| l == line)?;
+        new.get(nth).filter(|_| new.len() == old.len()).copied()
+    }
+}
+
+/// Whether the code on line `t`, with the attributes `above` it, reads as a test: by an
+/// attribute (`#[test]`, `@Test`, `[Fact]`), a macro or call (`TEST_F(…)`, `it(…)`) or the
+/// name of a function (`def test_…`, `void Test…`).
+fn is_test(t: &str, above: &[&str]) -> bool {
+    let attribute = |a: &&str| {
+        let a = a.trim().trim_start_matches(['#', '[', '@']);
+        let a = a.split(['(', ']', ',', ' ']).next().unwrap_or_default();
+        let last = a.rsplit([':', '.']).next().unwrap_or_default();
+        last == "Fact" || last == "Theory" || last.to_lowercase().contains("test")
+    };
+    let t = t.trim();
+    let class = t.split_whitespace().any(|w| w == "class");
+    if !class && above.iter().any(attribute) {
+        return true;
+    }
+    let Some((head, _)) = t.split_once('(') else {
+        return false;
+    };
+    if t.ends_with(';') || head.contains('=') {
+        return false;
+    }
+    let words: Vec<&str> = head.split_whitespace().collect();
+    let called = |w: &str| w.contains("TEST") && !w.contains(char::is_lowercase);
+    match words.as_slice() {
+        [] => false,
+        [one] => matches!(*one, "it" | "test") || called(one),
+        [
+            "return" | "await" | "assert" | "if" | "while" | "else" | "new",
+            ..,
+        ] => false,
+        [.., name] => {
+            let name = name.trim_start_matches(['*', '&']);
+            name.starts_with("test") || name.starts_with("Test")
+        }
+    }
+}
+
+/// The source file `doc` as places.
+pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
+    let text = &doc.text;
+    let starts = line_starts(text);
+    let (comments, strings) = doc.comments();
+    let line_no = |at: usize| starts.partition_point(|&s| s <= at);
+    let code = |ls: usize| {
+        let line = line_no(ls);
+        Code {
+            name: code_name(line_at(text, ls)),
+            from: code_top(text, &comments, &starts, line - 1) + 1,
+            line,
+            twice: false,
+        }
+    };
+    // Where each piece of code or loose comment stands, with its items.
+    let mut found: Vec<(usize, Chapter)> = Vec::new();
+    let mut end = 0;
+    for (raw, it) in doc.parsed.raw.iter().zip(&doc.parsed.items) {
+        let Some(close) = &raw.close else { continue };
+        let part = Part::Item {
+            id: it.id.clone(),
+            name: name_of(model, it),
+            level: None,
+        };
+        let below = code_after(doc, &comments, close).map(code);
+        // Of one comment, though no code follows it.
+        let same = found.last().is_some_and(|(_, c)| match (&c.code, &below) {
+            (Some(a), Some(b)) => a.line == b.line,
+            (None, None) => {
+                let first = line_no(end);
+                (first..line_no(raw.open.start))
+                    .all(|k| comment_line(text, &comments, starts[k - 1]))
+            }
+            _ => false,
+        });
+        match found.last_mut().filter(|_| same) {
+            Some((_, c)) => c.parts.push(part),
+            None => found.push((
+                raw.open.start,
+                Chapter {
+                    heading: None,
+                    code: below,
+                    parts: vec![part],
+                },
+            )),
+        }
+        end = close.end;
+    }
+    let taken: std::collections::HashSet<usize> = (found.iter())
+        .filter_map(|(_, c)| c.code.as_ref().map(|c| c.line))
+        .collect();
+    let in_string = |ls: usize| strings.iter().any(|r| r.start <= ls && ls < r.end);
+    for (k, &ls) in starts.iter().enumerate() {
+        let line = line_at(text, ls);
+        // Cheap first: most lines are no test.
+        if line.trim().is_empty() || attribute_line(line) || taken.contains(&(k + 1)) {
+            continue;
+        }
+        let top = || code_top(text, &comments, &starts, k);
+        let above: Vec<&str> = match k > 0 && !line.trim_start().starts_with(')') {
+            true => (top()..k).map(|j| line_at(text, starts[j])).collect(),
+            false => Vec::new(),
+        };
+        if is_test(line, &above) && !comment_line(text, &comments, ls) && !in_string(ls) {
+            let c = Chapter {
+                heading: None,
+                code: Some(code(ls)),
+                parts: Vec::new(),
+            };
+            found.push((ls, c));
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    let mut chapters: Vec<Chapter> = found.into_iter().map(|(_, c)| c).collect();
+    let names: Vec<String> = (chapters.iter())
+        .filter_map(|c| c.code.as_ref().map(|c| c.name.clone()))
+        .collect();
+    for c in chapters.iter_mut().filter_map(|c| c.code.as_mut()) {
+        c.twice = names.iter().filter(|n| **n == c.name).count() > 1;
+    }
+    // What goes to the end stands above no code.
+    chapters.push(Chapter {
+        heading: None,
+        code: None,
+        parts: Vec::new(),
+    });
+    Outline {
+        file: model.rel_path(&doc.path),
+        source: true,
+        chapters,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::moving::{MoveTo, move_item};
+
+    const A: &str = "aaaaaaaa-0000-4000-8000-00000000000a";
+    const B: &str = "bbbbbbbb-0000-4000-8000-00000000000b";
+    const C: &str = "cccccccc-0000-4000-8000-00000000000c";
+
+    fn model(dir: &Path) -> Model {
+        let yaml = "items:\n  - name: test\n";
+        Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    fn words(o: &Outline) -> Vec<String> {
+        o.places_down().into_iter().map(|(_, p)| p.text).collect()
+    }
+
+    /// Three items as the comments of functions, with a function of each file that has none:
+    /// A and B share a comment, C has a description of its code above it.
+    fn files() -> Vec<(&'static str, String)> {
+        let tag = |p: &str, id: &str, title: &str| {
+            format!("{p}<tyr-item id=\"{id}\" type=\"test\">\n{p}{title}\n{p}</tyr-item>\n")
+        };
+        let rs = |p: &str| {
+            format!(
+                "//! Tests.\n\n{}{}\n{}#[test]\nfn first() {{}}\n\nmod inner {{\n    #[test]\n    #[ignore]\n    fn plain() {{}}\n\n    {p}Says what it does.\n    {}\n{}    #[test]\n    fn third() {{}}\n}}\n",
+                tag(p, A, "One"),
+                p.trim_end(),
+                tag(p, B, "Two"),
+                p.trim_end(),
+                tag(&format!("    {p}"), C, "Three"),
+            )
+        };
+        let cpp = format!(
+            "#include <x>\n\n/**\n{} *\n{} */\nTEST(Kettle, First) {{}}\n\nTEST_F(Kettle, Plain) {{\n  test_helper(1);\n}}\n\n/**\n * Says what it does.\n *\n{} */\nvoid testThird() {{}}\n",
+            tag(" * ", A, "One"),
+            tag(" * ", B, "Two"),
+            tag(" * ", C, "Three"),
+        );
+        let py = format!(
+            "import x\n\n{}#\n{}def test_first():\n    pass\n\n@x.mark.parametrize(\n    1,\n)\ndef test_plain():\n    pass\n\n# Says what it does.\n#\n{}async def test_third():\n    pass\n",
+            tag("# ", A, "One"),
+            tag("# ", B, "Two"),
+            tag("# ", C, "Three"),
+        );
+        vec![("a.rs", rs("/// ")), ("a.cpp", cpp), ("a.py", py)]
+    }
+
+    /// <tyr-item id="0a2fc5ae-8368-4cbf-ace5-ec9246c5417c" type="unittest">
+    /// A source file as places, in Rust, C++ and Python: after each item, above each test
+    /// function without one and at the end, by the code's name and with its line where two read the same; a helper that is called, a test module and a
+    /// class are none.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_source_files_places() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        for (file, text) in files() {
+            let path = m.root.join(file);
+            std::fs::write(&path, &text).unwrap();
+            let o = outline(&m, &path).unwrap();
+            let plain = match file {
+                "a.rs" => "above fn plain",
+                "a.cpp" => "above TEST_F(Kettle, Plain)",
+                _ => "above def test_plain",
+            };
+            let mut want = vec![
+                "after aaaaaaaa".to_string(),
+                "after bbbbbbbb".to_string(),
+                plain.to_string(),
+                "after cccccccc".to_string(),
+                format!("at the end of {file}"),
+            ];
+            assert_eq!(words(&o), want, "{file}");
+            // Without its item, the code is a place by its name.
+            let rest = words(&o.without(&[C.to_string()]));
+            want[3] = match file {
+                "a.rs" => "above fn third",
+                "a.cpp" => "above void testThird",
+                _ => "above async def test_third",
+            }
+            .to_string();
+            assert_eq!(rest, want, "{file}");
+        }
+        let path = m.root.join("b.rs");
+        let text = "#[cfg(test)]\nmod tests {\n    #[tokio::test]\n    async fn a() {}\n    fn test_it() {\n        test_b();\n    }\n}\nmod more {\n    fn test_it() {}\n}\n";
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(
+            words(&outline(&m, &path).unwrap()),
+            [
+                "above async fn a",
+                "above fn test_it (line 5)",
+                "above fn test_it (line 10)",
+                "at the end of b.rs"
+            ]
+        );
+        assert!(is_test("class Lamp {", &["@Test"]).eq(&false));
+        assert!(is_test("it('boils', () => {", &[]) && is_test("public void Boils()", &["[Fact]"]));
+    }
+
+    /// <tyr-item id="227b7caa-ec20-4e45-9002-711c185dec5a" type="unittest">
+    /// An item moved from any place of a source file to any other and back leaves every byte
+    /// as it was: no empty comment line, comment or blank line stays behind, in line and block
+    /// comments, above attributes, indented, with LF and with CRLF.
+    /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+    /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn there_and_back_in_a_source_file() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let mut moves = 0;
+        for (file, text) in files() {
+            let path = m.root.join(file);
+            for text in [text.clone(), text.replace('\n', "\r\n")] {
+                let read = || std::fs::read_to_string(&path).unwrap();
+                let go = |id: &str, at: &At| {
+                    let to = match at {
+                        At::After(a) => MoveTo::After(a.clone()),
+                        At::Line(l) => MoveTo::Line(*l),
+                        _ => MoveTo::End,
+                    };
+                    move_item(&m, &path, id, &path, &to).unwrap();
+                };
+                // B stands after A, C alone.
+                for id in [B, C] {
+                    std::fs::write(&path, &text).unwrap();
+                    let was = outline(&m, &path).unwrap();
+                    let rest = was.without(&[id.to_string()]);
+                    let here = |at: &At| was.stand_at(&[id.to_string()], at);
+                    let all = rest.places_down();
+                    let own = all.iter().find(|(at, _)| here(at)).unwrap().0.clone();
+                    for (at, _) in all.iter().filter(|(at, _)| !here(at)) {
+                        // The line as the user sees it, with the item still in the file.
+                        std::fs::write(&path, &text).unwrap();
+                        go(id, at);
+                        let mid = outline(&m, &path).unwrap();
+                        assert!(mid.find(id).is_some() && !here(&At::End));
+                        if text.contains('\r') {
+                            assert_eq!(
+                                read().matches('\n').count(),
+                                read().matches("\r\n").count()
+                            );
+                        }
+                        let back = match &own {
+                            At::Line(l) => {
+                                let name = &rest.chapters[rest.index(&own).unwrap().0].code;
+                                let name = name.as_ref().unwrap().name.clone();
+                                assert_eq!(name, code_name(text.lines().nth(l - 1).unwrap()));
+                                let l = read().lines().position(|l| code_name(l) == name);
+                                At::Line(l.unwrap() + 1)
+                            }
+                            own => own.clone(),
+                        };
+                        go(id, &back);
+                        assert_eq!(read(), text, "{file}: {id} to {at:?} and back");
+                        moves += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(moves, 3 * 2 * (3 + 4));
+    }
+}

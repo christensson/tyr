@@ -2432,9 +2432,9 @@ fn rows(app: &App) -> Vec<String> {
 /// <tyr-item id="5205ef4c-4d75-4cfc-b064-b2b449654bdb" type="unittest">
 /// The actions menu's `m` opens on the place the focused item has in its document, marked:
 /// Enter there writes nothing and says so, ↓ and Enter move the item one place down, and the
-/// status line says where it is now. In a source file the places are after each of its items
-/// and at its end, one Enter too; the first item's own place has no name there, so nothing is
-/// chosen.
+/// status line says where it is now. In a source file the places are after each item, above
+/// each test function without one, and at its end: an item alone above its function is
+/// there, not after the item of the function before, which is a place of its own.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2481,19 +2481,20 @@ fn move_from_the_actions_menu() {
     assert!(app.status.starts_with("moved SW-BRK-2 "), "{}", app.status);
     assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
 
-    // Next to an item in a source file: after it only.
+    // In a source file: above its own function, and at the end.
     app.handle_key(key(KeyCode::Char('/')));
     typed(&mut app, "a40ea637");
     app.handle_key(key(KeyCode::Enter));
     start(&mut app);
     let file = picker(&app).title.split(": ").nth(1).unwrap().to_string();
     assert_eq!(file, "src/lib.rs");
-    assert!(
-        rows(&app)
-            .iter()
-            .all(|r| r.contains("after ") || r.contains("at the end of ") || r.contains("another")),
-        "{:?}",
-        rows(&app)
+    assert_eq!(
+        rows(&app),
+        [
+            "▶ above fn light_on_while_braking (here now)",
+            "at the end of lib.rs",
+            "another document…"
+        ]
     );
     let src = d.path().join(&file);
     let mut text = std::fs::read_to_string(&src).unwrap();
@@ -2502,6 +2503,7 @@ fn move_from_the_actions_menu() {
         "/// Horn\n/// </tyr-item>\nfn a() {}\n",
         "\n/// <tyr-item id=\"bbbbbbbb-0000-4000-8000-000000000001\" type=\"test\">\n",
         "/// Lamp\n/// </tyr-item>\nfn b() {}\n",
+        "\n#[test]\nfn plain() {}\n",
     ));
     press(&mut app, KeyCode::Esc);
     std::fs::write(&src, &text).unwrap();
@@ -2515,34 +2517,62 @@ fn move_from_the_actions_menu() {
     start(&mut app);
     let said = "the comment moves, the code below it stays";
     assert_eq!(picker(&app).headers, [(0, said.to_string())]);
+    let first = app.ws.project().items.iter().find(|i| i.file == file);
+    let first = first.unwrap().short_id().to_string();
+    assert_eq!(
+        rows(&app),
+        [
+            &format!("after {first}"),
+            "after aaaaaaaa",
+            "▶ above fn b (here now)",
+            "above fn plain",
+            "at the end of lib.rs",
+            "another document…"
+        ]
+    );
+    assert!(screen(&app, 120, 40).contains("after aaaaaaaa  Horn"));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        "bbbbbbbb is already above fn b; nothing written"
+    );
+    assert_eq!(std::fs::read_to_string(&src).unwrap(), text);
+    // Into the comment of the function before; then it stands there.
+    start(&mut app);
+    answer(&mut app, "after aaaaaaaa");
+    assert!(
+        (app.status).starts_with("moved bbbbbbbb after aaaaaaaa, above fn a, src/lib.rs:"),
+        "{}",
+        app.status
+    );
+    start(&mut app);
     assert!(
         rows(&app).contains(&"▶ after aaaaaaaa (here now)".to_string()),
         "{:?}",
         rows(&app)
     );
+    // Lines written above meanwhile: the function is found again by its name.
+    typed(&mut app, "above fn plain");
+    let now = std::fs::read_to_string(&src).unwrap();
+    std::fs::write(&src, format!("// One.\n// Two.\n{now}")).unwrap();
+    app.rescan().unwrap();
     press(&mut app, KeyCode::Enter);
-    assert_eq!(
-        app.status,
-        "bbbbbbbb is already after aaaaaaaa; nothing written"
-    );
-    assert_eq!(std::fs::read_to_string(&src).unwrap(), text);
-    let first = app.ws.project().items.iter().find(|i| i.file == file);
-    let (first, short) = first
-        .map(|i| (i.id.clone(), i.short_id().to_string()))
-        .unwrap();
-    go(&mut app, &short);
-    start(&mut app);
-    assert!(picker(&app).unchosen);
-    press(&mut app, KeyCode::Enter);
-    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
-    answer(&mut app, "after bbbbbbbb");
     assert!(
-        app.status.starts_with(&format!("moved {short} to {file}:")),
+        (app.status).starts_with("moved bbbbbbbb above fn plain, src/lib.rs:"),
         "{}",
         app.status
     );
+    // Above its own function again, by `tyr move`'s line: every byte as it was.
     let now = std::fs::read_to_string(&src).unwrap();
-    assert!(now.find(&first).unwrap() > now.find("bbbbbbbb").unwrap());
+    let line = now.lines().position(|l| l == "fn b() {}").unwrap() + 1;
+    let args = tyr_core::api::moving::MoveArgs {
+        items: vec!["bbbbbbbb".into()],
+        line: Some(line),
+        ..Default::default()
+    };
+    tyr_core::api::moving::run(&mut app.ws, &args).unwrap();
+    let now = std::fs::read_to_string(&src).unwrap();
+    assert_eq!(now, format!("// One.\n// Two.\n{text}"));
 }
 
 /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">

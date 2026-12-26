@@ -62,7 +62,7 @@ impl NonItem {
 pub struct Spot {
     /// The document's path in the project.
     pub file: String,
-    /// Its headings and items; `None` for a source file, or one not there yet.
+    /// Its headings, or its code, and items; `None` for a file not there yet.
     outline: Option<Rc<Outline>>,
     pub at: At,
 }
@@ -115,6 +115,17 @@ impl Spot {
 
     /// The place in the document as it is on disk now.
     fn found(&self, ws: &Workspace) -> Result<At> {
+        if let (At::Line(line), Some(was)) = (&self.at, &self.outline) {
+            let now = place::outline(ws, &self.file)?;
+            let line = now.same_code(was, *line).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "the place {} is gone from {}: choose another",
+                    self.place().text,
+                    self.file
+                )
+            })?;
+            return Ok(At::Line(line));
+        }
         let (At::Under { line, first }, Some(was)) = (&self.at, &self.outline) else {
             return Ok(self.at.clone());
         };
@@ -152,7 +163,7 @@ impl Spot {
 
     /// The arguments of `create` and `move` for this place in the document as it is now.
     pub(super) fn args(&self, ws: &Workspace) -> Result<PlaceArgs> {
-        // Next to an item: also in a source file, which has no outline.
+        // Next to an item: by its id, whatever else changed.
         match &self.at {
             At::Before(id) => {
                 return Ok(PlaceArgs {
@@ -166,7 +177,7 @@ impl Spot {
                     ..Default::default()
                 });
             }
-            At::Under { .. } | At::End => {}
+            At::Under { .. } | At::Line(_) | At::End => {}
         }
         let at = self.found(ws)?;
         let now = place::outline(ws, &self.file).ok();
@@ -186,6 +197,7 @@ impl Spot {
         };
         let own = |c: &place::Chapter| match (&self.at, &c.heading) {
             (At::Under { line, .. }, Some(h)) => h.line == *line,
+            (At::Line(line), _) => c.code.as_ref().is_some_and(|c| c.line == *line),
             _ => false,
         };
         let c = (o.chapters.iter().position(own)).unwrap_or(o.chapters.len().saturating_sub(1));
@@ -232,6 +244,10 @@ fn same_place(a: &Spot, b: &Spot) -> bool {
         (At::Under { line, first }, At::Under { line: l, first: f }) => {
             first == f && heading(a, *line) == heading(b, *l)
         }
+        (At::Line(line), At::Line(l)) => match (&a.outline, &b.outline) {
+            (Some(was), Some(now)) => now.same_code(was, *line) == Some(*l),
+            _ => line == l,
+        },
         (a, b) => a == b,
     }
 }
@@ -636,11 +652,7 @@ impl App {
         let is_markdown = |path: &std::path::Path| {
             (p.model.file_type_for(path)).is_some_and(|ft| ft.layout().markdown)
         };
-        let markdown = is_markdown(&p.model.root.join(file));
-        let (rows, headers) = match markdown {
-            true => self.places_down(place::outline(&self.ws, file)?, &items),
-            false => (self.places_in_source(file, &items), Vec::new()),
-        };
+        let (rows, headers) = self.places_down(place::outline(&self.ws, file)?, &items);
         // `tyr move` takes the comment that holds the item, not what it stands above.
         let headers = match items.iter().all(|it| is_markdown(&it.path)) {
             true => headers,
@@ -679,6 +691,7 @@ impl App {
             .collect();
         // Between two texts, which no other item could be told to go to.
         if let (Some(own), Some(id)) = (own, one)
+            && !outline.source
             && !places.iter().any(|(index, ..)| *index == own)
             && let Some(place) = outline.landed(
                 id,
@@ -700,7 +713,7 @@ impl App {
             let named = match &at {
                 At::Before(id) | At::After(id) => Some(id.as_str()),
                 At::Under { first: true, .. } => None,
-                At::End => None,
+                At::Line(_) | At::End => None,
                 // The item it comes after.
                 At::Under { .. } => match rest.chapters[index.0].parts.last() {
                     Some(Part::Item { id, .. }) => Some(id.as_str()),
@@ -719,7 +732,7 @@ impl App {
                 // Above the first item shown there is no other name for the place.
                 match self
                     .before_shown(&rest, index)
-                    .filter(|_| matches!(at, At::After(_)))
+                    .filter(|_| matches!(at, At::After(_)) && !rest.source)
                 {
                     Some(next) => {
                         let Some(p) = rest.place(&At::Before(next.id.clone())) else {
@@ -769,53 +782,6 @@ impl App {
             .map(item)
             .find(|x| x.is_none_or(|x| !x.obsolete));
         (item(parts.get(k)?)).filter(|x| !x.obsolete && above.flatten().is_none())
-    }
-
-    /// The places of the source file `file` for `items`: after each item, and at the end.
-    /// Where the first one stands has no name.
-    fn places_in_source(&self, file: &str, items: &[&tyr_core::scan::Item]) -> Vec<PlaceRow> {
-        let p = self.ws.project();
-        let above = match items {
-            [it] => self.above_in_file(&it.id),
-            _ => None,
-        };
-        let moved: std::collections::HashSet<&str> =
-            items.iter().map(|it| it.id.as_str()).collect();
-        let mut rows = Vec::new();
-        let mut add = |at: At, text: String, title: &str, here: bool| {
-            rows.push(PlaceRow {
-                option: rows.len(),
-                spot: Spot {
-                    file: file.to_string(),
-                    outline: None,
-                    at,
-                },
-                place: Place {
-                    text,
-                    ..Default::default()
-                },
-                title: title.to_string(),
-                here,
-            });
-        };
-        for (i, x) in p.items.iter().enumerate().filter(|(_, x)| x.file == file) {
-            let here = above == Some(i);
-            let shown = here || self.tree.show_obsolete || !x.obsolete;
-            if !moved.contains(x.id.as_str()) && !x.id.is_empty() && shown {
-                let text = format!("after {}", self.name_of(i));
-                add(At::After(x.id.clone()), text, &x.title, here);
-            }
-        }
-        let name = file.rsplit('/').next().unwrap_or(file);
-        add(At::End, format!("at the end of {name}"), "", false);
-        rows
-    }
-
-    /// The item before the item `id` in its file.
-    fn above_in_file(&self, id: &str) -> Option<usize> {
-        let items = &self.ws.project().items;
-        let i = *self.ws.graph().by_id.get(id)?;
-        (0..i).rev().find(|&k| items[k].file == items[i].file)
     }
 
     /// The files but `shown` the types of the items `from` may all be in: Markdown documents, also
@@ -965,14 +931,8 @@ impl App {
     /// Move the item the wizard started from to the place chosen: `tyr move`.
     pub(super) fn make_move(&mut self, w: &Wizard) -> Result<String> {
         let spot = (w.spot.as_ref()).ok_or_else(|| anyhow::anyhow!("no place is chosen"))?;
-        // What the core has no words for, or no place to compare with in a source file.
-        let there = match &spot.at {
-            At::After(id) if *id == w.origin => true,
-            At::After(id) if spot.outline.is_none() => (self.above_in_file(&w.origin))
-                .is_some_and(|i| self.ws.item(i).id == *id && self.ws.item(i).file == spot.file),
-            _ => false,
-        };
-        if there {
+        // What the core has no words for.
+        if matches!(&spot.at, At::After(id) if *id == w.origin) {
             let name = self.origin(w).map(|i| self.name_of(i)).unwrap_or_default();
             let place = w.place.as_ref().map_or("there", |p| &p.text);
             return Ok(format!("{name} is already {place}; nothing written"));

@@ -638,7 +638,8 @@ shows its error and a link to the Source.
   no-break spaces a level. It opens on where the item stands, the keyboard in Chapter, **Move**
   disabled and "SW-1 is there already" beside it; a chapter chosen starts on its last place.
   The last file is "a new file…", which shows a box for its path in place of Chapter and
-  Place. The places come in the document's order. The command shows once there is something to move;
+  Place. The places come in the document's order, the title of the item each names behind it
+  (`after SW-1 · Too hot`); a source file has no Chapter. The command shows once there is something to move;
   the form then scrolls so that its buttons stay in view.
   Document has **Move…** in the item's margin beside **Edit** (`.margin-tools`), shown and
   hidden as that is: only the ↕ icon, its name in the tooltip and for screen readers, since a

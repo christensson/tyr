@@ -55,7 +55,7 @@ the command's summary from the help.
 | `tyr unlink FROM [LINKTYPE] TO…` | Remove links: FROM [LINKTYPE] TO…. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released; one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
-| `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--to FILE)` | Move items next to an item, under a heading or into a file. Ids, fields, links and text stay ([more](#tyr-move)). |
+| `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N\|--to FILE)` | Move items next to an item, under a heading, above code or into a file. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
@@ -401,14 +401,18 @@ fields and links go (it turns an item made with `--prose` back into text).
 - `--under HEADING` moves last in the text of that heading of their document (or of FILE with
   `--to`), with `--first` right below it, by `--line N` when several headings read the same
   ([where a new item goes](items.md#where-a-new-item-goes)).
+- `--line N` without a heading moves a test's item above the function on line N of its own
+  source file (or of FILE with `--to`), as `tyr create --line` places one: above its
+  attributes, after the items in the comment there. N is the line before the move.
 - `--to FILE` alone moves to the end of FILE (created if missing).
 - `-q QUERY` in place of ITEM moves all that the query finds, in the order `tyr list -q`
   gives them; obsolete items are left out and counted, unless it uses `obsolete`.
 
 Several keep the order given; items there already are left, saying so. The title's level
 stays too, so links to them and review fingerprints stay current. Into or out of a source
-file an item is written in that file's comment style; in a source file it goes after an item
-or at the end, not before one. It is refused where the item type's files or paths forbid the
+file an item is written in that file's comment style; in a source file it goes after an item,
+above code or at the end, not before one, and the answer names the code (`above fn a`). A
+comment left with nothing in it goes too: moved back, the file is as it was. It is refused where the item type's files or paths forbid the
 destination; all or nothing; a file left empty is removed. References now out of date are
 reported (`tyr check --fix` rewrites them). In the terminal UI: `m` in the actions menu.
 

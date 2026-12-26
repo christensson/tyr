@@ -1,26 +1,18 @@
-//! Where an item goes in a Markdown document: under a heading or next to an item, for
+//! Where an item goes in a file: under a heading, next to an item or above code, for
 //! `create` and `move`, and for the front ends that offer the places ([`outline`]).
 
 use std::path::Path;
 
-pub use crate::edit::places::{At, Chapter, Heading, Outline, Part, Place, PlaceArgs, told_apart};
+pub use crate::edit::places::{
+    At, Chapter, Code, Heading, Outline, Part, Place, PlaceArgs, told_apart,
+};
 
 use super::Workspace;
 use crate::{Error, ErrorKind, Result, bail};
 
-/// The Markdown document `file` (as an argument names it) as the places an item can go to:
-/// its headings with what stands under each, their words, and [`Outline::places`]; `None`
-/// for a source file, which has no headings.
-pub fn outline_if_any(ws: &Workspace, file: &str) -> Result<Option<Outline>> {
-    let (path, _) = super::document::rel_file(ws, file)?;
-    let source = (ws.project().model.file_type_for(&path)).is_some_and(|f| !f.is_markdown());
-    match source && crate::store::exists(&path) {
-        true => Ok(None),
-        false => outline(ws, file).map(Some),
-    }
-}
-
-/// [`outline_if_any`] of a Markdown document; refused for another file.
+/// The document or source file `file` (as an argument names it) as the places an item can go
+/// to: its headings with what stands under each, or its code with the items above it, their
+/// words, and [`Outline::places`].
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
     let (path, rel) = super::document::rel_file(ws, file)?;
     if !crate::store::exists(&path) {

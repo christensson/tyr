@@ -2526,7 +2526,7 @@ fn items_under_headings_over_mcp() {
         (
             "tyr_move",
             json!({"items": ["R-1"], "to": "r.md", "line": 3}),
-            "`line` goes with `under`",
+            "in a Markdown document it goes with `under`",
         ),
         (
             "tyr_move",

@@ -362,7 +362,8 @@ document in their order, under its headings, and opens on the one the item has:
 `↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words
 of a heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to
 get there faster. The last row (`End`), **another document…**, leads to the other files the
-item may be in, last **a new file…**, and then to the places of the one you choose. In a source file only the
+item may be in, last **a new file…**, and then to the places of the one you choose. In a source file the places are after each item, above each test
+function without one, and at the end; only the
 comment that holds the item moves, not the code below it. While the list is open it follows
 the files: a place another program adds shows in it. There is no undo: move the item
 back, or use version control.

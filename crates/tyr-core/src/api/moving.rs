@@ -38,7 +38,7 @@ pub struct MoveArgs {
     /// With `under`: right below the heading, above its text and items.
     #[serde(default)]
     pub first: bool,
-    /// With `under`: the first such heading from this line on.
+    /// In a source file: above the code on this line. With `under`: the first such heading from here on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Into this file (created if missing): at its end, or by `before`/`after`/`under`.
@@ -54,7 +54,7 @@ pub struct MoveArgs {
 pub struct Moved {
     #[serde(flatten)]
     pub item: ItemSummary,
-    /// In a Markdown document: under which heading, next to which item.
+    /// Under which heading, next to which item, above which code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
 }
@@ -149,9 +149,7 @@ pub fn look(ws: &Workspace, args: &MoveArgs) -> Result<MoveLook> {
 /// Whether the items `ids` stand where they are `asked` to go, in that order.
 fn stand_there(model: &crate::model::Model, asked: &Asked, ids: &[String]) -> Result<bool> {
     let to = &asked.to;
-    let markdown = (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown);
-    Ok(markdown
-        && crate::store::exists(to)
+    Ok(crate::store::exists(to)
         && crate::edit::places::outline(model, to)?.stand_at(ids, &asked.at))
 }
 
@@ -165,10 +163,10 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
             ("after", args.after.is_some()),
         ],
     )?;
-    if args.line.is_some() && args.under.is_none() {
+    if args.line.is_some() && (args.before.is_some() || args.after.is_some()) {
         bail!(
             InvalidInput,
-            "`line` goes with `under`: which of several equal headings"
+            "give `line` or an item to go next to, not both"
         );
     }
     let anchor = match (&args.before, &args.after) {
@@ -237,25 +235,34 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
             (path, a)
         }
         (None, Some(a)) => (ws.item(a).path.clone(), Some(a)),
-        (None, None) if args.under.is_some() => {
+        (None, None) if args.under.is_some() || args.line.is_some() => {
             let path = ws.item(set[0]).path.clone();
             if set.iter().any(|&i| ws.item(i).path != path) {
                 bail!(
                     InvalidInput,
-                    "the items are in several files: say with `to` which one has the heading"
+                    "the items are in several files: say with `to` which one has the {}",
+                    if args.under.is_some() {
+                        "heading"
+                    } else {
+                        "code"
+                    }
                 );
             }
             (path, None)
         }
         (None, None) => bail!(
             InvalidInput,
-            "say where: `before` or `after` an item, `under` a heading, or `to` a file"
+            "say where: `before` or `after` an item, `under` a heading, above the code on a `line`, or `to` a file"
         ),
     };
     let heading = match &args.under {
         Some(under) => Some(place::heading(ws, &to, under, args.line)?),
         None => None,
     };
+    let code = args.line.filter(|_| heading.is_none());
+    if let Some(line) = code {
+        above_code(model, &to, line)?;
+    }
     allowed_in(model, set.iter().map(|&i| ws.item(i)), &to)?;
     let anchor_id = place_of.map(|a| ws.item(a).id.clone());
     let at = match (&anchor_id, &heading) {
@@ -265,7 +272,7 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
             line: h.line,
             first: args.first,
         },
-        (None, None) => At::End,
+        (None, None) => code.map_or(At::End, At::Line),
     };
     Ok(Asked {
         set,
@@ -274,6 +281,24 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
         anchor_id,
         at,
     })
+}
+
+/// Refused unless `line` of the source file at `to` is code an item can go above.
+fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) -> Result<()> {
+    if (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown) {
+        bail!(
+            InvalidInput,
+            "`line` alone is the code of a source file an item goes above; in a Markdown document it goes with `under`: which of several equal headings"
+        );
+    }
+    if !crate::store::exists(to) {
+        bail!(
+            NotFound,
+            "{} does not exist, so it has no line {line}",
+            model.rel_path(to)
+        );
+    }
+    crate::edit::check_code_line(model, to, line)
 }
 
 pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
@@ -355,6 +380,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                     line: *line,
                     first: *first,
                 },
+                At::Line(line) => MoveTo::Line(*line),
                 _ => MoveTo::End,
             },
         };
@@ -362,7 +388,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             restore(ws, &saved);
             return Err(e);
         }
-        if args.after.is_some() || args.under.is_some() {
+        if args.after.is_some() || args.under.is_some() || args.line.is_some() {
             prev = Some(id.clone());
         }
     }
@@ -400,8 +426,8 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     })
 }
 
-/// The first `listed` of the items `ids` in the file at `to`, where they were asked to go `at`; each one's place in
-/// a Markdown document as if those after it were not there yet.
+/// The first `listed` of the items `ids` in the file at `to`, where they were asked to go
+/// `at`; each one's place as if those after it were not there yet.
 fn moved(
     ws: &Workspace,
     model: &crate::model::Model,
@@ -410,11 +436,7 @@ fn moved(
     at: &At,
     listed: usize,
 ) -> Result<Vec<Moved>> {
-    let markdown = (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown);
-    let outline = match markdown {
-        true => Some(crate::edit::places::outline(model, to)?),
-        false => None,
-    };
+    let outline = crate::edit::places::outline(model, to)?;
     let mut out = Vec::new();
     for (n, id) in ids.iter().enumerate().take(listed) {
         let Some(&i) = ws.graph().by_id.get(id) else {
@@ -425,7 +447,7 @@ fn moved(
             (0, _) | (_, At::Before(_) | At::End | At::Under { first: false, .. }) => at.clone(),
             _ => At::After(ids[n - 1].clone()),
         };
-        let place = (outline.as_ref()).and_then(|o| o.without(&ids[n + 1..]).landed(id, &at));
+        let place = outline.without(&ids[n + 1..]).landed(id, &at);
         out.push(Moved {
             item: ws.summary(i),
             place,

@@ -118,7 +118,7 @@ pub(super) enum Ask {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Places {
     pub file: String,
-    /// `None` for a source file, which has no headings, and while it is being read.
+    /// Its headings, or a source file's code; `None` while it is being read.
     pub outline: Option<Outline>,
     /// Not there yet: the item makes it.
     pub fresh: bool,
@@ -253,6 +253,9 @@ impl New {
                     .map(|(at, p)| (at, p.text));
                 beside.into_iter().chain(around).collect()
             }
+            (Ask::Down { .. } | Ask::File, Some(o)) if o.source => (o.places_down().into_iter())
+                .map(|(at, p)| (at, p.text))
+                .collect(),
             _ => vec![self.end()],
         }
     }
@@ -308,6 +311,7 @@ impl New {
                 h.and_then(|((was, h), is)| same_heading(was, h, is))
                     .map(|h| under_line(h.line, *first))
             }
+            (Some(Spot::Line(l)), _) if same_file => same_code(&self.file, *l, &new.file),
             (at, _) => at.clone(),
         };
         let offered = new.offered();
@@ -396,10 +400,16 @@ impl New {
 }
 
 /// The arguments of `create` and `move` for a place under a heading of `o`, put into `a`:
-/// its line only where its text is there twice.
+/// its line only where its text is there twice; or the line of the code it is above.
 pub(crate) fn under_args(o: &Outline, at: &Spot, a: &mut Value) {
     let Some(p) = o.args(at) else { return };
-    let Some(under) = p.under else { return };
+    let Some(under) = p.under else {
+        // Above code.
+        if p.line.is_some() {
+            a["line"] = json!(p.line);
+        }
+        return;
+    };
     a["under"] = json!(under);
     if p.first {
         a["first"] = json!(true);
@@ -412,6 +422,35 @@ pub(crate) fn under_args(o: &Outline, at: &Spot, a: &mut Value) {
 
 pub(crate) fn under_line(line: usize, first: bool) -> Spot {
     Spot::Under { line, first }
+}
+
+/// The code of `was` on `line` as a place of `now`, the same file read again.
+pub(crate) fn same_code(was: &Places, line: usize, now: &Places) -> Option<Spot> {
+    let (was, now) = (was.outline.as_ref()?, now.outline.as_ref()?);
+    now.same_code(was, line).map(Spot::Line)
+}
+
+/// The words of places, the title of the item each names behind them: a test's name is an
+/// id, which says nothing.
+pub(crate) fn titled(words: &[String]) -> Vec<String> {
+    (store().index).with_untracked(|i| {
+        let title = |name: &str| i.find(name)?.title.clone();
+        words.iter().map(|w| with_title(w, title)).collect()
+    })
+}
+
+/// `words` of a place with the `title` of the item they end with: `after SW-1 · Too hot`.
+fn with_title(words: &str, title: impl Fn(&str) -> Option<String>) -> String {
+    let mut last = words.rsplit(' ');
+    let (name, before) = (last.next().unwrap_or_default(), last.next());
+    let named = matches!(before, Some("after" | "before"));
+    match title(name).filter(|t| named && !t.is_empty()) {
+        Some(t) if t.chars().count() > 60 => {
+            format!("{words} · {}…", t.chars().take(59).collect::<String>())
+        }
+        Some(t) => format!("{words} · {t}"),
+        None => words.to_string(),
+    }
 }
 
 /// The heading `h` of `was` in `now`: the one with its text, of several the one under the
@@ -1236,7 +1275,6 @@ pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
     };
     let args = serde_json::to_value(args).unwrap_or_default();
     match crate::api::op_as(&store().project(), "places", args).await {
-        // None of a source file: it has no headings.
         Ok((o, _)) => out.outline = o,
         Err(e) if e.kind == "not-found" => out.fresh = true,
         // One the model has no type for, or outside the project: `create` says so.
@@ -1428,6 +1466,7 @@ mod tests {
         };
         let mut out = vec![Chapter {
             heading: None,
+            code: None,
             parts: Vec::new(),
         }];
         out.extend(chapters.iter().zip(apart).map(|(c, apart)| Chapter {
@@ -1438,10 +1477,12 @@ mod tests {
                 whole: format!("{} {}", "#".repeat(c.0), c.1),
                 apart,
             }),
+            code: None,
             parts: held(c.3),
         }));
         Outline {
             file: "reqs/a.md".into(),
+            source: false,
             chapters: out,
         }
     }
@@ -1869,6 +1910,75 @@ mod tests {
         assert_eq!(words(&n), ["after R-1"]);
         assert!(n.follow(code.clone(), Some("R-1")).at.is_some());
         assert_eq!(n.follow(code, None).gone.as_deref(), Some("R-1"));
+    }
+
+    /// <tyr-item id="fa7a14d0-4097-468b-8392-fbb5d63de3e1" type="unittest">
+    /// New downstream in a source file starts at its end and offers every place there: after
+    /// each item and above the code without one, asked for by its line, which follows the
+    /// code by its name while the file changes. A place that names an item has that one's
+    /// title behind it, a long one cut; a heading's words get none.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_downstream_in_a_source_file() {
+        let source = |line: usize| {
+            let chapter = |name: &str, line: usize, item: Option<&str>| Chapter {
+                heading: None,
+                code: (line > 0).then(|| tyr_core::api::place::Code {
+                    name: name.to_string(),
+                    from: line,
+                    line,
+                    twice: false,
+                }),
+                parts: (item.into_iter())
+                    .map(|n| Held::Item {
+                        id: format!("id-{n}"),
+                        name: n.to_string(),
+                        level: None,
+                    })
+                    .collect(),
+            };
+            file(Outline {
+                file: "tests/a.rs".into(),
+                source: true,
+                chapters: vec![
+                    chapter("fn a", 4, Some("T-1")),
+                    chapter("fn b", line, None),
+                    chapter("", 0, None),
+                ],
+            })
+        };
+        let ask = Ask::Down {
+            id: "id-R-1".into(),
+            name: "R-1".into(),
+            link: "verifies".into(),
+        };
+        let n = New::open(source(9), ask);
+        assert_eq!(words(&n), ["after T-1", "above fn b", "at the end of a.rs"]);
+        assert_eq!(n.args(), json!({"file": "tests/a.rs"}));
+        let above = New {
+            at: n.offered().into_iter().nth(1).map(|(at, _)| at),
+            ..n
+        };
+        assert_eq!(above.args(), json!({"file": "tests/a.rs", "line": 9}));
+        let later = above.follow(source(12), Some("R-1"));
+        assert_eq!(later.args(), json!({"file": "tests/a.rs", "line": 12}));
+
+        let title = |n: &str| match n {
+            "T-1" => Some("Too hot".to_string()),
+            "T-2" => Some("x".repeat(70)),
+            _ => None,
+        };
+        assert_eq!(with_title("after T-1", title), "after T-1 · Too hot");
+        assert_eq!(
+            with_title("under Limits, after T-1", title),
+            "under Limits, after T-1 · Too hot"
+        );
+        assert_eq!(with_title("under T-1", title), "under T-1");
+        assert_eq!(with_title("above fn b", title), "above fn b");
+        let long = with_title("before T-2", title);
+        assert!(long.ends_with("x…") && long.chars().count() == 73, "{long}");
     }
 
     /// <tyr-item id="74b444fa-5689-4679-ac2b-8c487a1058fb" type="unittest">

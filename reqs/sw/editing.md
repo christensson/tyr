@@ -181,7 +181,7 @@ In a Markdown document, a new item's title shall be one level below the heading 
 
 ### Say where an item went
 
-`create` and `move` shall answer where in its Markdown document each item stands: as data (`place`: the heading `under` which it is with that heading's `line`, `first`, and the item directly `after` or `before` which it stands) and in words, written by one function for every front end: `under Limits, after SW-PED-1`; `under Limits, after its text`; `under Empty chapter`; `first under Limits, above its text` (or `before SW-PED-1`); `after SW-PED-1`; `before SW-PED-1`; `at the end of lamps.md, under Rear lamp`. A heading whose text the document has more than once shall be told apart by the heading around it, `under Tests (in Limits)`, else by its line. When the item's title is not at the level of the item beside it, the answer shall say so (`its title is level 2; SW-BRK-1 beside it is level 3`). The core shall list a document's headings with what stands under each, and every place an item can go to, once each, for the front ends to offer, by chapter or in the order they have down the page.
+`create` and `move` shall answer where in its Markdown document each item stands (`move` in a source file too, naming the code: `above fn a`): as data (`place`: the heading `under` which it is with that heading's `line`, `first`, and the item directly `after` or `before` which it stands) and in words, written by one function for every front end: `under Limits, after SW-PED-1`; `under Limits, after its text`; `under Empty chapter`; `first under Limits, above its text` (or `before SW-PED-1`); `after SW-PED-1`; `before SW-PED-1`; `at the end of lamps.md, under Rear lamp`. A heading whose text the document has more than once shall be told apart by the heading around it, `under Tests (in Limits)`, else by its line. When the item's title is not at the level of the item beside it, the answer shall say so (`its title is level 2; SW-BRK-1 beside it is level 3`). The core shall list a document's headings with what stands under each, or a source file's code with the items above it and its test functions without one, and every place an item can go to, once each, for the front ends to offer, by chapter or in the order they have down the page.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-13</tyr-field>
@@ -369,7 +369,7 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 
 ### Move items
 
-`tyr move ITEM… --before ITEM | --after ITEM | --to FILE` (MCP `tyr_move`) shall take items out of their place and put them next to another item, in the same file or another, or at the end of a file, created if missing. Several items keep the order given; `-q QUERY` in place of them shall take what the query finds in the project's order, as `tyr set` takes it (SW-EDIT-25), the answer naming the first 20. The project shall be scanned once, after the last item. An item keeps its id, fields, links and text, so links to it and its review fingerprints stay current: between Markdown files its bytes move unchanged; into or out of a source file it is written again in that file's comment style. An item that shares a tag block with other tags, or goes next to one that does, shall get tag blocks of its own; where tags share a line the move is refused, saying so. The move is refused where the item type's files or paths forbid the destination, before an item in a source file, out of a comment that holds other text, and when an item would read differently where it lands; then every file is put back. A file left empty is removed. References to the items now out of date are reported (`tyr check --fix` rewrites them).
+`tyr move ITEM… --before ITEM | --after ITEM | --to FILE` (MCP `tyr_move`) shall take items out of their place and put them next to another item, in the same file or another, or at the end of a file, created if missing. Several items keep the order given; `-q QUERY` in place of them shall take what the query finds in the project's order, as `tyr set` takes it (SW-EDIT-25), the answer naming the first 20. The project shall be scanned once, after the last item. An item keeps its id, fields, links and text, so links to it and its review fingerprints stay current: between Markdown files its bytes move unchanged, and in a document what stood right below the item it went after stands there again once it leaves, blank lines at the end and at the top of the file and above the next heading staying theirs; into or out of a source file it is written again in that file's comment style. An item that shares a tag block with other tags, or goes next to one that does, shall get tag blocks of its own; where tags share a line the move is refused, saying so. The move is refused where the item type's files or paths forbid the destination, before an item in a source file, out of a comment that holds other text, and when an item would read differently where it lands; then every file is put back. A file left empty is removed. References to the items now out of date are reported (`tyr check --fix` rewrites them).
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-13</tyr-field>
@@ -388,6 +388,20 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 ```xml tyr
 <tyr-field name="key">SW-EDIT-20</tyr-field>
 <tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e7274b8c-bb5f-4751-8e58-9398475599e0" type="sw-req" status="implemented">
+```
+
+### Move items above code
+
+`move` with `line` and no heading (`tyr move ITEM… --line N [--to FILE]`, MCP `tyr_move {items, line, to}`) shall put the items above the code on that line of the source file FILE, else of the one they are in, as `create` places an item there (SW-CREATE-7): above its attributes and decorators, in its indentation, last in the comment that stands there. The line is the one of the file as it is before the move. A blank line, a comment, a string, a line past the end and a Markdown document shall be refused, saying what to give instead. What moves out of a source file shall take with it the empty comment line that kept it apart from the rest of its comment, a comment that says nothing else, and at the file's end the blank line above it, so that an item moved and moved back leaves every byte as it was. The answer shall name the code the item is above now, for a place next to an item too, and a move that would leave the items where they are shall write nothing and say so.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-28</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
 

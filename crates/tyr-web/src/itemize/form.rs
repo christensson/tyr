@@ -1664,7 +1664,9 @@ fn place_row(offered: &[(new_item::Spot, String)], gone: Option<String>) -> Stri
         return h;
     }
     let mut opts = String::new();
-    for (k, (at, words)) in offered.iter().enumerate() {
+    let words: Vec<String> = offered.iter().map(|(_, w)| w.clone()).collect();
+    let titled = new_item::titled(&words);
+    for (k, ((at, _), words)) in offered.iter().zip(&titled).enumerate() {
         opts.push_str(&format!(
             "<option value=\"{k}\"{}>{}</option>",
             if now.as_ref() == Some(at) {

@@ -30,7 +30,8 @@ for an item: after "Limits" it would stand under Limits' last subsection.
   `first under Limits`, a plain `under Limits` would not say "last", so the neighbour is
   named; equal headings are told apart by the heading around them. The same file lists a
   document's headings and places as data, for the terminal UI and the web UI to offer.
-  `create` and `move` answer the place in words and as data.
+  `create` and `move` answer the place in words and as data. A source file has places of the
+  same kind: after each item, above each test function without one (`above fn a`), at the end.
 - **A move offers the item's own document**, in both UIs: its places in the order they have
   down the page, opened on the one the item has. Another file is a step of its own: whoever
   reads a document wants its places, and where the model does not limit files every source

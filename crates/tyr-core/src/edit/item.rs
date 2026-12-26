@@ -533,7 +533,7 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
 }
 
 /// The start of every line of `text` (a final newline starts no line).
-fn line_starts(text: &str) -> Vec<usize> {
+pub(super) fn line_starts(text: &str) -> Vec<usize> {
     // The first line starts after a byte-order mark, which stays first.
     let mut v = vec![if text.starts_with('\u{feff}') { 3 } else { 0 }];
     v.extend(
@@ -548,13 +548,13 @@ fn line_starts(text: &str) -> Vec<usize> {
 }
 
 /// The line of `text` starting at `ls`, without its line ending.
-fn line_at(text: &str, ls: usize) -> &str {
+pub(super) fn line_at(text: &str, ls: usize) -> &str {
     let le = text[ls..].find('\n').map_or(text.len(), |p| ls + p);
     text[ls..le].trim_end_matches('\r')
 }
 
 /// Does the line at `ls` start (after its indentation) in one of `comments`?
-fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
+pub(super) fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
     let line = line_at(text, ls);
     let first = ls + (line.len() - line.trim_start().len());
     comments.iter().any(|r| r.contains(&first))
@@ -562,12 +562,46 @@ fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
 
 /// Is `line` an attribute or a decorator that belongs to the code below it: `#[…]` (Rust),
 /// `@name` (Python, Java, TypeScript), `[Name]` (C#)?
-fn attribute_line(line: &str) -> bool {
+pub(super) fn attribute_line(line: &str) -> bool {
     let t = line.trim();
     t.starts_with("#[")
         || t.starts_with("#![")
         || (t.starts_with('@') && t.len() > 1)
         || (t.starts_with('[') && t.ends_with(']'))
+}
+
+/// The first line (0-based) of the code on line `k` of `text`: that of the attributes and
+/// decorators directly over it, those of several lines (`@pytest.mark.parametrize(` … `)`)
+/// too.
+pub(super) fn code_top(
+    text: &str,
+    comments: &[Range<usize>],
+    starts: &[usize],
+    mut k: usize,
+) -> usize {
+    let code = |j: usize| {
+        let l = line_at(text, starts[j]);
+        !l.trim().is_empty() && !comment_line(text, comments, starts[j])
+    };
+    while k > 0 {
+        let above = line_at(text, starts[k - 1]);
+        if attribute_line(above) && code(k - 1) {
+            k -= 1;
+        } else if above.trim_start().starts_with(')') && code(k - 1) {
+            // The end of an attribute's arguments: its first line, within a few lines.
+            match (k.saturating_sub(30)..k - 1)
+                .rev()
+                .take_while(|&j| code(j))
+                .find(|&j| attribute_line(line_at(text, starts[j])))
+            {
+                Some(j) => k = j,
+                None => break,
+            }
+        } else {
+            break;
+        }
+    }
+    k
 }
 
 /// Refuse the item `id` of `path` when nothing may be put next to it.
@@ -639,31 +673,7 @@ fn insert_at_line(
 ) -> Result<(PathBuf, usize)> {
     let doc = Doc::load(model, path)?;
     let (starts, comments) = code_line(model, &doc, path, line)?;
-    // Above the attributes and decorators directly over the line, those of several lines
-    // (`@pytest.mark.parametrize(` … `)`) too.
-    let code = |j: usize| {
-        let l = line_at(&doc.text, starts[j]);
-        !l.trim().is_empty() && !comment_line(&doc.text, &comments, starts[j])
-    };
-    let mut k = line - 1;
-    while k > 0 && code(k - 1) {
-        let above = line_at(&doc.text, starts[k - 1]);
-        if attribute_line(above) {
-            k -= 1;
-        } else if above.trim_start().starts_with(')') {
-            // The end of an attribute's arguments: its first line, within a few lines.
-            match (k.saturating_sub(30)..k - 1)
-                .rev()
-                .take_while(|&j| code(j))
-                .find(|&j| attribute_line(line_at(&doc.text, starts[j])))
-            {
-                Some(j) => k = j,
-                None => break,
-            }
-        } else {
-            break;
-        }
-    }
+    let k = code_top(&doc.text, &comments, &starts, line - 1);
     let at = starts[k];
     // An item whose comment ends directly above: the new item joins it.
     let above = doc
@@ -879,6 +889,16 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
         return Ok(None);
     };
     let (comments, _) = doc.comments();
+    Ok(code_after(&doc, &comments, close).map(|ls| code_name(line_at(&doc.text, ls))))
+}
+
+/// Where the line of code starts that an item closed at `close` stands above, as
+/// [`code_below`] finds it.
+pub(super) fn code_after(
+    doc: &Doc,
+    comments: &[Range<usize>],
+    close: &Range<usize>,
+) -> Option<usize> {
     let end = comments
         .iter()
         .find(|r| r.contains(&close.start))
@@ -887,20 +907,24 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     while ls < doc.text.len() {
         let line = line_at(&doc.text, ls);
         if line.trim().is_empty() {
-            return Ok(None);
+            return None;
         }
-        if !comment_line(&doc.text, &comments, ls) && !attribute_line(line) {
-            let t = line.trim().trim_start_matches('\u{feff}');
-            let cut = name_of_code(t);
-            let mut name: String = cut.chars().take(60).collect();
-            if cut.chars().count() > 60 {
-                name.push('…');
-            }
-            return Ok(Some(name));
+        if !comment_line(&doc.text, comments, ls) && !attribute_line(line) {
+            return Some(ls);
         }
         ls = doc.line_end(ls) + 1;
     }
-    Ok(None)
+    None
+}
+
+/// The code on `line` in a few words: [`name_of_code`], shortened.
+pub(super) fn code_name(line: &str) -> String {
+    let cut = name_of_code(line.trim().trim_start_matches('\u{feff}'));
+    let mut name: String = cut.chars().take(60).collect();
+    if cut.chars().count() > 60 {
+        name.push('…');
+    }
+    name
 }
 
 /// The 1-based line of an item's open tag.

@@ -163,19 +163,19 @@ pub(super) fn only_removed(before: &Doc, after: &Doc, id: &str) -> bool {
 }
 
 /// Where [`move_item`] puts an item: next to the item with this id, under a heading of a
-/// Markdown document (its 1-based line; `first`: right below it), or at the file's end.
+/// Markdown document (its 1-based line; `first`: right below it), above the code on a line
+/// of a source file, or at the file's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveTo {
     Before(String),
     After(String),
     Under { line: usize, first: bool },
+    Line(usize),
     End,
 }
 
 /// What [`move_item`] removes of an item from its file: in Markdown its span with one
-/// blank line, so that no gap is left; in a source file the lines from its opening to its
-/// closing tag, refused when they hold more than the item and its comment markers, or end
-/// a comment they do not open (or the reverse).
+/// blank line, so that no gap is left; in a source file what [`source_span`] says.
 fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>> {
     let close = raw.close.clone().expect("terminated");
     if doc.layout.markdown {
@@ -194,16 +194,84 @@ fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>>
         {
             // The last thing of the file; above text, the blank line stays between the two.
             span.start -= doc.nl.len();
+        } else if !below.is_empty()
+            && !below.starts_with(doc.nl)
+            && above.ends_with(&format!("{0}{0}", doc.nl))
+            && !joins_prose(&doc.text, &(span.start - doc.nl.len()..span.end))
+        {
+            // Text right below it, as [`insert_block`] leaves what stood right below the item
+            // it was put after: the blank line above came with it.
+            span.start -= doc.nl.len();
         }
         return Ok(span);
     }
-    let start = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
-    let le = doc.line_end(close.end);
-    let (before, after) = (&doc.text[start..raw.open.start], &doc.text[close.end..le]);
-    let marker = |t: &str| t.trim().chars().all(|c| "/*#;!-".contains(c));
+    source_span(model, doc, raw, &close)
+}
+
+/// What [`removal_span`] removes in a source file: the lines from the item's opening to its
+/// closing tag, with the empty comment line that kept it apart from what else its comment
+/// says; the whole comment when that says nothing else, and at the file's end the blank line
+/// above it. Refused when those lines hold more than the item and its comment's markers.
+fn source_span(
+    model: &Model,
+    doc: &Doc,
+    raw: &RawItem,
+    close: &Range<usize>,
+) -> Result<Range<usize>> {
+    let text = &doc.text;
+    let bom = text.len() - text.trim_start_matches('\u{feff}').len();
+    let start_of = |at: usize| text[..at].rfind('\n').map_or(bom, |p| p + 1).max(bom);
+    let below = |at: usize| (doc.line_end(at) + 1).min(text.len());
+    // The line above the one that starts at `at`, and what it holds.
+    let above = |at: usize| {
+        let ls = (at > bom).then(|| start_of(at - 1))?;
+        Some((ls, text[ls..at].trim()))
+    };
+    let (comments, _) = doc.comments();
+    // The comment the item is in: a block, or the line comments directly above each other.
+    let block = (comments.iter())
+        .find(|r| r.contains(&raw.open.start))
+        .and_then(|r| {
+            let of = |s: &&CommentStyle| match s {
+                CommentStyle::Block { open, close, .. } => {
+                    text[r.clone()].starts_with(open.as_str())
+                        && text[..r.end].ends_with(close.as_str())
+                }
+                CommentStyle::Line { .. } => false,
+            };
+            match doc
+                .styles
+                .iter()
+                .filter(of)
+                .max_by_key(|s| s.name().len())?
+            {
+                CommentStyle::Block { open, close, .. } => {
+                    Some((r.clone(), r.start + open.len()..r.end - close.len()))
+                }
+                CommentStyle::Line { .. } => None,
+            }
+        });
+    let marker = |t: &str| t.chars().all(|c| c.is_whitespace() || "/*#;!-".contains(c));
+    if let Some((whole, inner)) = &block
+        && inner.start <= raw.open.start
+        && close.end <= inner.end
+        && marker(&text[inner.start..raw.open.start])
+        && marker(&text[close.end..inner.end])
+    {
+        let span = start_of(whole.start)..below(whole.end);
+        let beside = [&text[span.start..whole.start], &text[whole.end..span.end]];
+        if beside.iter().all(|t| t.trim().is_empty()) {
+            return Ok(with_blank_above(doc, span));
+        }
+    }
+    let span = start_of(raw.open.start)..below(close.end);
+    let (before, after) = (
+        &text[span.start..raw.open.start],
+        text[close.end..span.end].trim(),
+    );
     let opens = before.contains("/*");
     let closes = after.contains("*/");
-    if !marker(before) || !(after.trim().is_empty() || after.trim() == "*/") || opens != closes {
+    if !marker(before) || !(after.is_empty() || after == "*/") || opens != closes {
         bail!(
             NotAllowed,
             "item {} shares its comment or lines with other text in {}; move that text out of the comment first, or edit the file",
@@ -211,7 +279,80 @@ fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>>
             model.rel_path(&doc.path)
         );
     }
-    Ok(start..(le + 1).min(doc.text.len()))
+    if opens {
+        return Ok(with_blank_above(doc, span));
+    }
+    // The other lines of the comment: whether a line is one of them, and says nothing.
+    let within = |ls: usize| match &block {
+        Some((r, inner)) => {
+            r.start < ls && ls < inner.end && !text[ls..inner.end].trim().is_empty()
+        }
+        None => super::item::comment_line(text, &comments, ls),
+    };
+    let says_nothing = |t: &str| match &block {
+        Some(_) => matches!(t.trim(), "" | "*"),
+        None => (doc.styles.iter())
+            .any(|s| matches!(s, CommentStyle::Line { marker } if marker == t.trim())),
+    };
+    let (mut top, mut end) = (span.start, span.end);
+    while let Some((ls, _)) = above(top).filter(|(ls, t)| within(*ls) && says_nothing(t)) {
+        top = ls;
+    }
+    while end < text.len() && within(end) && says_nothing(&text[end..below(end)]) {
+        end = below(end);
+    }
+    let more_above = match &block {
+        Some((_, inner)) => !marker(&text[inner.start..top.max(inner.start)]),
+        None => above(top).is_some_and(|(ls, _)| within(ls)),
+    };
+    let more_below = end < text.len() && within(end);
+    let mut span = span;
+    match (more_above, more_below) {
+        // Line comments that say nothing else.
+        (false, false) => return Ok(with_blank_above(doc, top..end)),
+        // The last of them: what keeps it apart is above it.
+        (true, false) if top < span.start => span.start = start_of(span.start - 1),
+        (true, true) if top < span.start && end > span.end => span.start = start_of(span.start - 1),
+        // Put right above an item: the empty line came with it.
+        (true, true)
+            if top < span.start
+                && [above(top).map(|a| a.1), Some(text[end..below(end)].trim())]
+                    .iter()
+                    .flatten()
+                    .all(|t| t.contains("tyr-item")) =>
+        {
+            span.start = start_of(span.start - 1)
+        }
+        (false, true) if end > span.end => span.end = below(span.end),
+        _ => {}
+    }
+    Ok(span)
+}
+
+/// `span`, a whole comment of the source file `doc`, with the blank line above it where
+/// that only kept it apart: at the file's end, or from the comment of the item it went
+/// after, which stood right above the code.
+fn with_blank_above(doc: &Doc, span: Range<usize>) -> Range<usize> {
+    let text = &doc.text;
+    let above = &text[..span.start];
+    let Some(rest) = above.strip_suffix(doc.nl).filter(|r| r.ends_with('\n')) else {
+        return span;
+    };
+    let after_item = || {
+        let closes = doc.parsed.raw.iter().filter_map(|r| r.close.as_ref());
+        let last = closes.map(|c| c.end).filter(|&end| end <= rest.len()).max();
+        last.is_some_and(|end| matches!(rest[end..].trim(), "" | "*/"))
+            && !text[span.end..]
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+    };
+    match span.end == text.len() || after_item() {
+        true => rest.len()..span.end,
+        false => span,
+    }
 }
 
 /// `block` (whole lines) with `nl` line endings.
@@ -226,6 +367,8 @@ fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result
     let nl = doc.nl;
     let block = with_line_endings(block, nl);
     let mut out = doc.text.clone();
+    // A blank line that ends the file stays its end.
+    let ends_blank = !blank(&out) && out.ends_with(&format!("{nl}{nl}"));
     match place {
         MoveTo::End => {
             if !out.is_empty() {
@@ -237,9 +380,15 @@ fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result
                 }
             }
             out.push_str(&block);
+            if ends_blank {
+                out.push_str(nl);
+            }
         }
         MoveTo::Before(id) => {
             let at = doc.item_span(doc.editable(id)?).start;
+            // Blank lines at the top were below what stood there.
+            let bom = out.len() - out.trim_start_matches('\u{feff}').len();
+            let at = if blank(&out[..at]) { bom } else { at };
             out.insert_str(at, &format!("{block}{nl}"));
         }
         MoveTo::After(id) => {
@@ -254,7 +403,11 @@ fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result
         MoveTo::Under { line, first } => {
             let at = under_at(model, doc, *line, *first)?;
             out = put_at(&doc.text, at, &block, nl);
+            if at == doc.text.len() && ends_blank {
+                out.push_str(nl);
+            }
         }
+        MoveTo::Line(_) => bail!(Internal, "`line` is for source files"),
     }
     Ok(out)
 }
@@ -587,6 +740,14 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     // Written again in the destination's style.
     let item = as_new_item(&raw);
     let placement = match &place {
+        MoveTo::Line(line) => Placement::AtLine {
+            path: to.to_path_buf(),
+            // In one file, the code's line once the item is out of the text above it.
+            line: match from == to && src.text[..span.start].matches('\n').count() < *line {
+                true => line.saturating_sub(src.text[span.clone()].matches('\n').count()),
+                false => *line,
+            },
+        },
         MoveTo::End => Placement::Append(to.to_path_buf()),
         MoveTo::After(a) => Placement::After {
             path: to.to_path_buf(),
@@ -603,7 +764,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         },
         MoveTo::Before(_) => bail!(
             InvalidInput,
-            "into a source file, an item goes after another (`after`) or at the end (`to` alone)"
+            "into a source file, an item goes `after` another, above the code on a `line`, or at the end (`to` alone)"
         ),
     };
     if from != to && crate::store::exists(to) {

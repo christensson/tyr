@@ -184,6 +184,10 @@ pre-release and builds from source.
   heading of a document, also one with nothing below it; `--first` right below the heading,
   `--line N` for one of several equal headings. The answer says where the item went
   (`place` in JSON), and when its title is not at the level of the item beside it (ADR 0051).
+- `tyr move ITEM --line N` (MCP `line`) puts a test's item above the function on that line, of
+  its own source file or of `--to`'s, as `tyr create --line` places a new one. In both UIs Move
+  offers each test function without an item, and the answer names the function an item is
+  above now. **New downstream** in the web UI offers the same places in a source file.
 - **New item** in the web UI's Document: beside every heading, also one with nothing below
   it, and in the document's bar. The form opens where the item will be and says where; what
   is typed is kept when the file changes, when the write is refused and on the first Escape.
@@ -505,6 +509,15 @@ pre-release and builds from source.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the
   text below the item it takes out (the two could become one underlined heading), and a
   byte order mark at the start of the file.
+- `tyr move` there and back leaves a file as it was: out of a source file no empty comment
+  line, empty comment or blank line at the end stays behind, and in a Markdown document no
+  blank line is added or lost after an item in a list's entry or right above text, at the end
+  of the file or at its top. Of several blank lines above a heading, an item created or moved
+  under the one before now keeps all but the first below it.
+- Terminal UI: Move no longer says that an item alone above its function stands after the item
+  of the function before; that is a place of its own.
+- Web UI: Move and the form of a new item name the title of the item a place is beside, not
+  only its id.
 - `tyr move` takes an item out of a tag block it shares with another: each gets blocks of its
   own (it was refused with "would change it unexpectedly"), also where `tyr create` or
   `tyr move` puts an item next to it. Tags that share a line are refused with what to do.
