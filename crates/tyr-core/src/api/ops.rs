@@ -54,7 +54,7 @@ pub struct NoArgs {}
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelArgs {
-    /// Give the JSON Schema of tyr-model.yaml instead.
+    /// Give the JSON Schema of tyr-model.yaml instead, every key explained.
     #[serde(default)]
     pub schema: bool,
     /// Give tyr-model.yaml as written, comments included (what `edit_model` edits).
@@ -526,7 +526,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "init",
             title: "Start a project",
-            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`. With `index`, write a tyr-index.yaml here that opens a project in a directory below.",
+            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`.",
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
@@ -535,7 +535,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "model",
             title: "Model",
-            description: "The project's model: item types and their fields, file types, link types and coverage rules. Read it first. `schema` gives the JSON Schema of tyr-model.yaml instead, every key explained.",
+            description: "The project's model: item types and their fields, file types, link types and coverage rules. Read it first.",
             kind: Kind::Read,
             args_schema: schema::<ModelArgs>,
             result_schema: any_object,
@@ -580,7 +580,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model: diagnostics and counts (`summary`: counts per code). `strict` adds the wording rules.",
+            description: "Validate every item against the model: diagnostics and counts.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
@@ -604,7 +604,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "coverage",
             title: "Coverage",
-            description: "How far each required-link rule is met: covered and total per rule, the items its exceptions excuse (`not_needed`), then those without the link (`summary`: numbers only); `unavailable` projects are not counted.",
+            description: "How far each required-link rule is met: covered and total per rule, the items its exceptions excuse (`not_needed`), then those without the link; `unavailable` projects are not counted.",
             kind: Kind::Read,
             args_schema: schema::<CoverageArgs>,
             result_schema: schema::<CoverageResult>,
@@ -613,7 +613,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "events",
             title: "Events of a run",
-            description: "Judge a run by the `<tyr-event>`s in its files: per event type, each target's outcome and each item's status through links, fail first (`summary`: counts, and what does not pass).",
+            description: "Judge a run by the `<tyr-event>`s in its files: per event type, each target's outcome and each item's status through links, fail first.",
             kind: Kind::Read,
             args_schema: schema::<super::events::EventsArgs>,
             result_schema: schema::<super::events::EventsResult>,
@@ -649,7 +649,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: their text too). Without `file`: the documents and counts (`all`: every Markdown file).",
+            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order. Without `file`: the documents and counts.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
