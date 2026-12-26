@@ -82,6 +82,7 @@ tyr impact --base main       # the same for the whole branch, e.g. in a merge re
 tyr impact --base main reqs/ # only changes under reqs/
 tyr log SW-FMT-1             # when SW-FMT-1 changed
 tyr log reqs/sw -n 5         # the last 5 commits that changed items under reqs/sw
+tyr log --since "1 week ago" # what changed in the last week
 tyr log SW-FMT-1 -p          # the same history with what each commit changed in it
 tyr log SW-FMT-1 --field status  # only the commits that changed its status
 tyr log --depth all          # look through the whole history, however long

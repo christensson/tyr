@@ -157,7 +157,7 @@ pub trait Vcs {
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
-        Ok(self.item_history_from(path, id, limit, None)?.0)
+        Ok(self.item_history_from(path, id, limit, None, None)?.0)
     }
     /// The commits of [`Vcs::item_history`] from commit `from` (else from the last commit),
     /// newest first, produced as they are read: a caller that stops early pays for about
@@ -172,7 +172,7 @@ pub trait Vcs {
             start: start.to_string(),
             read: 0,
         });
-        let (commits, _) = self.item_history_from(path, id, usize::MAX, from.as_ref())?;
+        let (commits, _) = self.item_history_from(path, id, usize::MAX, from.as_ref(), None)?;
         Ok(Box::new(commits.into_iter().map(Ok)))
     }
     /// For each of `texts`, the newest commit, from the last one, that wrote it into file
@@ -186,13 +186,15 @@ pub trait Vcs {
         Ok(std::collections::HashMap::new())
     }
     /// [`Vcs::item_history`] from a position an earlier reading reached (else from the
-    /// last commit), and where this reading starts: a later one continues from it.
+    /// last commit), and where this reading starts: a later one continues from it. With
+    /// `after`, a commit's id, only what is not in that commit's own history.
     fn item_history_from(
         &self,
         path: &str,
         id: &str,
         limit: usize,
         from: Option<&Position>,
+        after: Option<&str>,
     ) -> Result<(Vec<Commit>, String)>;
     /// The commit `rev` names, with the files it changed against the commit before it:
     /// every file as added for the first commit, and a merge against the line it was
@@ -236,15 +238,21 @@ pub trait Vcs {
     /// commits that made it. No commits yet gives nothing. Commits are produced as they are read, so a caller that
     /// stops early does not pay for the rest of the history.
     fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>> {
-        Ok(self.history_from(paths, None)?.0)
+        Ok(self.history_from(paths, None, None)?.0)
     }
     /// [`Vcs::history`] from a position an earlier reading reached (else from the last
-    /// commit), and where this reading starts: a later one continues from it.
+    /// commit), and where this reading starts: a later one continues from it. With `after`,
+    /// a commit's id, only what is not in that commit's own history.
     fn history_from<'a>(
         &'a self,
         paths: &[String],
         from: Option<&Position>,
+        after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)>;
+    /// The version the project was at `when`: the last commit made by then on the line the
+    /// last commit is on, side branches joined later left out. Fails with `InvalidInput`
+    /// for a time to come and with `NotFound` for one before the history here begins.
+    fn version_at(&self, when: &When) -> Result<Commit>;
     /// Which history a directory sees: the same for every directory of one work tree, so
     /// that two projects can tell whether they share their commits, their last commit
     /// included (another worktree of the repository has its own); `None` when it cannot be
@@ -255,6 +263,102 @@ pub trait Vcs {
     /// Nothing outside this module knows what they are.
     fn watch_paths(&self) -> Vec<std::path::PathBuf> {
         Vec::new()
+    }
+}
+
+/// A time in words every backend reads the same ([`When::read`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct When(String);
+
+impl When {
+    /// `text` as a time: `2026-12-19` (its beginning), with a time (`2026-12-19 14:00`, and
+    /// a zone, else the local one), `today`, `yesterday` (their beginning), or `3 days ago`,
+    /// in minutes to years. `None` for anything else: a version, or a slip.
+    pub fn read(text: &str) -> Option<When> {
+        let t = text.trim().to_lowercase();
+        let day = |d: &str| {
+            let parts: Vec<&str> = d.split('-').collect();
+            let [y, m, d] = parts.as_slice() else {
+                return false;
+            };
+            let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+            if !(digits(y, 4) && digits(m, 2) && digits(d, 2)) {
+                return false;
+            }
+            let (y, m, d): (u32, u32, u32) = (
+                y.parse().unwrap_or(0),
+                m.parse().unwrap_or(0),
+                d.parse().unwrap_or(0),
+            );
+            let days = match m {
+                2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                1..=12 => 31,
+                _ => 0,
+            };
+            (1970..2100).contains(&y) && (1..=days).contains(&d)
+        };
+        // `HH:MM[:SS]`, or a zone's `HH:MM`, `HHMM`.
+        let clock = |c: &str, most: usize| {
+            let parts: Vec<&str> = c.split(':').collect();
+            (2..=most).contains(&parts.len())
+                && parts
+                    .iter()
+                    .zip([24, 60, 60])
+                    .all(|(p, below)| p.len() == 2 && p.parse::<u32>().is_ok_and(|n| n < below))
+        };
+        if day(&t) {
+            return Some(When(format!("{t} 00:00:00")));
+        }
+        if let Some((d, rest)) = t.split_once(['t', ' ']).filter(|(d, _)| day(d)) {
+            let rest = rest.trim();
+            let (time, zone) = match rest.find(['z', '+', '-']) {
+                Some(i) => rest.split_at(i),
+                None => (rest, ""),
+            };
+            let zone_ok = match zone.get(1..) {
+                None => true,
+                Some(z) if zone.starts_with('z') => z.is_empty(),
+                Some(z) if z.len() == 4 && z.is_ascii() => {
+                    clock(&format!("{}:{}", &z[..2], &z[2..]), 2)
+                }
+                Some(z) => clock(z, 2),
+            };
+            let time = time.trim_end();
+            return (clock(time, 3) && zone_ok).then(|| {
+                let seconds = if time.len() == 5 { ":00" } else { "" };
+                let zone = if zone == "z" { "+00:00" } else { zone };
+                When(format!("{d}T{time}{seconds}{zone}"))
+            });
+        }
+        match t.as_str() {
+            "today" => return Some(When("today 00:00:00".into())),
+            "yesterday" => return Some(When("yesterday 00:00:00".into())),
+            _ => {}
+        }
+        let words: Vec<&str> = t.split_whitespace().collect();
+        let [n, unit, "ago"] = words.as_slice() else {
+            return None;
+        };
+        let n = match *n {
+            "a" | "an" => 1,
+            n => n.parse::<u32>().ok()?,
+        };
+        let unit = unit.strip_suffix('s').unwrap_or(unit);
+        ["minute", "hour", "day", "week", "month", "year"]
+            .contains(&unit)
+            .then(|| When(format!("{n} {unit}s ago")))
+    }
+
+    /// The time a commit was made (ISO 8601), to find another repository's at that time.
+    pub fn of(commit: &Commit) -> When {
+        When(commit.committed.clone())
+    }
+
+    /// The words, as git reads them.
+    pub(crate) fn words(&self) -> &str {
+        &self.0
     }
 }
 
@@ -492,6 +596,46 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="ea7ea1cf-c931-4c12-b4b6-9239f54a7a0a" type="unittest">
+    /// A time is a day (its beginning), a day with a time and a zone, `today`, `yesterday`
+    /// or so long ago; a day that is none, a version and words git would guess at are not.
+    /// <tyr-link type="verifies" target="ec4b6f98-45ac-4ebc-a26c-18cca9b8c6c5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn times_are_read_strictly() {
+        for (text, words) in [
+            ("2026-12-19", "2026-12-19 00:00:00"),
+            (" 2028-02-29 ", "2028-02-29 00:00:00"),
+            ("2026-12-19 14:05", "2026-12-19T14:05:00"),
+            ("2026-12-19T14:05:09Z", "2026-12-19T14:05:09+00:00"),
+            ("2026-12-19 14:05 +0100", "2026-12-19T14:05:00+0100"),
+            ("Yesterday", "yesterday 00:00:00"),
+            ("1 week ago", "1 weeks ago"),
+            ("a month ago", "1 months ago"),
+        ] {
+            assert_eq!(When::read(text).unwrap().words(), words, "{text}");
+        }
+        for text in [
+            "",
+            "2026-02-29",
+            "2026-13-01",
+            "2150-01-01",
+            "2026-12",
+            "12/19/2026",
+            "main",
+            "v1.2.0",
+            "last week",
+            "2 moons ago",
+            "2026-12-19 25:00",
+            "2026-12-19 14",
+            "2026-12-19 14:05 +1",
+            "2026-12-19 14:05 zulu",
+            "2026-12-19 14:05 +éé",
+        ] {
+            assert_eq!(When::read(text), None, "{text}");
+        }
+    }
 
     /// <tyr-item id="e9baac7c-0bde-4ac7-aa37-8cf8029b61cc" type="unittest">
     /// The test helper leaves out every variable git itself names as pointing at a

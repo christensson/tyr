@@ -114,6 +114,7 @@ impl Text for LogResult {
     fn text(&self, s: &Styles) -> String {
         let start = LogStart {
             vcs: self.vcs.clone(),
+            since: self.since.clone(),
             item: self.item.clone(),
             uncommitted: self.uncommitted,
             scope: self.scope.clone(),
@@ -155,7 +156,7 @@ impl Text for LogResult {
             next: self.next.clone(),
         };
         if nothing {
-            out.push_str(&log_empty_text(for_item, &end, s));
+            out.push_str(&log_empty_text(for_item, self.since.is_some(), &end, s));
         }
         out.push_str(&log_end_text(&end, s));
         out
@@ -164,15 +165,17 @@ impl Text for LogResult {
 
 /// What a log prints when it has no commit and nothing uncommitted; `partly` when it
 /// did not read all of the history.
-pub fn log_empty_text(for_item: bool, end: &LogEnd, s: &Styles) -> String {
+pub fn log_empty_text(for_item: bool, since: bool, end: &LogEnd, s: &Styles) -> String {
     let partly = end.next.is_some();
     // A depth of 0 read no history: the last line says so.
     if partly && end.looked_at == 0 {
         return String::new();
     }
     match (for_item, partly) {
+        (true, false) if since => format!("  {}\n", s.dim("(no commits since)")),
         (true, false) => format!("  {}\n", s.dim("(no commits)")),
         (true, true) => format!("  {}\n", s.dim("(no commits in the history read)")),
+        (false, false) if since => "No commit changed an item since.\n".to_string(),
         (false, false) => "No commit changed an item.\n".to_string(),
         (false, true) => "No commit changed an item in the history read.\n".to_string(),
     }
@@ -207,10 +210,17 @@ pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
     )
 }
 
+/// Of a log with `since`: the commit it became.
+pub fn log_since(start: &LogStart, s: &Styles) -> String {
+    (start.since.as_ref()).map_or(String::new(), |c| {
+        format!("{} {}", s.bold("Since:"), commit_line(c, s))
+    })
+}
+
 /// The start of a log: the item with whether it has uncommitted changes, or the scope
 /// and the items with uncommitted changes.
 pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
-    let mut out = String::new();
+    let mut out = log_since(start, s);
     if let Some(item) = &start.item {
         out.push_str(&format!(
             "{}  {}\n",

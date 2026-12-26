@@ -15,7 +15,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
     Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, ItemCommits, Position,
-    Revision, Vcs,
+    Revision, Vcs, When,
 };
 use crate::{Result, bail, err};
 
@@ -264,13 +264,15 @@ impl Git {
     }
 
     /// Up to `n` of the commits that changed the item with id `id` in `path`, newest first,
-    /// from commit `start`, after skipping the first `skip`: nothing when the item is not
+    /// from commit `start` (`after`: without that commit's own history), after skipping the
+    /// first `skip`: nothing when the item is not
     /// in `path` at `start` (not committed yet).
     fn item_page(
         &self,
         path: &str,
         id: &str,
         start: &str,
+        after: Option<&str>,
         skip: usize,
         n: usize,
     ) -> Result<Vec<Commit>> {
@@ -278,16 +280,17 @@ impl Git {
         let range = format!("-L/tyr-item[^>]*{id}/,/<\\/tyr-item>/:./{path}");
         let skip = format!("--skip={skip}");
         let count = format!("-n{}", n.max(1));
-        let mut args = vec![
-            "log",
-            start,
-            &range,
+        let after = after.map(|a| format!("^{a}"));
+        let mut args = vec!["log", start];
+        args.extend(after.as_deref());
+        args.extend([
+            range.as_str(),
             // Follow the file across renames whatever the user's `diff.renames` says.
             "-M",
             "--no-patch",
             "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e",
             &skip,
-        ];
+        ]);
         // git takes a count up to an int's size; beyond it, no count: all of it.
         if n < i32::MAX as usize {
             args.push(&count);
@@ -652,12 +655,13 @@ impl Vcs for Git {
         id: &str,
         limit: usize,
         from: Option<&Position>,
+        after: Option<&str>,
     ) -> Result<(Vec<Commit>, String)> {
         followable(id)?;
         let Some(start) = self.start(from)? else {
             return Ok((Vec::new(), String::new()));
         };
-        let commits = self.item_page(path, id, &start, from.map_or(0, |p| p.read), limit)?;
+        let commits = self.item_page(path, id, &start, after, from.map_or(0, |p| p.read), limit)?;
         Ok((commits, start))
     }
 
@@ -718,10 +722,48 @@ impl Vcs for Git {
         Ok(found)
     }
 
+    fn version_at(&self, when: &When) -> Result<Commit> {
+        let told = self.run(&["rev-parse", &format!("--since={}", when.words())])?;
+        let at: u64 = (told.trim().strip_prefix("--max-age="))
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| err!(Internal, "git does not read the time '{}'", when.words()))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(u64::MAX, |d| d.as_secs());
+        if at > now {
+            bail!(InvalidInput, "it is still to come");
+        }
+        let Some(head) = self.start(None)? else {
+            bail!(NotFound, "there is no commit yet");
+        };
+        let format = "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s";
+        let before = format!("--before={at}");
+        let line = self.run(&["log", "-1", "--first-parent", &before, format, &head])?;
+        if let Some(c) = parse_header(line.trim_matches(['\n', '\r'])) {
+            return Ok(c);
+        }
+        let line = self.run(&["log", "--first-parent", "--reverse", format, &head])?;
+        let first = (line.lines().next().and_then(parse_header))
+            .ok_or_else(|| err!(Internal, "git log gave no first commit"))?;
+        let shallow = self.run(&["rev-parse", "--is-shallow-repository"])?;
+        let (day, id) = (
+            first.committed.get(..10).unwrap_or(&first.committed),
+            first.id.get(..8).unwrap_or(&first.id),
+        );
+        if shallow.trim() == "true" {
+            bail!(
+                NotFound,
+                "this clone holds the history only from {day} ({id}) on: `git fetch --unshallow` gets the rest"
+            );
+        }
+        bail!(NotFound, "the history here begins on {day} ({id})");
+    }
+
     fn history_from<'a>(
         &'a self,
         paths: &[String],
         from: Option<&Position>,
+        after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)> {
         let Some(start) = self.start(from)? else {
             return Ok((Box::new(std::iter::empty()), String::new()));
@@ -744,6 +786,9 @@ impl Vcs for Git {
         .iter()
         .map(|s| s.to_string())
         .collect();
+        if let Some(after) = after {
+            args.insert(2, format!("^{after}"));
+        }
         if paths.is_empty() {
             args.push(".".into());
         }
@@ -832,7 +877,7 @@ impl Iterator for ItemPages<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         if self.buf.is_empty() && !self.done {
             let n = page_size(self.page);
-            match (self.git).item_page(&self.path, &self.id, &self.start, self.read, n) {
+            match (self.git).item_page(&self.path, &self.id, &self.start, None, self.read, n) {
                 Ok(commits) => {
                     self.done = commits.len() < n;
                     self.read += commits.len();

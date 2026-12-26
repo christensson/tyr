@@ -2285,6 +2285,7 @@ fn run_project(
             targets,
             limit,
             depth,
+            since,
             next,
             patch,
             opts,
@@ -2315,6 +2316,7 @@ fn run_project(
                 paths,
                 limit: Some(limit),
                 depth,
+                since,
                 next,
                 patch,
                 only: diff_parts(&opts.only)?,
@@ -2334,7 +2336,7 @@ fn run_project(
             };
             let width = crate::render::terminal_width();
             let text = diff_text(&opts, width, &s);
-            let for_item = args.item.is_some();
+            let (for_item, since) = (args.item.is_some(), args.since.is_some());
             let mut any = false;
             let mut end = history::LogEnd::default();
             history::log_each(ws, &args, |e| {
@@ -2367,7 +2369,7 @@ fn run_project(
                 out_more(&piece)
             })?;
             if !any {
-                out(&crate::render::log_empty_text(for_item, &end, &s))?;
+                out(&crate::render::log_empty_text(for_item, since, &end, &s))?;
             }
             out(&crate::render::log_end_text(&end, &s))?;
         }

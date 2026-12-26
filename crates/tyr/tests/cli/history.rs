@@ -1865,3 +1865,152 @@ fn a_change_reaches_the_projects_that_use_it() {
         );
     }
 }
+
+/// <tyr-item id="73e656f8-2513-4e43-90c3-3d7114546cd7" type="integrationtest">
+/// `log --since` a date lists the commits after the last one made by then, and names it,
+/// for the project, an item and with diffs, and goes on with `--next` from the same one; a
+/// side branch merged since is listed though its commit is older; a version works too. A
+/// date before the first commit, one to come and a slip are refused in words that help; an
+/// external project in its own repository is read from its version then.
+/// <tyr-link type="verifies" target="ec4b6f98-45ac-4ebc-a26c-18cca9b8c6c5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_since_a_date() {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    let (p, lib) = (top.join("app"), top.join("lib"));
+    let ty = "items:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n";
+    write_file(
+        &lib,
+        "tyr-model.yaml",
+        &format!("id: demo/lib\nvcs: git\n{ty}"),
+    );
+    write_file(
+        &p,
+        "tyr-model.yaml",
+        &format!("id: demo/app\nvcs: git\nexternals:\n  - {{id: demo/lib, path: ../lib}}\n{ty}"),
+    );
+    let commit = |dir: &std::path::Path, n: usize, day: &str, file: &str, text: &str| {
+        write_file(
+            dir,
+            file,
+            &format!(
+                "<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"req\" key=\"R-{n}\">\n\n# Pump\n\n{text}\n</tyr-item>\n"
+            ),
+        );
+        git(dir, &["add", "-A"]) && git_at(dir, day, &["commit", "-q", "-m", text])
+    };
+    if !git(&top, &["init", "-q", "app"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert!(git(&top, &["init", "-q", "lib"]));
+    assert!(commit(&p, 1, "2026-01-10T12:00:00+00:00", "a.md", "First"));
+    assert!(git(&p, &["switch", "-q", "-c", "side"]));
+    assert!(commit(&p, 2, "2026-01-11T12:00:00+00:00", "b.md", "Aside"));
+    assert!(git(&p, &["switch", "-q", "main"]));
+    assert!(commit(&p, 1, "2026-01-12T12:00:00+00:00", "a.md", "Second"));
+    assert!(git_at(
+        &p,
+        "2026-01-20T12:00:00+00:00",
+        &["merge", "-q", "--no-ff", "-m", "Join", "side"],
+    ));
+    assert!(commit(&p, 1, "2026-01-21T12:00:00+00:00", "a.md", "Third"));
+    assert!(commit(
+        &lib,
+        8,
+        "2026-01-05T12:00:00+00:00",
+        "l.md",
+        "Lib old"
+    ));
+    assert!(commit(
+        &lib,
+        8,
+        "2026-01-22T12:00:00+00:00",
+        "l.md",
+        "Lib new"
+    ));
+
+    let subjects = |args: &[&str]| {
+        let r = tyr(&p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        let j = r.json();
+        let s: Vec<String> = (j["commits"].as_array().unwrap().iter())
+            .map(|c| c["summary"].as_str().unwrap().to_string())
+            .collect();
+        (j, s)
+    };
+    let json = |more: &[&str]| {
+        let mut args = vec!["log", "--format", "json"];
+        args.extend(more);
+        subjects(&args)
+    };
+    let (j, s) = json(&["--since", "2026-01-15"]);
+    assert_eq!(s, ["Lib new", "Third", "Aside"], "{j}");
+    assert_eq!(j["since"]["summary"], "Second", "{j}");
+    // The day starts at midnight; a time in it counts, and its zone.
+    for (date, became) in [
+        ("2026-01-12", "First"),
+        ("2026-01-12T11:59Z", "First"),
+        ("2026-01-12 12:00:00+00:00", "Second"),
+        ("2026-01-12 13:30 +01:00", "Second"),
+        ("yesterday", "Third"),
+    ] {
+        assert_eq!(
+            json(&["--since", date]).0["since"]["summary"],
+            became,
+            "{date}"
+        );
+    }
+    // A version, and an item's log.
+    let (_, s) = json(&["--since", "HEAD~1"]);
+    assert_eq!(s, ["Lib new", "Third"]);
+    let (j, s) = json(&["R-1", "--since", "2026-01-15"]);
+    assert_eq!(s, ["Third"], "{j}");
+    assert_eq!(j["since"]["summary"], "Second", "{j}");
+
+    // Page by page, the same commits, and none before.
+    let (mut all, mut next) = (Vec::new(), None::<String>);
+    for _ in 0..5 {
+        let mut args = vec!["--since", "2026-01-15", "-n", "1"];
+        if let Some(n) = &next {
+            args.extend(["--next", n]);
+        }
+        let (j, s) = json(&args);
+        all.extend(s);
+        next = j["next"].as_str().map(String::from);
+        if next.is_none() {
+            break;
+        }
+    }
+    assert_eq!(all, ["Lib new", "Third", "Aside"]);
+
+    let text = tyr(&p, &["log", "--since", "2026-01-15"]).stdout;
+    assert!(text.starts_with("Since: "), "{text}");
+    assert!(text.lines().next().unwrap().contains("2026-01-12  Second"));
+    let diffs = tyr(&p, &["log", "-p", "--since", "2026-01-15"]).stdout;
+    assert!(diffs.starts_with("Since: "), "{diffs}");
+    let none = tyr(&p, &["log", "--since", "yesterday"]).stdout;
+    assert!(none.contains("No commit changed an item since."), "{none}");
+
+    for (date, want) in [
+        ("2025-06-01", "the history here begins on 2026-01-10 ("),
+        ("2099-01-01", "it is still to come"),
+        (
+            "lastt week",
+            "is no date and no version here: give a date (`2026-12-19`",
+        ),
+        ("2026-02-30", "is no date and no version here"),
+        ("--all", "is no date and no version here"),
+    ] {
+        let r = tyr(&p, &["log", &format!("--since={date}")]);
+        assert_eq!(r.code, 2, "{date}: {}", r.stdout);
+        assert!(r.stderr.contains(want), "{date}: {}", r.stderr);
+    }
+    // A clone cut off after the date says how to get the rest.
+    let url = format!("file://{}", p.display());
+    if git(&top, &["clone", "-q", "--depth", "1", &url, "cut"]) {
+        let r = tyr(&top.join("cut"), &["log", "--since", "2026-01-15"]);
+        assert!(r.stderr.contains("`git fetch --unshallow`"), "{}", r.stderr);
+    }
+}

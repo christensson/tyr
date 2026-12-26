@@ -153,7 +153,7 @@ impl DiffText<'_> {
     /// committed yet under a rule of their own.
     pub fn log_start(&self, start: &LogStart, rule_width: Option<usize>) -> String {
         let s = self.styles;
-        let mut out = String::new();
+        let mut out = crate::render::log_since(start, s);
         if let Some(item) = &start.item {
             out.push_str(&format!(
                 "{}  {}\n",

@@ -216,3 +216,17 @@ Finding the version a suspect link was reviewed against (SW-CLI-14) shall start 
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ec4b6f98-45ac-4ebc-a26c-18cca9b8c6c5" type="sw-req" status="implemented">
+```
+
+### The log since a date
+
+`log` with `since` (`tyr log --since DATE|REV`), for an item, paths or the project, shall list only the commits that are not in the history of the commit it names: a commit, branch or tag, or for a date the last commit made by then on the line of the last commit, so that a side branch joined since is listed whole. A date shall be a day (its beginning), a day with a time and a zone, else the local one, `today`, `yesterday`, or `N days ago` in minutes to years. The answer shall name the commit it became (`since` in JSON), before the uncommitted changes, which are listed as without it. A date before the history begins shall be refused naming the first day and commit, in a shallow clone with the command that gets the rest; so shall one still to come, and what is neither a date nor a version, naming the forms there are. `next` shall go on from the same commit, whatever a date such as `1 week ago` means by then. An external project in a repository of its own shall be read from its version at that time, all of it when it begins later.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-16</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```

@@ -71,7 +71,7 @@ may come next. The terminal UI's status line shows the first of them.
 
 | Command | Does |
 |---|---|
-| `tyr log [ITEM \| PATH…] [-n N] [--depth N\|all] [--next NEXT] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there ([more](#tyr-log)). |
+| `tyr log [ITEM \| PATH…] [-n N] [--depth N\|all] [--since DATE\|REV] [--next NEXT] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there ([more](#tyr-log)). |
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit), for an item or for every item that changed ([more](#tyr-diff)). |
 | `tyr impact [--base REV] [--head REV] [--tui] [--readonly] [--no-mouse] [PATH…]` | Show changed items and the items they affect: those added, modified or removed between two versions, and every item downstream of them, nearest first ([more](#tyr-impact)). |
 
@@ -446,6 +446,13 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
 - `--depth` says how many commits of the history it looks back over (for an item, of those
   that changed its lines; default 1000, `all` to its beginning, 0 for the uncommitted changes
   only), `-n` how many it lists at most (default 20).
+- `--since` lists only the commits since a date or a version: "what changed last week?" is
+  `tyr log --since "1 week ago"`. A date is a day (`2026-12-19`, its beginning), a day with a
+  time (`2026-12-19 14:00`), `today`, `yesterday`, or `3 days ago` in minutes to years; a
+  version is a commit, branch or tag. The first line names the commit the date became, the
+  last one made by then; `tyr diff`, `tyr impact` and `tyr report` take that commit. A branch
+  merged since is listed whole, commits made before the date too. A date before the history
+  begins is refused, naming its first day.
 - When the history goes on, the last line says how far back it read and gives the command
   that continues: the same arguments with `--next`.
 - `--tui` opens the log in the terminal UI's Log perspective.

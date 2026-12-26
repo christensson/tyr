@@ -296,6 +296,8 @@ pre-release and builds from source.
   (MCP `line`), as `tyr create` and `tyr move` have it; the web UI's list builder sends it.
 - `tyr check --errors` (MCP `errors`) lists the errors only and counts the warnings, such as
   for a commit hook in a project with known gaps.
+- `tyr log --since` (MCP `since`) lists the commits since a date (`2026-12-19`, `1 week ago`)
+  or a version, and names the commit a date became.
 
 ### Changed
 

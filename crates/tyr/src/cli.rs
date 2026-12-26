@@ -1094,6 +1094,11 @@ pub struct LogCli {
     /// beginning of the history ends with how to go on.
     #[arg(long, value_name = "N|all")]
     pub depth: Option<tyr_core::api::history::Depth>,
+    /// Only the commits since this date (`2026-12-19`, `yesterday`, `1 week ago`) or
+    /// version (a commit, branch or tag). The log says which commit a date became: the last
+    /// one made by then. Uncommitted changes are listed as always.
+    #[arg(long, value_name = "DATE|REV")]
+    pub since: Option<String>,
     /// Go on where an earlier log stopped: the `--next` it ended with, with the same
     /// other arguments. Leaves out the uncommitted changes, which came with it.
     #[arg(long, value_name = "NEXT")]
@@ -1109,7 +1114,7 @@ pub struct LogCli {
     /// Open the log in the terminal UI's Log perspective, with what the selected commit
     /// changed beside it. Older commits are read as you scroll (not with -n or -p);
     /// --only and --field set what the diff shows, without leaving out commits.
-    #[arg(long, conflicts_with_all = ["patch", "limit", "depth", "next"])]
+    #[arg(long, conflicts_with_all = ["patch", "limit", "depth", "since", "next"])]
     pub tui: bool,
 }
 

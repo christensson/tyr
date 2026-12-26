@@ -1022,6 +1022,9 @@ pub struct LogArgs {
     /// Commits of the history to look at (default 1000; `"all"`; 0: uncommitted only).
     #[serde(default)]
     pub depth: Option<Depth>,
+    /// Only after this date (`2026-12-19`, `1 week ago`) or version.
+    #[serde(default)]
+    pub since: Option<String>,
     /// Go on from an earlier answer's `next`, with the same other arguments.
     #[serde(default)]
     pub next: Option<String>,
@@ -1088,13 +1091,16 @@ impl LogArgs {
     /// What the log is of, so that a `next` given for another log is refused.
     fn subject(&self, item: Option<&str>) -> String {
         use sha2::Digest;
-        let key = serde_json::json!([
+        let mut key = serde_json::json!([
             item,
             self.paths,
             self.only,
             self.fields,
             self.ignore_whitespace
         ]);
+        if let (Some(since), Some(key)) = (&self.since, key.as_array_mut()) {
+            key.push(since.trim().into());
+        }
         let h = sha2::Sha256::digest(key.to_string().as_bytes());
         h.iter().take(8).map(|b| format!("{b:02x}")).collect()
     }
@@ -1134,6 +1140,9 @@ pub struct LogResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
     pub vcs: String,
+    /// With `since`: the commit it became, whose own history is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Commit>,
     /// For an item's log: whether it has uncommitted changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncommitted: Option<bool>,
@@ -1190,6 +1199,7 @@ pub struct CommitLog {
 #[derive(Debug, Clone)]
 pub struct LogStart {
     pub vcs: String,
+    pub since: Option<Commit>,
     pub item: Option<ItemSummary>,
     pub uncommitted: Option<bool>,
     pub scope: Vec<String>,
@@ -1227,6 +1237,7 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
                 result = Some(LogResult {
                     item: s.item,
                     vcs: s.vcs,
+                    since: s.since,
                     uncommitted: s.uncommitted,
                     scope: s.scope,
                     working_tree: s.working_tree,
@@ -1321,6 +1332,9 @@ struct Next {
     /// What the log is of ([`LogArgs::subject`]).
     of: String,
     own: vcs::Position,
+    /// The commit `since` became: a date such as `1 week ago` would become another later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ext: Vec<ExternalNext>,
     /// An item's log: its file where the log started, which it follows back from there
@@ -1335,6 +1349,8 @@ struct Next {
 struct ExternalNext {
     p: String,
     at: vcs::Position,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     listed: Vec<String>,
 }
@@ -1428,6 +1444,7 @@ fn item_log_each(
         // Going on: the start came with the first answer.
         if !on(LogEvent::Start(Box::new(LogStart {
             vcs: vcs.name().to_string(),
+            since: None,
             item: Some(ws.summary(i)),
             uncommitted: None,
             scope: Vec::new(),
@@ -1438,8 +1455,12 @@ fn item_log_each(
         })))? {
             return Ok(());
         }
-        return item_log_commits(ws, vcs.as_ref(), args, (i, id), Some(from), of, on);
+        let after = from.after.clone();
+        return item_log_commits(ws, vcs.as_ref(), args, (i, id), Some(from), after, of, on);
     }
+    let since = (args.since.as_deref())
+        .map(|s| since_commit(vcs.as_ref(), s))
+        .transpose()?;
 
     // Without a first commit there is nothing to compare with: all of it is uncommitted.
     let changes = vcs.changed(vcs.head(), None);
@@ -1459,6 +1480,7 @@ fn item_log_each(
     }
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
+        since: since.clone(),
         item: Some(ws.summary(i)),
         uncommitted: Some(uncommitted),
         scope: Vec::new(),
@@ -1470,16 +1492,47 @@ fn item_log_each(
         return Ok(());
     }
 
-    item_log_commits(ws, vcs.as_ref(), args, (i, id), None, of, on)
+    let after = since.map(|c| c.id);
+    item_log_commits(ws, vcs.as_ref(), args, (i, id), None, after, of, on)
 }
 
-/// An item's commits from `from` on (else from the last commit), then the end.
+/// The commit that `since` names: the last one by that date, or the version. Which one it
+/// became is part of the answer.
+fn since_commit(vcs: &dyn Vcs, since: &str) -> Result<Commit> {
+    let since = since.trim();
+    match vcs::When::read(since) {
+        Some(when) => vcs.version_at(&when).map_err(|mut e| {
+            if matches!(
+                e.kind,
+                crate::ErrorKind::NotFound | crate::ErrorKind::InvalidInput
+            ) {
+                e.message = format!(
+                    "no version of {since}: {}; without `since` the log lists all there is",
+                    e.message
+                );
+            }
+            e
+        }),
+        None => vcs.show(since).map(|c| c.commit).map_err(|e| match e.kind {
+            crate::ErrorKind::NotFound | crate::ErrorKind::InvalidInput => crate::err!(
+                InvalidInput,
+                "'{since}' is no date and no version here: give a date (`2026-12-19`, `1 week ago`, `yesterday`), or a commit, branch or tag"
+            ),
+            _ => e,
+        }),
+    }
+}
+
+/// An item's commits from `from` on (else from the last commit), then the end; `after`: only
+/// those not in that commit's own history.
+#[allow(clippy::too_many_arguments)]
 fn item_log_commits(
     ws: &Workspace,
     vcs: &dyn Vcs,
     args: &LogArgs,
     (i, id): (usize, &str),
     from: Option<&Next>,
+    after: Option<String>,
     of: String,
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
@@ -1498,7 +1551,8 @@ fn item_log_commits(
     } else {
         limit.min(args.depth().unwrap_or(usize::MAX))
     };
-    let (commits, start) = vcs.item_history_from(&path, id, want.saturating_add(1), from)?;
+    let (commits, start) =
+        vcs.item_history_from(&path, id, want.saturating_add(1), from, after.as_deref())?;
     let more_there = commits.len() > want;
     let fetched = commits.len().min(want);
     let base = from.map_or(0, |p| p.read);
@@ -1543,6 +1597,7 @@ fn item_log_commits(
                     start,
                     read: base + read,
                 },
+                after,
                 ext: Vec::new(),
                 path: Some(path),
             }
@@ -1569,6 +1624,14 @@ pub fn project_log_each(
         .as_deref()
         .map(|n| Next::decode(n, &of))
         .transpose()?;
+    let since = match (&from, args.since.as_deref()) {
+        (None, Some(s)) => Some(since_commit(vcs.as_ref(), s)?),
+        _ => None,
+    };
+    let own_after = match &from {
+        Some(f) => f.after.clone(),
+        None => since.as_ref().map(|c| c.id.clone()),
+    };
     // Every changed file of the project, not only those in scope, so that an item moved
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
@@ -1689,12 +1752,30 @@ pub fn project_log_each(
                 None => continue,
             },
         };
+        // A repository of its own was at another commit then; one that begins later is new.
+        let after = match (at, &since) {
+            (Some(e), _) => e.after.clone(),
+            (None, None) => None,
+            (None, Some(c)) if own_repository.is_some() && ev.repository() == own_repository => {
+                Some(c.id.clone())
+            }
+            (None, Some(c)) => {
+                let when = (args.since.as_deref().and_then(vcs::When::read))
+                    .unwrap_or_else(|| vcs::When::of(c));
+                ev.version_at(&when).ok().map(|c| c.id)
+            }
+        };
         let started = if at.is_some() {
             Ok((Vec::new(), Vec::new()))
         } else {
             external_working_tree(ws, args, *k, project, ev.as_ref())
         }
-        .and_then(|wt| Ok((wt, ev.history_from(&[], at.map(|a| &a.at))?)));
+        .and_then(|wt| {
+            Ok((
+                wt,
+                ev.history_from(&[], at.map(|a| &a.at), after.as_deref())?,
+            ))
+        });
         match started {
             Ok(((wt, wtd), (stream, start))) => {
                 working_tree.extend(wt);
@@ -1726,6 +1807,7 @@ pub fn project_log_each(
                     taken,
                     not_compared: None,
                     start,
+                    after,
                     read: at.map_or(0, |a| a.at.read),
                     looked: 0,
                     read_to: None,
@@ -1749,6 +1831,7 @@ pub fn project_log_each(
     let mut not_compared: HashSet<Option<std::path::PathBuf>> = HashSet::new();
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
+        since,
         item: None,
         uncommitted: None,
         scope: scope.labels().to_vec(),
@@ -1761,7 +1844,8 @@ pub fn project_log_each(
     }
 
     let paths = scope.literal_paths().unwrap_or_default();
-    let (mut stream, own_start) = vcs.history_from(&paths, from.as_ref().map(|f| &f.own))?;
+    let (mut stream, own_start) =
+        vcs.history_from(&paths, from.as_ref().map(|f| &f.own), own_after.as_deref())?;
     let own_base = from.as_ref().map_or(0, |f| f.own.read);
     let depth = args.depth();
     // This answer's commits read of this project's history, and whether the last of them
@@ -1920,6 +2004,7 @@ pub fn project_log_each(
                 start: own_start,
                 read: own_base + own_read - usize::from(pending),
             },
+            after: own_after,
             ext,
             path: None,
         }
@@ -2036,8 +2121,9 @@ struct ExternalLog<'a> {
     taken: Option<TakenFrom<'a>>,
     not_compared: Option<String>,
     /// Where its reading started, and how many of its commits it read in all (earlier
-    /// answers included).
+    /// answers included); `after`: without this commit's own history.
     start: String,
+    after: Option<String>,
     read: usize,
     /// Its commits read for this answer, and when the last of them was made.
     looked: usize,
@@ -2200,6 +2286,7 @@ impl ExternalLog<'_> {
                 start: self.start.clone(),
                 read: at,
             },
+            after: self.after.clone(),
             listed: (self.listed.iter())
                 .filter(|(i, _)| *i > at)
                 .map(|(_, id)| id.clone())
@@ -2425,12 +2512,14 @@ mod tests {
                 start: "f".repeat(40),
                 read: 7,
             },
+            after: None,
             ext: vec![ExternalNext {
                 p: "lib".into(),
                 at: vcs::Position {
                     start: "e".repeat(40),
                     read: 3,
                 },
+                after: None,
                 listed: vec!["d".repeat(40)],
             }],
             path: Some("reqs/a.md".into()),
