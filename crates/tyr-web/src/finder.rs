@@ -294,6 +294,6 @@ mod tests {
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
         let answer = &code[code.find("let r = ask(a.clone()).await;").unwrap()..];
         assert!(answer.find("continue;").unwrap() < answer.find("found.try_set(now);").unwrap());
-        assert!(include_str!("choice.rs").contains("if waiting.get_untracked() {"));
+        assert!(include_str!("choice.rs").contains("if !waiting.get_untracked() ||"));
     }
 }

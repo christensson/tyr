@@ -299,7 +299,8 @@ Reaches acme/controller (1 item), acme/display (1 item)
   of the pump, is listed apart.
 - In the controller's project, `tyr impact` lists its own items that a change in the pump
   reaches, also through other items of the pump. It names nothing of the display's project,
-  which only the pump lists.
+  which only the pump lists. A command run for the pump, also from the controller's project
+  (`--project acme/pump`), or the pump chosen in the web UI's selector, answers as the pump.
 - `tyr report --since` and `tyr report --base` list the same items. A report of the pump
   given to one customer therefore names the others' items: use one made in that customer's
   project.

@@ -238,7 +238,13 @@ pub fn form_body() -> AnyView {
     // the server is asked, and with `suggest` whether the target the nearest item has there
     // can still be linked to.
     let nothing = RwSignal::new(Vec::<(String, Vec<String>)>::new());
+    // The links the user chose or left out while the server was asked: a suggestion that
+    // comes late does not undo that.
+    let touched = StoredValue::new(Vec::<String>::new());
     let look = move |t: String, suggest: bool| {
+        if suggest {
+            touched.set_value(Vec::new());
+        }
         let far: Vec<LinkChoice> = (link_choices(&t).into_iter()).filter(|l| l.far).collect();
         nothing.set(Vec::new());
         let form = st().gone.get_untracked();
@@ -272,8 +278,9 @@ pub fn form_body() -> AnyView {
                         .first()
                         .is_some_and(|i| crate::finder::value(i) == n)
                 {
+                    let left = touched.with_value(|x| x.contains(&l.name));
                     links.try_update(|x| {
-                        if !x.iter().any(|(m, _)| *m == l.name) {
+                        if !left && !x.iter().any(|(m, _)| *m == l.name) {
                             x.push((l.name.clone(), n));
                         }
                     });
@@ -797,6 +804,7 @@ pub fn form_body() -> AnyView {
         h
     };
     let set_link = move |name: &str, to: Option<String>| {
+        touched.update_value(|t| t.push(name.to_string()));
         armed.set(false);
         st().said.set(String::new());
         st().answered.set(true);

@@ -133,10 +133,11 @@ impl Impact {
         r
     }
 
-    /// Select the first row of the item `id`; false when no row is about it.
-    pub fn select(&mut self, id: &str) -> bool {
+    /// Select the first row of the item `of`; false when no row is about it. By project
+    /// too: one copied from the other has items with the same ids.
+    pub fn select(&mut self, of: ItemRef) -> bool {
         let at =
-            (self.rows.iter()).position(|r| matches!(r, Row::Item { item, .. } if item.id == id));
+            (self.rows.iter()).position(|r| matches!(r, Row::Item { at, .. } if *at == Some(of)));
         if let Some(k) = at {
             self.selected = k;
         }

@@ -225,7 +225,6 @@ pub fn CurrentSection() -> impl IntoView {
         visible: Memo<bool>,
         now: Memo<At>,
     ) {
-        let s = store();
         if visible.try_get_untracked() != Some(true) {
             return;
         }

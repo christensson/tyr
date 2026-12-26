@@ -167,6 +167,9 @@ pub fn column_problem(model: &Value, columns: &[String]) -> Option<String> {
     })
 }
 
+/// An item as a tag names it: its project when it is another one, and its id.
+type Named = (Option<String>, String);
+
 /// The tags a list or table of the builder's choices is written as, by tyr-core's
 /// `refs::new_block` (as `ref` writes a new one), in the data view (no comment prefix,
 /// `\n`): the items chosen by their ids (`id_of` one as named: its project, when another,
@@ -176,7 +179,7 @@ pub fn block_source(
     kind: Kind,
     s: &Spec,
     model: &Value,
-    id_of: &dyn Fn(&str) -> Option<(Option<String>, String)>,
+    id_of: &dyn Fn(&str) -> Option<Named>,
 ) -> Result<String, String> {
     use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
     // The same checks as `ref`'s arguments: items or a query, a limit that is a number.

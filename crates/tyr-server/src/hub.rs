@@ -736,8 +736,8 @@ impl Hub {
         revision
     }
 
-    /// Serve the externals the opened project's model gained, and those it had without
-    /// knowing where they are, and tell every window. Called with the gate held, once the
+    /// Serve the externals the opened project's model gained, and those not available that
+    /// it now looks for elsewhere, and tell every window. Called with the gate held, once the
     /// opened project is published. One the model no longer lists stays served until the
     /// server ends: a window may show it.
     fn take_new_externals(&self) {
@@ -752,7 +752,9 @@ impl Hub {
                 None => true,
                 Some(k) => {
                     let p = &served[*k];
-                    !p.home && p.dir.as_os_str().is_empty() && e.location.is_some()
+                    let loaded = p.workspace().is_ok();
+                    // Looked for elsewhere now: a path put right, or given at last.
+                    !p.home && !loaded && e.location.as_ref().is_some_and(|l| l.path != p.dir)
                 }
             })
             .map(|(at, e)| {

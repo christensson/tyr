@@ -108,8 +108,13 @@ fn reached(title: &'static str, list: Vec<Value>) -> Option<AnyView> {
             a["via"].as_str().unwrap_or(""),
             a["link"].as_str().unwrap_or("")
         );
-        // By id: its key may be an item's of this project too.
-        let id = item["id"].as_str().unwrap_or("").to_string();
+        // By id: its key may be an item's of this project too. Another project's with the
+        // project: one copied from this project has the same ids.
+        let id = item["id"].as_str().unwrap_or("");
+        let id = match item["project"].as_str() {
+            Some(p) => format!("{p}:{id}"),
+            None => id.to_string(),
+        };
         let title = item["title"].as_str().unwrap_or("").to_string();
         view! {
             <li on:click=move |_| if selecting() { store().focus_row(&id) }>

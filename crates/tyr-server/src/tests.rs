@@ -496,8 +496,8 @@ async fn a_restarted_server_counts_on() {
 /// <tyr-item id="94129004-7428-46f4-b9b6-11ad2715a832" type="unittest">
 /// An external the opened project's model gains while the server runs is served from then
 /// on, and every window is told: read, watched like the others, written only where the
-/// server and the model allow it. One listed without a location is served once it has one,
-/// and one that is not there yet once it is.
+/// server and the model allow it. One listed without a location, or with a wrong one, is
+/// served once that is put right, and one that is not there yet once it is.
 /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -556,6 +556,7 @@ async fn an_external_added_is_served() {
         "  - {id: demo/one, path: ../one}\n",
         "  - {id: demo/two, path: ../two, readonly: true}\n",
         "  - {id: demo/later, path: ../later}\n",
+        "  - {id: demo/typo, path: ../tpyo}\n",
     );
     with(&format!("{listed}  - {{id: demo/lost}}\n"));
     hub.rescan(Source::Disk).await;
@@ -590,6 +591,8 @@ async fn an_external_added_is_served() {
     // There now, and with a location now.
     lib("later");
     lib("lost");
+    lib("typo");
+    let listed = listed.replace("../tpyo", "../typo");
     with(&format!("{listed}  - {{id: demo/lost, path: ../lost}}\n"));
     hub.rescan(Source::Disk).await;
     let projects = told().0.unwrap();
@@ -597,10 +600,9 @@ async fn an_external_added_is_served() {
         projects.iter().all(|p| p.unavailable.is_none()),
         "{projects:?}"
     );
-    assert_eq!(
-        count("demo/later").unwrap() + count("demo/lost").unwrap(),
-        2
-    );
+    for id in ["demo/later", "demo/lost", "demo/typo"] {
+        assert_eq!(count(id).unwrap(), 1, "{id}");
+    }
 }
 
 /// <tyr-item id="186271e0-95a9-4567-9684-db9d5e3c88e4" type="unittest">

@@ -168,7 +168,7 @@ impl App {
         }
         self.set_perspective(Perspective::Impact);
         let (f, r) = (pointed?, self.impact.as_mut()?);
-        if r.select(&self.ws.item_ref(f).id) {
+        if r.select(f) {
             self.focus_only(f, false);
             return None;
         }

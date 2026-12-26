@@ -168,6 +168,9 @@ pub fn combobox(b: Combo) -> AnyView {
     // Where the open list is drawn: fixed to the window, so that no pane that scrolls cuts it.
     let pos = RwSignal::new(String::new());
     let active = RwSignal::new(0usize);
+    // The value of the row that is active, which it stays on when other rows come: the
+    // current choice at first, then one the arrows went to. Empty while typing: the best.
+    let held = StoredValue::new(String::new());
     // Enter came before the choices of what is typed did: it picks once they are there.
     let entered = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
@@ -193,6 +196,10 @@ pub fn combobox(b: Combo) -> AnyView {
             }),
             false => 0,
         };
+        held.set_value(match typed.is_empty() {
+            true => current.get_untracked(),
+            false => String::new(),
+        });
         needle.set(typed);
         active.set(at);
         pos.set("visibility: hidden".into());
@@ -213,6 +220,10 @@ pub fn combobox(b: Combo) -> AnyView {
         }
     };
     crate::effects::effect(move || {
+        let at = rows.with(|r| held.with_value(|h| row_of(r, h)));
+        if active.get_untracked() != at {
+            active.set(at);
+        }
         if entered.get() && !waiting.get() {
             entered.set(false);
             if open.get_untracked() && rows.with_untracked(|r| !r.is_empty()) {
@@ -287,7 +298,7 @@ pub fn combobox(b: Combo) -> AnyView {
                             placeholder=placeholder
                             aria-activedescendant=move || rows.with(|s| (!s.is_empty()).then(|| opt_id(active.get().min(s.len() - 1))))
                             prop:value=move || needle.get()
-                            on:input=move |ev| { entered.set(false); needle.set(event_target_value(&ev)); active.set(0); }
+                            on:input=move |ev| { entered.set(false); held.set_value(String::new()); needle.set(event_target_value(&ev)); active.set(0); }
                             on:keydown=move |ev: web_sys::KeyboardEvent| {
                                 let k = ev.key();
                                 let len = rows.with_untracked(Vec::len);
@@ -303,16 +314,25 @@ pub fn combobox(b: Combo) -> AnyView {
                                 };
                                 if let Some(to) = to {
                                     ev.prevent_default();
+                                    // This row is meant now, not the best of what comes.
+                                    entered.set(false);
+                                    let on = rows.with_untracked(|r| r.get(to).map(|c| c.value.clone()));
+                                    held.set_value(on.unwrap_or_default());
                                     active.set(to);
                                     scroll_active(wrap);
                                 } else if k == "Enter" {
                                     // Not the form's submit: the choice.
                                     ev.prevent_default();
                                     ev.stop_propagation();
-                                    if waiting.get_untracked() {
+                                    // A row the arrows went to is taken as it is shown;
+                                    // without one, the best for the words typed once it is
+                                    // known. With nothing typed nothing unseen is taken.
+                                    if !waiting.get_untracked() || !held.with_value(String::is_empty) {
+                                        if len > 0 {
+                                            pick(at);
+                                        }
+                                    } else if needle.with_untracked(|n| !n.trim().is_empty()) {
                                         entered.set(true);
-                                    } else if len > 0 {
-                                        pick(at);
                                     }
                                 } else if k == "Escape" {
                                     ev.prevent_default();
@@ -359,6 +379,14 @@ pub fn combobox(b: Combo) -> AnyView {
         </span>
     }
     .into_any()
+}
+
+/// The row of the choice `held`, or the first when it is not (or no more) among `rows`.
+fn row_of(rows: &[Choice], held: &str) -> usize {
+    (rows
+        .iter()
+        .position(|c| !held.is_empty() && c.value == held))
+    .unwrap_or(0)
 }
 
 /// The project of an item in another one, after its text.
@@ -462,6 +490,32 @@ mod tests {
 
     fn c(value: &str, shown: &str) -> Choice {
         Choice::new(value, shown.to_string())
+    }
+
+    /// <tyr-item id="2bd8507a-bf8e-40c5-ae4c-648d6cd576de" type="unittest">
+    /// The active choice of an open list stays on its item when the rows of an answer come:
+    /// one that moved is found again, one that is gone gives way to the first, and with
+    /// words typed the first, best one is active.
+    /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_active_choice_is_kept_by_its_item() {
+        let rows = |values: &[&str]| -> Vec<Choice> {
+            (values.iter())
+                .map(|v| Choice {
+                    value: v.to_string(),
+                    shown: v.to_string(),
+                    written: None,
+                    group: None,
+                    project: None,
+                })
+                .collect()
+        };
+        assert_eq!(row_of(&rows(&["a", "b", "c"]), "b"), 1);
+        assert_eq!(row_of(&rows(&["x", "a", "b"]), "b"), 2);
+        assert_eq!(row_of(&rows(&["x", "y"]), "b"), 0);
+        assert_eq!(row_of(&rows(&["", "b"]), ""), 0);
+        assert_eq!(row_of(&[], "b"), 0);
     }
 
     /// <tyr-item id="702b3b83-5a35-45cb-83b3-2a33fbdc5d11" type="unittest">
