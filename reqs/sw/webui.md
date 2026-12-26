@@ -206,7 +206,7 @@ The Model perspective's Summary shall draw the trace schema (SW-WEB-43) as a dia
 
 ### Use the web UI by keyboard and screen reader
 
-Every control of the web UI shall have an accessible name, and the keys of the help shall reach every perspective and item: a skip link to the perspective, the focused tree row reachable by Tab with its level and whether it is open, the search and the editor's pickers as comboboxes announcing the chosen option, and the search, the help and the activity giving the focus back where it was when they close (else to the perspective). The window's title shall name the item or file, the perspective and the project. Text shall have a contrast of at least 4.5:1 against its background, and the edges of inputs and buttons at least 3:1, in the light and the dark theme.
+Every control of the web UI shall have an accessible name, and the keys of the help shall reach every perspective and item: a skip link to the perspective, the focused tree row reachable by Tab with its level and whether it is open, the search and the editor's pickers as comboboxes announcing the chosen option, and the search, the help and the activity giving the focus back where it was when they close (else to the perspective). Taking an entry of a list the browser offers under an input shall leave the keys working. The window's title shall name the item or file, the perspective and the project. Text shall have a contrast of at least 4.5:1 against its background, and the edges of inputs and buttons at least 3:1, in the light and the dark theme.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-12</tyr-field>

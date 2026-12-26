@@ -1421,6 +1421,24 @@ mod tests {
         assert!(crate::shell::SOURCE.contains(r#"get_element_by_id("boot")"#));
     }
 
+    /// <tyr-item id="71e2bf68-0ca8-4787-9023-5dddbc124e32" type="unittest">
+    /// The page stops a `keydown` event that is no `KeyboardEvent` (Chrome's, when an entry
+    /// of a list under an input is taken) before the app is loaded, so before any handler
+    /// of the app sees it.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_keydown_without_a_key_reaches_no_handler() {
+        let boot = include_str!("../static/boot.js");
+        let guard = boot.find(r#"addEventListener("keydown""#).unwrap();
+        let app = boot.find("import(").unwrap();
+        assert!(guard < app);
+        assert!(boot[guard..app].contains("instanceof KeyboardEvent"));
+        assert!(boot[guard..app].contains("stopImmediatePropagation()"));
+        // While the event goes down, before the handlers on the elements.
+        assert!(boot[guard..app].contains("}, true);"));
+    }
+
     /// <tyr-item id="68ca84a4-a87c-4943-a7d8-57fb42c50c31" type="unittest">
     /// The mark and the name turn one part after another, in the order mark, t, y, r,
     /// each eased and after the same delay as the loading icon, then rest; under reduced
