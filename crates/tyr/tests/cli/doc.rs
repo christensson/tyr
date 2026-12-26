@@ -960,7 +960,7 @@ fn documents_with_fields() {
     );
     let r = tyr(p, &["set", "tests/test_latency.cpp", "code=B"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
-    assert!(r.stdout.contains("warning[stale]"), "{}", r.stdout);
+    assert!(r.stdout.contains("warning[stale-ref]: "), "{}", r.stdout);
 
     // Checks of the tag: unknown and invalid fields, ids, and links to documents.
     let text = read(p, sys).replace(

@@ -85,7 +85,7 @@ pub(super) fn or_heading(ws: &Workspace, e: Error, name: &str, path: Option<&Pat
         Some(o) => Error::new(
             e.kind,
             format!(
-                "{}; it is a heading of {}: `under` (`--under`) puts an item there",
+                "{}; it is a heading of {}: `--under` puts an item there",
                 e.message, o.file
             ),
         ),

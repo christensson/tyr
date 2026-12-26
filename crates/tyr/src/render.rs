@@ -64,6 +64,8 @@ use review::review_suffix;
 pub use show::rendered_markdown;
 #[cfg(feature = "mcp")]
 pub use tools::TOOL_PREFIX;
+#[cfg(feature = "mcp")]
+pub use tools::error_for_tools;
 pub use tools::for_tools;
 use trace::{arrow, broken};
 

@@ -222,17 +222,28 @@ fn not_found(declaring_root: &Path, decl: &ExternalDecl, locations: &Locations) 
     format!("not found: {}", looked.join("; "))
 }
 
-/// The error of a source that cannot be read.
-pub(super) fn unavailable(id: &str, why: &str) -> Error {
+/// The error of the source `decl` that cannot be read. `elsewhere`: the directory of the
+/// project that declares it, when that is not the opened one. The hint's command records it
+/// where it is looked for before the `path:` of its declaration, if that has one: the
+/// user's file comes after it.
+pub(super) fn unavailable(decl: &ExternalDecl, why: &str, elsewhere: Option<&Path>) -> Error {
+    let id = &decl.id;
+    let command = match (&decl.path, elsewhere) {
+        (None, _) => format!("tyr projects add {id} PATH"),
+        (Some(_), None) => format!("tyr projects add --local {id} PATH"),
+        (Some(_), Some(dir)) => {
+            crate::api::projects::in_own_directory(dir, &format!("projects add --local {id} PATH"))
+        }
+    };
     err!(
         Model,
         "externals '{id}': this model takes definitions from it, and it cannot be read: {why}. \
-         {HINT}{id} PATH`"
+         {HINT}{command}`"
     )
 }
 
-/// How the hint of [`unavailable`] starts, up to the project's id.
-const HINT: &str = "Say where it is: `tyr projects add ";
+/// How the hint of [`unavailable`] starts, up to its command.
+const HINT: &str = "Say where it is: `";
 
 /// `message` without the hints of [`unavailable`], for an old version: the project is found
 /// now, but was not there then.

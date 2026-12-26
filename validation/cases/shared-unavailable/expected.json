@@ -1,6 +1,6 @@
 {
   "args": [],
   "open": {
-    "error": "invalid model <case>/tyr-model.yaml: externals 'base': this model takes definitions from it, and it cannot be read: <case>/missing does not exist (found through model path). Say where it is: `tyr projects add base PATH`"
+    "error": "invalid model <case>/tyr-model.yaml: externals 'base': this model takes definitions from it, and it cannot be read: <case>/missing does not exist (found through model path). Say where it is: `tyr projects add --local base PATH`"
   }
 }

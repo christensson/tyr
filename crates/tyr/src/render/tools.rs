@@ -24,6 +24,28 @@ pub fn for_tools(msg: &str) -> String {
     out
 }
 
+/// An error for MCP: [`for_tools`], and each flag that stands alone between backticks named
+/// as the argument it is there, `` `--group-by` `` as `` `group_by` ``. Only an error names
+/// flags so; other messages may quote the project's text, which stays as written.
+#[cfg(feature = "mcp")]
+pub fn error_for_tools(msg: &str) -> String {
+    let msg = for_tools(msg);
+    let mut out = String::new();
+    let mut rest = msg.as_str();
+    while let Some(at) = rest.find("`--") {
+        let (before, flag) = (&rest[..=at], &rest[at + 3..]);
+        out.push_str(before);
+        let end = (flag.find(|c: char| !c.is_ascii_lowercase() && c != '-')).unwrap_or(flag.len());
+        match end > 0 && flag[end..].starts_with('`') {
+            true => out.push_str(&flag[..end].replace('-', "_")),
+            false => out.push_str(&rest[at + 1..at + 3 + end]),
+        }
+        rest = &flag[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
 fn as_tool(cmd: &str) -> Option<String> {
     // `-C DIR COMMAND` runs in another directory: over MCP, the tool of a server started
@@ -40,6 +62,13 @@ fn as_tool(cmd: &str) -> Option<String> {
             "" => server,
             rest => format!("{}` on `{server}", as_tool(rest)?),
         });
+    }
+    // The user's own files: no tool changes them.
+    if ["projects add", "projects remove"]
+        .iter()
+        .any(|c| cmd.starts_with(c))
+    {
+        return None;
     }
     let mut words: Vec<&str> = cmd.split_whitespace().collect();
     // The global `--project ID` before the command is the tool's `project` argument.

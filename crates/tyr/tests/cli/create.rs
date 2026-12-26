@@ -1006,7 +1006,7 @@ fn create_under_a_heading() {
         ),
         (
             &["--after", "Limits"],
-            "it is a heading of requirements/software/pedal.md: `under` (`--under`)",
+            "it is a heading of requirements/software/pedal.md: `--under` puts an item there",
         ),
         (&["--first"], "--under"),
         (

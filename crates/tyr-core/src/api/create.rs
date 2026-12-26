@@ -1038,10 +1038,8 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         for (c, f) in written.zip(each) {
             c.findings = f;
         }
-        if let (Some(line), Some(last)) =
-            (stale, created.iter_mut().rev().find(|c| c.file.is_some()))
-        {
-            last.findings.push(line);
+        if let Some(last) = created.iter_mut().rev().find(|c| c.file.is_some()) {
+            last.findings.extend(stale);
         }
     }
     Ok(CreateManyResult { created })

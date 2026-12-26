@@ -261,8 +261,8 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
         for (c, f) in created.iter_mut().zip(each) {
             c.findings = f;
         }
-        if let (Some(line), Some(last)) = (stale, created.last_mut()) {
-            last.findings.push(line);
+        if let Some(last) = created.last_mut() {
+            last.findings.extend(stale);
         }
         Ok(CreateOutput::Many(CreateManyResult { created }))
     } else {

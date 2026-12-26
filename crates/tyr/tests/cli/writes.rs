@@ -307,7 +307,8 @@ fn writes_report_the_check() {
         r.stdout
     );
     assert!(
-        r.stdout.contains("are out of date (`tyr check --fix`)"),
+        r.stdout
+            .contains("  warning[stale-ref]: 1 reference is out of date (`tyr check --fix`)\n"),
         "{}",
         r.stdout
     );
@@ -1069,7 +1070,7 @@ fn move_sections() {
         "--to",
         "requirements/software/g.md",
     ]);
-    assert!(out.contains("warning[stale]"), "{out}");
+    assert!(out.contains("warning[stale-"), "{out}");
 }
 
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a0a" type="integrationtest">
@@ -1095,7 +1096,7 @@ fn one_of_two_equal_headings() {
         let r = tyr(p, args);
         (r.code, r.stderr.clone(), read(p, f))
     };
-    let two = "2 headings read 'Tests' in requirements/g.md, on lines 7, 15; say which with `line`, such as 15";
+    let two = "2 headings read 'Tests' in requirements/g.md, on lines 7, 15; say which with `--line`, such as 15";
     for args in [
         &["doc", f, "--add", "New.", "--after", "Tests"][..],
         &["doc", f, "--move", "Tests", "--before", "Limits"],
@@ -1135,7 +1136,7 @@ fn one_of_two_equal_headings() {
     let r = tyr(p, &["doc", f, "--move", "First", "--before", "Tests"]);
     assert!(
         r.stderr
-            .contains("on lines 11, 19; say which with `line`, such as 19"),
+            .contains("on lines 11, 19; say which with `--line`, such as 19"),
         "{}",
         r.stderr
     );
@@ -1158,7 +1159,7 @@ fn one_of_two_equal_headings() {
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(
         r.stderr.contains(
-            "on lines 11, 19, and `line` says which section moves; go next to an item, or a \
+            "on lines 11, 19, and `--line` says which section moves; go next to an item, or a \
              heading that stands once"
         ),
         "{}",

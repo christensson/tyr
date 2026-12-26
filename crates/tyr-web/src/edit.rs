@@ -2394,7 +2394,7 @@ mod tests {
         );
         // Every write the same way: the first finding, and how many more.
         let deleted = json!({"deleted": [{"key": "SW-2"}],
-            "findings": ["error[dangling-ref]: …", "warning[stale]: …"]});
+            "findings": ["error[dangling-ref]: …", "warning[stale-ref]: …"]});
         assert_eq!(
             told(&deleted, "Deleted", None),
             (

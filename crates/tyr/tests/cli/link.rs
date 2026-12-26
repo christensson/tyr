@@ -386,3 +386,60 @@ fn link_unreviewed() {
         "{r}"
     );
 }
+
+/// <tyr-item id="6b55275b-0102-463d-9629-7ad1c37ecb10" type="integrationtest">
+/// A link by key to an item that has no id yet is a `link-by-key` error saying so, not one with
+/// an empty id, and `check --fix` writes both ids; for an item of an external project it says
+/// where the id is to be given.
+/// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_by_key_to_an_item_without_an_id() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &d.path().join("a");
+    let q = &d.path().join("b");
+    let model = |id: &str, more: &str| {
+        format!(
+            "id: x/{id}\n{more}items:\n  - name: req\n    fields: [{{name: key, type: string, unique: true}}]\n\
+             links:\n  - {{name: refines, from: req, to: [req, 'x/b:req']}}\n"
+        )
+    };
+    for dir in [p, q] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let externals = "externals:\n  - {id: x/b, path: ../b}\n";
+    std::fs::write(p.join("tyr-model.yaml"), model("a", externals)).unwrap();
+    let plain = model("b", "").replace("[req, 'x/b:req']", "req");
+    std::fs::write(q.join("tyr-model.yaml"), plain).unwrap();
+    std::fs::write(
+        q.join("b.md"),
+        "<tyr-item type=\"req\" key=\"B-1\">\n\n### B\n\n</tyr-item>\n",
+    )
+    .unwrap();
+    let link = |to: &str| format!("<tyr-link type=\"refines\" target=\"{to}\"/>\n");
+    let text = format!(
+        "<tyr-item type=\"req\" key=\"A-1\">\n\n### One\n\n</tyr-item>\n\n\
+         <tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"A-2\">\n\
+         {}{}\n### Two\n\n</tyr-item>\n",
+        link("A-1"),
+        link("B-1")
+    );
+    std::fs::write(p.join("a.md"), text).unwrap();
+    let r = tyr(p, &["check"]);
+    let says = "by key or short id, but a link holds its target's id, and it has none yet";
+    for want in [
+        format!("names A-1 {says}; `tyr check --fix` writes both"),
+        format!(
+            "names B-1 {says} in project 'x/b'; `tyr check --fix` there gives it one, then \
+             `tyr check --fix` here writes it"
+        ),
+    ] {
+        assert!(r.stdout.contains(&want), "{want}\n{}", r.stdout);
+    }
+    // As it says: there, then here.
+    tyr(q, &["check", "--fix"]);
+    tyr(p, &["check", "--fix"]);
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("link-by-key"), "{}", r.stdout);
+    assert!(!read(p, "a.md").contains("target=\"A-1\""));
+}

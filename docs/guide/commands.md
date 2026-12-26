@@ -61,8 +61,8 @@ the command's summary from the help.
 
 Every write ends with what it changed in the report of `check --strict` about the items it
 touched, a line each: a missing required link, a placeholder, a wording rule not met, links
-that turned suspect. References, lists and tables out of date are counted in one line
-(`findings` in JSON holds them all). `obsolete` and `delete` look at the
+that turned suspect. References, lists and tables out of date are counted, a line for each
+of `stale-ref`, `stale-query` and `stale-table` (`findings` in JSON holds them all). `obsolete` and `delete` look at the
 items and documents around too (links either way, references to the item), `doc` edits at
 the document. A new item's missing incoming link is left out: the item that links to it
 may come next. The terminal UI's status line shows the first of them.

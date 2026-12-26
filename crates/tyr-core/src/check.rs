@@ -220,6 +220,20 @@ fn link_by_key(
         (0, _) | (_, Some(_)) => String::new(),
         (k, None) => format!(" in project '{}'", w.ids[k].unwrap_or_default()),
     };
+    let (id, fix) = match (target.id.as_str(), r.project) {
+        ("", 0) => (
+            ", and it has none yet".to_string(),
+            "`tyr check --fix` writes both",
+        ),
+        ("", k) => (
+            format!(
+                ", and it has none yet in project '{}'",
+                w.ids[k].unwrap_or_default()
+            ),
+            "`tyr check --fix` there gives it one, then `tyr check --fix` here writes it",
+        ),
+        (id, _) => (format!(": {id}{project}"), "`tyr check --fix` writes it"),
+    };
     diag(
         it,
         l.line,
@@ -227,9 +241,8 @@ fn link_by_key(
         Severity::Error,
         Code::LinkByKey,
         format!(
-            "link '{}' names {} by key or short id, but a link holds its target's id: \
-             {}{project}; `tyr check --fix` writes it",
-            l.link_type, l.target, target.id
+            "link '{}' names {} by key or short id, but a link holds its target's id{id}; {fix}",
+            l.link_type, l.target
         ),
     )
 }

@@ -400,7 +400,7 @@ impl Outline {
                     .collect();
                 bail!(
                     Ambiguous,
-                    "{} headings read '{want}' in {file}: {}; say which with `line`, such as {}",
+                    "{} headings read '{want}' in {file}: {}; say which with `--line`, such as {}",
                     many.len(),
                     each.join(", "),
                     many[1].line
@@ -882,7 +882,7 @@ mod tests {
         let e = |w: &str, l| line(w, l).unwrap_err().message;
         assert_eq!(
             e("Tests", None),
-            "2 headings read 'Tests' in d.md: line 15 (in Limits), line 19 (in R-1); say which with `line`, such as 19"
+            "2 headings read 'Tests' in d.md: line 15 (in Limits), line 19 (in R-1); say which with `--line`, such as 19"
         );
         assert_eq!(
             e("Tests", Some(20)),

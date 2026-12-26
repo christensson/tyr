@@ -401,10 +401,11 @@ impl Resolver<'_> {
     /// The project `decl` names, declared by `by` (whose directory declares it), read
     /// once per load; one id found at two directories is refused.
     fn load(&mut self, by: &str, by_dir: &Path, decl: &ExternalDecl) -> Result<(), Error> {
+        let elsewhere = (by != self.own).then_some(by_dir);
         if let Some(p) = self.projects.get(&decl.id) {
             let seen = !self.checked.insert((decl.id.clone(), by_dir.to_path_buf()));
             return match p {
-                Err(why) => Err(unavailable(&decl.id, why)),
+                Err(why) => Err(unavailable(decl, why, elsewhere)),
                 // The opened project is read as given, wherever another one finds it.
                 Ok(_) if seen || decl.id == self.own => Ok(()),
                 Ok(p) => {
@@ -448,7 +449,7 @@ impl Resolver<'_> {
         self.checked.insert((decl.id.clone(), by_dir.to_path_buf()));
         self.projects.insert(decl.id.clone(), read);
         match failed {
-            Some(why) => Err(unavailable(&decl.id, &why)),
+            Some(why) => Err(unavailable(decl, &why, elsewhere)),
             None => Ok(()),
         }
     }

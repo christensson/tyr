@@ -633,7 +633,7 @@ fn section_beside(
             let lines: Vec<String> = many.iter().map(|h| h.line.to_string()).collect();
             bail!(
                 Ambiguous,
-                "{} headings read '{want}' in {}, on lines {}; say which with `line`, such as {}",
+                "{} headings read '{want}' in {}, on lines {}; say which with `--line`, such as {}",
                 many.len(),
                 model.rel_path(&doc.path),
                 lines.join(", "),
@@ -655,7 +655,7 @@ fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
     match e.message.split_once("; say which") {
         Some((several, _)) if line.is_some() => err!(
             Ambiguous,
-            "{several}, and `line` says which section moves; go next to an item, or a heading \
+            "{several}, and `--line` says which section moves; go next to an item, or a heading \
              that stands once"
         ),
         _ => e,

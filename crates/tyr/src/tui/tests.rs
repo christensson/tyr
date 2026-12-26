@@ -2592,8 +2592,8 @@ fn actions_menu() {
     // With what the write changed in the check: the overview's query lists it no more.
     assert_eq!(
         app.status,
-        "SW-BRK-1 status: approved → review · warning[stale]: 1 reference, list or table \
-         is out of date (`tyr check --fix`)"
+        "SW-BRK-1 status: approved → review · warning[stale-query]: 1 list is \
+         out of date (`tyr check --fix`)"
     );
     assert!(
         std::fs::read_to_string(&sw)

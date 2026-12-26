@@ -601,7 +601,7 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
             out.push(line);
         }
     }
-    out.extend(super::stale_line(&diags));
+    out.extend(super::stale_lines(&diags));
     Ok(out)
 }
 

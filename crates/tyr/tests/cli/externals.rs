@@ -674,7 +674,7 @@ fn definitions_taken_from_a_root_project() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("`tyr projects add t/p PATH`"),
+        r.stderr.contains("`tyr projects add --local t/p PATH`"),
         "{}",
         r.stderr
     );

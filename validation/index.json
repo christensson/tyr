@@ -2100,7 +2100,7 @@
         "coverage-link-by-key",
         "link-by-key"
       ],
-      "hash": "37d7895ca6c9f2fe",
+      "hash": "32719dd139acc8f5",
       "id": "33373212-51e4-4b27-9ea2-d152223aafe3",
       "key": "SW-CHECK-16",
       "title": "Links written by key",
@@ -2616,7 +2616,7 @@
       "cases": [
         "shared-unavailable"
       ],
-      "hash": "70612bbae1b476ca",
+      "hash": "a781fc471beaa111",
       "id": "86a46f4a-aeaf-48f8-ac70-07b9ceb656c9",
       "key": "SW-MODEL-22",
       "title": "A project to take from that cannot be found",

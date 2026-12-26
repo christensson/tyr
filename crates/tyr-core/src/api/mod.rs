@@ -571,8 +571,9 @@ impl Workspace {
     /// What `check --strict` reports about the items with these ids, one line each as
     /// `check` prints it without the place (`error[code]: message`): the diagnostics inside
     /// each item, `missing-incoming-link` left out unless `incoming_rules`; with `incoming`,
-    /// one line naming the links of other items to them that are suspect; and one line
-    /// counting the references, lists and tables anywhere that are out of date. A write
+    /// one line naming the links of other items to them that are suspect; and a line
+    /// counting the references, one the lists and one the tables anywhere that are out of
+    /// date ([`stale_lines`]). A write
     /// answers with the lines that are new since before it ([`new_findings`]), so that the
     /// check after it is not a call of its own.
     pub(crate) fn findings(
@@ -635,7 +636,7 @@ impl Workspace {
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         let mut out = self.findings(&ids, false, true)?;
         for f in files {
-            // Text out of date is counted in one line already.
+            // Text out of date is counted already.
             for line in set::doc_findings(self, f)? {
                 if !line.starts_with("warning[stale-") && !out.contains(&line) {
                     out.push(line);
@@ -672,14 +673,14 @@ impl Workspace {
             .collect()
     }
 
-    /// [`Workspace::findings`] for each id apart, from one check, and the line about text
+    /// [`Workspace::findings`] for each id apart, from one check, and the lines about text
     /// out of date anywhere.
     pub(crate) fn findings_each(
         &self,
         ids: &[&str],
         incoming: bool,
         incoming_rules: bool,
-    ) -> Result<(Vec<Vec<String>>, Option<String>)> {
+    ) -> Result<(Vec<Vec<String>>, Vec<String>)> {
         use crate::diagnostic::Code;
         let _span = crate::lock::span("findings");
         let scope = scope::Scope::resolve(self, &[])?;
@@ -775,7 +776,7 @@ impl Workspace {
             }
             each.push(out);
         }
-        Ok((each, stale_line(&diags)))
+        Ok((each, stale_lines(&diags)))
     }
 
     /// This workspace with the files written through it read again
@@ -1631,22 +1632,27 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
 }
 
 /// The lines of `after` that are not in `before`: what a write changed in its findings.
-/// The line of a write's findings counting the references, lists and tables out of date
-/// among `diags`; none when none are.
-pub(crate) fn stale_line(diags: &[crate::diagnostic::Diagnostic]) -> Option<String> {
+/// The lines of a write's findings counting the references, lists and tables out of date
+/// among `diags`: one for each code that `check` reports them by, none for a code not there.
+pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String> {
     use crate::diagnostic::Code;
-    let stale = (diags.iter())
-        .filter(|d| matches!(d.code, Code::StaleRef | Code::StaleQuery | Code::StaleTable))
-        .count();
-    (stale > 0).then(|| {
-        format!(
-            "warning[stale]: {stale} reference{}, list{} or table{} out of date \
-             (`tyr check --fix`)",
-            if stale == 1 { "" } else { "s" },
-            if stale == 1 { "" } else { "s" },
-            if stale == 1 { " is" } else { "s are" },
-        )
+    [
+        (Code::StaleRef, "reference"),
+        (Code::StaleQuery, "list"),
+        (Code::StaleTable, "table"),
+    ]
+    .into_iter()
+    .filter_map(|(code, what)| {
+        let these = match diags.iter().filter(|d| d.code == code).count() {
+            0 => return None,
+            1 => format!("1 {what} is"),
+            n => format!("{n} {what}s are"),
+        };
+        Some(format!(
+            "warning[{code}]: {these} out of date (`tyr check --fix`)"
+        ))
     })
+    .collect()
 }
 
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {

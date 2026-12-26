@@ -25,8 +25,8 @@ use serde_json::{Value, json};
 
 mod guide;
 
-use crate::render::for_tools;
 use crate::render::{LinkText, Styles, Text};
+use crate::render::{error_for_tools, for_tools};
 use tyr_core::api::Access;
 use tyr_core::api::ops::{self, Kind, Output};
 use tyr_core::model::Model;
@@ -805,7 +805,7 @@ impl ServerHandler for TyrServer {
             }
             Err(e) => {
                 // The kind lets a client react without parsing the message.
-                let message = for_tools(&e.message);
+                let message = error_for_tools(&e.message);
                 let mut r = CallToolResult::structured_error(json!({
                     "error": {"kind": e.kind, "message": message}
                 }));
@@ -1037,6 +1037,24 @@ mod tests {
         assert_eq!(
             crate::render::for_tools("`tyr point --status 3f9a1c2e` says"),
             "`tyr_point (status: 3f9a1c2e)` says"
+        );
+        // The user's own files, which no tool changes.
+        for own in [
+            "`tyr projects add --local a/b PATH`",
+            "`tyr -C ../p projects add --local a/b PATH`",
+        ] {
+            assert_eq!(crate::render::for_tools(own), own);
+        }
+        assert_eq!(
+            crate::render::for_tools("`tyr projects --all`"),
+            "`tyr_projects (all: true)`"
+        );
+        // A flag alone is the argument.
+        assert_eq!(
+            crate::render::error_for_tools(
+                "say which with `--line`, such as 7; `--group-by`, `--`, `--x y` and --line"
+            ),
+            "say which with `line`, such as 7; `group_by`, `--`, `--x y` and --line"
         );
         assert_eq!(
             crate::render::for_tools("`tyr nope` and `x`"),

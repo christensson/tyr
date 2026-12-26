@@ -156,6 +156,10 @@ pre-release and builds from source.
   first MiB, where no file type reads the file. KI-6: the workaround's script needs
   `tyr list --full --format json`. KI-9 affects U7 too: `tyr events` reads the same
   exception. KI-10: when both directories hold the linked item, no check reports it.
+- U2: two messages of `check` say more, no decision changed. The hint of a project to take
+  definitions from that cannot be read says `--local` when the model gives its `path:`; case
+  `shared-unavailable` changed accordingly. `link-by-key` says that the item has no id yet instead of
+  naming an empty one; no case changed.
 
 ### Added
 
@@ -297,9 +301,6 @@ pre-release and builds from source.
 
 ### Fixed
 
-- `?` in Check and Impact of the terminal UI opens the help at a section of their own.
-- `tyr create --heading` (MCP `tyr_create`) writes nothing when the heading cannot be written: the
-  item stayed in the document without it.
 - A relative `TYR_RUNTIME_DIR` gave each directory tyr was started in a write lock of its own, so
   that two tyrs could write to a project at the same time. Every write refuses it now, saying what
   to set. A relative path in `XDG_RUNTIME_DIR` (`HOME` on macOS, `LOCALAPPDATA` on Windows) is
@@ -307,6 +308,14 @@ pre-release and builds from source.
 - `tyr init --index DIR` takes the write lock of the project in DIR too, not only this directory's.
 - Accounts without a `USER` variable no longer share one runtime directory in the temporary
   directory, which only the first of them could write to.
+- `tyr create --heading` (MCP `tyr_create`) writes nothing when the heading cannot be written: the
+  item stayed in the document without it.
+- Messages that did not help: the hint for a project to take definitions from that is not found
+  says `--local` when the model gives its `path:`; `link-by-key` says that the target has no id yet,
+  instead of an empty id; what a write says of text out of date has the codes of `tyr check`
+  (`stale-ref`, `stale-query`, `stale-table`), not `stale`; of two equal headings, the command line
+  names `--line`.
+- `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - `tyr create` (MCP `tyr_create`) refuses a new file in a folder that is a link to one outside the
   project: it wrote there, where tyr reads no items.
 - New downstream in the web UI reads the places of a file typed in its **File**: a new document
