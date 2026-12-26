@@ -2783,6 +2783,67 @@ async fn errors_about_headings_name_no_flag() {
     );
 }
 
+/// <tyr-item id="784c4971-41ce-42d9-8e97-940eb62a048b" type="unittest">
+/// The web gets an error without the commands that are of no use there: a listing the page
+/// itself is, one that reads again what it shows (with the hashes compared), one with ITEM
+/// for a name. A command to run as it is stays, and so does a text that only begins like one.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// </tyr-item>
+#[test]
+fn errors_name_no_command_of_no_use() {
+    for (error, said) in [
+        (
+            "R-1 changed since it was read (its hash is a1, not b2); read it again with `tyr show R-1`",
+            "R-1 changed since it was read; look at it as it is now, then try again",
+        ),
+        (
+            "the text in a.md changed since it was read (no prose there has the hash b0 any more); read it again with `tyr doc a.md --outline --format json`",
+            "the text in a.md changed since it was read; choose it again",
+        ),
+        (
+            "no heading 'X' outside items in a.md; `tyr doc a.md --outline` shows them",
+            "no heading 'X' outside items in a.md",
+        ),
+        (
+            "R-1 is linked from R-2: unlink those first, delete them together (`tyr delete ITEM ITEM`), or retire it (`tyr obsolete ITEM`)",
+            "R-1 is linked from R-2: unlink those first, delete them together, or mark it obsolete",
+        ),
+        (
+            "R-1 has no id; assign ids first (`tyr check --fix`)",
+            "R-1 has no id; assign ids first (`tyr check --fix`)",
+        ),
+        ("no item 'a (its hash is b'", "no item 'a (its hash is b'"),
+    ] {
+        assert_eq!(tyr_core::api::flags_in_words(error), said);
+    }
+}
+
+/// <tyr-item id="b0a6fad9-3609-4423-b37f-4d7f11539069" type="unittest">
+/// A request to look at an item of another project names it with its project, so that a
+/// window opens it there; one of the project itself by its key alone.
+/// <tyr-link type="verifies" target="1272fa10-0145-45ed-927c-01ffd8ca78a4"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_in_another_project_names_it() {
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    let mut rx = hub.subscribe(&Principal::local());
+    let bearer = format!("Bearer {token}");
+    let status = blocking(move || {
+        let body = r#"{"targets": [{"kind": "item", "item": "tyr/brake-customer-reqs:CUS-BRK-1"}, {"kind": "item", "item": "SW-BRK-1"}]}"#;
+        let json = ("Content-Type", "application/json");
+        let auth = ("Authorization", bearer.as_str());
+        http(port, "POST", "/api/v1/point", &[auth, json], body).status
+    })
+    .await;
+    assert_eq!(status, 200);
+    let Ok(Event::Point(r)) = rx.recv().await else {
+        panic!("no request");
+    };
+    let names: Vec<_> = r.targets.iter().flat_map(|t| t.place.items()).collect();
+    assert_eq!(names, ["tyr/brake-customer-reqs:CUS-BRK-1", "SW-BRK-1"]);
+}
+
 /// <tyr-item id="7091be7e-e4b1-4499-bd4f-07edfe5f4cf8" type="unittest">
 /// What the windows are told of a model that broke names the project's files by their paths
 /// in it, and leaves the directories of a command to run as they are.

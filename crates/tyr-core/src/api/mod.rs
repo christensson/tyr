@@ -1649,6 +1649,62 @@ const NAMES_A_FLAG: [(&str, &str); 3] = [
     ),
 ];
 
+/// What an error says to do on the command line that a reader in the browser can't use as it
+/// stands (a listing the page itself is, a hash, `ITEM` for a name): from the first text to
+/// the second, and what the web UI says there. A command to run as it is stays.
+const SAYS_A_COMMAND: [(&str, &str, &str); 10] = [
+    (
+        " (its hash is ",
+        "; read it again with `tyr ",
+        "; look at it as it is now, then try again",
+    ),
+    (
+        " (no prose there has the hash ",
+        " --format json`",
+        "; choose it again",
+    ),
+    ("; read it with `tyr doc ", " --format json`", ""),
+    (
+        ": give it as `tyr doc ",
+        " --format json` shows it, outside every item",
+        "; choose it again, outside every item",
+    ),
+    ("; `tyr doc ", " --outline` shows them", ""),
+    (" (`tyr doc ", " --outline` lists them)", ""),
+    (" (`tyr doc ", " --outline` gives their lines)", ""),
+    (
+        " (`tyr delete ITEM ITEM`), or retire it (`tyr obsolete",
+        " ITEM`)",
+        ", or mark it obsolete",
+    ),
+    (" first (`tyr ref ", " --force`)", " first"),
+    (
+        "; run `tyr log` again without",
+        " `--next`",
+        "; open the log again",
+    ),
+];
+
+/// `message` with what stands from `start` to the next `end` said as `words`, and to the
+/// end of the command when `end` begins one.
+fn between(message: String, start: &str, end: &str, words: &str) -> String {
+    let Some(a) = message.find(start) else {
+        return message;
+    };
+    let from = a + start.len();
+    match message[from..].find(end) {
+        Some(b) => {
+            let rest = &message[from + b + end.len()..];
+            let rest = match end.ends_with("`tyr ") {
+                true => rest.split_once('`').map_or("", |(_, r)| r),
+                false => rest,
+            };
+            format!("{}{words}{rest}", &message[..a])
+        }
+        None => message,
+    }
+}
+
 /// An error of the edits with the flags it names (`` `--line` ``) as the arguments they are in
 /// JSON (`` `line` ``): for MCP, and for an entry of a list given with `--from`.
 pub fn flags_as_arguments(message: &str) -> String {
@@ -1657,13 +1713,15 @@ pub fn flags_as_arguments(message: &str) -> String {
     })
 }
 
-/// An error of the edits without the flags it names, nor the arguments an entry of a list
-/// has instead ([`flags_as_arguments`]): for the web UI, where nobody types either.
+/// An error without the flags it names, nor the arguments an entry of a list has instead
+/// ([`flags_as_arguments`]), nor commands that are of no use as they stand: for the web UI,
+/// where nobody types either.
 pub fn flags_in_words(message: &str) -> String {
-    (NAMES_A_FLAG.iter()).fold(message.to_string(), |m, (flag, words)| {
+    let m = (NAMES_A_FLAG.iter()).fold(message.to_string(), |m, (flag, words)| {
         m.replace(flag, words)
             .replace(&flag.replace("`--", "`"), words)
-    })
+    });
+    (SAYS_A_COMMAND.iter()).fold(m, |m, (start, end, words)| between(m, start, end, words))
 }
 
 /// The lines of a write's findings counting the references, lists and tables out of date
