@@ -307,6 +307,9 @@ pre-release and builds from source.
 
 ### Changed
 
+- A heading can be named with its line, `Tests:38`, wherever a heading is named (`tyr doc
+  --move`, `--before`, `--after`, `tyr create --under` and the others): of two equal headings
+  the chapter to move and the one beside it can both be said.
 - Over MCP `tyr_assign_ids` answers with what it fixed and the check's counts per code, no longer
   with every finding of the project: the full check comes from `tyr_check`. `tyr check --fix` is
   as before. File mode's instructions name an item's `line` and `end_line` in the data beside

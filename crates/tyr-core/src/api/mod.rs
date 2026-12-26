@@ -1680,14 +1680,10 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
 /// Where an error of the edits names a flag, for the front ends that have none: the words
 /// with the flag, and what the web UI says there. Only these are said in other words, since
 /// an error may quote the project's text.
-const NAMES_A_FLAG: [(&str, &str); 3] = [
+const NAMES_A_FLAG: [(&str, &str); 2] = [
     (
         "say which with `--line`, such as",
         "say which by its line, such as",
-    ),
-    (
-        ", and `--line` says which section moves;",
-        ", and which one is meant cannot be said here;",
     ),
     (
         "`--under` puts an item there",

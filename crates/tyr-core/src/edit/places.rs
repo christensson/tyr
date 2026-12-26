@@ -93,6 +93,33 @@ impl Heading {
     }
 }
 
+/// A heading named with its own line, `Tests:38`: its text and the line. For one of several
+/// that read the same, where a line apart from it already says something else.
+pub(super) fn with_line(want: &str) -> Option<(&str, usize)> {
+    let (text, line) = want.trim().rsplit_once(':')?;
+    let digits = !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit());
+    (digits && !text.trim().is_empty()).then(|| Some((text.trim(), line.parse().ok()?)))?
+}
+
+/// That line `n` of `file` is not the heading `text`, which is on `lines`.
+pub(super) fn not_on_line(
+    file: &str,
+    text: &str,
+    n: usize,
+    lines: impl Iterator<Item = usize>,
+) -> crate::Error {
+    let lines: Vec<String> = lines.map(|l| l.to_string()).collect();
+    let rest = match lines.as_slice() {
+        [] => "; no heading reads so".to_string(),
+        [one] => format!(", which is on line {one}"),
+        many => format!(", which is on lines {}", many.join(", ")),
+    };
+    err!(
+        NotFound,
+        "line {n} of {file} is not the heading '{text}'{rest}"
+    )
+}
+
 /// What stands under a heading before the next one, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Part {
@@ -416,7 +443,8 @@ impl Outline {
     }
 
     /// The heading `want` (its text, or its whole line), with `line` the first such heading
-    /// on or after it. Refused: none, or several without `line`.
+    /// on or after it; `Tests:38` is the one on that line. Refused: none, or several without
+    /// `line`.
     pub fn heading(&self, want: &str, line: Option<usize>) -> Result<&Heading> {
         let want = want.trim().replace("\r\n", "\n");
         if want.is_empty() {
@@ -434,6 +462,12 @@ impl Outline {
             .filter(|h| h.text == want || h.whole == want)
             .collect();
         match (equal.as_slice(), line) {
+            ([], _) if with_line(&want).is_some() => {
+                let (text, n) = with_line(&want).expect("has one");
+                let equal = || self.headings().filter(|h| h.text == text || h.whole == text);
+                (equal().find(|h| h.line == n))
+                    .ok_or_else(|| not_on_line(file, text, n, equal().map(|h| h.line)))
+            }
             ([], _) => bail!(
                 NotFound,
                 "no heading '{want}' outside items in {file}{}",

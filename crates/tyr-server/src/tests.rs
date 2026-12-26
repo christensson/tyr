@@ -2785,7 +2785,7 @@ async fn errors_about_headings_name_no_flag() {
     );
     let moved = ask("edit_doc", section).await;
     assert!(
-        moved.contains(", and which one is meant cannot be said here; go next to an item"),
+        moved.contains("; say which by its line, such as `With `--line`:7`"),
         "{moved}"
     );
 }

@@ -209,6 +209,8 @@ without headings and prose (a last line names `--outline`).
   items keep their ids and fingerprints;
 - `--line N` with a heading takes the first such one on or after line N, where several read
   the same (with `--move`, of the section to move, else of the heading beside it);
+- `HEADING:LINE`, such as `Tests:38`, names the heading on that line, in `--move`, `--before`
+  and `--after` alike, so that both can be one of several;
 - `--from FILE` applies a JSON list of such edits, all or nothing.
 
 ### `tyr check`

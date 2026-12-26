@@ -26,7 +26,8 @@ pub enum SectionTo {
 }
 
 /// The heading `want` (its text, or its whole line with `#`s) among those of `heads` outside
-/// items that `takes` takes: its index. `line` takes the first one on or after it.
+/// items that `takes` takes: its index. `line` takes the first one on or after it. A heading
+/// may be named with its own line instead (`Tests:38`, [`with_line`]).
 fn find_head(
     model: &Model,
     path: &Path,
@@ -52,6 +53,14 @@ fn find_head(
             ),
         },
         ([one], None) => Ok(*one),
+        ([], _) if with_line(want).is_some() => {
+            let (text, n) = with_line(want).expect("has one");
+            let named = |k: &usize| heads[*k].text == text || heads[*k].whole == text;
+            let own = (0..heads.len()).filter(|&k| heads[k].item.is_none() && takes(k));
+            let equal: Vec<usize> = own.filter(named).collect();
+            (equal.iter().copied().find(|&k| heads[k].line == n))
+                .ok_or_else(|| not_on_line(&rel(), text, n, equal.iter().map(|&k| heads[k].line)))
+        }
         ([], _) => bail!(
             NotFound,
             "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
@@ -103,12 +112,16 @@ pub(super) fn section_span(
 
 /// `e`, of a heading to go next to that stands several times, when `line` already says
 /// which chapter moves and cannot say this too.
-fn line_is_taken(line: Option<usize>, e: crate::Error) -> crate::Error {
+fn line_is_taken(line: Option<usize>, heading: &str, e: crate::Error) -> crate::Error {
+    let named = |h: &str, m: &str| {
+        let n = m.rsplit_once(' ').map_or("", |(_, n)| n);
+        format!("{}:{n}", h.trim())
+    };
     match e.message.split_once("; say which") {
         Some((several, _)) if line.is_some() => err!(
             Ambiguous,
-            "{several}, and `--line` says which section moves; go next to an item, or a heading \
-             that stands once"
+            "{several}; say which by its line, such as `{}`",
+            named(heading, &e.message)
         ),
         _ => e,
     }
@@ -297,7 +310,7 @@ pub fn plan_chapter(
                 Ok(_) if at.is_some() && find(&|_| true).is_ok_and(holds) => return Err(inside()),
                 Ok(k) => Some(k),
                 Err(e) if e.kind == crate::ErrorKind::Ambiguous => {
-                    return Err(line_is_taken(line, e));
+                    return Err(line_is_taken(line, text, e));
                 }
                 // Only what the chapter holds reads so, or nothing does.
                 Err(e) => match find(&|_| true) {
@@ -438,6 +451,63 @@ pub fn plan_chapter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="0b1d5a0e-7f0c-4c55-9a0b-6a1a6b3f2d94" type="unittest">
+    /// A heading named with its line (`Tests:9`) is that one, where several read the same, for
+    /// the chapter that moves and for the one beside it; a heading whose own text reads so
+    /// is meant first; a line that is not that heading is refused, with the lines it is on.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_heading_with_its_line() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = m.root.join("a.md");
+        let text =
+            "# T\n\n## Tests\n\n1.\n\n## Tests\n\n2.\n\n## Tests\n\n3.\n\n## At 9:50\n\n4.\n";
+        let go = |heading: &str, place| {
+            std::fs::write(&path, text).unwrap();
+            moved(&m, "a.md", heading, "a.md", place)
+                .map(|()| std::fs::read_to_string(&path).unwrap())
+        };
+        let order =
+            |t: String| -> Vec<char> { t.chars().filter(|c| "1234".contains(*c)).collect() };
+        assert_eq!(
+            order(go("Tests:11", beside("Tests:3", false)).unwrap()),
+            ['3', '1', '2', '4']
+        );
+        assert_eq!(
+            order(go("## Tests:3", beside("Tests:7", true)).unwrap()),
+            ['2', '1', '3', '4']
+        );
+        assert_eq!(
+            order(go("Tests:3", beside("At 9:50", true)).unwrap()),
+            ['2', '3', '4', '1']
+        );
+        for (heading, place, said) in [
+            (
+                "Tests:4",
+                beside("At 9:50", true),
+                "line 4 of a.md is not the heading 'Tests', which is on lines 3, 7, 11",
+            ),
+            (
+                "Tests:3",
+                beside("At:9", true),
+                "line 9 of a.md is not the heading 'At'; no heading reads so",
+            ),
+            (
+                "Tests:3",
+                beside("Tests:3", true),
+                "cannot be moved next to what it holds",
+            ),
+        ] {
+            let e = go(heading, place).unwrap_err();
+            assert!(e.message.contains(said), "{e}");
+        }
+        let o = places::outline(&m, &path).unwrap();
+        assert_eq!(o.heading("Tests:7", None).unwrap().line, 7);
+        assert!(o.heading("Tests:8", None).is_err());
+    }
 
     const A: &str = "aaaaaaaa-0000-4000-8000-00000000000a";
     const B: &str = "bbbbbbbb-0000-4000-8000-00000000000b";

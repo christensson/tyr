@@ -1267,7 +1267,8 @@ fn move_sections() {
 /// it: for `doc --add` and `ref` beside a heading, for the section `doc --move` moves, and
 /// for the heading it goes next to, also when the section came from above it. Without it
 /// the refusal gives the lines of both; a line after the last, and one with nothing to
-/// tell apart, are refused.
+/// tell apart, are refused. Where `line` says which section moves, the heading beside it is
+/// named with its own (`Tests:19`).
 /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
 /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
 /// </tyr-item>
@@ -1342,7 +1343,8 @@ fn one_of_two_equal_headings() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let want = text.replace("### Tests\n\nTwo.", "## First\n\nF.\n\n### Tests\n\nTwo.");
     assert_eq!(read(p, f), want);
-    // `line` tells the section to move, so not the heading it goes next to as well.
+    // `line` tells the section to move, so not the heading it goes next to as well: that one
+    // has its line in its name.
     let twice = below.replace("## Last", "## First");
     std::fs::write(p.join(f), &twice).unwrap();
     let r = tyr(
@@ -1353,14 +1355,21 @@ fn one_of_two_equal_headings() {
     );
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(
-        r.stderr.contains(
-            "on lines 11, 19, and `--line` says which section moves; go next to an item, or a \
-             heading that stands once"
-        ),
+        r.stderr
+            .contains("on lines 11, 19; say which by its line, such as `Tests:19`"),
         "{}",
         r.stderr
     );
     assert_eq!(read(p, f), twice);
+    let args = [
+        "doc", f, "--move", "First", "--before", "Tests:19", "--line", "3",
+    ];
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(read(p, f), want.replace("## Last", "## First"));
+    let (code, err, after) = run(&["doc", f, "--add", "New.", "--after", "Tests:15"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(after, text.replace("Two.\n", "Two.\n\nNew.\n"));
     let args = [
         "ref",
         f,
