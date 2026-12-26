@@ -31,6 +31,11 @@ struct Moving {
     at: Option<Spot>,
     /// The file chosen is being read: it offers nothing yet.
     reading: bool,
+    /// What is typed as the path of a new file, while that is chosen; `to` has it once it
+    /// is one the model allows.
+    making: Option<String>,
+    /// Something was chosen by the user.
+    touched: bool,
 }
 
 /// A place offered: its chapter, how it is asked for, its words.
@@ -49,6 +54,8 @@ impl Moving {
             chapter: None,
             at: None,
             reading: false,
+            making: None,
+            touched: false,
         };
         let offers = m.offers();
         match offers.iter().find(|(_, at, _)| m.stands(at)) {
@@ -170,6 +177,8 @@ impl Moving {
             chapter,
             at,
             reading: false,
+            making: self.making.clone(),
+            touched: self.touched,
         };
         if !m.chapters().iter().any(|(c, _)| Some(*c) == m.chapter) {
             (m.chapter, m.at) = (None, None);
@@ -289,16 +298,31 @@ fn types_of(ids: &[String]) -> Vec<String> {
     t
 }
 
-/// Ask where the items `ids` go together, in Search's form.
-pub fn ask_many(ids: &[String]) {
+/// Ask where the items `ids` go together, in Search's form; `path`: the new file named
+/// before, if any.
+pub fn ask_many(ids: &[String], path: &str) {
     OPENER.set(None);
     DRAWER.set(false);
-    open(ids, true);
+    open(ids, true, path);
+}
+
+/// Of [`ask_many`]'s form (followed): the path typed for a new file, and whether anything
+/// was chosen. `None` when it is not open.
+pub fn many_given() -> Option<(String, bool)> {
+    (st().0).with(|m| {
+        let m = m.as_ref().filter(|m| m.many)?;
+        Some((m.making.clone().unwrap_or_default(), m.touched))
+    })
 }
 
 /// Whether [`ask_many`]'s items are being moved (followed), and not another form's.
 pub fn many_open() -> bool {
     (st().0).with(|m| m.as_ref().is_some_and(|m| m.many))
+}
+
+/// Whether an item is being moved in the item pane (followed).
+pub fn one_open() -> bool {
+    (st().0).with(|m| m.as_ref().is_some_and(|m| !m.many))
 }
 
 /// Whether [`ask_many`] asked for just these.
@@ -323,7 +347,7 @@ pub fn ask(id: &str) {
     }
     OPENER.set(None);
     DRAWER.set(false);
-    open(&[id.to_string()], false);
+    open(&[id.to_string()], false, "");
 }
 
 /// Ask where the item in focus, `id`, goes from outside its pane, which opens for it (in
@@ -342,7 +366,7 @@ pub fn ask_from(id: &str) {
     if is_moving(id) {
         focus(FIRST);
     } else {
-        open(&[id.to_string()], false);
+        open(&[id.to_string()], false, "");
     }
 }
 
@@ -369,8 +393,8 @@ fn is_moving(id: &str) -> bool {
 /// The first list that has the keyboard as the form opens.
 const FIRST: &str = ".move-item select[data-chapter], .move-item select[data-place]";
 
-/// Open the form for the items `ids`; `many`: Search's.
-fn open(ids: &[String], many: bool) {
+/// Open the form for the items `ids`; `many`: Search's; `path`: into this new file.
+fn open(ids: &[String], many: bool, path: &str) {
     let (moving, said) = st();
     said.set(String::new());
     let Some(from) = file_of(ids) else { return };
@@ -381,7 +405,7 @@ fn open(ids: &[String], many: bool) {
     };
     // Another item's form goes now: closing later (`is_open`), it would end this turn.
     moving.set(None);
-    let ids = ids.to_vec();
+    let (ids, path) = (ids.to_vec(), path.to_string());
     let mine = turn();
     leptos::task::spawn_local(async move {
         let read = read(&at).await;
@@ -393,6 +417,9 @@ fn open(ids: &[String], many: bool) {
                 ASKED.set(true);
                 let mut m = Moving::open(&ids, &from, to, items);
                 m.many = many;
+                if !path.is_empty() {
+                    to_new(&mut m, &path);
+                }
                 moving.set(Some(m));
             }
             Err(e) => store().toast(e.message, true),
@@ -542,43 +569,41 @@ fn select(attr: &str, label: &str, options: &[String], now: Option<usize>) -> St
     h + "</select></label>"
 }
 
-/// Into the file `path`, which is to be made; none yet when it is empty.
-fn to_new(moving: RwSignal<Option<Moving>>, path: &str) {
-    turn();
+/// `m` into a file to be made, `typed` its path: nowhere yet while the model lets the items
+/// be in no such file.
+fn to_new(m: &mut Moving, typed: &str) {
+    let path = typed.trim();
+    let ok = may_hold(path, &types_of(&m.ids));
     let to = Places {
-        file: path.to_string(),
+        file: if ok { path } else { "" }.to_string(),
         fresh: true,
         ..Default::default()
     };
-    moving.update(|m| {
-        if let Some(m) = m {
-            let many = m.many;
-            *m = Moving::open(&m.ids, &m.from, to, Vec::new());
-            m.many = many;
-            if path.is_empty() {
-                (m.chapter, m.at) = (None, None);
-            }
-        }
-    });
+    let many = m.many;
+    *m = Moving::open(&m.ids, &m.from, to, Vec::new());
+    (m.many, m.making, m.touched) = (many, Some(typed.to_string()), true);
+    if !ok {
+        (m.chapter, m.at) = (None, None);
+    }
 }
 
-/// The form of [`ask`] and [`ask_many`]: `name`, the item or how many. Cancel and Escape of
+/// The form of [`ask`] and [`ask_many`]: `name`, the item or how many (followed). Cancel and Escape of
 /// Search's items are its form's.
-pub fn form(name: &str) -> AnyView {
+pub fn form(name: Signal<String>) -> AnyView {
     let s = store();
     let (moving, said) = st();
     let moving = RwSignal::from(moving);
     let said = RwSignal::from(said);
     let busy = RwSignal::new(false);
-    let name = StoredValue::new(name.to_string());
     let ids = move || moving.with_untracked(|m| m.as_ref().map(|m| m.ids.clone()));
     let ids = move || ids().unwrap_or_default();
     let many = moving.with_untracked(|m| m.as_ref().is_some_and(|m| m.many));
     // The files their types may be in, those without items too.
     let types = types_of(&ids());
-    let types2 = StoredValue::new(types.clone());
-    // What is typed for a new file, while that is chosen.
-    let making = RwSignal::new(None::<String>);
+    // What is typed for a new file, while that is chosen: kept with the rest, for the form
+    // drawn again.
+    let making = crate::effects::memo(move || moving.with(|m| m.as_ref()?.making.clone()));
+    let is_new = move || moving.with_untracked(|m| m.as_ref().is_some_and(|m| m.making.is_some()));
     let own = moving.with_untracked(|x| x.as_ref().map(|x| x.from.clone()));
     let files = RwSignal::new(s.index.with_untracked(|i| i.files()));
     files.update_untracked(|f| f.retain(|f| Some(f) == own.as_ref() || may_hold(f, &types)));
@@ -623,7 +648,7 @@ pub fn form(name: &str) -> AnyView {
     let file_row = move || {
         let now = file.get_untracked();
         files.with(|f| {
-            let k = match making.with_untracked(Option::is_some) {
+            let k = match is_new() {
                 true => Some(f.len()),
                 false => f.iter().position(|x| Some(x) == now.as_ref()),
             };
@@ -652,7 +677,7 @@ pub fn form(name: &str) -> AnyView {
         keep_keyboard();
         places.with(|(_, p)| {
             // A new file has the one place.
-            if p.is_empty() || making.with_untracked(Option::is_some) {
+            if p.is_empty() || is_new() {
                 return String::new();
             }
             let k = moving.with_untracked(|m| {
@@ -712,16 +737,19 @@ pub fn form(name: &str) -> AnyView {
         if e.has_attribute("data-file") {
             let mine = turn();
             let Some(value) = files.with_untracked(|f| f.get(k).cloned()) else {
-                making.set(Some(String::new()));
-                to_new(moving, "");
+                moving.update(|m| {
+                    if let Some(m) = m {
+                        to_new(m, "");
+                    }
+                });
                 focus(".move-item [data-new-file]");
                 return;
             };
-            making.set(None);
             let before = moving.get_untracked();
             moving.update(|m| {
                 if let Some(m) = m {
                     (m.chapter, m.at, m.reading) = (None, None, true);
+                    (m.making, m.touched) = (None, true);
                     m.to = Places {
                         file: value.clone(),
                         ..Default::default()
@@ -739,7 +767,7 @@ pub fn form(name: &str) -> AnyView {
                             if let Some(m) = m {
                                 let many = m.many;
                                 *m = Moving::open(&m.ids, &m.from, to, items);
-                                m.many = many;
+                                (m.many, m.touched) = (many, true);
                             }
                         });
                         request_animation_frame(whole);
@@ -766,6 +794,7 @@ pub fn form(name: &str) -> AnyView {
         let chapter = e.has_attribute("data-chapter");
         moving.update(|m| {
             let Some(m) = m else { return };
+            m.touched = true;
             if chapter {
                 if let Some((c, _)) = m.chapters().get(k) {
                     m.enter(*c);
@@ -826,16 +855,19 @@ pub fn form(name: &str) -> AnyView {
         false => keep_keyboard(),
     }
     view! {
-        <div class="move-item" class:edit-form=!many role="group" aria-label=move || format!("Move {}", name.get_value())
+        <div class="move-item" class:edit-form=!many role="group" aria-label=move || format!("Move {}", name.get())
             on:change=chosen
             on:input=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
                 if let Some(e) = e {
                     said.set(String::new());
-                    let f = e.value().trim().to_string();
-                    let ok = types2.with_value(|t| may_hold(&f, t));
-                    to_new(moving, if ok { &f } else { "" });
-                    making.set(Some(f));
+                    let f = e.value();
+                    turn();
+                    moving.update(|m| {
+                        if let Some(m) = m {
+                            to_new(m, &f);
+                        }
+                    });
                 }
             }
             on:focusin=move |ev| {
@@ -853,7 +885,7 @@ pub fn form(name: &str) -> AnyView {
                 if ev.key() == "Escape" && !many { ev.prevent_default(); ev.stop_propagation(); close(); }
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); go(); }
             }>
-            {(!many).then(|| view! { <h4>{format!("Move {}", name.get_value())}</h4> })}
+            {(!many).then(|| view! { <h4>{format!("Move {}", name.get())}</h4> })}
             <div class="asked" inner_html=file_row></div>
             {move || making_new.get().then(|| view! {
                 <label class="row"><span class="label">"Its path"</span>
@@ -869,15 +901,17 @@ pub fn form(name: &str) -> AnyView {
             <div class="form-actions">
                 <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Move it (Ctrl+Enter)"
                     aria-busy=move || busy.get().to_string()
-                    disabled=move || busy.get() || stands.get() || args().is_none()
+                    aria-disabled=move || busy.get().then_some("true")
+                    // Pressed, it keeps the keyboard.
+                    disabled=move || !busy.get() && (stands.get() || args().is_none())
                     on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
                 <button type="button" on:click=move |_| if many { crate::change::close() } else { close() }>"Cancel"</button>
                 <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.reading)) {
                     "Reading the file…".to_string()
                 } else if stands.get() {
-                    format!("{} {} there already", name.get_value(), if many { "are" } else { "is" })
+                    format!("{} {} there already", name.get(), if many { "are" } else { "is" })
                 } else if let Some(f) = making.get() {
-                    let there = files.with(|x| x.contains(&f));
+                    let there = files.with(|x| x.iter().any(|x| x == f.trim()));
                     match () {
                         () if there => format!("This file is there: {} to its end", if many { "they go" } else { "it goes" }),
                         () if place_there.get() => String::new(),
@@ -1111,6 +1145,13 @@ mod tests {
         );
         let g = f.follow(file, bare, Vec::new());
         assert_eq!((g.chapter, g.at), (Some(Some(9)), None));
+        // The path typed for a new file outlasts any change of the project.
+        let made = Moving {
+            making: Some("reqs/ne".into()),
+            ..f.clone()
+        };
+        let kept = made.follow(file, moved.clone(), Vec::new()).making;
+        assert_eq!(kept.as_deref(), Some("reqs/ne"));
         // The file missing for a while keeps what is chosen.
         let missing = Places {
             file: file.into(),

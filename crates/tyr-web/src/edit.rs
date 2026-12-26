@@ -1583,7 +1583,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
                 view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
-        {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(n)))}
+        {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone()))))}
     }
     .into_any()
 }

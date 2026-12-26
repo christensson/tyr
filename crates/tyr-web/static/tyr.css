@@ -1300,6 +1300,7 @@ main.main:focus { outline: none; }
 .change-form p { margin: 0; }
 .change-form > .seg { min-height: var(--h); }
 .change-form .form-actions { position: sticky; bottom: calc(-1 * var(--s3)); z-index: 1; padding: var(--s2) 0; margin: 0; background: var(--panel-2); }
+button.primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .change-form [hidden] { display: none; }
 .change-form .move-item { max-width: 480px; }
 .change-form .move-item .row { padding: 0; }
