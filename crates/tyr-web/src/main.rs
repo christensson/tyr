@@ -138,6 +138,16 @@ fn start(s: Store) {
                 s.live.set(up);
                 if !up {
                     failed.set(true);
+                    // Not known to the server any more: the user is told, once.
+                    if !s.signed_out.get_untracked() {
+                        spawn_local(async move {
+                            if api::hello().await.is_err_and(|e| e.kind == "unauthorized") {
+                                s.signed_out.set(true);
+                            }
+                        });
+                    }
+                } else if s.signed_out.get_untracked() {
+                    s.signed_out.set(false);
                 }
                 if up
                     && !was

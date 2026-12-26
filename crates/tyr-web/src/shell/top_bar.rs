@@ -58,31 +58,79 @@ fn since(b: &tyr_core::api::wire::Broken) -> String {
     seen_at((&day, &time), &local(js_sys::Date::now()).0)
 }
 
-/// Over every perspective, while the model of the project shown can't be read: that what is
-/// shown is old, why, and the way to the file. The frame's `role="alert"` is always there,
-/// so that a screen reader says what comes into it.
+/// How long a model stays unreadable before the frame says so: one being edited is often
+/// invalid for a moment, and the page would move with each save. The check chip says it at
+/// once.
+const BROKEN_AFTER: u64 = 2000;
+
+/// Over every perspective, that what is shown is old: while the model of the project shown
+/// can't be read, why, and the way to the file; while the server no longer knows this
+/// window, how to go on. The first sentence is an alert whose frame is always there, so
+/// that a screen reader says it once, and not each other error after it.
 #[component]
-pub(super) fn BrokenBar() -> impl IntoView {
+pub(super) fn OldBar() -> impl IntoView {
     let s = store();
     let broken = crate::effects::memo(move || s.broken());
-    let in_source = crate::effects::memo(move || {
-        s.route
-            .with(|r| r.persp == Persp::Model && r.view.as_deref() == Some("source"))
+    let shown = RwSignal::new(None::<tyr_core::api::wire::Broken>);
+    crate::effects::effect(move || {
+        let b = broken.get();
+        if b.is_none() || shown.with_untracked(Option::is_some) {
+            shown.set(b);
+            return;
+        }
+        set_timeout(
+            move || {
+                if let Some(b) = broken.try_get_untracked() {
+                    shown.try_set(b);
+                }
+            },
+            std::time::Duration::from_millis(BROKEN_AFTER),
+        );
+    });
+    let headline = crate::effects::memo(move || {
+        if s.signed_out.get() {
+            return Some((
+                "Signed out.",
+                " What you see is from before: tyr webui was started again.".to_string(),
+            ));
+        }
+        shown.with(|b| {
+            b.as_ref().map(|b| {
+                (
+                    "The model can't be read.",
+                    format!(" What you see is from before {}.", since(b)),
+                )
+            })
+        })
+    });
+    let why = move || {
+        if s.signed_out.get() {
+            return view! {
+                <p>{said("Open the address `tyr webui` printed, in this browser: this page then goes on, with what you typed kept.")}</p>
+            }
+            .into_any();
+        }
+        match shown.get() {
+            Some(b) => view! { <p class="old-why">{said(&b.message)}</p> }.into_any(),
+            None => ().into_any(),
+        }
+    };
+    let to_model = crate::effects::memo(move || {
+        shown.with(Option::is_some)
+            && !s.signed_out.get()
+            && s.route
+                .with(|r| r.persp != Persp::Model || r.view.as_deref() != Some("source"))
     });
     view! {
-        <div class="broken-bar" role="alert">
-            {move || broken.get().map(|b| view! {
-                <div class="broken">
-                    {icon(Icon::Error)}
-                    <div class="broken-text">
-                        <p><strong>"The model can't be read."</strong>{format!(" What you see is from before {}.", since(&b))}</p>
-                        <p class="broken-why">{said(&b.message)}</p>
-                    </div>
-                    {move || (!in_source.get()).then(|| view! {
-                        <button class="sm" on:click=move |_| crate::model::show_view(true)
-                            title="tyr-model.yaml as it is on disk, to repair it">"Open the model"</button>
-                    })}
-                </div>
+        <div class="old-bar" class:on=move || headline.with(Option::is_some)>
+            {icon(Icon::Error)}
+            <div class="old-text">
+                <p role="alert">{move || headline.get().map(|(what, then)| view! { <strong>{what}</strong>{then} })}</p>
+                {why}
+            </div>
+            {move || to_model.get().then(|| view! {
+                <button class="sm" on:click=move |_| crate::model::show_view(true)
+                    title="tyr-model.yaml as it is on disk, to repair it">"Open the model"</button>
             })}
         </div>
     }

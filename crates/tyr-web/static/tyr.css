@@ -179,13 +179,16 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .feed-btn.offline .i { color: var(--muted); }
 .badge { background: var(--accent); color: var(--on-accent); border-radius: 9px; font: 600 var(--t-xs)/18px var(--sans); min-width: 18px; padding: 0 5px; text-align: center; }
 
-/* The model can't be read: what is shown is old. In the frame, over every perspective. */
-.broken { display: flex; align-items: flex-start; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); background: var(--err-soft); border-bottom: 1px solid var(--err); }
-.broken > .i { color: var(--err); margin-top: 3px; }
-.broken-text { flex: 1 1 auto; min-width: 0; max-height: 7.5em; overflow: auto; }
-.broken-text p { margin: 0; overflow-wrap: anywhere; }
-.broken-why { font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; }
-.broken > button { flex: none; }
+/* What is shown is old: the model can't be read, or the server knows this window no more.
+   In the frame, over every perspective; its alert is in the page before it says anything. */
+.old-bar { display: flex; align-items: flex-start; gap: var(--s2) var(--s3); background: var(--err-soft); }
+.old-bar.on { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--err); }
+.old-bar:not(.on) > .i { display: none; }
+.old-bar > .i { color: var(--err); margin-top: 3px; }
+.old-text { flex: 1 1 0; min-width: 0; max-height: 7.5em; overflow: auto; }
+.old-text p { margin: 0; overflow-wrap: anywhere; }
+.old-why { font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; }
+.old-bar > button { flex: none; }
 
 .body { display: grid; grid-template-columns: var(--nav-w, 280px) minmax(0, 1fr) var(--insp-w, 340px); min-height: 0; position: relative; }
 .nav, .inspector { background: var(--panel); min-height: 0; overflow: auto; }
@@ -900,6 +903,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
   .top > .search { margin-left: 0; }
   .top-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .old-bar { flex-wrap: wrap; }
+  .old-text { flex-basis: calc(100% - 40px); }
   .side-stack { top: auto; bottom: var(--s3); max-height: 60vh; }
   .body { display: block; }
   /* Clipped, not hidden: neither is a scroll container then, so the page scrolls and the

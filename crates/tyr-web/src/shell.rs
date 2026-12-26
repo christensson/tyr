@@ -465,7 +465,7 @@ pub fn App() -> impl IntoView {
                         }
                     }>"Skip to the perspective"</a>
                     <TopBar/>
-                    <BrokenBar/>
+                    <OldBar/>
                     <div class="body" style=crate::panes::style(&[Pane::Nav, Pane::Inspector])>
                         <Navigator/>
                         <Splitter pane=Pane::Nav/>
@@ -912,13 +912,10 @@ mod tests {
             "2026-12-23 22:05"
         );
         let shell = crate::shell::SOURCE;
-        let bar = shell.find("<BrokenBar/>").unwrap();
+        let bar = shell.find("<OldBar/>").unwrap();
         assert!(bar < shell[bar..].find("{views::perspective}").unwrap() + bar);
-        // The alert is there before what it says.
-        assert!(shell.contains(concat!(
-            r#"<div class="broken-bar" role="alert">"#,
-            "\n            {move || broken.get().map("
-        )));
+        // The alert is there before what it says, and says the first sentence only.
+        assert!(shell.contains(r#"<p role="alert">{move || headline.get()"#));
         let chip = &shell[shell.find("class=\"chip-btn check-chip\"").unwrap()..];
         assert!(chip.find("Check is old").unwrap() < chip.find("\"Checked\"").unwrap());
         let check = crate::views::SOURCE;

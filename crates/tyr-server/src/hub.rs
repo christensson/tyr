@@ -120,7 +120,8 @@ pub struct By<'a> {
     /// Who asks: the principal the request authenticated as. Its name is the change's
     /// actor (`you`, `the agent (MCP)`).
     pub who: &'a crate::Principal,
-    /// A read looks at the files first ([`Hub::run_then`]).
+    /// A read looks at the files first ([`Hub::run_then`]), and is refused while they can't
+    /// be read.
     pub look: bool,
     /// What `who` may do in the project, as its authenticator says
     /// ([`crate::Authenticator::access`]): a write is refused when it is read-only though
@@ -469,7 +470,7 @@ impl Hub {
             None
         };
         let hub = self.clone();
-        let (source, actor) = (by.source, by.who.name.clone());
+        let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
         let done = tokio::task::spawn_blocking(move || {
             let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that
@@ -485,6 +486,14 @@ impl Hub {
             // did not write keeps its time, so that another program's write landing
             // meanwhile is read on the next tick.
             let Some(gate) = gate else {
+                // Who asks to see the files as they are (an assistant) is told that they
+                // can't be read, as on stdio, not given what they held before.
+                if look
+                    && op.needs_project()
+                    && let Some(b) = p.served().broken
+                {
+                    return (Err(tyr_core::err!(Model, "{}", b.message)), revision);
+                }
                 let out = op.run(&mut ws, args);
                 if op.personal() && matches!(out, Ok(Output::Pin(_) | Output::Unpin(_))) {
                     hub.pins_written();
@@ -502,12 +511,7 @@ impl Hub {
                     message: h.waiting(),
                 });
             };
-            let (out, mut disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
-            // `edit_model` works on a model that can't be read, and one it refused left the
-            // files unread: the next look is to find them changed.
-            if out.is_err() && op.name == "edit_model" {
-                disk = (*before).clone();
-            }
+            let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
             let rev = {
                 let _span = tyr_core::lock::span("publish");
                 hub.publish(&p, ws, disk, source, &actor)
@@ -868,8 +872,10 @@ impl Hub {
             false => ws.refresh_files(&now, &disk.changes(&now)),
         };
         if let Err(e) = done {
-            // A model left invalid: the last snapshot stays, and the windows say so.
-            self.tell_broken(p, Some(e.message));
+            // A model left invalid: the last snapshot stays, and the windows say so. Its
+            // file by its name alone: people read this, and the cause comes sooner.
+            let dir = format!("{}{}", p.dir.display(), std::path::MAIN_SEPARATOR);
+            self.tell_broken(p, Some(e.message.replace(&dir, "")));
             return;
         }
         read();

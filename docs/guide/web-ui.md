@@ -26,7 +26,9 @@ assistant works in the same server ([MCP server](mcp-server.md)).
 
 When `tyr-model.yaml` is left invalid, a banner says so with the error: what you see is then
 from before, until the model is repaired. **Open the model** goes to the file as it is, where
-**Edit** repairs it.
+**Edit** repairs it. When you stop `tyr webui` and start it again, open the address it prints
+in the same browser: a page still open says **Signed out** until then, and goes on with what
+you typed in it.
 
 ## Find your way
 

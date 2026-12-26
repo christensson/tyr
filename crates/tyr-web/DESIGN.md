@@ -751,9 +751,12 @@ shows its error and a link to the Source.
   the item's text: it differs from what is on disk, and the banner asks.
 - **Old content is never shown as current.** While the project can't be read any more (a model
   left invalid: `ServedProject::broken`), a bar in the frame, under the header and over
-  every perspective (`BrokenBar`, `--err-soft` with an `--err` edge), says that what is shown
+  every perspective (`OldBar`, `--err-soft` with an `--err` edge), says that what is shown
   is from before HH:MM, with the error (scrolling past about five lines) and **Open the
-  model**; the check chip says "Check is old" in `--warn`. A window that was away, or whose
+  model**, once it has been so for 2 s (a model being edited is often invalid for a
+  moment); the check chip says "Check is old" in `--warn` at once. The same bar says
+  "Signed out." when the server was started again and no longer knows the window, with
+  what to do. Only its first sentence is an alert. A window that was away, or whose
   server was started again, reads everything again (`Store::read_anew`), and the same model
   read again draws nothing again.
 - **A change read does not move the view.** Document scrolls to the focused item when

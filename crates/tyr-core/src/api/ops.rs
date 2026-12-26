@@ -194,10 +194,11 @@ impl Operation {
         let changes = disk.changes_for_write(&now);
         // What it walks changes with the model, and an external project may be back.
         let full = changes.model || (ws.snapshot().externals.iter()).any(|e| e.loaded().is_none());
+        let mut unread = false;
         match (ws.refresh_files(&now, &changes), self.run) {
             (Err(e), Runner::Project(_)) => return (Err(e), disk.clone()),
             // Works from the files alone (`edit_model`), to repair a broken model.
-            (Err(_), Runner::Dir(_)) => {}
+            (Err(_), Runner::Dir(_)) => unread = true,
             // Walked again after the read, for what the new model walks: what differs
             // from the walk before is read, a change landing meanwhile too.
             (Ok(()), run) if full => {
@@ -234,8 +235,13 @@ impl Operation {
         // A failed write puts its files back: read again either way. A model left
         // invalid keeps the last snapshot, and `now`: what was written is unread.
         let whole = matches!(self.run, Runner::Dir(_));
-        let (_, mut state) = ws.refresh_after_write(&now, from, whole);
+        let (read, mut state) = ws.refresh_after_write(&now, from, whole);
         crate::edit::drop_handed();
+        if unread && read.is_err() {
+            // Broken before it, and after: nothing was read since `disk`, so the next look
+            // is to find the model changed.
+            return (out, disk.clone());
+        }
         state.know_since(&known, ws.snapshot());
         (out, state)
     }

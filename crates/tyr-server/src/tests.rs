@@ -460,7 +460,9 @@ async fn a_restarted_server_counts_on() {
 /// when, and in `hello`, while what was read before is still served; another error in it
 /// is told with the time kept, and a write refused meanwhile hides nothing. The model as it
 /// was, its bytes and time put back, is told as readable with no change; one repaired with
-/// `edit_model` as a change first. An external project's model is told as the external's.
+/// `edit_model` as a change first. An assistant's reads give the error, but for the model as
+/// written. An external project's model is told as the external's.
+/// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -510,11 +512,31 @@ async fn a_model_that_cannot_be_read_is_told() {
     look().await;
     assert_eq!(sent(), is_broken);
     let first = hub.home().served().broken.unwrap();
-    assert!(!first.message.is_empty() && first.since > 1_700_000_000);
+    assert!(first.since > 1_700_000_000);
+    assert!(
+        first.message.starts_with("invalid model tyr-model.yaml: "),
+        "{}",
+        first.message
+    );
     assert!(hub.home().workspace().is_ok(), "what was read is served");
     look().await;
     hub.rescan(Source::Disk).await;
     assert!(sent().is_empty(), "told once");
+
+    // An assistant is not given what was read before; the model as written it is.
+    let agent = Principal::agent();
+    let by = crate::By {
+        source: Source::Mcp,
+        who: &agent,
+        look: true,
+        access: None,
+    };
+    let args = || serde_json::json!({});
+    let (out, _) = hub.run_then(&home, "check", args(), &by, |_| ()).await;
+    assert_eq!(out.unwrap_err().message, first.message);
+    let raw = serde_json::json!({"raw": true});
+    let (out, _) = hub.run_then(&home, "model", raw, &by, |_| ()).await;
+    out.unwrap();
 
     // Refused: the file is as broken as before, and a look says nothing else.
     let bad = serde_json::json!({"content": "items: 1\n"});
@@ -547,6 +569,29 @@ async fn a_model_that_cannot_be_read_is_told() {
     assert_eq!(sent(), [format!("changed {home}"), "broken []".to_string()]);
     look().await;
     assert!(sent().is_empty());
+
+    // Broken and at once a refused `edit_model`, before any look: the look finds it.
+    let mended = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, "nonsense: true\n").unwrap();
+    assert!(
+        run(serde_json::json!({"content": "items: 1\n"}))
+            .await
+            .is_err()
+    );
+    look().await;
+    assert_eq!(sent(), is_broken);
+    std::fs::write(&file, format!("{mended}\n# Again\n")).unwrap();
+    look().await;
+    assert_eq!(sent(), [format!("changed {home}"), "broken []".to_string()]);
+    // A refused one after another program's valid change: that change is told once.
+    std::fs::write(&file, format!("{mended}\n# Once\n")).unwrap();
+    assert!(
+        run(serde_json::json!({"content": "items: 1\n"}))
+            .await
+            .is_err()
+    );
+    look().await;
+    assert_eq!(sent(), [format!("changed {home}")]);
 
     let ext = d.path().join("brake-customer-reqs/tyr-model.yaml");
     std::fs::write(&ext, "nonsense: true\n").unwrap();

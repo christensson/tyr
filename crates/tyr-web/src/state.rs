@@ -141,6 +141,11 @@ pub struct Store {
     pub doc_versions: RwSignal<HashMap<String, u64>>,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
+    /// Raised when the model is to be read again: one read before that is not kept as read.
+    model_asked: StoredValue<u64>,
+    /// The server no longer knows this window (it was started again): it can't follow it
+    /// until the user signs in again, in any tab.
+    pub signed_out: RwSignal<bool>,
 }
 
 thread_local! {
@@ -339,6 +344,8 @@ impl Store {
             doc_versions: RwSignal::new(HashMap::new()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
+            model_asked: StoredValue::new(0),
+            signed_out: RwSignal::new(false),
         }
     }
 
@@ -636,6 +643,7 @@ impl Store {
     /// The model file was written here: read the model again with the project.
     pub fn model_changed(&self) {
         self.model_for.set_value(String::new());
+        self.model_asked.update_value(|n| *n += 1);
         self.reload();
     }
 
@@ -725,6 +733,7 @@ impl Store {
 
     /// The model, if not read for this project yet, and the link types going down.
     async fn model_for(&self, project: &str) -> HashSet<String> {
+        let asked = self.model_asked.get_value();
         if self.model_for.get_value() != project
             && let Ok(m) = api::read(project, "model", json!({})).await
         {
@@ -753,7 +762,9 @@ impl Store {
             if self.model.with_untracked(|old| *old != m) {
                 self.model.set(m);
             }
-            self.model_for.set_value(project.to_string());
+            if self.model_asked.get_value() == asked {
+                self.model_for.set_value(project.to_string());
+            }
         }
         self.model.with_untracked(|m| {
             (m["links"].as_array().into_iter().flatten())
@@ -1144,6 +1155,13 @@ impl Store {
                     });
                 self.requests.set(requests);
                 self.hello.set(Some(h));
+                if new_instance {
+                    // Another count of revisions, which a clock set back starts lower:
+                    // nothing read before is newer than what this server says.
+                    self.index.update_untracked(|i| i.revision = 0);
+                    self.others.update_value(Vec::clear);
+                    self.docs_forget(&p, |_| false);
+                }
                 if new_instance || missed {
                     self.read_anew();
                 } else {
@@ -1212,12 +1230,18 @@ impl Store {
                 }
             }
             // A project can't be read any more, or can again: said in the frame. What
-            // changed with it comes as `changed`.
-            Event::Projects { projects } => self.hello.update(|h| {
-                if let Some(h) = h {
-                    h.projects = projects;
+            // changed with it comes as `changed`; a page opened meanwhile lacks the model.
+            Event::Projects { projects } => {
+                let was = untrack(|| self.broken()).is_some();
+                self.hello.update(|h| {
+                    if let Some(h) = h {
+                        h.projects = projects;
+                    }
+                });
+                if was && untrack(|| self.broken()).is_none() {
+                    self.read_anew();
                 }
-            }),
+            }
             // Another project's history may be in this one's log (an external project of
             // this one, in its own repository): any history read again.
             Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
@@ -1455,7 +1479,8 @@ mod tests {
     /// <tyr-item id="25aeee98-0b8a-44a1-8d64-ae44f3c91a05" type="unittest">
     /// A window whose stream comes back, whose server was started again, or that missed a
     /// revision reads the history, the model and the whole project again, not the items
-    /// alone; the model only shows again when it is another.
+    /// alone, and so does one whose model can be read again; the model only shows again when
+    /// it is another. A window whose session the server no longer knows is told so.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1474,6 +1499,11 @@ mod tests {
         let anew = part("pub fn read_anew", "\n    }\n");
         assert!(anew.contains("self.vcs_rev.update") && anew.contains("self.model_changed()"));
         assert!(include_str!("main.rs").contains("s.read_anew();"));
+        // A page opened while the model could not be read lacks what the model says.
+        let mended = part("Event::Projects { projects } =>", "Event::Vcs");
+        assert!(mended.contains("self.read_anew()"));
+        // One that the server does not know any more says so.
+        assert!(include_str!("main.rs").contains("s.signed_out.set(true);"));
         // The same model draws no open form again.
         let model = part("async fn model_for", "\n    }\n");
         assert!(model.contains("if self.model.with_untracked(|old| *old != m)"));
