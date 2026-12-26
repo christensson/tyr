@@ -3,8 +3,8 @@
 use super::*;
 use crate::tui::document::OutlineRow;
 
-const KETTLE: &str = "reqs/kettle.md";
-const PUMP: &str = "reqs/pump.md";
+pub(super) const KETTLE: &str = "reqs/kettle.md";
+pub(super) const PUMP: &str = "reqs/pump.md";
 
 const MODEL: &str = concat!(
     "documents:\n  fields:\n    - {name: area, type: string}\n",
@@ -24,7 +24,7 @@ fn item(n: u32) -> String {
     )
 }
 
-fn kettle() -> String {
+pub(super) fn kettle() -> String {
     format!(
         concat!(
             "# Kettle\n\n<tyr-doc area=\"front\"/>\n\nSee [the limits](#limits).\n\n",
@@ -39,7 +39,7 @@ fn kettle() -> String {
 
 /// An invented project with chapters in two documents and one for text only, the lines ended
 /// by `eol`; the outline of `reqs/kettle.md` has the keys.
-fn project(eol: &str) -> (tempfile::TempDir, App) {
+pub(super) fn project(eol: &str) -> (tempfile::TempDir, App) {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir(d.path().join("reqs")).unwrap();
     let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t.replace('\n', eol)).unwrap();
@@ -60,12 +60,12 @@ fn project(eol: &str) -> (tempfile::TempDir, App) {
     (d, app)
 }
 
-fn read(d: &tempfile::TempDir, file: &str) -> String {
+pub(super) fn read(d: &tempfile::TempDir, file: &str) -> String {
     std::fs::read_to_string(d.path().join(file)).unwrap()
 }
 
 /// The keys on the `n`th heading `text` of the outline.
-fn on(app: &mut App, text: &str, n: usize) {
+pub(super) fn on(app: &mut App, text: &str, n: usize) {
     app.pane = Pane::Tree;
     let rows = app.outline();
     let is = |r: &OutlineRow| matches!(r, OutlineRow::Heading { text: t, .. } if t == text);
@@ -76,12 +76,12 @@ fn on(app: &mut App, text: &str, n: usize) {
     }
 }
 
-fn begin(app: &mut App) {
+pub(super) fn begin(app: &mut App) {
     press(app, KeyCode::Char(' '));
     press(app, KeyCode::Char('m'));
 }
 
-fn picker(app: &App) -> &app::Picker {
+pub(super) fn picker(app: &App) -> &app::Picker {
     match &app.mode {
         Mode::Wizard(w) => match &w.prompt {
             app::Prompt::Pick(p) => p,
@@ -92,7 +92,7 @@ fn picker(app: &App) -> &app::Picker {
 }
 
 /// The options offered, stepped in as they are drawn, `*` at the one that is chosen.
-fn offered(app: &App) -> Vec<String> {
+pub(super) fn offered(app: &App) -> Vec<String> {
     let p = picker(app);
     (p.filtered.iter().enumerate())
         .map(|(k, &i)| {
@@ -111,7 +111,7 @@ fn offered(app: &App) -> Vec<String> {
 }
 
 /// What the move does, as shown, and why it is shown again.
-fn shown(app: &App) -> (Vec<String>, Option<String>) {
+pub(super) fn shown(app: &App) -> (Vec<String>, Option<String>) {
     match &app.mode {
         Mode::Wizard(w) => match &w.prompt {
             app::Prompt::Look(l) => (
@@ -125,7 +125,7 @@ fn shown(app: &App) -> (Vec<String>, Option<String>) {
 }
 
 /// The heading that has the keys in the outline.
-fn heading(app: &App) -> (String, usize) {
+pub(super) fn heading(app: &App) -> (String, usize) {
     match app.selected_row() {
         Some(app::place::NonItem::Heading { text, line }) => (text, line),
         other => panic!("{other:?}"),

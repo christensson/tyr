@@ -364,6 +364,16 @@ impl Heading {
             None => self.text.clone(),
         }
     }
+
+    /// How an argument names it where an item could be meant too: its whole line, since a
+    /// heading `K-1` alone would be the item of that name, with its line where others read the
+    /// same (`## Tests:38`).
+    pub fn written(&self) -> String {
+        match &self.apart {
+            Some(_) => format!("{}:{}", self.whole, self.line),
+            None => self.whole.clone(),
+        }
+    }
 }
 
 impl Outline {
@@ -435,11 +445,50 @@ impl Outline {
     /// headings. Of the level of a document's title only for a chapter of that level, or where
     /// the document has several.
     pub fn chapter_places(&self, line: usize, to: &Outline) -> ChapterPlaces {
-        let mut out = ChapterPlaces::default();
         let Some(taken) = Taken::new(self, line, to) else {
-            return out;
+            return ChapterPlaces::default();
         };
-        if self.chapter(line).is_some_and(|c| c.title) || to.source {
+        if self.chapter(line).is_some_and(|c| c.title) {
+            return ChapterPlaces::default();
+        }
+        to.places_for(&taken)
+    }
+
+    /// The places a new chapter, a heading with nothing below it yet, can go to in this
+    /// document, as [`Outline::chapter_places`] gives them: one that would take an item from
+    /// its heading is left out. In a document without headings it is the title, at the end.
+    pub fn new_chapter_places(&self) -> ChapterPlaces {
+        let level = if self.headings().next().is_some() {
+            2
+        } else {
+            1
+        };
+        let heading = Heading {
+            line: 0,
+            level,
+            text: "the new chapter".to_string(),
+            whole: String::new(),
+            apart: None,
+        };
+        let rest = self.entries();
+        let now = parents(rest.iter().copied());
+        self.places_for(&Taken {
+            from: vec![Entry {
+                kind: Kind::Head(&heading),
+                level: Some(level),
+            }],
+            span: 0..1,
+            rest,
+            same_file: false,
+            now: (vec![None], now),
+        })
+    }
+
+    /// The places of this document `taken` can go to.
+    fn places_for(&self, taken: &Taken) -> ChapterPlaces {
+        let to = self;
+        let mut out = ChapterPlaces::default();
+        if to.source {
             return out;
         }
         let rest = &taken.rest;
@@ -524,14 +573,7 @@ impl Outline {
             let h = o.headings().find(|h| h.line == line)?;
             Some(h.named())
         };
-        // Its whole line: `K-1` alone would be the item of that name.
-        let beside = |line: usize| {
-            let h = to.headings().find(|h| h.line == line)?;
-            Some(match &h.apart {
-                Some(_) => format!("{}:{}", h.whole, h.line),
-                None => h.whole.clone(),
-            })
-        };
+        let beside = |line: usize| Some(to.headings().find(|h| h.line == line)?.written());
         let mut args = ChapterArgs {
             file: self.file.clone(),
             heading: named(self, line)?,
@@ -698,6 +740,69 @@ mod tests {
             args(ChapterAt::After { line }).after,
             Some(o.headings().find(|h| h.line == line).unwrap().whole.clone())
         );
+    }
+
+    /// <tyr-item id="2fde773a-5ebd-4db4-b196-e88d6c3020e1" type="unittest">
+    /// A new chapter can go beside every chapter and under one without subchapters, at the
+    /// level of the place, but not where it would take an item from its heading; beside the
+    /// title only where the document has several. It is the title of a document without
+    /// headings.
+    /// <tyr-link type="verifies" target="0687785f-457d-44b1-93ad-8169130325dd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn places_of_a_new_chapter() {
+        let text = format!(
+            "# Kettle\n\n## Heating\n\n{}{}### Lid\n\n## Empty\n",
+            item(A, "K-1", 3),
+            item(B, "K-2", 4)
+        );
+        let found = outline("kettle.md", &text).new_chapter_places();
+        assert_eq!(
+            words(&found),
+            [
+                "before Heating (2)",
+                "before Lid (3)",
+                "under Lid (4)",
+                "after Lid (3)",
+                "after Heating (2)",
+                "under Empty (3)",
+                "after Empty (2)"
+            ]
+        );
+        assert_eq!(found.left_out, 0);
+        // An item whose title ends a chapter stays under the heading it has.
+        let text = format!("# Kettle\n\n## Heating\n\n{}", item(A, "K-1", 2));
+        let found = outline("kettle.md", &text).new_chapter_places();
+        assert_eq!(
+            words(&found),
+            [
+                "before Heating (2)",
+                "under Heating (3)",
+                "after Heating (2)"
+            ]
+        );
+        let deep = "# A\n\n## B\n\n### C\n\n#### D\n\n##### E\n\n###### F\n";
+        let found = outline("deep.md", deep).new_chapter_places();
+        assert!(!words(&found).iter().any(|w| w == "under F (7)"));
+        assert_eq!(
+            found.left_out_words().as_deref(),
+            Some("1 place is left out: a heading would be at level 7, and Markdown has 6.")
+        );
+        let two = outline("two.md", "# A\n\n# B\n").new_chapter_places();
+        assert_eq!(
+            words(&two),
+            [
+                "before A (1)",
+                "under A (2)",
+                "after A (1)",
+                "under B (2)",
+                "after B (1)"
+            ]
+        );
+        for text in ["", "Only text.\n", "---\nowner: x\n---\n"] {
+            let all = outline("e.md", text).new_chapter_places();
+            assert_eq!(words(&all), ["at the end of e.md (1)"], "{text}");
+        }
     }
 
     /// <tyr-item id="5e3a4b9d-1c60-4b0f-9b43-8e2f7d5c6a18" type="unittest">

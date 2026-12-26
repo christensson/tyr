@@ -1,0 +1,443 @@
+//! A new chapter, a heading's new name and text under a heading.
+
+use super::chapter::{KETTLE, PUMP, heading, kettle, offered, on, project, read, shown};
+use super::*;
+use crate::tui::document::OutlineRow;
+
+/// `c` in the menu of what the keys are on.
+fn choose(app: &mut App, c: char) -> app::Action {
+    press(app, KeyCode::Char(' '));
+    app.handle_key(key(KeyCode::Char(c)))
+}
+
+/// The keys on the row of the document `file`.
+fn on_document(app: &mut App, file: &str) {
+    app.pane = Pane::Tree;
+    let is = |r: &OutlineRow| matches!(r, OutlineRow::File { path, .. } if path == file);
+    let at = app.outline().iter().position(is).unwrap();
+    app.doc.as_mut().unwrap().outline_sel = at;
+}
+
+/// The text `text` typed in the editor that `action` opens, written.
+fn write(app: &mut App, action: app::Action, dir: &std::path::Path, text: &str) -> String {
+    let app::Action::WriteText(e) = action else {
+        panic!("{action:?}: {}", app.status);
+    };
+    let path = e.kept.clone().unwrap_or_else(|| dir.join("typed.txt"));
+    std::fs::write(&path, text).unwrap();
+    app.status = app.write_text(&e, text, &path);
+    app.status.clone()
+}
+
+/// <tyr-item id="a8d5375e-7be6-49a9-9790-3bfa566c357d" type="unittest">
+/// `h` on a heading lists the places of a new chapter, opened on the one after it, those that
+/// would take an item from its heading left out and said. Its heading gets the level of the
+/// place, is refused at its question when it is empty or no heading, with what was typed kept,
+/// and has the keys then. Esc writes nothing, Backspace goes back to the place.
+/// <tyr-link type="verifies" target="1d551e17-7eb6-459b-b716-acd3dc599b17"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_chapter_is_added() {
+    let (d, mut app) = project("\n");
+    on(&mut app, "Heating", 0);
+    choose(&mut app, 'h');
+    let all = offered(&app);
+    assert_eq!(all[..2], ["before Safety", "  under Safety"], "{all:?}");
+    assert!(all.contains(&"after Heating *".into()), "{all:?}");
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 40);
+        assert!(s.contains("New chapter in reqs/kettle.md"), "{w}: {s}");
+    }
+    typed(&mut app, "limits");
+    press(&mut app, KeyCode::Enter);
+    let hint = |app: &App| match &app.mode {
+        Mode::Wizard(w) => match &w.prompt {
+            app::Prompt::Input(i) => i.hint.clone(),
+            _ => panic!("no input"),
+        },
+        _ => panic!("no wizard: {}", app.status),
+    };
+    assert_eq!(hint(&app), "without #; it gets level 3");
+    assert!(screen(&app, 70, 30).contains("before Limits"));
+    for (text, why) in [
+        ("", "a heading needs a text"),
+        ("<tyr-item>", "would not read as this heading"),
+        ("Lid #", "would not read as this heading"),
+    ] {
+        answer(&mut app, text);
+        let (title, kept, error) = question(&app);
+        assert_eq!(
+            (title.as_str(), kept.as_str()),
+            ("Heading of the new chapter", text)
+        );
+        assert!(error.is_some_and(|e| e.contains(why)), "{text}");
+    }
+    answer(&mut app, "");
+    press(&mut app, KeyCode::Backspace);
+    assert!(
+        offered(&app).contains(&"  before Limits *".into()),
+        "{:?}",
+        offered(&app)
+    );
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "Doors *wide*");
+    let want = kettle().replace("### Limits", "### Doors *wide*\n\n### Limits");
+    assert_eq!(read(&d, KETTLE), want);
+    assert!(
+        app.status
+            .starts_with("new chapter Doors *wide* before Limits, reqs/kettle.md:"),
+        "{}",
+        app.status
+    );
+    assert_eq!(heading(&app).0, "Doors *wide*");
+    choose(&mut app, 'h');
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(read(&d, KETTLE), want);
+
+    // Beside a heading that reads like an item's key, and one of two equal ones.
+    let (d, mut app) = project("\n");
+    write_later(&d.path().join(KETTLE), &(kettle() + "\n## K-1\n\nWords.\n"));
+    app.reload().unwrap();
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "K-1", 0);
+    choose(&mut app, 'h');
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "End");
+    assert!(
+        read(&d, KETTLE).ends_with("## K-1\n\nWords.\n\n## End\n"),
+        "{}",
+        app.status
+    );
+    on(&mut app, "Tests", 1);
+    choose(&mut app, 'h');
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "More");
+    let text = read(&d, KETTLE);
+    assert!(text.contains("Lid tests.\n\n### More\n\n## K-1"), "{text}");
+}
+
+/// <tyr-item id="1d0b2c4f-c2e9-4a97-89d5-47e6655a68a2" type="unittest">
+/// From a document's row a new chapter goes to its end unless another place is chosen; a
+/// document without headings or an empty one gets its title, one without a last line break or
+/// with CRLF keeps its line ends.
+/// <tyr-link type="verifies" target="1d551e17-7eb6-459b-b716-acd3dc599b17"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_chapter_in_any_document() {
+    for (text, place, want) in [
+        ("", "at the end of notes.md", "# Lamp\n"),
+        (
+            "Only text.",
+            "at the end of notes.md",
+            "Only text.\n\n# Lamp\n",
+        ),
+        (
+            "# Notes\n\nWords.",
+            "under Notes",
+            "# Notes\n\nWords.\n\n## Lamp\n",
+        ),
+        (
+            "# Notes\r\n\r\n## A\r\n",
+            "after A",
+            "# Notes\r\n\r\n## A\r\n\r\n## Lamp\r\n",
+        ),
+        ("## A\n\nWords.\n", "after A", "## A\n\nWords.\n\n## Lamp\n"),
+    ] {
+        let (d, mut app) = project("\n");
+        std::fs::write(d.path().join("notes.md"), text).unwrap();
+        app.reload().unwrap();
+        app.open_document("notes.md");
+        screen(&app, 160, 40);
+        on_document(&mut app, "notes.md");
+        choose(&mut app, 'h');
+        assert!(
+            offered(&app)
+                .last()
+                .unwrap()
+                .contains(&format!("{place} *")),
+            "{text:?}: {:?}",
+            offered(&app)
+        );
+        press(&mut app, KeyCode::Enter);
+        answer(&mut app, "Lamp");
+        assert_eq!(read(&d, "notes.md"), want, "{}", app.status);
+        assert_eq!(heading(&app).0, "Lamp", "{text:?}");
+    }
+    // From Browse's tree by files: its document is shown.
+    let (d, mut app) = project("\n");
+    press(&mut app, KeyCode::Char('1'));
+    view(&mut app, 'm');
+    app.pane = Pane::Tree;
+    press(&mut app, KeyCode::Home);
+    while app.tree_doc().is_none_or(|(_, f)| f != PUMP) {
+        press(&mut app, KeyCode::Down);
+    }
+    choose(&mut app, 'h');
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "Lamp");
+    assert!(read(&d, PUMP).ends_with("\n\n## Lamp\n"), "{}", app.status);
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, PUMP);
+    assert_eq!(heading(&app).0, "Lamp");
+}
+
+/// <tyr-item id="f76aa6b2-a5f0-4acd-acea-84766ed22f35" type="unittest">
+/// The place of a new chapter follows the document while it is asked for, and one that is gone
+/// when the heading is typed is asked for again, the heading kept.
+/// <tyr-link type="verifies" target="1d551e17-7eb6-459b-b716-acd3dc599b17"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_chapters_place_follows_the_document() {
+    let (d, mut app) = project("\n");
+    let file = d.path().join(KETTLE);
+    on(&mut app, "Lid", 0);
+    choose(&mut app, 'h');
+    let more = kettle().replace("## Safety", "## Doors\n\nShut.\n\n## Safety");
+    write_later(&file, &more);
+    assert!(app.files_changed());
+    assert!(
+        offered(&app).contains(&"after Lid *".into()),
+        "{:?}",
+        offered(&app)
+    );
+    press(&mut app, KeyCode::Enter);
+    write_later(&file, &more.replace("## Lid", "## Cover"));
+    answer(&mut app, "Lamp");
+    let (title, _, why) = question(&app);
+    assert_eq!(title, "New chapter in reqs/kettle.md");
+    assert!(why.is_some_and(|w| w.contains("Lid")));
+    typed(&mut app, "after cover");
+    press(&mut app, KeyCode::Enter);
+    assert!(read(&d, KETTLE).ends_with("## Lamp\n"), "{}", app.status);
+}
+
+/// <tyr-item id="db5dd11a-97f7-407f-af6c-e12fbd39b689" type="unittest">
+/// `T` on a heading asks for its new name with the old one in it; links that would lose the
+/// heading are shown before it is written and named after, and none is changed. Without such
+/// links Enter writes. Of equal headings the one chosen is renamed, and one refused stays with
+/// the reason. On a document's row it is the title.
+/// <tyr-link type="verifies" target="1d551e17-7eb6-459b-b716-acd3dc599b17"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_heading_is_renamed() {
+    let (d, mut app) = project("\r\n");
+    let was = read(&d, KETTLE);
+    on(&mut app, "Tests", 1);
+    choose(&mut app, 'T');
+    let (title, value, _) = question(&app);
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("Rename the heading Tests (in Lid)", "Tests")
+    );
+    for (text, why) in [
+        ("", "a heading needs a text"),
+        ("<tyr-field>", "would not read as this heading"),
+    ] {
+        answer(&mut app, text);
+        let (_, kept, error) = question(&app);
+        assert_eq!(kept, text);
+        assert!(error.is_some_and(|e| e.contains(why)), "{text}");
+    }
+    answer(&mut app, "Checks");
+    let want = was.replace("### Tests\r\n\r\nLid", "### Checks\r\n\r\nLid");
+    assert_eq!(read(&d, KETTLE), want);
+    assert!(
+        app.status
+            .starts_with("renamed the heading Tests to Checks, reqs/kettle.md:"),
+        "{}",
+        app.status
+    );
+    assert_eq!(heading(&app).0, "Checks");
+    choose(&mut app, 'T');
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "Checks has that name already; nothing written");
+
+    // Links to it: before, after, and one added while they are shown.
+    on(&mut app, "Heating", 0);
+    choose(&mut app, 'T');
+    answer(&mut app, "Warmth");
+    let lines = shown(&app).0;
+    assert_eq!(
+        lines[..3],
+        [
+            "Heating → Warmth",
+            "in reqs/kettle.md",
+            "1 link is not rewritten:"
+        ]
+    );
+    assert!(lines[3].starts_with("reqs/pump.md:5: "), "{lines:?}");
+    assert!(screen(&app, 70, 30).contains("enter: rename  backspace: back  esc: cancel"));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).1, "Warmth");
+    press(&mut app, KeyCode::Enter);
+    write_later(
+        &d.path().join("notes.md"),
+        "See [it](reqs/kettle.md#heating).\n",
+    );
+    press(&mut app, KeyCode::Enter);
+    let (lines, why) = shown(&app);
+    assert_eq!(lines[2], "2 links are not rewritten:");
+    assert!(why.is_some_and(|w| w.contains("changed meanwhile")));
+    assert_eq!(read(&d, KETTLE), want);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(read(&d, KETTLE), want.replace("## Heating", "## Warmth"));
+    assert!(
+        app.status
+            .contains("2 links lead nowhere or to another heading now: notes.md:1, reqs/pump.md:5"),
+        "{}",
+        app.status
+    );
+    assert!(read(&d, PUMP).contains("kettle.md#heating"));
+
+    // The title by the document's row; and the heading gone meanwhile.
+    on_document(&mut app, KETTLE);
+    choose(&mut app, 'T');
+    answer(&mut app, "Boiler");
+    assert!(
+        read(&d, KETTLE).starts_with("# Boiler\r\n"),
+        "{}",
+        app.status
+    );
+    on(&mut app, "Warmth", 0);
+    choose(&mut app, 'T');
+    write_later(&d.path().join(KETTLE), "# Boiler\n");
+    answer(&mut app, "Heat");
+    assert!(
+        app.status
+            .contains("the heading Warmth is gone from reqs/kettle.md: nothing written"),
+        "{}",
+        app.status
+    );
+    assert_eq!(read(&d, KETTLE), "# Boiler\n");
+}
+
+/// <tyr-item id="670db5aa-3eba-499f-968e-005d4c4b488d" type="unittest">
+/// `i` writes a text typed in your editor last under the heading, before its subchapters, or at
+/// the end of the document; a tyr tag in it stays text. A text refused is kept in its file,
+/// which the status names and the next `i` there opens.
+/// <tyr-link type="verifies" target="1ff38e6d-96c3-4b8e-a040-31fbbed9ab39"></tyr-link>
+/// </tyr-item>
+#[test]
+fn text_is_written_under_a_heading() {
+    let (d, mut app) = project("\r\n");
+    let was = read(&d, KETTLE);
+    on(&mut app, "Lid", 0);
+    let a = choose(&mut app, 'i');
+    let said = write(
+        &mut app,
+        a,
+        d.path(),
+        "Shuts <tyr-item> well.\n\n- `<tyr-doc>`",
+    );
+    assert!(said.starts_with("wrote the text under Lid, "), "{said}");
+    let want = was.replace(
+        "## Lid\r\n\r\n",
+        "## Lid\r\n\r\nShuts &lt;tyr-item> well.\r\n\r\n- `<tyr-doc>`\r\n\r\n",
+    );
+    assert_eq!(read(&d, KETTLE), want);
+    assert_eq!(heading(&app).0, "Lid");
+    assert!(app.ws.project().diagnostics.is_empty());
+
+    // Refused: the heading was renamed while it was typed.
+    on(&mut app, "Tests", 1);
+    let a = choose(&mut app, 'i');
+    let renamed = want.replace("### Tests\r\n\r\nLid", "### Checks\r\n\r\nLid");
+    write_later(&d.path().join(KETTLE), &renamed);
+    let said = write(&mut app, a, d.path(), "Kept words.");
+    assert!(
+        said.starts_with("error: ") && said.contains("your text is kept in "),
+        "{said}"
+    );
+    assert_eq!(read(&d, KETTLE), renamed);
+    write_later(&d.path().join(KETTLE), &want);
+    app.reload().unwrap();
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Tests", 1);
+    let a = choose(&mut app, 'i');
+    let kept = match &a {
+        app::Action::WriteText(e) => e.kept.clone().unwrap(),
+        _ => panic!("{a:?}"),
+    };
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "Kept words.");
+    write(&mut app, a, d.path(), "Kept words.");
+    assert!(
+        read(&d, KETTLE).ends_with("Lid tests.\r\n\r\nKept words.\r\n"),
+        "{}",
+        app.status
+    );
+
+    app.open_document("notes.md");
+    screen(&app, 160, 40);
+    on_document(&mut app, "notes.md");
+    let a = choose(&mut app, 'i');
+    write(&mut app, a, d.path(), "More.");
+    assert_eq!(
+        read(&d, "notes.md"),
+        "# Notes\r\n\r\nWords.\r\n\r\nMore.\r\n"
+    );
+}
+
+/// <tyr-item id="b03d169f-dfc9-4cb1-a25b-7388bbf626b3" type="unittest">
+/// The entries for headings and text stay in the menu where they cannot be used, saying why: a
+/// document without a title, a read-only session, another project's document.
+/// <tyr-link type="verifies" target="1d551e17-7eb6-459b-b716-acd3dc599b17"></tyr-link>
+/// <tyr-link type="verifies" target="1ff38e6d-96c3-4b8e-a040-31fbbed9ab39"></tyr-link>
+/// </tyr-item>
+#[test]
+fn why_headings_are_not_changed() {
+    let blocked = |app: &mut App| -> Vec<Option<String>> {
+        press(app, KeyCode::Char(' '));
+        let of = |c| {
+            menu(app)
+                .items
+                .iter()
+                .find(|i| i.key == c)
+                .unwrap()
+                .blocked
+                .clone()
+        };
+        let out = ['h', 'T', 'i'].map(of).to_vec();
+        press(app, KeyCode::Esc);
+        out
+    };
+    let (d, mut app) = project("\n");
+    on(&mut app, "Kettle", 0);
+    assert_eq!(blocked(&mut app), [None, None, None]);
+    std::fs::write(d.path().join("notes.md"), "## A\n\n## B\n").unwrap();
+    app.reload().unwrap();
+    app.open_document("notes.md");
+    screen(&app, 160, 40);
+    on_document(&mut app, "notes.md");
+    let why = blocked(&mut app);
+    assert_eq!(
+        why[1].as_deref(),
+        Some("it has no title, a single heading of level 1")
+    );
+    assert_eq!((&why[0], &why[2]), (&None, &None));
+
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.load();
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Lid", 0);
+    let all = blocked(&mut app);
+    assert!(
+        all.iter()
+            .all(|w| w.as_ref().is_some_and(|w| w.contains("read-only"))),
+        "{all:?}"
+    );
+
+    let (_e, mut app) = example();
+    app.show_document(1, "requirements/customer.md");
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    outline_row(&mut app, |r| matches!(r, OutlineRow::Heading { .. }));
+    let all = blocked(&mut app);
+    assert!(
+        all.iter()
+            .all(|w| w.as_ref().is_some_and(|w| w.contains("belongs to project"))),
+        "{all:?}"
+    );
+}

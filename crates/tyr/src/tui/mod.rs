@@ -412,6 +412,27 @@ fn event_loop(
                     Err(err) => format!("error: {err:#}"),
                 };
             }
+            Action::WriteText(e) => {
+                set_mouse(false);
+                ratatui::restore();
+                let r = text_in_editor(&e);
+                *terminal = ratatui::init();
+                set_mouse(app.mouse);
+                app.status = match r {
+                    Ok((path, Some(text))) => match app.write_text(&e, &text, &path) {
+                        said if said.starts_with("error") => said,
+                        said => {
+                            let _ = std::fs::remove_file(&path);
+                            said
+                        }
+                    },
+                    Ok((path, None)) => {
+                        let _ = std::fs::remove_file(&path);
+                        "no text typed: nothing written".into()
+                    }
+                    Err(err) => format!("error: {err:#}"),
+                };
+            }
             Action::Edit(path, line, col) => {
                 // Changes made outside before are theirs, not put down to your editing.
                 app.files_changed();
@@ -429,31 +450,12 @@ fn event_loop(
     }
 }
 
-/// Edit a field's value in your editor, in a file of its own in tyr's runtime directory
-/// (readable by you only), named after the item and the field (`.md` for Markdown, so the
-/// editor highlights it). Returns the file and the new value when it changed; the caller
-/// removes the file once the value is written. An emptied file removes the field.
+/// Edit a field's value in your editor, in a file of its own ([`own_file`]), `.md` for
+/// Markdown, so the editor highlights it. Returns the file and the new value when it changed;
+/// the caller removes the file once the value is written. An emptied file removes the field.
 fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
-    let safe = |s: &str| -> String {
-        s.chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
-    };
     let ext = if e.markdown { "md" } else { "txt" };
-    let dir = tyr_core::lock::runtime_dir()?.join("edit");
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!(
-        "{}-{}-{}.{ext}",
-        safe(&e.name),
-        safe(&e.field),
-        std::process::id()
-    ));
+    let path = own_file(&[&e.name, &e.field], ext)?;
     let start = if e.value.is_empty() {
         String::new()
     } else {
@@ -469,6 +471,60 @@ fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Opt
         }
     };
     Ok((path, (new != e.value).then_some(new)))
+}
+
+/// Write a text for a heading or a document in your editor, in a file of its own, or in the
+/// one a text refused before was kept in. Returns the file and the text, if there is one.
+fn text_in_editor(
+    e: &app::heading::TextEdit,
+) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
+    let path = match &e.kept {
+        Some(p) => p.clone(),
+        None => {
+            // Never over a text kept for another heading of like words.
+            let mut n = 1;
+            loop {
+                let p = own_file(&[&e.name, "text", &n.to_string()], "md")?;
+                if !p.exists() {
+                    std::fs::write(&p, "")?;
+                    break p;
+                }
+                n += 1;
+            }
+        }
+    };
+    let text = match crate::editor::open(&path, 1, 1) {
+        Ok(()) => std::fs::read_to_string(&path)
+            .map_err(|err| anyhow::anyhow!("cannot read {}: {err}", path.display()))?,
+        Err(err) => {
+            if e.kept.is_none() {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Err(err);
+        }
+    };
+    let text = tyr_core::model::long_value(&text);
+    Ok((path, (!text.trim().is_empty()).then_some(text)))
+}
+
+/// A file in tyr's runtime directory (readable by you only), named after `parts`.
+fn own_file(parts: &[&str], ext: &str) -> anyhow::Result<std::path::PathBuf> {
+    let safe = |s: &&str| -> String {
+        s.chars()
+            .take(60)
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let dir = tyr_core::lock::runtime_dir()?.join("edit");
+    std::fs::create_dir_all(&dir)?;
+    let name = parts.iter().map(safe).collect::<Vec<_>>().join("-");
+    Ok(dir.join(format!("{name}-{}.{ext}", std::process::id())))
 }
 
 /// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow

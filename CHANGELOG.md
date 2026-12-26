@@ -213,6 +213,9 @@ pre-release and builds from source.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where.
   `e` on a heading opens its line.
+- Terminal UI: on a heading or a document, `space` `h` makes a new chapter at a place you choose,
+  `space` `T` renames the heading (or the title), showing first the links that lose it, and
+  `space` `i` writes text there in your editor.
 - Terminal UI: `space` `m` on a heading of a document moves its chapter with everything in it, to
   a place in the document, another document or a new file. It shows first what goes along, the
   level the chapter gets and the links that lose the heading. `e` on a document's row opens that

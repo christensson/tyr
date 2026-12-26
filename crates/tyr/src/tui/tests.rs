@@ -3,6 +3,7 @@ use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod chapter;
+mod heading;
 mod many;
 mod questions;
 mod shown;
@@ -10335,7 +10336,7 @@ fn a_heading_chosen_takes_an_item() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for the heading Prose chapter");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "nme");
+    assert_eq!(keys, "nmhTie");
     let text = std::fs::read_to_string(d.path().join("reqs/pedal.md")).unwrap();
     let line = 1 + text.lines().position(|l| l == "## Prose chapter").unwrap();
     let path = d.path().join("reqs/pedal.md");

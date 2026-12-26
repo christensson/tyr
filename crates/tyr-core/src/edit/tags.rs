@@ -198,8 +198,27 @@ pub(super) fn others_of_kept(
 /// links. As the parser reads them: one in code is none, unless it is a visible tag or in a
 /// tag block (`xml tyr`).
 pub(super) fn has_structure_tags(t: &str) -> bool {
+    !structure_tags(t).is_empty()
+}
+
+/// `t` with the tyr tags that would make items, fields or links written as text (`&lt;tyr-item>`),
+/// for a text typed as prose; references and lists stay.
+pub fn structure_tags_as_text(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut at = 0;
+    for i in structure_tags(t) {
+        out.push_str(&t[at..i]);
+        out.push_str("&lt;");
+        at = i + 1;
+    }
+    out.push_str(&t[at..]);
+    out
+}
+
+/// Where the tags [`has_structure_tags`] looks for start.
+fn structure_tags(t: &str) -> Vec<usize> {
     let t = crate::formats::code_but_tags_blanked(t);
-    t.match_indices("<").any(|(i, _)| {
+    let is = |i: usize| {
         let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
         rest.strip_prefix("tyr-").is_some_and(|name| {
             !["ref", "list", "query", "table"].iter().any(|ok| {
@@ -210,7 +229,10 @@ pub(super) fn has_structure_tags(t: &str) -> bool {
                 })
             })
         })
-    })
+    };
+    (t.match_indices('<').map(|(i, _)| i))
+        .filter(|&i| is(i))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------

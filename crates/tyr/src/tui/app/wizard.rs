@@ -128,7 +128,7 @@ impl App {
                 })
             }
             // Once chosen, until it is asked for again.
-            WizardKind::MoveMany => (w.answers.last())
+            WizardKind::MoveMany | WizardKind::NewChapter => (w.answers.last())
                 .filter(|a| *a == PLACE_OPT)
                 .and_then(|_| w.place.as_deref().cloned()),
             _ => None,
@@ -683,6 +683,8 @@ impl App {
                 Ok(None)
             }
             WizardKind::MoveChapter => self.chapter_prompt(w),
+            WizardKind::NewChapter => self.new_chapter_prompt(w),
+            WizardKind::Rename => self.rename_prompt(w),
             WizardKind::Title => self.title_prompt(w),
             WizardKind::Delete => self.delete_prompt(w),
             WizardKind::ImpactBase => Ok(None),
@@ -1020,6 +1022,8 @@ impl App {
                 return Ok(with_findings(done, &r.findings));
             }
             WizardKind::MoveChapter => return self.make_chapter(w),
+            WizardKind::NewChapter => return self.make_new_chapter(w),
+            WizardKind::Rename => return self.make_rename(w),
             WizardKind::Title => return self.set_title(w),
             WizardKind::Delete => return self.delete_item(w),
             WizardKind::RemoveList => return self.remove_shown(),
@@ -1143,6 +1147,8 @@ impl App {
             | WizardKind::RefTable
             | WizardKind::Move
             | WizardKind::MoveChapter
+            | WizardKind::NewChapter
+            | WizardKind::Rename
             | WizardKind::RemoveList
             | WizardKind::Under
             | WizardKind::FromText => {

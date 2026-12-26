@@ -283,6 +283,7 @@ impl App {
             NonItem::Document(_, path) => format!("Actions for {path}"),
             NonItem::Other(_) => return,
         };
+        items.extend(self.heading_actions(row));
         items.push(open_in_editor());
         self.mode = Mode::Actions(ActionsMenu {
             title,
@@ -308,6 +309,8 @@ impl App {
             1..=3 => format!(" ({})", fields.join(", ")),
             _ => format!(" ({}, …)", fields[..3].join(", ")),
         };
+        let row = NonItem::Document(k, path.to_string());
+        let [chapter, rename, text] = self.heading_actions(&row);
         let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
             Some(self.read_only())
         } else if k != 0 {
@@ -326,7 +329,10 @@ impl App {
                     label: format!("set a field{field_list}"),
                     blocked,
                 },
-                self.new_item_action(&NonItem::Document(k, path.to_string())),
+                self.new_item_action(&row),
+                chapter,
+                rename,
+                text,
                 open_in_editor(),
                 MenuItem {
                     on: None,
@@ -378,6 +384,22 @@ impl App {
             }
             return Action::None;
         }
+        let row = match self.tree_doc() {
+            Some((k, path)) => Some(NonItem::Document(k, path)),
+            None => self.selected_row(),
+        };
+        match (c, &row) {
+            ('h', Some(row)) => {
+                self.start_new_chapter(row);
+                return Action::None;
+            }
+            ('T', Some(row)) => {
+                self.start_rename(row);
+                return Action::None;
+            }
+            ('i', Some(row)) => return self.start_text(row),
+            _ => {}
+        }
         match c {
             'u' => return self.open_link(),
             'v' => self.open_reader(),
@@ -393,7 +415,7 @@ impl App {
             'l' => self.start(WizardKind::RefList),
             'w' => self.start(WizardKind::RefQuery),
             't' => self.start(WizardKind::RefTable),
-            'm' => match self.selected_row() {
+            'm' => match row {
                 Some(row @ NonItem::Heading { .. }) => self.start_chapter(&row),
                 _ => self.start(WizardKind::Move),
             },

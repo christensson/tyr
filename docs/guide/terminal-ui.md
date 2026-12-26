@@ -405,6 +405,28 @@ status line says where it was; in another document, `Esc` goes back to the one y
 There is no undo: move the chapter back, or use version control. The document's title does
 not move.
 
+### Add and rename a chapter, write text
+
+On a heading of the outline (or one chosen with `V`), and on a document's row in the outline or
+in Browse's tree by files:
+
+- `space` `h` makes a new chapter. Choose its place from the list, which opens on the one after
+  the chapter selected, for a document on its end, then type the heading without `#`: it gets
+  the level of the place. A place that would take an item from its heading is left out. In a
+  document without headings the new one is its title.
+- `space` `T` renames the heading; on a document's row its title, the only heading of level 1.
+  When ordinary links would lose the heading, they are shown first and `Enter` renames it. tyr
+  rewrites none of them.
+- `space` `i` opens your editor on an empty file. What you save there is written as Markdown
+  under the heading, after the text and items it has and before its subchapters, or at the end
+  of the document; a text that starts with a heading goes after the subchapters. An empty file
+  writes nothing. A tyr tag such as `<tyr-item>` stays text (written `&lt;tyr-item>`), while a
+  reference such as `<tyr-ref>` is one. When the text is refused, since the heading was renamed
+  meanwhile for example, the status line names the file it is kept in, and `space` `i` at the
+  same heading opens it again.
+
+Text that is there already is changed in your editor: `e` on the heading opens its line.
+
 ### Change fields, text and links
 
 The actions under `space`:
@@ -531,8 +553,9 @@ window manager takes for itself.
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
 | `V` / `c` | in Document: choose blocks of a Markdown document's text, `↑` `↓` or `k` `j` the previous or next alone, `Shift+↑` `↓` or `J` `K` the range (never past an item), `g` `G` the first or last, `Esc` lets go / with text chosen (or `Enter`), make [items of it](items.md#items-of-an-existing-document) |
-| `space` `T` / `space` `D` | change the focused item's title / delete it from its file, after showing where it is named (`tyr delete`) |
+| `space` `T` / `space` `D` | change the focused item's title, or rename the heading selected ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) / delete it from its file, after showing where it is named (`tyr delete`) |
 | `space` `m` | move the focused item, or the chapter of the heading selected ([Move an item](#move-an-item), [Move a chapter](#move-a-chapter)) |
+| `space` `h` / `space` `i` | on a heading or a document: a new chapter / text written in your editor ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) |
 | `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |

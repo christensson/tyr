@@ -34,6 +34,7 @@ use tyr_core::query::Query;
 mod actions;
 mod chapter;
 mod fields;
+pub(in crate::tui) mod heading;
 mod item;
 mod itemize;
 pub(in crate::tui) mod many;
@@ -507,6 +508,10 @@ pub enum WizardKind {
     Move,
     /// Move the chapter of the heading selected in Document, with its items.
     MoveChapter,
+    /// A new chapter in the document of the heading or document selected.
+    NewChapter,
+    /// Another name for the heading selected, or the title of the document selected.
+    Rename,
     /// Remove the list or table whose query shows the focused item, in Document.
     RemoveList,
     /// Make items of the text chosen in Document (`V`, then `c`).
@@ -530,7 +535,11 @@ impl WizardKind {
 
     /// Whether it shows what would change, as its last question, before it is written.
     pub(super) fn shows_first(&self) -> bool {
-        self.of_many() || matches!(self, WizardKind::Delete | WizardKind::MoveChapter)
+        self.of_many()
+            || matches!(
+                self,
+                WizardKind::Delete | WizardKind::MoveChapter | WizardKind::Rename
+            )
     }
 
     /// Whether it changes the items chosen in Search together.
@@ -605,7 +614,8 @@ pub struct Wizard {
     pub error: Option<String>,
     /// The heading or document an item goes to ([`WizardKind::Under`], [`WizardKind::Move`]).
     pub spot: Option<place::Spot>,
-    /// The chapter that moves ([`WizardKind::MoveChapter`]), as its heading.
+    /// The chapter that moves or gets another name ([`WizardKind::MoveChapter`],
+    /// [`WizardKind::Rename`]), as its heading, or where a new one started from.
     pub chapter: Option<Box<place::Spot>>,
     /// Where the item goes, once it is known: for a new one a line of each question.
     pub place: Option<Box<tyr_core::api::place::Place>>,
@@ -756,6 +766,8 @@ pub enum Action {
     Open(String),
     /// Edit a field's value in your editor, then write it (`set`).
     EditField(FieldEdit),
+    /// Write a text under a heading in your editor, then add it to the document.
+    WriteText(Box<heading::TextEdit>),
     /// Turn the terminal's mouse capture on or off.
     Mouse(bool),
 }
@@ -852,6 +864,8 @@ pub struct App {
     /// The documents left by following a link in the prose (project, file, first row
     /// shown), the last on top: `Esc` in Document goes back to it.
     pub doc_back: Vec<(usize, String, usize)>,
+    /// The files of texts that were not written, by the document and heading they are for.
+    kept_texts: std::collections::HashMap<(String, String), PathBuf>,
     /// How often the idle look walks the whole tree (`watch.walk_every`, ADR 0030).
     pub walk_every: std::time::Duration,
     /// How long a write waits for the project's write lock ([`WAIT`]; a test shortens it).
@@ -1139,6 +1153,7 @@ impl App {
             quick: None,
             disk: DiskState::default(),
             doc_back: Vec::new(),
+            kept_texts: std::collections::HashMap::new(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             lock_wait: WAIT,
             walked: std::time::Instant::now(),

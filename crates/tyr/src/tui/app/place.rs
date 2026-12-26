@@ -92,7 +92,7 @@ impl Spot {
     }
 
     /// The heading on `line` of `outline`.
-    fn heading(outline: Outline, line: usize) -> Spot {
+    pub(super) fn heading(outline: Outline, line: usize) -> Spot {
         Spot {
             file: outline.file.clone(),
             outline: Some(Rc::new(outline)),
@@ -128,6 +128,11 @@ impl Spot {
             Some(ChapterAt::Under { .. }) => ChapterAt::Under { line },
             Some(ChapterAt::End) | None => ChapterAt::End,
         })
+    }
+
+    /// The same with `at` of the document as it is now.
+    pub(super) fn at_now(&self, at: At) -> Spot {
+        Spot { at, ..self.clone() }
     }
 
     /// The line of its heading, if it has one.
@@ -525,7 +530,7 @@ impl App {
     }
 
     /// Why no document of project `project` is changed from here, if none is.
-    fn doc_changes(&self, project: usize) -> std::result::Result<(), String> {
+    pub(super) fn doc_changes(&self, project: usize) -> std::result::Result<(), String> {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
             return Err(self.read_only());
         }
@@ -999,7 +1004,10 @@ impl App {
         };
         matches!(
             w.kind,
-            WizardKind::Move | WizardKind::MoveMany | WizardKind::MoveChapter
+            WizardKind::Move
+                | WizardKind::MoveMany
+                | WizardKind::MoveChapter
+                | WizardKind::NewChapter
         ) && matches!(w.prompt, Prompt::Pick(_))
     }
 

@@ -4,12 +4,13 @@
 
 use std::rc::Rc;
 
-use super::many::{Look, Tone, WRITE, counted, some};
+use super::heading::links_lost;
+use super::many::{Look, Tone, WRITE, some};
 use super::place::{NEW_OPT, NonItem, OTHER_OPT, PLACE_OPT, PlaceRow, Spot, in_root, read_outline};
 use super::*;
 use tyr_core::api::chapter::{self, LostLink};
 use tyr_core::api::document::{EditDocArgs, EditDocResult, run_edit_doc};
-use tyr_core::api::place::{ChapterArgs, Outline, Place};
+use tyr_core::api::place::{ChapterArgs, Outline};
 
 /// The arguments of the operation for those of the core's places.
 fn edit_args(ws: &Workspace, a: ChapterArgs) -> EditDocArgs {
@@ -44,25 +45,30 @@ fn said(r: &EditDocResult, new_file: bool) -> String {
     if let Some(f) = r.files_removed.first() {
         out.push(format!("removed {f}, which held nothing else"));
     }
-    match r.links.as_slice() {
-        [] => {}
-        [one] => out.push(one.line(true)),
+    out.extend(lost_after(&r.links));
+    if r.files_removed.is_empty() {
+        out.push(format!("it was {}, {}:{}", m.was.text, r.file, m.was_line));
+    }
+    with_findings(out.join(" · "), &r.findings)
+}
+
+/// The links an edit lost, for the status line.
+pub(super) fn lost_after(links: &[LostLink]) -> Vec<String> {
+    match links {
+        [] => Vec::new(),
+        [one] => vec![one.line(true)],
         all => {
             let mut at: Vec<String> = (all.iter())
                 .map(|l| format!("{}:{}", l.file, l.line))
                 .collect();
             at.dedup();
-            out.push(format!(
+            vec![format!(
                 "{} links lead nowhere or to another heading now: {}",
                 all.len(),
                 some(&at, at.len())
-            ));
+            )]
         }
     }
-    if r.files_removed.is_empty() {
-        out.push(format!("it was {}, {}:{}", m.was.text, r.file, m.was_line));
-    }
-    with_findings(out.join(" · "), &r.findings)
 }
 
 impl App {
@@ -97,19 +103,24 @@ impl App {
 
     /// Why the chapter `w` moves is not there any more, if it is not.
     pub(super) fn chapter_gone(&self, w: &Wizard) -> Option<String> {
-        let c = w.chapter.as_ref()?;
+        // Where a new chapter started from is no part of it.
+        let c = (w.chapter.as_ref()).filter(|_| w.kind != WizardKind::NewChapter)?;
         c.found(&self.ws).err()?;
         let (it, file) = (c.heading_text(), &c.file);
+        let (what, done) = match w.kind {
+            WizardKind::Rename => ("heading", "written"),
+            _ => ("chapter", "moved"),
+        };
         Some(match c.equals_now(&self.ws) {
-            0 => format!("the chapter {it} is gone from {file}: nothing moved"),
+            0 => format!("the {what} {it} is gone from {file}: nothing {done}"),
             _ => format!(
-                "{file} changed, and which heading {it} was meant is not clear now: nothing moved"
+                "{file} changed, and which heading {it} was meant is not clear now: nothing {done}"
             ),
         })
     }
 
     /// The document of the chapter of `w` as it is on disk, and the line of its heading there.
-    fn chapter_now(&self, w: &Wizard) -> Result<(Outline, usize)> {
+    pub(super) fn chapter_now(&self, w: &Wizard) -> Result<(Outline, usize)> {
         let c = (w.chapter.as_ref()).ok_or_else(|| anyhow::anyhow!("no chapter is chosen"))?;
         let gone = || anyhow::anyhow!("the chapter {} is gone from {}", c.heading_text(), c.file);
         let mut now = (**c).clone();
@@ -198,24 +209,7 @@ impl App {
         let to = Rc::new(other.transpose()?.unwrap_or_else(|| from.clone()));
         let found = from.chapter_places(line, &to);
         let below = found.left_out_words();
-        let top = found.places.iter().map(|p| p.level).min().unwrap_or(1);
-        let rows: Vec<PlaceRow> = (found.places.into_iter().enumerate())
-            .map(|(option, p)| {
-                let spot = Spot::of_chapter(to.clone(), p.at);
-                PlaceRow {
-                    option,
-                    step: p.level - top,
-                    place: Place {
-                        text: p.text,
-                        under: Some(spot.heading_text()).filter(|h| !h.is_empty()),
-                        ..Default::default()
-                    },
-                    spot,
-                    title: String::new(),
-                    here: p.here,
-                }
-            })
-            .collect();
+        let rows = PlaceRow::of_chapters(&to, found.places);
         let mut options: Vec<Opt> = (rows.iter())
             .map(|r| Opt::new(r.place.text.clone(), PLACE_OPT))
             .collect();
@@ -281,13 +275,7 @@ impl App {
             },
         ));
         lines.extend(look.lines().into_iter().map(|l| (Tone::Main, l)));
-        if !look.links.is_empty() {
-            let n = counted(look.links.len(), "link");
-            let verb = if look.links.len() == 1 { "is" } else { "are" };
-            lines.push((Tone::Warn, format!("{n} {verb} not rewritten:")));
-            let each = look.links.iter().map(|l: &LostLink| l.line(false));
-            lines.extend(each.map(|l| (Tone::Row, l)));
-        }
+        lines.extend(links_lost(&look.links));
         let look = Look::new(title, lines, Some("move".into()))
             .of(look.expected.into_iter().collect(), Vec::new());
         Ok(look)
@@ -321,13 +309,18 @@ impl App {
 
     /// Show the document `file` with the keys on the heading at `line`: in the outline, or,
     /// `chosen`, in the text as `V` chose it. The document left is kept for `Esc`.
-    fn stand_on(&mut self, file: &str, line: usize, chosen: bool) {
+    pub(super) fn stand_on(&mut self, file: &str, line: usize, chosen: bool) {
         let left = (self.doc.as_ref())
             .filter(|d| {
                 d.doc.file != file && self.ws.project().model.root.join(&d.doc.file).exists()
             })
             .map(|d| (d.project, d.doc.file.clone(), d.scroll));
         self.doc_back.extend(left);
+        if self.perspective != Perspective::Document {
+            self.set_perspective(Perspective::Document);
+            // Its outline, where the heading is selected.
+            self.pane = Pane::Tree;
+        }
         if !self.open_doc(0, file) {
             return;
         }

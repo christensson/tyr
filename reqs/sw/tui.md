@@ -48,7 +48,7 @@ The TUI shall add links from the focused item and create child and sibling items
 
 ### A new item under the heading selected
 
-`n` shall put a new item where the cursor is. On a heading of Document's outline, or one heading chosen with `V`, the item goes under it (SW-CREATE-11); on a document's row of the outline or of Browse's tree by files, and in an open document that shows no items, at the document's end; else after the focused item (SW-TUI-3). Each question shall say the place in the core's words on a line of its own, a long heading cut in its middle where the line has no room for it, and Ctrl+T shall change to the other place under the same heading (right below it, or last in its text) where the two differ, the keys then naming it. The questions shall be the item type when several may be in the file (the nearest item's first), a title, the key and the required fields as SW-TUI-3 asks them, a required choice with nothing chosen until the user chooses, and each required link: the target the document's nearest item of the same type has shall be chosen, without one nothing, and the link may be left for later. An error keeps the answers (SW-TUI-3); the heading is found again when the document changed meanwhile, and the item refused when it is gone, also when another heading of the same words is left. The status shall say where the item stands, as `tyr create` does. The footer shall name `n` first on such a row, `space` on a heading shall offer the new item, the move of its chapter (SW-TUI-53) and your editor at its line, and `e` shall open that line, on a document's row that document. Where no item may go (no item type for the file, another project's document, a read-only session) the reason shall be said and nothing written. A project without items shall say that `/` opens a document and `n` makes the item, when it has a Markdown document one may be in.
+`n` shall put a new item where the cursor is. On a heading of Document's outline, or one heading chosen with `V`, the item goes under it (SW-CREATE-11); on a document's row of the outline or of Browse's tree by files, and in an open document that shows no items, at the document's end; else after the focused item (SW-TUI-3). Each question shall say the place in the core's words on a line of its own, a long heading cut in its middle where the line has no room for it, and Ctrl+T shall change to the other place under the same heading (right below it, or last in its text) where the two differ, the keys then naming it. The questions shall be the item type when several may be in the file (the nearest item's first), a title, the key and the required fields as SW-TUI-3 asks them, a required choice with nothing chosen until the user chooses, and each required link: the target the document's nearest item of the same type has shall be chosen, without one nothing, and the link may be left for later. An error keeps the answers (SW-TUI-3); the heading is found again when the document changed meanwhile, and the item refused when it is gone, also when another heading of the same words is left. The status shall say where the item stands, as `tyr create` does. The footer shall name `n` first on such a row, `space` on a heading shall offer the new item, the move of its chapter (SW-TUI-53), a new chapter, another name and text (SW-TUI-54, SW-TUI-55) and your editor at its line, and `e` shall open that line, on a document's row that document. Where no item may go (no item type for the file, another project's document, a read-only session) the reason shall be said and nothing written. A project without items shall say that `/` opens a document and `n` makes the item, when it has a Markdown document one may be in.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-51</tyr-field>
@@ -524,6 +524,34 @@ On a heading of Document's outline, or one heading chosen with `V`, the actions 
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-53</tyr-field>
+<tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1d551e17-7eb6-459b-b716-acd3dc599b17" type="sw-req" status="implemented">
+```
+
+### Add and rename a chapter in the TUI
+
+In the actions menu of a heading of Document's outline, of one heading chosen with `V`, and of a document's row in the outline or in Browse's tree by files, `h` shall make a new chapter: first the places the core offers for one (SW-EDIT-29), stepped in by level, opened on the one after the heading, on a document's row on the last, with those left out counted and the reason; then its heading, without `#`, which gets the level of the place. The list shall follow the files, and a place gone when the heading is written shall be asked for again. `T` shall rename the heading, on a document's row its title, the question holding the old text; when ordinary links would lose the heading, they shall be listed before it is written, once more with the reason when they changed meanwhile, and named in the status line after it, and none shall be changed. A heading that is empty, has several lines or would not read as itself, such as one with a tyr tag, shall be refused at its question with what was typed kept. Of equal headings, and beside one that reads like an item's key, the one chosen is meant. Esc shall write nothing. Afterwards the keys shall be on the heading in the outline of its document. An entry that cannot be used (read-only, another project's document, a source file, a document without a title) shall stay in the menu and say why.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-54</tyr-field>
+<tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1ff38e6d-96c3-4b8e-a040-31fbbed9ab39" type="sw-req" status="implemented">
+```
+
+### Write text under a heading in the TUI
+
+`i` in the actions menu of a heading or a document's row (SW-TUI-54) shall open the user's editor on an empty Markdown file of its own and write what was saved, if anything, last in the heading's own text, or at the end of the document, with the document's line ends. A tyr tag in it that would make an item, a field or a link shall be written as text. A text that is refused, since the heading is gone or the document may not be written, shall stay in its file, which the status line names, and the same action at the same heading shall open that file again. Afterwards the document shall be shown at the text and the status line say where it stands.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-55</tyr-field>
 <tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
 </tyr-item>
 ```
