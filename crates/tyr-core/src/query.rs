@@ -24,7 +24,7 @@ use crate::model::ItemType;
 use crate::scan::Project;
 
 mod names;
-pub use names::{Refusal, field_refusal, field_refusal_over};
+pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
 mod selection;
 pub use names::{Place, Reads};
 pub use selection::{Selecting, Selections, calls_selected, unknown_type};

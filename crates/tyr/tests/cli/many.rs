@@ -642,3 +642,52 @@ fn move_what_a_query_finds() {
     let r = tyr(p, &["move", "-q", "false", "--to", "c.md"]);
     assert!(r.stderr.contains("finds no item"), "{}", r.stderr);
 }
+
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a09" type="integrationtest">
+/// A value renamed in the model is found by the old name while items have it, with a note
+/// of how many, so that `tyr set -q` renames it in them all; a value no item has, and one
+/// in a `<tyr-query>`, stay refused.
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// <tyr-link type="verifies" target="d8527060-e25a-4d8c-b460-9d4bbff04cd7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_value_the_model_dropped() {
+    let d = lamps(3);
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml").replace("in_review", "under_review");
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let note = "'in_review' is no value of status any more; 3 items still have it";
+    let q = "status == \"in_review\"";
+    for args in [["-q", q], ["-f", "status=in_review"]] {
+        let j = tyr(p, &["list", args[0], args[1], "--format", "json"]).json();
+        assert_eq!(j["items"].as_array().unwrap().len(), 3, "{j}");
+        assert_eq!(j["notes"], serde_json::json!([note]), "{j}");
+        let r = tyr(p, &["list", "--count", args[0], args[1]]);
+        assert_eq!(r.stdout, format!("3 items\nnote: {note}\n"));
+    }
+    let bad = |q: &str| tyr(p, &["list", "-q", q]);
+    assert!(
+        bad("status == \"approvd\"")
+            .stderr
+            .contains("did you mean 'approved'?")
+    );
+    assert_eq!(bad(&format!("{q} || status == \"nope\"")).code, 2);
+    let r = tyr(p, &["ref", "a.md", "-q", q]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let r = tyr(p, &["set", "-q", q, "status=under_review"]);
+    assert!(
+        r.stdout
+            .contains("status: in_review → under_review  3: SYS-1, SYS-2, SYS-3\n"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    // Now nobody has it.
+    let r = bad(q);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("'in_review' is no value of status"),
+        "{}",
+        r.stderr
+    );
+}

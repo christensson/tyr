@@ -9,7 +9,7 @@ use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
 use crate::graph::{ItemRef, World, WorldEdge, value_text};
 use crate::model::{DOC_TYPE, Direction};
-use crate::query::Query;
+use crate::query::{Dropped, Query};
 
 pub mod sort;
 use sort::SortValue;
@@ -93,6 +93,9 @@ pub struct ListResult {
     /// The paths that limited the list, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
+    /// Values asked for that the model has no more, with how many items still have each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Items that have the same values of the `group_by` fields.
@@ -218,11 +221,15 @@ fn fields_match(
 /// The query `q` over project `k`'s items (`docs`: its documents), refused when it names a
 /// field, an item type or a value of an enum the project does not have: the answer would
 /// be empty, or for a negation everything, and look like one.
-fn possible(w: &World, k: usize, docs: bool, q: &str) -> Result<Query> {
+fn possible(w: &World, k: usize, docs: bool, q: &str) -> Result<(Query, Vec<Dropped>)> {
     let query = Query::compile(q)?;
-    match query.refusal(w, k, docs) {
-        Some(r) => bail!(InvalidInput, "{}", r.for_list()),
-        None => Ok(query),
+    let dropped = match docs {
+        true => query.refusal(w, k, true).map_or(Ok(Vec::new()), Err),
+        false => query.refusal_now(w, k),
+    };
+    match dropped {
+        Err(r) => bail!(InvalidInput, "{}", r.for_list()),
+        Ok(dropped) => Ok((query, dropped)),
     }
 }
 
@@ -232,13 +239,15 @@ fn refuse_fields(
     k: usize,
     docs: bool,
     fields: &[(String, Option<String>)],
-) -> Result<()> {
+) -> Result<Vec<Dropped>> {
+    let mut dropped = Vec::new();
     for (name, value) in fields {
-        if let Some(r) = crate::query::field_refusal(w, k, docs, name, value.as_deref()) {
-            bail!(InvalidInput, "{}", r.for_list());
+        match crate::query::field_refusal(w, k, docs, name, value.as_deref()) {
+            Err(r) => bail!(InvalidInput, "{}", r.for_list()),
+            Ok(d) => dropped.extend(d),
         }
     }
-    Ok(())
+    Ok(dropped)
 }
 
 /// The `field` arguments as name and value (`None`: only the name was given).
@@ -335,17 +344,18 @@ fn groups_of(
 /// order; without pages.
 pub(crate) fn found(ws: &Workspace, args: &ListArgs) -> Result<Vec<usize>> {
     let w = ws.snapshot().world();
-    matching(ws, &w, 0, &Scope::resolve(ws, &args.paths)?, args)
+    Ok(matching(ws, &w, 0, &Scope::resolve(ws, &args.paths)?, args)?.0)
 }
 
-/// The items of project `k` that `args` finds: by type, field, link, words and query.
+/// The items of project `k` that `args` finds: by type, field, link, words and query; and
+/// the values asked for that the model has no more.
 fn matching(
     ws: &Workspace,
     w: &World,
     k: usize,
     scope: &Scope,
     args: &ListArgs,
-) -> Result<Vec<usize>> {
+) -> Result<(Vec<usize>, Vec<Dropped>)> {
     let p = w.member(k).expect("a loaded project").project;
     for t in &args.types {
         if p.model.item_type(t).is_none() {
@@ -362,13 +372,23 @@ fn matching(
         }
     }
     let fields = field_args(args);
-    refuse_fields(w, k, false, &fields)?;
+    let mut dropped = refuse_fields(w, k, false, &fields)?;
     let linked = match &args.linked_to {
         Some(r) => Some(ws.resolve_any(r)?),
         None => None,
     };
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
-    let compiled = query.map(|q| possible(w, k, false, q)).transpose()?;
+    let compiled = match query.map(|q| possible(w, k, false, q)).transpose()? {
+        Some((q, more)) => {
+            dropped.extend(
+                more.into_iter()
+                    .filter(|d| !dropped.contains(d))
+                    .collect::<Vec<_>>(),
+            );
+            Some(q)
+        }
+        None => None,
+    };
     let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let at = |i: usize| ItemRef {
@@ -412,7 +432,7 @@ fn matching(
         };
         candidates = q.filter(w, k, graph, &candidates)?;
     }
-    Ok(candidates)
+    Ok((candidates, dropped))
 }
 
 pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
@@ -453,7 +473,8 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         return list_documents(ws, &w, k, args);
     }
     let scope = Scope::resolve(ws, &args.paths)?;
-    let mut candidates = matching(ws, &w, k, &scope, args)?;
+    let (mut candidates, dropped) = matching(ws, &w, k, &scope, args)?;
+    let notes: Vec<String> = dropped.iter().map(Dropped::note).collect();
     let at = |i: usize| ItemRef {
         project: k,
         item: i,
@@ -520,6 +541,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             groups,
             groups_overlap: overlap,
             scope: scope_labels,
+            notes,
         });
     }
     sorted(&mut candidates, &order, args, |i, n| {
@@ -626,6 +648,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             groups: None,
             groups_overlap: false,
             scope: scope_labels,
+            notes,
         });
     }
     Ok(ListResult {
@@ -635,6 +658,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         groups: None,
         groups_overlap: false,
         scope: scope_labels,
+        notes,
         items: candidates
             .into_iter()
             .map(|i| {
@@ -818,7 +842,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         })
         .collect();
     if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
-        candidates = possible(w, k, true, q)?.filter_docs(p, &candidates)?;
+        candidates = possible(w, k, true, q)?.0.filter_docs(p, &candidates)?;
     }
     let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
     let total = candidates.len();
@@ -840,6 +864,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             groups,
             groups_overlap: overlap,
             scope: scope_labels,
+            notes: Vec::new(),
         });
     }
     sorted(&mut candidates, &order, args, |i, n| {
@@ -876,6 +901,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             groups: None,
             groups_overlap: false,
             scope: scope_labels,
+            notes: Vec::new(),
         });
     }
     Ok(ListResult {
@@ -885,6 +911,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         groups: None,
         groups_overlap: false,
         scope: scope_labels,
+        notes: Vec::new(),
         items: candidates
             .into_iter()
             .map(|i| {

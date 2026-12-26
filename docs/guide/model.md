@@ -182,10 +182,16 @@ the files, and let `tyr check` name what is left:
           {"replace": "[asil, latency_ms]", "with": "[asil, max_latency]"}]' | tyr model --from -
    ```
 
-2. **The items.** For a value: `tyr set ITEM status=in_review`. For a field or a type,
-   replace it in the files with your editor: `latency_ms="` by `max_latency="` (and
-   `<tyr-field name="latency_ms"` where it is written so), `type="sw_req"` by
-   `type="software_req"`.
+2. **The items.** For a value, all of them at once, found by the old name while they have it:
+
+   ```sh
+   tyr set -q 'status == "review"' status=in_review --check   # what would change
+   tyr set -q 'status == "review"' status=in_review
+   ```
+
+   For a field or a type, replace it in the files with your editor: `latency_ms="` by
+   `max_latency="` (and `<tyr-field name="latency_ms"` where it is written so),
+   `type="sw_req"` by `type="software_req"`.
 3. **`tyr check`** names each item with the old name (`unknown-field`,
    `invalid-field-value`, `unknown-item-type`) and each list whose query uses it
    (`invalid-query`). Run `tyr check --fix` only when none is left.

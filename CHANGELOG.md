@@ -262,6 +262,9 @@ pre-release and builds from source.
   (MCP `from`, `to`, `query`), all or nothing. A link that the model allows only the other
   way round is refused with the command for that one.
 - `tyr move -q QUERY` moves all that a query finds.
+- `tyr list` finds a value that the model has dropped while items still have it, with a note
+  saying how many (`notes` in JSON), so that `tyr set -q` can rename it. It was refused as
+  unknown; in a `<tyr-query>` it still is.
 
 ### Changed
 

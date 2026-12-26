@@ -161,6 +161,53 @@ fn wrong_value(name: &str, value: &str, types: &[&ItemType]) -> Option<(String, 
     Some((message, meant.map(|(v, _)| v.to_string())))
 }
 
+/// A value that a query or `field` asks for, which the model has no more and items still
+/// have: a renamed or removed value of an enum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub field: String,
+    pub value: String,
+    /// How many items have it.
+    pub items: usize,
+}
+
+impl Dropped {
+    /// In words, for the end of a list.
+    pub fn note(&self) -> String {
+        let (items, have) = match self.items {
+            1 => ("item", "has"),
+            _ => ("items", "have"),
+        };
+        format!(
+            "'{}' is no value of {} any more; {} {items} still {have} it",
+            self.value, self.field, self.items
+        )
+    }
+}
+
+/// `value` of field `name`, when no item of project `k` may have it but some do. Not of a
+/// field of several values, which is compared by its parts.
+fn dropped(w: &World, k: usize, name: &str, value: &str) -> Option<Dropped> {
+    let p = w.member(k)?.project;
+    let types: Vec<&ItemType> = p.model.items.iter().collect();
+    wrong_value(name, value, &types)?;
+    let has = |it: &&crate::scan::Item| {
+        (p.model.item_type(&it.item_type))
+            .and_then(|t| t.field(name))
+            .is_some_and(|f| matches!(f.kind, FieldKind::Enum(_)) && !f.multiple)
+            && (it.fields.get(name)).is_some_and(|v| v.as_str() == Some(value))
+    };
+    let items = p.items.iter().filter(has).count();
+    (items > 0).then(|| Dropped {
+        field: name.to_string(),
+        value: value.to_string(),
+        items,
+    })
+}
+
+/// Whether a value that no type of the model has is one that items still have.
+type Held<'a> = &'a dyn Fn(&str, &str) -> bool;
+
 /// The other projects of `w` than `ks` for which `has` holds.
 fn elsewhere(w: &World, ks: &[usize], has: impl Fn(&Model) -> bool) -> Vec<String> {
     (w.members.iter().enumerate())
@@ -172,14 +219,23 @@ fn elsewhere(w: &World, ks: &[usize], has: impl Fn(&Model) -> bool) -> Vec<Strin
 /// Why `--field NAME=VALUE` of `tyr list` over project `k` (its documents: `docs`) can
 /// match nothing, as [`Query::refusal`] says it of a query; `value` as written, a list with
 /// commas for a field of several.
+///
+/// A value that the model dropped and items still have is none to refuse: [`Dropped`], for
+/// the note that says so.
 pub fn field_refusal(
     w: &World,
     k: usize,
     docs: bool,
     name: &str,
     value: Option<&str>,
-) -> Option<Refusal> {
-    field_refusal_over(w, &[k], docs, name, value)
+) -> std::result::Result<Option<Dropped>, Refusal> {
+    match field_refusal_over(w, &[k], docs, name, value) {
+        None => Ok(None),
+        Some(r) => match value.filter(|_| !docs).and_then(|v| dropped(w, k, name, v)) {
+            Some(d) => Ok(Some(d)),
+            None => Err(r),
+        },
+    }
 }
 
 /// [`field_refusal`] over the projects `ks` together: a field one of them has is known.
@@ -281,7 +337,7 @@ impl Query {
     /// (for `doc`, of any of `docs`), or value it compares an enum field with that none of
     /// them has, in words with the likely one; `None` when it can match.
     pub fn mistake(&self, types: &[&ItemType], docs: &[&ItemType]) -> Option<String> {
-        match self.first_mistake(&self.reads_of(), types, docs, &VARIABLES)? {
+        match self.first_mistake(&self.reads_of(), types, docs, &VARIABLES, &|_, _| false)? {
             Mistake::Name { message, .. } | Mistake::Value { message, .. } => Some(message),
         }
     }
@@ -296,6 +352,30 @@ impl Query {
     /// [`Query::refusal`] over the items of the projects `ks` together: what one of them
     /// has is known, and those not loaded are left out.
     pub fn refusal_over(&self, w: &World, ks: &[usize], docs: bool) -> Option<Refusal> {
+        self.refused(w, ks, docs, &|_, _| false)
+    }
+
+    /// [`Query::refusal`] for a list of the items there are now, where a value that the
+    /// model dropped and items still have is none to refuse: those it asks for.
+    pub fn refusal_now(&self, w: &World, k: usize) -> std::result::Result<Vec<Dropped>, Refusal> {
+        if let Some(r) = self.refused(w, &[k], false, &|n, v| dropped(w, k, n, v).is_some()) {
+            return Err(r);
+        }
+        let mut out: Vec<Dropped> = Vec::new();
+        for (places, value) in &self.reads_of().compared {
+            for place in places {
+                if let Place::Item(n) = place
+                    && let Some(d) = dropped(w, k, n, value)
+                    && !out.contains(&d)
+                {
+                    out.push(d);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn refused(&self, w: &World, ks: &[usize], docs: bool, held: Held) -> Option<Refusal> {
         let models: Vec<&Model> = (ks.iter())
             .filter_map(|&k| Some(&w.member(k)?.project.model))
             .collect();
@@ -312,7 +392,7 @@ impl Query {
                 &VARIABLES,
             ),
         };
-        match self.first_mistake(&reads, &types, &documents, variables) {
+        match self.first_mistake(&reads, &types, &documents, variables, held) {
             None => {}
             Some(Mistake::Name {
                 name,
@@ -389,6 +469,7 @@ impl Query {
         types: &[&ItemType],
         docs: &[&ItemType],
         variables: &[&str],
+        held: Held,
     ) -> Option<Mistake> {
         let of = |ts: &[&ItemType]| -> Vec<String> {
             let names: BTreeSet<&str> = (ts.iter())
@@ -442,7 +523,7 @@ impl Query {
         for (places, value) in &reads.compared {
             let wrong: Option<Vec<_>> = (places.iter())
                 .map(|place| match place {
-                    Place::Item(n) => wrong_value(n, value, types),
+                    Place::Item(n) => wrong_value(n, value, types).filter(|_| !held(n, value)),
                     Place::Doc(n) => wrong_value(n, value, docs),
                 })
                 .collect();
