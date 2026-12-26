@@ -488,6 +488,37 @@ pub fn App() -> impl IntoView {
     }
 }
 
+/// The keyboard to the first of `sel` in `around` (else on the page), once what was just
+/// opened is drawn. For a form the user opened: letters typed before a click into it would
+/// run as shortcuts. The page does not scroll.
+pub fn focus_in(around: Option<web_sys::Element>, sel: &'static str) {
+    set_timeout(
+        move || {
+            let e = match &around {
+                Some(a) => a.query_selector(sel).ok().flatten(),
+                None => web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.query_selector(sel).ok().flatten()),
+            };
+            if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let o = web_sys::FocusOptions::new();
+                o.set_prevent_scroll(true);
+                let _ = e.focus_with_options(&o);
+            }
+        },
+        std::time::Duration::from_millis(0),
+    );
+}
+
+/// The element `sel` around the one an event is on.
+pub fn around(ev: &web_sys::MouseEvent, sel: &str) -> Option<web_sys::Element> {
+    let e = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
+    e.closest(sel).ok()?
+}
+
+/// Where letters are for what is being written, on a form's buttons too: no shortcuts.
+const FORMS: &str = ".edit-form, .text-editor, .model-editor, .builder";
+
 fn keys() {
     let s = store();
     let h = window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
@@ -498,6 +529,10 @@ fn keys() {
                 matches!(el.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
                     || el.closest("[contenteditable]").ok().flatten().is_some()
             });
+        let in_form = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| el.closest(FORMS).ok().flatten().is_some());
         let k = e.key();
         // Ctrl+F: tyr's find in Browse and Document; again in its bar, the browser's own.
         if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("f") {
@@ -550,6 +585,9 @@ fn keys() {
             if s.search.columns_menu.get_untracked() {
                 crate::search::close_columns_menu();
             }
+            return;
+        }
+        if in_form {
             return;
         }
         if !typing && s.route.with_untracked(|r| r.persp == Persp::Search) && crate::search::key(&e)
@@ -986,6 +1024,50 @@ mod tests {
         let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
         assert!(f.contains(r#"closest(".tree, .cur-list")"#) && f.contains("continue"));
+    }
+
+    /// <tyr-item id="47a99c15-beec-4c0c-94e0-8f3bae5fb1b8" type="unittest">
+    /// Each form the user opens takes the keyboard: the text editor (once per opening, and
+    /// after a switch or a choice of whose text to keep), the fields, the link, the query
+    /// builder and the model's text, also after a check; and while the focus is in a form,
+    /// on its buttons too, letters run no shortcut.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn forms_open_with_the_keyboard() {
+        let shell = crate::shell::SOURCE;
+        let keys = &shell[shell.find("\nfn keys() {").unwrap()..];
+        let at = |w: &str| keys.find(w).unwrap_or_else(|| panic!("{w}"));
+        // Ctrl+F, Ctrl+K and Escape work in a form; what follows does not run there.
+        assert!(at("if k == \"Escape\"") < at("if in_form {\n            return;"));
+        assert!(at("if in_form {\n            return;") < at("crate::search::key(&e)\n        {"));
+        for class in ["edit-form", "text-editor", "model-editor", "builder"] {
+            assert!(FORMS.contains(class), "{class}");
+        }
+        let edit = include_str!("edit.rs");
+        let part = |of: &'static str, from: &str| {
+            let f = &of[of.find(from).unwrap_or_else(|| panic!("{from}"))..];
+            &f[..f.find("\n}\n").unwrap()]
+        };
+        for f in ["pub fn open_field_editor(", "pub fn open_text_editor("] {
+            assert!(
+                part(edit, f).contains("OPENED.with(|o| o.set(true))"),
+                "{f}"
+            );
+        }
+        let editor = part(edit, "pub fn text_editor(\n");
+        assert!(editor.contains("OPENED.with(|o| o.replace(false))"));
+        // Keep mine, Use theirs, and the switch or the opening.
+        assert_eq!(editor.matches("write_in(at)").count(), 3);
+        for f in ["pub fn fields_editor(", "pub fn add_link("] {
+            assert!(
+                part(edit, f).contains("crate::shell::focus_in(form,"),
+                "{f}"
+            );
+        }
+        assert!(include_str!("builder.rs").contains("crate::shell::focus_in(None, \".builder"));
+        let model = include_str!("model.rs");
+        assert!(model.matches("typing();").count() >= 6);
     }
 
     /// <tyr-item id="1bfc2d1b-7ac6-4ba9-bdd4-163befc8fa52" type="unittest">

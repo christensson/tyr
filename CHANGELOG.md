@@ -316,6 +316,10 @@ pre-release and builds from source.
   that stay keep their bytes.
 - In the web UI's Document, **Edit** on the text between items can be clicked (the text lay
   over it), the text of a new item wraps, and the lists at the caret stay inside the editor.
+- The web UI's forms open with the keyboard in them, so that letters typed at once are
+  text, not shortcuts: an item's text and fields, a link, the query builder and the model's
+  text. On a form's buttons letters are no shortcuts either, and a refusal about a new
+  item's file puts the keyboard there.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

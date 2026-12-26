@@ -236,6 +236,8 @@ pub fn panel(
         focus: StoredValue::new(None),
     };
     let b = ctx.b;
+    // Opened by the user: the keys go to its first condition.
+    crate::shell::focus_in(None, ".builder .qb-tree [data-k$=\"/field\"]");
     let cel = crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
     let words =
         crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::describe(c, b))));

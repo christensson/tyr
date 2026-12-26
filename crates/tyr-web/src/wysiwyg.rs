@@ -670,6 +670,37 @@ fn put_caret(at: &Option<(Node, u32)>) {
     }
 }
 
+/// The caret at the start of the text in the editor `e` (rich, or a text area), below the
+/// heading it starts with, which is the item's title.
+pub fn caret_below_title(e: &Element) {
+    if let Some(t) = e.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+        let at = below_title(&t.value());
+        let _ = t.set_selection_range(at, at);
+        return;
+    }
+    let first = e.first_element_child();
+    let block = first
+        .as_ref()
+        .filter(|f| heading_of(&f.tag_name()) > 0)
+        .and_then(Element::next_element_sibling)
+        .filter(|n| !is_atom(n))
+        .or(first);
+    if let Some(b) = block {
+        put_caret(&Some((b.into(), 0)));
+    }
+}
+
+/// Where the text below a heading on the first line starts (0 without one), counted as a
+/// text area counts.
+fn below_title(t: &str) -> u32 {
+    if !t.starts_with('#') {
+        return 0;
+    }
+    let below = (t.split_inclusive('\n').skip(1)).skip_while(|l| l.trim().is_empty());
+    let left: usize = below.map(|l| l.encode_utf16().count()).sum();
+    (t.encode_utf16().count() - left) as u32
+}
+
 /// An item's own text, without its nested lists and the zero-width space that holds a
 /// caret in an empty item.
 fn li_text(li: &Element) -> String {
@@ -1930,6 +1961,19 @@ mod tests {
         assert!(quote < block && block < sep);
         assert!(src.contains(r#"{tool("code", Icon::Code, "", "Inline code")}"#));
         assert!(crate::icons::Icon::ALL.contains(&crate::icons::Icon::CodeBlock));
+    }
+
+    /// <tyr-item id="c16c2c8c-f21d-4a58-bd05-61b3d03945ce" type="unittest">
+    /// An item's text opens with the caret below the heading that is its title, counted as
+    /// a text area counts (UTF-16), and at its start without one.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_caret_starts_below_the_title() {
+        assert_eq!(below_title("### Åäö 🚲\n\nText."), 12);
+        assert_eq!(below_title("# T"), 3);
+        assert_eq!(below_title("Text.\n\n# T"), 0);
+        assert_eq!(below_title(""), 0);
     }
 
     /// <tyr-item id="0e701e05-ba40-4de1-80dd-8c7c125d5550" type="unittest">

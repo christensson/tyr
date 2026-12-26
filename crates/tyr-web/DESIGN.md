@@ -752,6 +752,11 @@ shows its error and a link to the Source.
   `sigma` after its name, its template as the tooltip on name and value; the field form
   leaves it out and names the derived fields under the inputs. Without a value it shows
   "—" and the item's fields it needs (`edit::needs`).
+- **A form takes the keyboard it opens with.** Whoever opens it (`shell::focus_in`): an
+  item's text (caret below the title, no scrolling), its fields (the title first), a link
+  (the target), the query builder and the model's text; a one-shot flag (`edit::OPENED`)
+  keeps an editor drawn again from taking it. While the focus is in a form (`shell::FORMS`),
+  on its buttons too, letters are no shortcuts; Escape, Ctrl+K and Ctrl+F stay.
 - **An open editor outlives changes.** Document builds its body untracked: only a document
   read again builds it again (Search's reading view: only the item let go; an editor on
   an item no longer read there, or in Browse no longer focused, closes, its draft kept,

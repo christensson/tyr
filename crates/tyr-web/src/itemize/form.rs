@@ -589,7 +589,7 @@ pub fn form_body() -> AnyView {
                         show_answer(format!("[data-value=\"{name}\"]"));
                     } else {
                         // The form as it is, saying why; the keyboard where it is about.
-                        show_answer(about(&e.message));
+                        show_answer(about(&e.message, &untrack(|| file_now.get())));
                         st().said.set(e.message);
                     }
                     return;
@@ -1049,14 +1049,27 @@ pub fn form_body() -> AnyView {
     .into_any()
 }
 
-/// The control a refusal is about: the field it names, the title, else the button.
-fn about(message: &str) -> String {
+/// The control a refusal is about: the field it names, the title, the file (`file`: the
+/// one asked for); empty when it is about none of them.
+fn about(message: &str, file: &str) -> String {
     let field = (message.split_once("field '")).and_then(|(_, m)| Some(m.split_once('\'')?.0));
     match field {
         Some("title") => "[data-title]".to_string(),
         Some(f) => format!("[data-value=\"{f}\"], [data-item=\"{f}\"]"),
         None if message.starts_with("the title ") => "[data-title]".to_string(),
-        None => "[data-act=make]".to_string(),
+        None if !file.is_empty() && message.contains(file)
+            || [
+                " file type",
+                " files (",
+                " file path",
+                "outside the project",
+            ]
+            .iter()
+            .any(|w| message.contains(w)) =>
+        {
+            "[data-file]".to_string()
+        }
+        None => String::new(),
     }
 }
 
@@ -1489,7 +1502,7 @@ fn show_in(opened: bool, tries: u32) {
         });
         // The first the selectors find, in their order.
         let find = |sel: &str| f.query_selector(sel).ok().flatten();
-        let first = find(".wide[data-title]").or_else(|| match opened {
+        let first = find("[data-title]").or_else(|| match opened {
             true => find("select.unchosen, .seg button.active, select, input"),
             false => find("select, input"),
         });
@@ -1517,14 +1530,22 @@ pub(super) fn into_view(sel: &'static str) {
     });
 }
 
-/// The keyboard to the form's control `sel`, once drawn.
+/// The keyboard to the form's control `sel`, once drawn. Without one it stays where it is,
+/// or goes back to the button pressed, which lost it while it waited.
 fn show_answer(sel: String) {
     request_animation_frame(move || {
-        let e = doc().and_then(|d| {
-            d.query_selector(&format!(".make-items {sel}"))
-                .ok()
-                .flatten()
-        });
+        let find = |sel: &str| {
+            let sel = format!(".make-items :is({sel})");
+            doc().and_then(|d| d.query_selector(&sel).ok().flatten())
+        };
+        let e = (Some(sel).filter(|s| !s.is_empty()))
+            .and_then(|s| find(&s))
+            .or_else(|| {
+                let lost = doc()
+                    .and_then(|d| d.active_element())
+                    .is_none_or(|e| e.tag_name() == "BODY");
+                lost.then(|| find("[data-act=make]")).flatten()
+            });
         if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
             let _ = e.focus();
         }
@@ -1722,10 +1743,20 @@ mod tests {
                 < given.find("armed.set(false)").unwrap()
         );
         // The keyboard goes to the field a refusal names.
+        let about = |m: &str| super::about(m, "d/new.xyz");
         let key = about("field 'key' does not match 'SW-[0-9]+'");
         assert_eq!(key, "[data-value=\"key\"], [data-item=\"key\"]");
         assert_eq!(about("the title is given twice: …"), "[data-title]");
-        assert_eq!(about("no item has the title"), "[data-act=make]");
+        assert_eq!(
+            about("d/new.xyz is not a file type the model knows"),
+            "[data-file]"
+        );
+        assert_eq!(
+            about("'../a.md' is a link to a file outside the project"),
+            "[data-file]"
+        );
+        // About nothing it asks for: the keyboard stays where it is.
+        assert_eq!(about("no item has the title"), "");
         // Closed, a form leaves nothing for the next: neither Make items' title.
         let new = include_str!("new_item.rs");
         let close = &new[new.find("fn close_form()").unwrap()..];

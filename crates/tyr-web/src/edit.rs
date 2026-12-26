@@ -462,6 +462,30 @@ fn go_to_edit(id: &str, text: bool) {
     }
 }
 
+thread_local! {
+    /// The user just opened a text editor: the next one drawn takes the keyboard, one drawn
+    /// again for another reason does not.
+    static OPENED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The text editors on the page, rich text or Markdown, where the keyboard goes.
+const WRITING: &str = ".rich, textarea.plain";
+
+/// The keyboard into the editor in `at`, at the start of the text (below its title).
+fn write_in(at: NodeRef<leptos::html::Div>) {
+    crate::shell::focus_in(at.get_untracked().map(Into::into), WRITING);
+    set_timeout(
+        move || {
+            if let Some(Some(e)) = at.try_get_untracked()
+                && let Ok(Some(e)) = e.query_selector(WRITING)
+            {
+                crate::wysiwyg::caret_below_title(&e);
+            }
+        },
+        std::time::Duration::from_millis(0),
+    );
+}
+
 /// Open the editor of a Markdown field in the main pane: where the item is in Browse,
 /// Document and Search, else in Browse.
 pub fn open_field_editor(id: &str, field: &str) {
@@ -471,6 +495,7 @@ pub fn open_field_editor(id: &str, field: &str) {
     }
     // After the navigation: a perspective left behind does not start an editor.
     go_to_edit(id, false);
+    OPENED.with(|o| o.set(true));
     s.field_edit.set(Some((id.to_string(), field.to_string())));
 }
 
@@ -488,6 +513,12 @@ pub fn open_text_editor(id: &str) {
         s.field_edit.set(None);
     }
     go_to_edit(id, true);
+    if s.text_edit.with_untracked(|e| e.as_deref() == Some(id)) {
+        // Open already: only the keyboard goes there.
+        crate::shell::focus_in(None, ".text-editor :is(.rich, textarea.plain)");
+        return;
+    }
+    OPENED.with(|o| o.set(true));
     s.text_edit.set(Some(id.to_string()));
 }
 
@@ -778,7 +809,11 @@ pub fn fields_editor(v: &Value) -> AnyView {
         <section>
             <h3>"Fields"
                 {move || (ours && writable() && !editing.get()).then(|| view! {
-                    <button class="sm ghost head-action" on:click=move |_| editing.set(true) title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}"Edit"</button>
+                    <button class="sm ghost head-action" on:click=move |ev| {
+                        let form = crate::shell::around(&ev, "section");
+                        editing.set(true);
+                        crate::shell::focus_in(form, ".edit-form :is(input, textarea, select, button)");
+                    } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}"Edit"</button>
                 })}
             </h3>
             {move || if editing.get() {
@@ -1032,7 +1067,11 @@ pub fn add_link(v: &Value) -> AnyView {
                 </form>
             }.into_any()
         } else {
-            view! { <button class="sm ghost" on:click=move |_| open.set(true) title="Add a link (tyr link)">{icon(Icon::Plus)}"Add link"</button> }.into_any()
+            view! { <button class="sm ghost" on:click=move |ev| {
+                let form = crate::shell::around(&ev, "section");
+                open.set(true);
+                crate::shell::focus_in(form, ".edit-form input");
+            } title="Add a link (tyr link)">{icon(Icon::Plus)}"Add link"</button> }.into_any()
         }}
     }
     .into_any()
@@ -1503,13 +1542,25 @@ pub fn text_editor(
     let n4 = StoredValue::new(name.clone());
     let n2 = name.clone();
     let lb = StoredValue::new(label);
+    let at = NodeRef::<leptos::html::Div>::new();
+    // The editor takes the keys when the user opened it, and after a switch between Rich
+    // text and Markdown.
+    let taking = StoredValue::new(OPENED.with(|o| o.replace(false)));
+    crate::effects::effect(move || {
+        rich.track();
+        if at.get().is_some()
+            && taking.try_update_value(|t| std::mem::replace(t, true)) == Some(true)
+        {
+            write_in(at);
+        }
+    });
     let save_tip = if field.is_some() {
         "Save (Ctrl+Enter): tyr set NAME=…, refused if the item changed meanwhile"
     } else {
         "Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile"
     };
     view! {
-        <div class="text-editor">
+        <div class="text-editor" node_ref=at>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
             {move || merged.get().map(|n| view! {
                 <p class="notice">{format!(
@@ -1534,8 +1585,8 @@ pub fn text_editor(
                             " Compare your text with theirs, then keep one. " {drops.clone()}
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
-                                <button on:click=move |_| base.set(r2.hash.clone()) title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
-                                <button on:click=move |_| { text.set(pick(&r3)); base.set(r3.hash.clone()); } title="Drop yours and take theirs">"Use theirs"</button>
+                                <button on:click=move |_| { base.set(r2.hash.clone()); write_in(at); } title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
+                                <button on:click=move |_| { text.set(pick(&r3)); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()

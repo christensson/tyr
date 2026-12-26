@@ -174,6 +174,9 @@ pub fn model() -> AnyView {
             }
         });
     };
+    // The keyboard in the text: on Edit, and after a check or a refused save, whose button
+    // loses it while it waits.
+    let typing = || crate::shell::focus_in(None, ".model-editor textarea");
     // Edit starts from the file as it is now, not as last shown, in the Source.
     let start = move || {
         show_view(true);
@@ -181,6 +184,7 @@ pub fn model() -> AnyView {
             let _ = verdict.try_set(None);
             let _ = theirs.try_set(None);
             let _ = draft.try_set(Some((text, hash)));
+            typing();
         }));
     };
     let run = move |write: bool| {
@@ -222,12 +226,14 @@ pub fn model() -> AnyView {
                             "tyr-model.yaml changed since you opened it.".into(),
                             true,
                         )));
+                        typing();
                         fetch_raw(Box::new(move |t, h| {
                             let _ = theirs.try_set(Some((t, h)));
                         }));
                     }
                     Err(e) => {
                         let _ = verdict.try_set(Some((e.message, true)));
+                        typing();
                     }
                 }
             });
@@ -236,6 +242,7 @@ pub fn model() -> AnyView {
                 let r = api::read(&p, "edit_model", args).await;
                 let _ = busy.try_set(false);
                 let _ = verdict.try_set(Some(checked(&r)));
+                typing();
             });
         }
     };
@@ -301,12 +308,14 @@ pub fn model() -> AnyView {
                                             draft.update(|d| if let Some(d) = d { d.1 = h.clone(); });
                                             theirs.set(None);
                                             verdict.set(None);
+                                            typing();
                                         } title="Save your text over the file as it is now">"Keep mine"</button>
                                         <button on:click=move |_| {
                                             draft.set(None);
                                             theirs.set(None);
                                             verdict.set(None);
                                             draft.set(Some((t2.clone(), h2.clone())));
+                                            typing();
                                         } title="Drop your changes and edit the file as it is now">"Use theirs"</button>
                                     </div>
                                     <details><summary>"The file now"</summary><pre class="source">{t}</pre></details>
