@@ -998,6 +998,30 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="106e45f1-183d-4c0d-ba46-45b1ca6a9429" type="unittest">
+    /// Impact names an item of another project with its project and sums up the projects a
+    /// change reaches.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_names_the_projects_reached() {
+        let v = json!({"reaches": [
+            {"project": "demo/cust-a", "items": 2},
+            {"project": "demo/cust-b", "items": 1},
+        ]});
+        assert_eq!(
+            impact::reaches(&v).as_deref(),
+            Some("Reaches demo/cust-a (2 items), demo/cust-b (1 item)")
+        );
+        assert_eq!(impact::reaches(&json!({})), None);
+        let of = |v: Value| impact::whole_name(&v);
+        assert_eq!(
+            of(json!({"key": "A-1", "project": "demo/cust-a"})),
+            "demo/cust-a:A-1"
+        );
+        assert_eq!(of(json!({"key": "PRD-1"})), "PRD-1");
+    }
+
     /// <tyr-item id="b0ffbce1-2bc4-4867-a8df-ef7095524500" type="unittest">
     /// When the row chosen leaves the list (a link marked reviewed) and the focused item has
     /// no other row, the row now in its place is chosen, or the last row; not the first.

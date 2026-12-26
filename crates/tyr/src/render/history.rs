@@ -36,13 +36,24 @@ impl Text for ImpactResult {
         if self.affected.is_empty() {
             out.push_str(&format!("  {}\n", s.dim("(none)")));
         }
-        for a in &self.affected {
-            out.push_str(&format!(
-                "  {}  {}  {}\n",
-                a.distance,
+        let row = |a: &tyr_core::api::history::AffectedItem, lead: &str| {
+            format!(
+                "  {lead}  {}  {}\n",
                 a.item.one_line(s),
                 s.dim(&format!("{} {}", s.link(&a.link), a.via))
-            ));
+            )
+        };
+        for a in &self.affected {
+            out.push_str(&row(a, &a.distance.to_string()));
+        }
+        if !self.upstream.is_empty() {
+            out.push_str(&format!("{}\n", s.bold("Upstream, linked to a change")));
+            for a in &self.upstream {
+                out.push_str(&row(a, &a.distance.to_string()));
+            }
+        }
+        if let Some(reached) = self.reached_words() {
+            out.push_str(&format!("{} {reached}\n", s.bold("Reaches")));
         }
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));

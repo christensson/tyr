@@ -663,7 +663,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "impact",
             title: "Impact of changes",
-            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first. External projects' changes count too. Needs `vcs: git`.",
+            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first, also in the projects this model lists. External projects' changes count too. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,

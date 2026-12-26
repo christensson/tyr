@@ -1916,11 +1916,7 @@ fn refused_text(w: &World, c: &Coverage, i: usize) -> String {
 fn may_be_in_text(projects: &[String]) -> String {
     match projects {
         [] => String::new(),
-        [p] => format!("; it may be in {p}, which is not available (see `tyr projects`)"),
-        [init @ .., last] => format!(
-            "; it may be in {} or {last}, which are not available (see `tyr projects`)",
-            init.join(", ")
-        ),
+        p => format!("; it may be {}", crate::users::in_unavailable(p)),
     }
 }
 

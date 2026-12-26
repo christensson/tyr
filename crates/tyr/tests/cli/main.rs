@@ -80,3 +80,108 @@ fn write_file(dir: &std::path::Path, rel: &str, text: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, text).unwrap();
 }
+
+/// The id of item `n` of the project whose ids start with `c`, in [`used_by_two`].
+fn used_id(c: char, n: usize) -> String {
+    let lead = c.to_string().repeat(8);
+    format!("{lead}-0000-4000-8000-00000000000{n}")
+}
+
+/// A product, `pump`, that lists the projects of two customers, `cust-a` and `cust-b`,
+/// which list it, each committed in a repository of its own; `None` without git.
+///
+/// PRD-2 `needs` PRD-1 and T-1 `verifies` it, in the product. A-1 `allocates` PRD-1 (a link
+/// down), A-2 `satisfies` PRD-2, A-3 PRD-3, both refining A-1. B-1 `satisfies` PRD-1.
+fn used_by_two() -> Option<tempfile::TempDir> {
+    let d = tempfile::tempdir().unwrap();
+    let field = "fields: [{name: key, type: string, unique: true}]";
+    let files = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\n";
+    let item = |c: char, n: usize, ty: &str, key: &str, links: &[(&str, char, usize)]| {
+        let links: String = (links.iter())
+            .map(|(link, to, k)| {
+                let project = if *to == 'f' && c != 'f' {
+                    " project=\"demo/pump\""
+                } else {
+                    ""
+                };
+                let id = used_id(*to, *k);
+                format!("<tyr-link type=\"{link}\" target=\"{id}\"{project}/>\n")
+            })
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"{ty}\" key=\"{key}\">\n\n## Text of {key}\n{links}</tyr-item>\n\n",
+            used_id(c, n)
+        )
+    };
+    let write = |rel: &str, text: &str| write_file(d.path(), rel, text);
+    write(
+        "pump/tyr-model.yaml",
+        &format!(
+            "id: demo/pump\nexternals:\n  - {{id: demo/cust-a, path: ../cust-a}}\n  - {{id: demo/cust-b, path: ../cust-b}}\n{files}items:\n  - {{name: prd, {field}}}\n  - {{name: test, {field}}}\nlinks:\n  - {{name: verifies, from: test, to: prd, direction: up}}\n  - {{name: needs, from: prd, to: prd, direction: up}}\n"
+        ),
+    );
+    write(
+        "pump/reqs/prd.md",
+        &[
+            item('f', 1, "prd", "PRD-1", &[]),
+            item('f', 2, "prd", "PRD-2", &[("needs", 'f', 1)]),
+            item('f', 3, "prd", "PRD-3", &[]),
+        ]
+        .concat(),
+    );
+    write(
+        "pump/tests/t.md",
+        &item('f', 4, "test", "T-1", &[("verifies", 'f', 1)]),
+    );
+    for c in ["cust-a", "cust-b"] {
+        write(
+            &format!("{c}/tyr-model.yaml"),
+            &format!(
+                "id: demo/{c}\nexternals:\n  - {{id: demo/pump, path: ../pump}}\n{files}items:\n  - {{name: need, {field}}}\n  - {{name: sw, {field}}}\nlinks:\n  - {{name: allocates, from: need, to: 'demo/pump:prd', direction: down}}\n  - {{name: satisfies, from: sw, to: 'demo/pump:prd', direction: up}}\n  - {{name: refines, from: sw, to: need, direction: up}}\n"
+            ),
+        );
+    }
+    write(
+        "cust-a/a.md",
+        &[
+            item('a', 1, "need", "A-1", &[("allocates", 'f', 1)]),
+            item(
+                'a',
+                2,
+                "sw",
+                "A-2",
+                &[("satisfies", 'f', 2), ("refines", 'a', 1)],
+            ),
+            item(
+                'a',
+                3,
+                "sw",
+                "A-3",
+                &[("satisfies", 'f', 3), ("refines", 'a', 1)],
+            ),
+        ]
+        .concat(),
+    );
+    write(
+        "cust-b/b.md",
+        &item('b', 1, "sw", "B-1", &[("satisfies", 'f', 1)]),
+    );
+    for p in ["pump", "cust-a", "cust-b"] {
+        let p = d.path().join(p);
+        if !(git(&p, &["init", "-q"])
+            && git(&p, &["add", "-A"])
+            && git(&p, &["commit", "-qm", "First"]))
+        {
+            eprintln!("git is not installed: skipped");
+            return None;
+        }
+    }
+    Some(d)
+}
+
+/// Replace `old` with `new` in the file `rel` of `dir`.
+fn change(dir: &std::path::Path, rel: &str, old: &str, new: &str) {
+    let text = read(dir, rel);
+    assert!(text.contains(old), "{rel} lacks {old}: {text}");
+    write_file(dir, rel, &text.replacen(old, new, 1));
+}

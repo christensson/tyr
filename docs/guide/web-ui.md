@@ -226,7 +226,9 @@ its row in Review, in the project it is written in.
 
 ### Impact
 
-The items changed since a version, then those affected downstream of them, as `tyr impact`
+The items changed since a version, how many items the change reaches in each project that
+uses this one, then the items affected downstream, theirs included (`PROJECT:KEY`), and
+upstream items with a link of their own to a change in another project, as `tyr impact`
 lists them. **Changes since** takes a branch, tag or commit, and **Compare** applies it;
 empty, it is the last commit. The chosen item's change shows beside the list. Only with
 `vcs:` in the model.

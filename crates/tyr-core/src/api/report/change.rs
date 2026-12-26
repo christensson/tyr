@@ -404,6 +404,7 @@ pub(super) fn change(
     if wants(Section::Impact) {
         r.impact = Some(Impact {
             affected: Rows::new(affected(&impact.affected), size),
+            upstream: upstream(&impact, size),
             made_suspect: Rows::new(made_suspect, size),
         });
     }

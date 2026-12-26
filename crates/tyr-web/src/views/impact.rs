@@ -88,6 +88,59 @@ pub fn impact_missed_note(name: &str, base: &str, any: bool) -> String {
     format!("{name} is not among the changes since {since}: {then}")
 }
 
+/// An item's name, `PROJECT:KEY` for one of another project: its key alone may be an item's
+/// of this one.
+pub fn whole_name(item: &Value) -> String {
+    match item["project"].as_str() {
+        Some(p) => format!("{p}:{}", name_of(item)),
+        None => name_of(item),
+    }
+}
+
+/// The items a change reaches, `title` over them; none, no title. One of another project
+/// says which.
+fn reached(title: &'static str, list: Vec<Value>) -> Option<AnyView> {
+    let n = list.len();
+    let row = |a: Value| {
+        let item = &a["item"];
+        let via = format!(
+            "via {} ({})",
+            a["via"].as_str().unwrap_or(""),
+            a["link"].as_str().unwrap_or("")
+        );
+        // By id: its key may be an item's of this project too.
+        let id = item["id"].as_str().unwrap_or("").to_string();
+        let title = item["title"].as_str().unwrap_or("").to_string();
+        view! {
+            <li on:click=move |_| if selecting() { store().focus_row(&id) }>
+                {item_chip(whole_name(item), title.clone())}
+                <span class="ltitle">{title}</span>
+                <span class="muted">{via}</span>
+            </li>
+        }
+    };
+    (n > 0).then(|| {
+        view! {
+            <h3>{format!("{title} ({n})")}</h3>
+            <ul class="queue">{list.into_iter().map(row).collect_view()}</ul>
+        }
+        .into_any()
+    })
+}
+
+/// The other projects a change reaches: "Reaches demo/cust-a (2 items), demo/cust-b (1
+/// item)".
+pub fn reaches(v: &Value) -> Option<String> {
+    let parts: Vec<String> = (v["reaches"].as_array().into_iter().flatten())
+        .map(|r| {
+            let n = r["items"].as_u64().unwrap_or(0);
+            let s = if n == 1 { "" } else { "s" };
+            format!("{} ({n} item{s})", r["project"].as_str().unwrap_or(""))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| format!("Reaches {}", parts.join(", ")))
+}
+
 pub(super) fn impact() -> AnyView {
     let s = store();
     let base = RwSignal::new(String::new());
@@ -251,6 +304,7 @@ pub(super) fn impact() -> AnyView {
                     Some(Ok(v)) => {
                         let changed = v["changed"].as_array().cloned().unwrap_or_default();
                         let affected = v["affected"].as_array().cloned().unwrap_or_default();
+                        let upstream = v["upstream"].as_array().cloned().unwrap_or_default();
                         let notes = v["notes"].as_array().cloned().unwrap_or_default();
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
@@ -263,21 +317,16 @@ pub(super) fn impact() -> AnyView {
                                         let id = c["item"]["id"].as_str().unwrap_or("").to_string();
                                         let id2 = id.clone();
                                         view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); by_user(); }>
-                                            {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
+                                            {item_chip(whole_name(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                                             {super::diff::prose_words(&c, false).map(|p| view! { <span class="muted">{p}</span> })}
                                         </li> }
                                     }).collect_view()}</ul>
                                 })
                             }).collect_view()}
-                            {(!affected.is_empty()).then(|| view! {
-                                <h3>{format!("Affected downstream ({})", affected.len())}</h3>
-                                <ul class="queue">{affected.into_iter().map(|a| {
-                                    let via = format!("via {} ({})", a["via"].as_str().map_or_else(|| name_of(&a["via"]), str::to_string), a["link"].as_str().unwrap_or(""));
-                                    let n = name_of(&a["item"]);
-                                    view! { <li on:click=move |_| if selecting() { s.focus_row(&n) }>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
-                                }).collect_view()}</ul>
-                            })}
+                            {reaches(&v).map(|r| view! { <p>{r}</p> })}
+                            {reached("Affected downstream", affected)}
+                            {reached("Upstream, linked to a change", upstream)}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
                         }.into_any()
                     }

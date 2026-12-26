@@ -525,6 +525,10 @@ pub struct ModelChanges {
 pub struct Since {
     pub changed: Rows<SinceItem>,
     pub affected: Rows<Affected>,
+    /// Upstream items with a link of their own to a changed item of another project;
+    /// left out when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Rows<Affected>>,
     pub model: ModelChanges,
 }
 
@@ -539,8 +543,13 @@ pub struct SinceItem {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Impact {
-    /// Items downstream of the changed ones, nearest first.
+    /// Items downstream of the changed ones, nearest first, those of the projects the
+    /// model lists included (`PROJECT:KEY`).
     pub affected: Rows<Affected>,
+    /// Upstream items with a link of their own to a changed item of another project;
+    /// left out when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<Rows<Affected>>,
     /// Links suspect at the head and not at the base.
     pub made_suspect: Rows<OpenLink>,
 }
@@ -1060,6 +1069,7 @@ fn baseline(
         r.since = Some(Since {
             changed: Rows::new(changed, size),
             affected: Rows::new(affected(&impact.affected), size),
+            upstream: upstream(&impact, size),
             model: model_changes(&*vcs, &ws.project().model, since, None, &base_model)?,
         });
     }
@@ -1163,6 +1173,11 @@ fn change_of(c: ItemChange, fields: &[FieldDiff]) -> Option<Change> {
         }
         ItemChange::Modified => Change::Modified,
     })
+}
+
+/// `impact`'s upstream items, when it has any.
+fn upstream(impact: &super::history::ImpactResult, size: Size) -> Option<Rows<Affected>> {
+    (!impact.upstream.is_empty()).then(|| Rows::new(affected(&impact.upstream), size))
 }
 
 fn affected(list: &[super::history::AffectedItem]) -> Vec<Affected> {

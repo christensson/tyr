@@ -169,7 +169,6 @@ impl App {
         self.set_perspective(Perspective::Impact);
         let (f, r) = (pointed?, self.impact.as_mut()?);
         if r.select(&self.ws.item_ref(f).id) {
-            // Also an external project's item, whose row focuses nothing.
             self.focus_only(f, false);
             return None;
         }
@@ -186,12 +185,13 @@ impl App {
         })
     }
 
-    /// Focus the item of the selected Impact row, when the project has it.
+    /// Focus the item of the selected Impact row, here or in another project, when it is
+    /// still there.
     pub(super) fn follow_impact(&mut self) {
-        if let Some((_, Some(i))) = self.impact.as_ref().and_then(|r| r.current())
-            && self.focus != Some(ItemRef::local(i))
+        if let Some((_, Some(r))) = self.impact.as_ref().and_then(|r| r.current())
+            && self.focus != Some(r)
         {
-            self.focus_only(ItemRef::local(i), false);
+            self.focus_only(r, false);
         }
     }
 

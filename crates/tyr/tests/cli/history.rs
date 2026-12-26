@@ -1739,3 +1739,129 @@ fn taken_definitions_in_the_history() {
         r.stdout
     );
 }
+
+/// The rows of `impact` or of one of its lists: distance, `PROJECT:KEY`, link and via.
+fn reached(j: &serde_json::Value, list: &str) -> Vec<String> {
+    (j[list].as_array().into_iter().flatten())
+        .map(|a| {
+            let project = a["item"]["project"].as_str().map(|p| format!("{p}:"));
+            format!(
+                "{} {}{} {} {}",
+                a["distance"],
+                project.unwrap_or_default(),
+                a["item"]["key"].as_str().unwrap(),
+                a["link"].as_str().unwrap(),
+                a["via"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// <tyr-item id="ee9a77a2-d662-4d4b-bca3-9e8a9babd0b3" type="integrationtest">
+/// In a product, `impact` names the items of the customers that a change reaches, also
+/// through an unchanged item and past one that changed itself, with those whose own link
+/// goes down to it apart, and sums them up per project; for a removed item likewise, and
+/// limited to paths. With a customer not available it says that affected items may be
+/// there. A customer sees its own items the change reaches, not those that only refine an
+/// upstream one, and nothing of the other customer or of the product's own items. The
+/// reports `--since` and `--base` list the same items.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_reaches_the_projects_that_use_it() {
+    let Some(d) = used_by_two() else {
+        return;
+    };
+    let (pump, a) = (d.path().join("pump"), d.path().join("cust-a"));
+    let impact = |p: &std::path::Path, more: &[&str]| {
+        tyr(p, &[&["impact", "--format", "json"], more].concat()).json()
+    };
+    change(&pump, "reqs/prd.md", "Text of PRD-1", "Another text");
+    let j = impact(&pump, &[]);
+    let down = [
+        "1 PRD-2 needs PRD-1",
+        "1 T-1 verifies PRD-1",
+        "1 demo/cust-b:B-1 satisfies PRD-1",
+        "2 demo/cust-a:A-2 satisfies PRD-2",
+    ];
+    assert_eq!(reached(&j, "affected"), down);
+    assert_eq!(
+        reached(&j, "upstream"),
+        ["1 demo/cust-a:A-1 allocates PRD-1"]
+    );
+    let r = tyr(&pump, &["impact", "reqs"]);
+    assert!(
+        r.stdout
+            .ends_with("Reaches demo/cust-b (1 item), demo/cust-a (2 items)\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("Upstream, linked to a change\n"));
+
+    // The customer: its own items, nothing of the other customer's, changed or not.
+    change(&d.path().join("cust-b"), "b.md", "Text of B-1", "A secret");
+    let j = impact(&a, &[]);
+    assert_eq!(reached(&j, "affected"), ["2 A-2 satisfies demo/pump:PRD-2"]);
+    assert_eq!(reached(&j, "upstream"), ["1 A-1 allocates demo/pump:PRD-1"]);
+    let all = j.to_string();
+    for hidden in ["cust-b", "B-1", "secret", "T-1"] {
+        assert!(!all.contains(hidden), "{hidden} in {all}");
+    }
+    // B-1 changed itself: under the changes, and still counted.
+    let j = impact(&pump, &[]);
+    assert_eq!(reached(&j, "affected"), [down[0], down[1], down[3]]);
+    assert_eq!(j["reaches"][0]["project"], "demo/cust-b", "{j}");
+
+    // The reports.
+    let head = |flag: &str| tyr(&pump, &["report", flag, "HEAD", "--format", "json"]).json();
+    let (since, base) = (head("--since"), head("--base"));
+    for part in [&since["since"], &base["impact"]] {
+        let names = |list: &str| -> Vec<String> {
+            (part[list]["rows"].as_array().unwrap().iter())
+                .map(|r| r["item"]["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(
+            names("affected"),
+            ["PRD-2", "T-1", "demo/cust-b:B-1", "demo/cust-a:A-2"]
+        );
+        assert_eq!(names("upstream"), ["demo/cust-a:A-1"]);
+    }
+    let r = tyr(&pump, &["report", "--base", "HEAD"]);
+    assert!(
+        r.stdout.contains("| Upstream, linked to a change |"),
+        "{}",
+        r.stdout
+    );
+
+    // Removed: whatever still links to it, by the direction of its link.
+    let text = read(&pump, "reqs/prd.md");
+    let gone = text.find("</tyr-item>").unwrap() + "</tyr-item>\n\n".len();
+    write_file(&pump, "reqs/prd.md", &text[gone..]);
+    let j = impact(&pump, &["reqs"]);
+    assert_eq!(j["changed"][0]["change"], "removed", "{j}");
+    assert_eq!(reached(&j, "affected"), down);
+    assert_eq!(
+        reached(&j, "upstream"),
+        ["1 demo/cust-a:A-1 allocates PRD-1"]
+    );
+    assert_eq!(
+        reached(&impact(&a, &[]), "affected"),
+        ["2 A-2 satisfies demo/pump:PRD-2"]
+    );
+
+    // A customer that is not there.
+    std::fs::rename(d.path().join("cust-b"), d.path().join("away")).unwrap();
+    for more in [&[][..], &["reqs"][..]] {
+        let j = impact(&pump, more);
+        let notes = j["notes"].to_string();
+        assert!(
+            notes.contains(
+                "items affected may be in demo/cust-b, which is not available (see `tyr projects`)"
+            ),
+            "{notes}"
+        );
+    }
+}

@@ -220,8 +220,10 @@ below "Nothing to review.") counts them, with `tyr --project ID review --list --
 
 The items added, modified and removed since a version, then those only reviewed (`b` picks
 it from a list of commits, or lets you type one; by default the last commit), then the items
-affected downstream of them, as `tyr impact` lists them, and below them any external project
-the comparison leaves out, and why. Only with `vcs:` in the model.
+affected downstream of them, also in the projects that use this one, as `tyr impact` lists
+them, then upstream items with a link of their own to a change in another project, and below
+them any external project the comparison leaves out, and why. An item of another project is
+named with it, and can be read beside the list. Only with `vcs:` in the model.
 
 `d` shows what changed in the selected item, in the Log.
 

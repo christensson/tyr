@@ -12,9 +12,11 @@ use super::from_text::{Found, Prose};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::Options;
+use crate::graph::{ItemRef, World};
 use crate::model::shared::Repositories;
 use crate::model::{Direction, MODEL_NAMES, Model};
 use crate::scan::{Item, scan_text};
+use crate::users::Listed;
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
 
@@ -81,7 +83,8 @@ pub struct AffectedItem {
     pub distance: usize,
     /// The link type of the last step.
     pub link: String,
-    /// The item it was reached from: its key, else its short id.
+    /// The item it was reached from: its key, else its short id, `PROJECT:KEY` for one of
+    /// another project.
     pub via: String,
 }
 
@@ -94,15 +97,45 @@ pub struct ImpactResult {
     /// The paths the changes were limited to, project-relative; empty for the whole project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
-    /// Changed items of this project, then of its external projects (each compared in its
-    /// own repository, with the same revisions).
+    /// Changed items of this project, then of the projects its model lists (each compared
+    /// in its own repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
-    /// Items of this project downstream of the changed ones (and items linking to removed
-    /// ones), nearest first, without the changed items themselves.
+    /// Items downstream of the changed ones (and items linking to removed ones), nearest
+    /// first, without the changed items themselves: this project's, and those of the
+    /// projects its model lists that are reached through this one's (`item.project`).
     pub affected: Vec<AffectedItem>,
-    /// External projects whose changes could not be read, and why.
+    /// Upstream items with a link of their own down to a changed item of another project
+    /// (`allocates`), between this project and one it lists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upstream: Vec<AffectedItem>,
+    /// The other projects reached, nearest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reaches: Vec<Reached>,
+    /// Listed projects whose changes, or whose affected items, could not be read, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+}
+
+impl ImpactResult {
+    /// The other projects reached, in words: `demo/cust-a (2 items), demo/cust-b (1 item)`.
+    pub fn reached_words(&self) -> Option<String> {
+        let words: Vec<String> = (self.reaches.iter())
+            .map(|r| {
+                let s = if r.items == 1 { "" } else { "s" };
+                format!("{} ({} item{s})", r.project, r.items)
+            })
+            .collect();
+        (!words.is_empty()).then(|| words.join(", "))
+    }
+}
+
+/// Another project a change reaches.
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct Reached {
+    pub project: String,
+    /// How many of its items: those in `affected` and `upstream`, and those reached that
+    /// changed themselves.
+    pub items: usize,
 }
 
 /// A file of the project, not of a nested project or a hidden directory.
@@ -263,10 +296,16 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
 
     let mut changed = changed;
     let mut notes = Vec::new();
+    let w = ws.snapshot().world();
+    let listed = Listed::new(&w);
     if scope.is_all() {
         let home = super::diff::Home::new(vcs.as_ref());
-        let w = ws.snapshot().world();
         for k in 1..w.members.len() {
+            // One that only a listed project lists is no business of this one: another
+            // customer's, say.
+            if !(listed.sees(k) || w.ids[k].is_some_and(|p| listed.unavailable.contains(&p))) {
+                continue;
+            }
             let pid = w.ids[k].unwrap_or_default();
             let Some(m) = w.member(k) else {
                 notes.push(format!(
@@ -285,7 +324,13 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         }
     }
 
-    let affected = affected(ws, &changed);
+    let (affected, upstream, reaches) = affected(ws, &w, &listed, &changed);
+    if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
+        notes.push(format!(
+            "items affected may be {}",
+            crate::users::in_unavailable(&listed.unavailable)
+        ));
+    }
     Ok(ImpactResult {
         vcs: vcs.name().to_string(),
         base: base.to_string(),
@@ -293,6 +338,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         scope: scope.labels().to_vec(),
         changed,
         affected,
+        upstream,
+        reaches,
         notes,
     })
 }
@@ -783,109 +830,174 @@ fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) ->
     changed
 }
 
-/// Breadth-first downstream of the changed items in the current project.
-fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
-    let project = ws.project();
-    let items = &project.items;
-    let graph = ws.graph();
-    let reference = |i: usize| {
-        ws.summary(i)
-            .key
-            .unwrap_or_else(|| items[i].short_id().into())
+/// The items the changed ones reach, breadth-first over this project and those its model
+/// lists (`listed`): downstream, and upstream of a change in another project
+/// ([`ImpactResult::upstream`]).
+///
+/// An item of another project is listed only when it was reached through this project: a
+/// product hears of its customers' items, a customer not of the product's own tests. No
+/// other project is walked, although one a listed project lists is loaded too: a customer
+/// would hear of another customer. A changed item is walked on from, but not listed again.
+fn affected(
+    ws: &Workspace,
+    w: &World,
+    listed: &Listed,
+    changed: &[ChangedItem],
+) -> (Vec<AffectedItem>, Vec<AffectedItem>, Vec<Reached>) {
+    let project_of = |c: &ChangedItem| match &c.item.project {
+        None => Some(0),
+        Some(p) => w.index_of(p),
     };
-    let changed_ids: HashSet<&str> = changed
-        .iter()
-        .filter(|c| c.item.project.is_none())
-        .map(|c| c.item.id.as_str())
-        .collect();
-    let mut seen: HashSet<usize> = HashSet::new();
-    let mut queue: VecDeque<usize> = VecDeque::new();
-    let mut out = Vec::new();
-    for c in changed.iter().filter(|c| c.affects) {
-        if let Some(pid) = &c.item.project {
-            // An item of another project: whatever here links to it is affected.
-            let via = format!(
-                "{pid}:{}",
-                c.item.key.as_deref().unwrap_or(&c.item.short_id)
-            );
-            let target = crate::scan::canonical_id(&c.item.id);
-            for (i, it) in items.iter().enumerate() {
-                if let Some(l) = it.links.iter().find(|l| {
-                    l.project.as_deref() == Some(pid.as_str())
-                        && crate::scan::canonical_id(&l.target) == target
-                }) && !it.obsolete
-                    && !changed_ids.contains(it.id.as_str())
-                    && seen.insert(i)
-                {
-                    out.push(AffectedItem {
-                        item: ws.summary(i),
-                        distance: 1,
-                        link: l.link_type.clone(),
-                        via: via.clone(),
-                    });
-                    queue.push_back(i);
-                }
-            }
-            continue;
+    let name = |s: &ItemSummary| {
+        let own = s.key.as_deref().unwrap_or(&s.short_id);
+        match &s.project {
+            Some(p) => format!("{p}:{own}"),
+            None => own.to_string(),
         }
-        match graph.by_id.get(&c.item.id) {
-            Some(&i) if c.change != Change::Removed => {
-                if seen.insert(i) {
-                    queue.push_back(i);
-                }
+    };
+    let skipped: HashSet<(usize, String)> = (changed.iter())
+        .filter_map(|c| Some((project_of(c)?, crate::scan::canonical_id(&c.item.id))))
+        .collect();
+    let is_changed =
+        |r: ItemRef| skipped.contains(&(r.project, crate::scan::canonical_id(&w.item(r).id)));
+    let entry = |r: ItemRef, distance: usize, link: &str, via: String| AffectedItem {
+        item: ws.summary_ref(r),
+        distance,
+        link: link.to_string(),
+        via,
+    };
+    // Where the walk is: an item, whether it was reached through this project, and how far.
+    let mut queue: VecDeque<(ItemRef, bool, usize)> = VecDeque::new();
+    let mut seen: HashSet<(ItemRef, bool)> = HashSet::new();
+    let mut out: Vec<(ItemRef, AffectedItem)> = Vec::new();
+    let mut upstream: Vec<(ItemRef, AffectedItem)> = Vec::new();
+    // Every item reached, a changed one too, for the projects.
+    let mut hit: Vec<ItemRef> = Vec::new();
+    let starts = || {
+        (changed.iter().filter(|c| c.affects))
+            .filter_map(|c| Some((c, project_of(c)?)))
+            .filter(|(_, k)| listed.sees(*k))
+    };
+    // Removed items have no place in the graph: every link of the walked projects that
+    // still names one.
+    let removed: HashMap<(usize, String), &ChangedItem> = starts()
+        .filter(|(c, _)| c.change == Change::Removed)
+        .map(|(c, k)| ((k, crate::scan::canonical_id(&c.item.id)), c))
+        .collect();
+    for (c, k) in starts().filter(|(c, _)| c.change != Change::Removed) {
+        let id = crate::scan::canonical_id(&c.item.id);
+        let Some(&item) = w.member(k).and_then(|m| m.graph.by_id.get(&id)) else {
+            continue;
+        };
+        let r = ItemRef { project: k, item };
+        if seen.insert((r, k == 0)) {
+            queue.push_back((r, k == 0, 0));
+        }
+        for e in w.neighbours(r, Direction::Up) {
+            let o = e.other;
+            let ours = k == 0 || o.project == 0;
+            if !e.outgoing && o.project != k && ours && listed.sees(o.project) {
+                upstream.push((o, entry(o, 1, &w.link(&e).link_type, name(&c.item))));
             }
-            _ => {
-                // A removed item: whatever still links to it is affected.
-                let via = c
-                    .item
-                    .key
-                    .clone()
-                    .unwrap_or_else(|| c.item.short_id.clone());
-                for (i, it) in items.iter().enumerate() {
-                    if let Some(l) = it.links.iter().find(|l| l.target == c.item.id)
-                        && !changed_ids.contains(it.id.as_str())
-                        && seen.insert(i)
-                    {
-                        out.push(AffectedItem {
-                            item: ws.summary(i),
-                            distance: 1,
-                            link: l.link_type.clone(),
-                            via: via.clone(),
-                        });
-                        queue.push_back(i);
+        }
+    }
+    let walked = (0..w.members.len()).filter(|&k| listed.sees(k) && !removed.is_empty());
+    for (k, m) in walked.filter_map(|k| Some((k, w.member(k)?))) {
+        for (item, it) in m.project.items.iter().enumerate() {
+            for l in &it.links {
+                let local = crate::graph::is_local(m.project, l);
+                let to = match (&l.project, local) {
+                    (Some(p), false) => w.index_of(p),
+                    _ => Some(k),
+                };
+                let target = to.map(|to| (to, crate::scan::canonical_id(&l.target)));
+                let Some((to, c)) = target.and_then(|t| Some((t.0, *removed.get(&t)?))) else {
+                    continue;
+                };
+                let r = ItemRef { project: k, item };
+                if !local && it.obsolete {
+                    continue;
+                }
+                let via = name(&c.item);
+                // Inside a project whatever names it is affected; from another one its link
+                // says which of the two is upstream.
+                let down = !local && {
+                    let ty = crate::model::qualified(w.ids[to].unwrap_or(""), &c.item.item_type);
+                    (m.project.model).direction(&l.link_type, &it.item_type, &ty) == Direction::Down
+                };
+                let through = k == 0 || to == 0;
+                if down {
+                    if through {
+                        upstream.push((r, entry(r, 1, &l.link_type, via)));
                     }
+                } else if seen.insert((r, through)) {
+                    if through {
+                        hit.push(r);
+                    }
+                    if through && !is_changed(r) {
+                        out.push((r, entry(r, 1, &l.link_type, via)));
+                    }
+                    queue.push_back((r, through, 1));
                 }
             }
         }
     }
-    let mut distance: BTreeMap<usize, usize> = out
-        .iter()
-        .filter_map(|a| graph.by_id.get(&a.item.id).map(|&i| (i, 1)))
-        .collect();
-    while let Some(i) = queue.pop_front() {
-        let d = distance.get(&i).copied().unwrap_or(0);
-        let mut edges = graph.neighbours(project, i, Direction::Down);
-        edges.sort_by_key(|e| (items[e.other].file.clone(), items[e.other].line));
+    while let Some((r, through, d)) = queue.pop_front() {
+        let mut edges = w.neighbours(r, Direction::Down);
+        edges.sort_by_key(|e| {
+            let it = w.item(e.other);
+            (e.other.project, &it.file, it.line)
+        });
         for e in edges {
-            let j = e.other;
+            let o = e.other;
+            let through = through || o.project == 0;
             // Retired items need no review.
-            if items[j].obsolete || changed_ids.contains(items[j].id.as_str()) || !seen.insert(j) {
+            if !listed.sees(o.project) || w.item(o).obsolete {
                 continue;
             }
-            distance.insert(j, d + 1);
-            out.push(AffectedItem {
-                item: ws.summary(j),
-                distance: d + 1,
-                link: graph.link_type(items, i, &e).to_string(),
-                via: reference(i),
-            });
-            queue.push_back(j);
+            if through {
+                hit.push(o);
+            }
+            if !seen.insert((o, through)) {
+                continue;
+            }
+            if through && !is_changed(o) {
+                let via = name(&ws.summary_ref(r));
+                out.push((o, entry(o, d + 1, &w.link(&e).link_type, via)));
+            }
+            queue.push_back((o, through, d + 1));
         }
     }
-    out.sort_by(|a, b| {
-        (a.distance, &a.item.file, a.item.line).cmp(&(b.distance, &b.item.file, b.item.line))
-    });
-    out
+    let mut had: HashSet<ItemRef> = out.iter().map(|(r, _)| *r).collect();
+    upstream.retain(|(r, _)| !w.item(*r).obsolete);
+    hit.extend(upstream.iter().map(|(r, _)| *r));
+    upstream.retain(|(r, _)| !is_changed(*r) && had.insert(*r));
+    let mut reaches: Vec<Reached> = Vec::new();
+    let mut counted: HashSet<ItemRef> = HashSet::new();
+    for r in hit {
+        let Some(p) = w.ids[r.project].filter(|_| !r.is_local() && counted.insert(r)) else {
+            continue;
+        };
+        match reaches.iter_mut().find(|x| x.project == p) {
+            Some(x) => x.items += 1,
+            None => reaches.push(Reached {
+                project: p.to_string(),
+                items: 1,
+            }),
+        }
+    }
+    let sorted = |mut list: Vec<(ItemRef, AffectedItem)>| {
+        list.sort_by(|(a, x), (b, y)| {
+            (x.distance, a.project, &x.item.file, x.item.line).cmp(&(
+                y.distance,
+                b.project,
+                &y.item.file,
+                y.item.line,
+            ))
+        });
+        list.into_iter().map(|(_, a)| a).collect()
+    };
+    (sorted(out), sorted(upstream), reaches)
 }
 
 // log

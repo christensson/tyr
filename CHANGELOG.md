@@ -39,6 +39,10 @@ pre-release and builds from source.
   passed before, also with `--strict`, both sides read as one text (KI-12, a limit until now,
   found and fixed in 0.2.0). An example in a code fence, indented or in a string literal is
   none. New cases `conflict-marker` and `no-conflict-marker`; no other case changed.
+- U5: `tyr report --since` and `--base` list the items a change affects in the other
+  projects the model lists too, such as a product's customers, by `PROJECT:KEY`, and apart
+  from them the upstream items whose own link goes down to a changed one. They were left
+  out without a word. No case changed.
 - U7: `tyr events --query` (ADR 0050) lists only the items a query matches and the targets
   linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
   New cases `events-query`, `events-query-strict`, `events-query-tests`,
@@ -271,6 +275,11 @@ pre-release and builds from source.
 ### Fixed
 
 - Enter in the web UI's Go to no longer also presses the button that was used before it.
+- `tyr impact`, also in the terminal and web UI, lists the affected items of the other
+  projects the model lists, sums them up per project, and says when some may be in a
+  project that is not available. In a product that its customers' projects link to it left
+  their items out and didn't say so. It no longer lists changed items of a project that
+  only an external lists.
 - The web UI's Add link, the links in the form of a new item and the builder of references,
   lists and tables offer the items of other projects the model lists. Add link offered none
   for a link into another project and cut off a `PROJECT:KEY` typed in full, and the form

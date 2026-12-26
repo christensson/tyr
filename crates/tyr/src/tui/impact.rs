@@ -7,7 +7,8 @@ use std::collections::HashSet;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::Workspace;
 use tyr_core::api::from_text::Prose;
-use tyr_core::api::history::{self, Change, ImpactArgs};
+use tyr_core::api::history::{self, AffectedItem, Change, ImpactArgs};
+use tyr_core::graph::ItemRef;
 
 /// A row of the Impact pane.
 #[derive(Debug, Clone)]
@@ -15,11 +16,13 @@ pub enum Row {
     Group {
         label: String,
         count: usize,
+        /// Of items that changed, not of those a change reaches.
+        changed: bool,
     },
     Item {
-        item: ItemSummary,
-        /// The item in the project now; none for a removed one.
-        local: Option<usize>,
+        item: Box<ItemSummary>,
+        /// The item as it is now, here or in another project; none for a removed one.
+        at: Option<ItemRef>,
         /// Why it is listed, for an affected item: `via SW-1 (refines)`.
         note: String,
     },
@@ -65,8 +68,18 @@ impl Impact {
                 return r;
             }
         };
-        r.notes = res.notes;
-        let local = |id: &str| ws.graph().by_id.get(id).copied();
+        r.notes = (res
+            .reached_words()
+            .map(|w| format!("Reaches {w}"))
+            .into_iter())
+        .chain(res.notes)
+        .collect();
+        let w = ws.snapshot().world();
+        let at = |i: &ItemSummary| {
+            let project = (i.project.as_deref()).map_or(Some(0), |p| w.index_of(p))?;
+            let item = *w.member(project)?.graph.by_id.get(&i.id)?;
+            Some(ItemRef { project, item })
+        };
         for (change, label) in [
             (Change::Added, "Added"),
             (Change::Modified, "Modified"),
@@ -80,6 +93,7 @@ impl Impact {
             r.rows.push(Row::Group {
                 label: label.into(),
                 count: items.len(),
+                changed: true,
             });
             for c in items {
                 // Reviewed items did not change: not marked so in the lists.
@@ -87,8 +101,8 @@ impl Impact {
                     r.changed.insert(c.item.id.clone());
                 }
                 r.rows.push(Row::Item {
-                    local: local(&c.item.id).filter(|_| change != Change::Removed),
-                    item: c.item.clone(),
+                    at: at(&c.item).filter(|_| change != Change::Removed),
+                    item: Box::new(c.item.clone()),
                     // Made from the text, or turned back into it.
                     note: (c.prose.as_ref())
                         .map(|_| Prose::row(change == Change::Added))
@@ -96,19 +110,25 @@ impl Impact {
                 });
             }
         }
-        if !res.affected.is_empty() {
+        let mut reached = |label: &str, list: Vec<AffectedItem>| {
+            if list.is_empty() {
+                return;
+            }
             r.rows.push(Row::Group {
-                label: "Affected downstream".into(),
-                count: res.affected.len(),
+                label: label.into(),
+                count: list.len(),
+                changed: false,
             });
-            for a in res.affected {
+            for a in list {
                 r.rows.push(Row::Item {
-                    local: local(&a.item.id),
+                    at: at(&a.item),
                     note: format!("via {} ({})", a.via, a.link),
-                    item: a.item,
+                    item: Box::new(a.item),
                 });
             }
-        }
+        };
+        reached("Affected downstream", res.affected);
+        reached("Upstream, linked to a change", res.upstream);
         r.selected = r.first_item().unwrap_or(0);
         r
     }
@@ -133,7 +153,7 @@ impl Impact {
         let mut counting = false;
         for r in &self.rows {
             match r {
-                Row::Group { label, .. } => counting = !label.starts_with("Affected"),
+                Row::Group { changed, .. } => counting = *changed,
                 Row::Item { .. } if counting => n += 1,
                 Row::Item { .. } => {}
             }
@@ -166,10 +186,10 @@ impl Impact {
         self.selected = k;
     }
 
-    /// The selected item: its summary and its index in the project, if it is there.
-    pub fn current(&self) -> Option<(&ItemSummary, Option<usize>)> {
+    /// The selected item: its summary, and the item itself, if it is there.
+    pub fn current(&self) -> Option<(&ItemSummary, Option<ItemRef>)> {
         match self.rows.get(self.selected)? {
-            Row::Item { item, local, .. } => Some((item, *local)),
+            Row::Item { item, at, .. } => Some((item, *at)),
             Row::Group { .. } => None,
         }
     }

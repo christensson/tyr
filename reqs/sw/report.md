@@ -37,7 +37,7 @@ For each coverage rule, in the model's order, the report shall give the items th
 
 ### Changes since a baseline
 
-With `--since REV`, the report shall list the items added, changed (with the parts that changed), retired and removed since that version, the items affected downstream as `impact` finds them, and the model's changes with the rules made weaker; without `vcs: git` it shall fail as `impact` does.
+With `--since REV`, the report shall list the items added, changed (with the parts that changed), retired and removed since that version, the items affected downstream as `impact` finds them, those of the other projects it lists included, with the upstream ones linked to a change apart, and the model's changes with the rules made weaker; without `vcs: git` it shall fail as `impact` does.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-3</tyr-field>
@@ -51,7 +51,7 @@ With `--since REV`, the report shall list the items added, changed (with the par
 
 ### Change report
 
-With `--base REV` (the version compared with, as in `impact`) and the working tree or `--head REV`, the report shall give the base and head versions with their commits and model hashes, each changed item with its field and link changes and its text as a word diff, marked `<del>`/`<ins>` or, with `--diff-marks markdown`, `~~old~~ **new**`, and for an item whose text changed in more words than `--diff-limit` (300 by default) the counts and the `tyr diff` command instead; the items affected downstream as `impact` finds them; the links suspect at the head and not at the base; and the links whose review the change wrote, with their state at the base. An item whose only change is a review is under the reviews, not the changed items.
+With `--base REV` (the version compared with, as in `impact`) and the working tree or `--head REV`, the report shall give the base and head versions with their commits and model hashes, each changed item with its field and link changes and its text as a word diff, marked `<del>`/`<ins>` or, with `--diff-marks markdown`, `~~old~~ **new**`, and for an item whose text changed in more words than `--diff-limit` (300 by default) the counts and the `tyr diff` command instead; the items affected downstream as `impact` finds them, those of the other projects it lists included, with the upstream ones linked to a change apart; the links suspect at the head and not at the base; and the links whose review the change wrote, with their state at the base. An item whose only change is a review is under the reviews, not the changed items.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-4</tyr-field>

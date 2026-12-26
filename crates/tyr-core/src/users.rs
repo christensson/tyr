@@ -54,6 +54,21 @@ impl<'a> Listed<'a> {
     }
 }
 
+/// Where something may be that nobody can tell: `in a, b or c, which are not available (see
+/// `tyr projects`)`. For every message about a listed project that is not available
+/// ([`Listed::unavailable`]).
+pub fn in_unavailable<P: AsRef<str>>(projects: &[P]) -> String {
+    let names: Vec<&str> = projects.iter().map(AsRef::as_ref).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [p] => format!("in {p}, which is not available (see `tyr projects`)"),
+        [init @ .., last] => format!(
+            "in {} or {last}, which are not available (see `tyr projects`)",
+            init.join(", ")
+        ),
+    }
+}
+
 /// The projects that may use the opened one: those its model lists under `externals`.
 pub struct Users<'w, 'a> {
     w: &'w World<'a>,

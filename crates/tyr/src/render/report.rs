@@ -787,7 +787,7 @@ impl Text for ReportResult {
                 }
                 t.push_str(&more(&s.changed));
             }
-            t.push_str(&affected_text(&s.affected));
+            t.push_str(&affected_text(&s.affected, s.upstream.as_ref()));
             t.push_str(&model_text(&s.model));
             section(
                 &mut out,
@@ -815,7 +815,7 @@ impl Text for ReportResult {
             section(&mut out, &format!("Changed items ({})", c.count), &t);
         }
         if let Some(i) = &self.impact {
-            let mut t = affected_text(&i.affected);
+            let mut t = affected_text(&i.affected, i.upstream.as_ref());
             if !i.made_suspect.rows.is_empty() {
                 t.push_str("\n**Links made suspect:**\n\n");
                 t.push_str(&links(&i.made_suspect));
@@ -1166,11 +1166,22 @@ fn more_inline<T>(rows: &Rows<T>) -> String {
     }
 }
 
-fn affected_text(list: &Rows<tyr_core::api::report::Affected>) -> String {
+/// The items affected downstream, then the upstream ones linked to a change.
+fn affected_text(
+    list: &Rows<tyr_core::api::report::Affected>,
+    upstream: Option<&Rows<tyr_core::api::report::Affected>>,
+) -> String {
+    affected_table("Affected", list)
+        + &upstream.map_or_else(String::new, |u| {
+            affected_table("Upstream, linked to a change", u)
+        })
+}
+
+fn affected_table(title: &str, list: &Rows<tyr_core::api::report::Affected>) -> String {
     if list.rows.is_empty() {
         return String::new();
     }
-    let mut t = "\n| Affected | Distance | Via |\n|---|---|---|\n".to_string();
+    let mut t = format!("\n| {title} | Distance | Via |\n|---|---|---|\n");
     for a in &list.rows {
         t.push_str(&format!(
             "| {} | {} | {} {} |\n",

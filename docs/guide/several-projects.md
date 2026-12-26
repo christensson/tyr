@@ -275,3 +275,33 @@ links:
   uses.
 - `tyr coverage --strict` also fails for a rule without items, such as the pump's rules on
   `sw_req` when it has none itself: use `tyr coverage --strict --type prd_req`.
+
+### What a change reaches in the projects that use this one
+
+With the projects that use it listed under its `externals`, the pump's own project answers
+which of them a change reaches:
+
+```
+$ tyr impact
+Changed from the last commit to the working tree
+  modified  PRD-1 a0000001 prd_req  Deliver 5 l/min  reqs/prd.md:3
+Affected downstream (links away)
+  1  T-1 b0000001 test  Measure the flow  tests/flow.md:3  verifies PRD-1
+  1  CTL-SW-1 c0000001 sw_req  Start at low level  [acme/controller]  reqs/sw.md:3  satisfies PRD-1
+Upstream, linked to a change
+  1  DSP-N-2 d0000002 need  Show the flow  [acme/display]  reqs/needs.md:9  allocates PRD-1
+Reaches acme/controller (1 item), acme/display (1 item)
+```
+
+- Any link between the projects counts here, also one that does not count for coverage, by
+  the direction it has in the project that writes it. An item that depends on a change is
+  downstream; one whose own link goes down to it, such as a need allocated to a requirement
+  of the pump, is listed apart.
+- In the controller's project, `tyr impact` lists its own items that a change in the pump
+  reaches, also through other items of the pump. It names nothing of the display's project,
+  which only the pump lists.
+- `tyr report --since` and `tyr report --base` list the same items. A report of the pump
+  given to one customer therefore names the others' items: use one made in that customer's
+  project.
+- While a listed project is not available, `tyr impact` says that items affected may be
+  there.

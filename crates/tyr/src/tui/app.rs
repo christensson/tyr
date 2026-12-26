@@ -2261,7 +2261,7 @@ impl App {
         // Check and Impact select the focused item's row (SW-TUI-15): the selected one when
         // it is the item's, else its first; with none they keep the row selected last and
         // focus its item, so that the row selected and the item shown never differ.
-        let focus = self.focus.filter(|f| f.is_local()).map(|f| f.item);
+        let focus = self.focus;
         self.perspective = p;
         self.tree.visible = true;
         self.pane = Pane::Tree;
@@ -2290,7 +2290,7 @@ impl App {
                 if let Some(r) = &mut self.impact {
                     let of_focus = |row: Option<&super::impact::Row>| {
                         focus.is_some()
-                            && matches!(row, Some(super::impact::Row::Item { local, .. }) if *local == focus)
+                            && matches!(row, Some(super::impact::Row::Item { at, .. }) if *at == focus)
                     };
                     if !of_focus(r.rows.get(r.selected))
                         && let Some(row) = (0..r.rows.len()).find(|&k| of_focus(r.rows.get(k)))

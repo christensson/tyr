@@ -4197,6 +4197,59 @@ fn impact_shows_what_is_left_out() {
     assert!(s.contains("it is not available ("), "{s}");
 }
 
+/// <tyr-item id="116fff01-9d7d-4395-845b-950a837e876f" type="unittest">
+/// Impact lists the items of a project that uses this one which a change reaches, by
+/// `PROJECT:KEY` (the last part of the project's id, as in Current), sums them up per
+/// project below the rows, and moving to one focuses it.
+/// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_lists_items_of_other_projects() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let ext = d.path().parent().unwrap().join("brake-customer-reqs");
+    let add = |file: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(ext.join(file)).unwrap();
+        std::fs::write(ext.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    let more = concat!(
+        "externals:\n  - id: tyr/brake-example\n    path: ../brake\n",
+        "links:\n  - name: relies_on\n    from: customer_req\n",
+        "    to: tyr/brake-example:sys_req\n    direction: up\n\nitems:\n",
+    );
+    add("tyr-model.yaml", "items:\n", more);
+    let link = concat!(
+        "<tyr-link type=\"relies_on\" project=\"tyr/brake-example\" ",
+        "target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n</tyr-item>",
+    );
+    add("requirements/customer.md", "</tyr-item>", link);
+    app.reload().unwrap();
+    app.open_impact(None);
+    let s = screen(&app, 180, 50);
+    assert!(
+        s.contains("Reaches tyr/brake-customer-reqs (1 item)"),
+        "{s}"
+    );
+    let on_it = |app: &App| {
+        let (item, _) = app.impact.as_ref().unwrap().current().unwrap();
+        item.project.is_some()
+    };
+    for _ in 0..40 {
+        if on_it(&app) {
+            break;
+        }
+        press(&mut app, KeyCode::Down);
+    }
+    assert!(on_it(&app));
+    let f = app.focus.unwrap();
+    assert!(!f.is_local());
+    let (item, at) = app.impact.as_ref().unwrap().current().unwrap();
+    assert_eq!((at, &item.id), (Some(f), &app.ws.item_ref(f).id));
+    let s = screen(&app, 180, 50);
+    assert!(s.contains(" brake-customer-reqs:CUS-BRK"), "{s}");
+}
+
 /// <tyr-item id="16635ef9-53e4-4f1b-beb7-2cbb8abbb933" type="unittest">
 /// Going to an item's changes an agent points at selects that item's row in Impact, not
 /// the first; for an item Impact does not list, the first row is selected and the status

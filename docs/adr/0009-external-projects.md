@@ -68,4 +68,9 @@ Rejected alternatives:
   `coverage` and `info` do not count it as covered, though: such an item, and a
   `require_incoming` rule's items in that project, are left out and reported as not
   checked, so that a report made without the project never reads complete (2026-12).
+- A project that lists the projects that use it sees what its changes reach there:
+  `impact` and the change reports walk the links of every listed project (2026-12). They
+  walk no further: a project that only an external lists is loaded with it, but its items
+  are not named, so that a customer's impact holds nothing of another customer. While a
+  listed project is not available, a note says that affected items may be there.
 - Suspect links (ADR 0006) are the planned way to notice that an external target changed.

@@ -115,6 +115,13 @@ tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("pla
 
 A type that is no selection type is refused, so a typo never selects everything.
 
+## Which projects a change reaches
+
+List the projects that use the product under the product's `externals`, and `tyr impact`
+there names the items of each that a change of the product reaches, with one line that sums
+them up: `Reaches acme/truck (4 items), acme/van (1 item)` ([Several
+projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
+
 ## Judging the product's results
 
 The project takes the product's event type, with its source and field types, from the

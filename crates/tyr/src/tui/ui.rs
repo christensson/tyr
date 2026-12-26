@@ -853,24 +853,37 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
     let width = (area.width as usize).saturating_sub(1);
-    let p = app.ws.project();
+    let w = app.ws.snapshot().world();
+    let known: Vec<String> = w.ids.iter().flatten().map(|p| p.to_string()).collect();
     let heading = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
     let lines: Vec<ListItem> = r
         .rows
         .iter()
         .map(|line| match line {
-            super::impact::Row::Group { label, count } => ListItem::new(row(
+            super::impact::Row::Group { label, count, .. } => ListItem::new(row(
                 vec![Span::styled(label.clone(), heading)],
                 vec![Span::styled(count.to_string(), Style::new().fg(ACCENT))],
                 width,
             )),
-            super::impact::Row::Item { item, local, note } => {
+            super::impact::Row::Item { item, at, note } => {
                 let mut left = vec![Span::raw("  ")];
-                match local {
-                    Some(i) => {
-                        let it = &p.items[*i];
-                        left.extend(name_spans(item_key(p, it), it, false, false));
+                let mut note = note.as_str();
+                // Another project's item says which: a customer's, say. The project and key
+                // keep the room: the note gives way to its link, then altogether (the
+                // panes beside show both).
+                if let Some(p) = &item.project {
+                    let name = tyr_core::api::current::project_name(p, &known);
+                    let key = item.key.as_ref().map_or(8, |k| k.chars().count());
+                    let room = width.saturating_sub(name.chars().count() + key + 5);
+                    for shorter in [note.rsplit(' ').next().unwrap_or(""), ""] {
+                        if note.chars().count() > room {
+                            note = shorter;
+                        }
                     }
+                    left.push(Span::styled(format!("{name}:"), faint));
+                }
+                match at.and_then(|r| Some((w.member(r.project)?.project, w.item(r)))) {
+                    Some((p, it)) => left.extend(name_spans(item_key(p, it), it, false, false)),
                     // Removed: as it was.
                     None => {
                         if let Some(k) = &item.key {
@@ -882,7 +895,7 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                 let right = if note.is_empty() {
                     Vec::new()
                 } else {
-                    vec![Span::styled(note.clone(), faint)]
+                    vec![Span::styled(note.to_string(), faint)]
                 };
                 ListItem::new(row(left, right, width))
             }

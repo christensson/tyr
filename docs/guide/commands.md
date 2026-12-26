@@ -447,9 +447,13 @@ market: +uk -eu`), links added and removed, and the text with changed words mark
 ### `tyr impact`
 
 The versions are the last commit and the working tree unless `--base` and `--head` say
-otherwise. Changes in external projects count, with the items here that link to them (for
-versions given, those of a repository the project shares; another repository is named in a
-note, `--project ID` compares there). `--tui` opens the terminal UI's Impact perspective
+otherwise. In a project that others use, the items affected in those it lists under
+`externals` are named too, and the last line says how many in each ([Several
+projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
+Changes in external projects count, with the items here that link to them (for versions
+given, those of a repository the project shares; another repository is named in a note,
+`--project ID` compares there); an item here with a link down to such a change is listed
+under "Upstream, linked to a change". `--tui` opens the terminal UI's Impact perspective
 compared with `--base`, the tree limited to the paths (not with `--head`).
 
 ### `tyr info`
