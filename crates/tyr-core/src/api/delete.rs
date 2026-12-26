@@ -142,7 +142,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             .into_iter()
             .filter(|e| !e.outgoing && e.other != ItemRef::local(i))
             .filter(|e| !(e.other.is_local() && set.contains(&e.other.item)))
-            .map(|e| name(ws.summary_ref(e.other)))
+            .map(|e| ws.name_across(e.other))
             .collect();
         if !from.is_empty() {
             refused.push(format!(
@@ -299,7 +299,12 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     files.retain(|f| !files_removed.contains(f));
     let mut after = ws.findings_around(&around, &files)?;
     after.extend(ws.home_findings(&named));
-    let findings = super::new_findings(&before, after);
+    let mut findings = super::new_findings(&before, after);
+    // An id that another item keeps still leads somewhere.
+    let gone: Vec<(String, String)> = (named.into_iter())
+        .filter(|(id, _)| !ws.graph().by_id.contains_key(id))
+        .collect();
+    findings.extend(ws.findings_of_users(&gone));
     let stays = (kept_ids.into_iter())
         .filter_map(|(id, deleted)| {
             let it = ws.project().items.iter().find(|it| it.id == id)?;

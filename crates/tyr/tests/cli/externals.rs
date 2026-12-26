@@ -1149,3 +1149,77 @@ fn report_tells_rules_apart_whatever_the_key() {
     assert_eq!(f["introduced"]["count"], 1, "{j}");
     assert_eq!(f["closed"]["count"], 1, "{j}");
 }
+
+/// <tyr-item id="97544be6-68a8-4e96-a5cc-61fe13de6a39" type="integrationtest">
+/// In a product, retiring a requirement names the active items of the customers' projects
+/// that link to it, in the list and in a finding per project, and deleting one is refused
+/// with them by `PROJECT:KEY`. With a customer not available both say that links may be
+/// there and still write; `--undo` says nothing. Opened from a customer, the product's
+/// requirement is retired without saying the customer's links twice, and a customer sees
+/// nothing of another one.
+/// <tyr-link type="verifies" target="803d1769-bff0-490f-82c4-0a05fcdd82a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn retiring_and_deleting_name_the_users_links() {
+    let Some(d) = used_by_two() else {
+        return;
+    };
+    let (pump, a) = (d.path().join("pump"), d.path().join("cust-a"));
+    let r = tyr(&pump, &["delete", "PRD-1"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("T-1, demo/cust-a:A-1, demo/cust-b:B-1"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(&pump, &["obsolete", "PRD-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let one = "warning[link-to-obsolete]: in project 'demo/cust-b', the link to PRD-1 is to an obsolete item now, from B-1 (`tyr --project demo/cust-b check`)";
+    assert!(r.stdout.contains(one), "{}", r.stdout);
+    assert!(!r.stdout.contains("external-unavailable"), "{}", r.stdout);
+    let links = |j: &serde_json::Value| -> Vec<String> {
+        (j["linked_from"].as_array().unwrap().iter())
+            .map(|i| {
+                format!(
+                    "{} {}",
+                    i["project"].as_str().unwrap_or("-"),
+                    i["key"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    let r = tyr(&pump, &["obsolete", "PRD-1", "--undo"]);
+    assert!(!r.stdout.contains("warning["), "{}", r.stdout);
+    let j = tyr(&pump, &["obsolete", "PRD-1", "--format", "json"]).json();
+    assert_eq!(
+        links(&j),
+        ["- PRD-2", "- T-1", "demo/cust-a A-1", "demo/cust-b B-1"]
+    );
+
+    // From the customer that uses it: its own link is said once.
+    let r = tyr(&a, &["--project", "demo/pump", "obsolete", "PRD-3"]);
+    assert_eq!(
+        r.stdout.matches("warning[link-to-obsolete]").count(),
+        1,
+        "{}",
+        r.stdout
+    );
+    // The customer's own items: nothing of the other customer, which is not listed.
+    let r = tyr(&a, &["obsolete", "A-1"]);
+    assert!(!r.stdout.contains("cust-b"), "{}", r.stdout);
+
+    // Not available: done, and said.
+    std::fs::rename(d.path().join("cust-b"), d.path().join("away")).unwrap();
+    let may = |keys: &str| {
+        format!(
+            "warning[external-unavailable]: links to {keys} may be in demo/cust-b, which is not available (see `tyr projects`)"
+        )
+    };
+    let r = tyr(&pump, &["obsolete", "PRD-2"]);
+    assert!(r.stdout.contains(&may("PRD-2")), "{}", r.stdout);
+    let r = tyr(&pump, &["obsolete", "PRD-2", "--undo"]);
+    assert!(!r.stdout.contains("external-unavailable"), "{}", r.stdout);
+    let r = tyr(&pump, &["delete", "T-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains(&may("T-1")), "{}", r.stdout);
+}

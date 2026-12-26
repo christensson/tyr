@@ -170,3 +170,18 @@ While a project the opened model lists is not available, an item that lacks an i
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="803d1769-bff0-490f-82c4-0a05fcdd82a3" type="sw-req" status="implemented">
+```
+
+### Retiring and deleting what other projects use
+
+In a project whose model lists the projects that use it, `obsolete` shall list the active items of those projects that link to the item beside this project's own, each with its project, and add a finding per project naming them, and `delete` shall refuse an item they link to, naming them as `PROJECT:KEY`. While a listed project is not available, both shall do their work and add a finding that links to the item may be there, naming the project; `obsolete --undo` shall add neither. The project that opened this one with `--project` reports its own links as before (SW-PROJ-6), not a second time. Of a project that only another one lists nothing shall be named; a link it has still refuses a delete.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-13</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

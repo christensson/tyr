@@ -55,8 +55,9 @@ is valid in a library.
 
 - One server for a project and its libraries: one set of tool schemas, one guide.
 - A change in a library is still checked against the library's model only. A delete there
-  does not see links from the projects that use it; `check` in each of them reports such a
-  link as broken. Refusing that delete is a possible follow-up.
+  does not see links from the projects that use it, unless its model lists them
+  (2026-12: it is then refused, and ADR 0009 says what is told of a listed project that
+  is not available); `check` in each of them reports such a link as broken.
 
 ## Addendum (2026-12): the web UI writes the project it shows; read-only externals
 

@@ -280,6 +280,10 @@ pre-release and builds from source.
   project that is not available. In a product that its customers' projects link to it left
   their items out and didn't say so. It no longer lists changed items of a project that
   only an external lists.
+- `tyr obsolete` lists the items of the other projects the model lists that still link to the
+  retired item, with a finding per project; it named only the project's own. `tyr obsolete`
+  and `tyr delete` say when links may be in a project that is not available, and a refused
+  `delete` names another project's item as `PROJECT:KEY`.
 - The web UI's Add link, the links in the form of a new item and the builder of references,
   lists and tables offer the items of other projects the model lists. Add link offered none
   for a link into another project and cut off a `PROJECT:KEY` typed in full, and the form

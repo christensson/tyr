@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace};
+use crate::graph::ItemRef;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -30,7 +31,8 @@ pub struct ObsoleteResult {
     pub obsolete: bool,
     /// False when it already was (or was not).
     pub changed: bool,
-    /// Active items that link to it, which `check` now warns about.
+    /// Active items that link to it, which `check` now warns about; those of the projects
+    /// that use this one too (`project`), where this model lists them.
     pub linked_from: Vec<ItemSummary>,
     /// What the write changed in the check about the item and the items and documents
     /// around it (linked either way, or naming it in a reference), one line each as
@@ -64,15 +66,20 @@ pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
         let mut after = ws.findings_around(&ids, &files)?;
         after.extend(ws.home_findings(&named));
         findings = super::new_findings(&before, after);
+        if !args.undo {
+            findings.extend(ws.findings_of_users(&named));
+        }
     }
     let i = ws.resolve(&id)?;
     let linked_from = if args.undo {
         Vec::new()
     } else {
-        ws.graph().incoming[i]
-            .iter()
-            .filter(|e| !ws.item(e.other).obsolete)
-            .map(|e| ws.summary(e.other))
+        let w = ws.snapshot().world();
+        let listed = crate::users::Listed::new(&w);
+        (w.edges(ItemRef::local(i)).into_iter())
+            .filter(|e| !e.outgoing && listed.sees(e.other.project))
+            .filter(|e| !w.item(e.other).obsolete)
+            .map(|e| ws.summary_ref(e.other))
             .collect()
     };
     Ok(ObsoleteResult {

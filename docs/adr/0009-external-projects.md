@@ -73,4 +73,9 @@ Rejected alternatives:
   walk no further: a project that only an external lists is loaded with it, but its items
   are not named, so that a customer's impact holds nothing of another customer. While a
   listed project is not available, a note says that affected items may be there.
+- `obsolete` names the links from those projects too, and `delete` refuses an item they
+  link to. While one is not available both still write, and a finding names it: with only
+  the product cloned one must be able to work, version control has the item, and the
+  project's own `check` reports the broken link. Refusing without `--force` would ask for
+  `--force` at every delete there.
 - Suspect links (ADR 0006) are the planned way to notice that an external target changed.

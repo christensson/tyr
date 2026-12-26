@@ -43,6 +43,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once;
+  `used.rs` what `obsolete` and `delete` say of those projects' links;
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -62,7 +63,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
-  `users.rs` (links from the projects that use this one: which count; ADR 0048),
+  `users.rs` (links from the projects that use this one: which count; `Listed`: the
+  projects the model lists, the only ones to say anything of; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
   fields and enum values; `query/selection.rs` `selected()`,
   ADR 0047), `query_builder.rs` (Search's builder; ADR 0025),

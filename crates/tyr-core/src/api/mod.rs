@@ -38,6 +38,7 @@ pub mod review;
 pub mod scope;
 pub mod set;
 pub mod stamp;
+mod used;
 pub mod wire;
 
 use std::collections::HashMap;

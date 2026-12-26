@@ -305,3 +305,9 @@ Reaches acme/controller (1 item), acme/display (1 item)
   project.
 - While a listed project is not available, `tyr impact` says that items affected may be
   there.
+
+Retiring a requirement of the pump (`tyr obsolete`) lists the items in those projects that
+still link to it, and `tyr delete` is refused while there are any. With one of the projects
+not available, both do their work and end with the line
+`warning[external-unavailable]: links to PRD-3 may be in acme/display, which is not
+available`: tyr can't read the links there.

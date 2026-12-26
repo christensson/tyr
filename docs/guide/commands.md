@@ -53,7 +53,7 @@ the command's summary from the help.
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
-| `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
+| `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released; one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM… (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--to FILE)` | Move items next to an item, under a heading or into a file. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
@@ -357,7 +357,8 @@ file: then its text outside items. A reference is not a link: it counts for no c
 Markdown items only: an item in a source file is deleted by editing its comment. Several go
 all or nothing, in any order. It is refused:
 
-- while other items link in, naming them, also with `--force`: unlink those first;
+- while other items link in, naming them (another project's as `PROJECT:KEY`), also with
+  `--force`: unlink those first;
 - while a reference, list or table names one, naming the places (`--force` deletes anyway,
   leaving those dangling);
 - while its tags share a line with other tags or text.
@@ -366,6 +367,9 @@ Of two items with the same id, an id or a key names neither: give the place of t
 delete, `tyr delete FILE:LINE`, by any line of it. `tyr check` prints the command for both
 places (`duplicate-id`), with the file as seen from the project's root. Links and references
 then lead to the one that stays, so they do not refuse it.
+
+While a project the model lists is not available, the items are deleted, and a finding says
+that links to them may be there.
 
 `--keep-text` keeps each item's text in its place as the document's prose: only its tags,
 fields and links go (it turns an item made with `--prose` back into text).
