@@ -147,6 +147,8 @@ pub struct Store {
     pub file_revs: StoredValue<HashMap<String, u64>>,
     /// The document open last, with its project: Document goes back to it.
     last_doc: StoredValue<Option<(String, Option<String>)>>,
+    /// The document of the item the address names is to open once the index is read.
+    doc_asked: StoredValue<bool>,
     /// The items whose key this window is changing, which it tells of itself.
     pub renaming: StoredValue<std::collections::HashSet<String>>,
     seq: StoredValue<u64>,
@@ -355,6 +357,7 @@ impl Store {
             doc_versions: RwSignal::new(HashMap::new()),
             file_revs: StoredValue::new(HashMap::new()),
             last_doc: StoredValue::new(None),
+            doc_asked: StoredValue::new(false),
             renaming: StoredValue::new(Default::default()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
@@ -454,14 +457,6 @@ impl Store {
         }
         if self.route.with_untracked(|cur| *cur == r) {
             return;
-        }
-        if r.persp != Persp::Document {
-            self.route.with_untracked(|cur| {
-                if cur.persp == Persp::Document {
-                    self.last_doc
-                        .set_value(Some((cur.project.clone(), cur.file.clone())));
-                }
-            });
         }
         if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
             let _ = h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
@@ -627,6 +622,19 @@ impl Store {
             (None, None)
         };
         self.go(r);
+    }
+
+    /// Follow what Document shows, however the address changes, to go back to it.
+    pub fn follow_documents(&self) {
+        let s = *self;
+        crate::effects::effect(move || {
+            s.route.with(|r| {
+                if r.persp == Persp::Document {
+                    s.last_doc
+                        .set_value(Some((r.project.clone(), r.file.clone())));
+                }
+            });
+        });
     }
 
     /// The document of `project` open when Document was left, while the project has it.
@@ -1025,19 +1033,42 @@ impl Store {
         };
         crate::current::renamed(project, &now);
         crate::itemize::page_renamed(&now);
+        // The keys this window changed itself, whichever item it shows by now.
+        let own: Vec<String> = self.index.with_untracked(|i| {
+            let key = |x: &Index, id: &str| x.find(id).and_then(|r| r.key.clone());
+            self.renaming.with_value(|r| {
+                (r.iter().filter(|id| key(&old, id) != key(i, id)))
+                    .cloned()
+                    .collect()
+            })
+        });
+        self.renaming
+            .update_value(|r| r.retain(|id| !own.contains(id)));
         let named = self.route.with_untracked(|r| r.item.clone());
         if let Some((n, k)) = named.and_then(|n| Some((now(&n)?, n))).map(|(k, n)| (n, k)) {
             // Said, or the item seems to be another one; not of this window's own change,
             // which says so itself.
             let row = (self.index).with_untracked(|i| i.find(&k).map(|r| (r.id.clone(), r.name())));
             if let Some((id, name)) = row
-                && self.renaming.try_update_value(|r| r.remove(&id)) != Some(true)
+                && !own.contains(&id)
             {
                 self.toast(format!("{n} is now {name}"), false);
             }
             let mut r = self.route.get_untracked();
             r.item = Some(k);
             self.go_replace(r);
+        }
+        // A place in another project's document, whose file was not known when going there.
+        if self.doc_asked.try_update_value(std::mem::take) == Some(true) {
+            let mut r = self.route.get_untracked();
+            let row = (r.item.as_ref()).and_then(|i| {
+                self.index
+                    .with_untracked(|x| x.find(i).map(|r| r.file.clone()))
+            });
+            if r.persp == Persp::Document && r.file.is_none() && row.is_some() {
+                r.file = row;
+                self.go_replace(r);
+            }
         }
     }
 
@@ -1391,29 +1422,27 @@ impl Store {
         let Some(t) = r.targets.get(k) else {
             return;
         };
+        // Shown in the project it names, when another one than the request's.
+        let (project, place) = in_its_project(&t.place, &r.project, &self.served_ids());
         let served = self.hello.with_untracked(|h| {
             h.as_ref()
-                .and_then(|h| h.projects.iter().find(|p| p.id == r.project).cloned())
+                .and_then(|h| h.projects.iter().find(|p| p.id == project).cloned())
         });
         let (vcs, review) = served
             .as_ref()
             .map_or((false, false), |p| (p.vcs, p.review));
         // The index is the shown project's: another project's places are named as given.
-        let here = self.project() == r.project;
-        let ids = self.served_ids();
-        let there = match &t.place {
-            tyr_core::api::point::Place::Item { item, .. } => in_other(item, &r.project, &ids),
-            _ => None,
-        };
+        let here = self.project() == project;
         let (route, pick, note) = self.index.with_untracked(|i| {
-            if let Some((p, name)) = there {
-                (crate::shell::other_route(p, name), None, None)
-            } else if here {
-                place_route(&t.place, &r.project, i, vcs, review)
+            if here {
+                place_route(&place, &project, i, vcs, review)
             } else {
-                place_route(&t.place, &r.project, &Index::default(), vcs, review)
+                place_route(&place, &project, &Index::default(), vcs, review)
             }
         });
+        self.doc_asked.set_value(
+            !here && route.persp == Persp::Document && route.file.is_none() && route.item.is_some(),
+        );
         self.requests.update(|v| {
             if let Some(m) = v
                 .iter_mut()
@@ -1795,11 +1824,32 @@ mod tests {
     #[test]
     fn a_place_in_another_project_opens_there() {
         let served = ["demo/a".to_string(), "demo/lib".to_string()];
-        let at = |item| in_other(item, "demo/a", &served);
-        assert_eq!(at("demo/lib:L-7"), Some(("demo/lib", "L-7")));
-        assert_eq!(at("demo/a:R-1"), None);
-        assert_eq!(at("demo/library:L-7"), None);
-        assert_eq!(at("R-1"), None);
+        let at = |item: &str| {
+            let place = Place::Item {
+                item: item.into(),
+                perspective: Some("doc".into()),
+            };
+            let (p, place) = in_its_project(&place, "demo/a", &served);
+            (p, place.items()[0].to_string())
+        };
+        let is = |p: &str, i: &str| (p.to_string(), i.to_string());
+        assert_eq!(at("demo/lib:L-7"), is("demo/lib", "L-7"));
+        assert_eq!(at("demo/a:R-1"), is("demo/a", "demo/a:R-1"));
+        assert_eq!(at("demo/library:L-7"), is("demo/a", "demo/library:L-7"));
+        assert_eq!(at("R-1"), is("demo/a", "R-1"));
+        // Its perspective stays asked for; the file is known once that project is read.
+        let doc = Place::Item {
+            item: "L-7".into(),
+            perspective: Some("doc".into()),
+        };
+        let (r, _, _) = place_route(&doc, "demo/lib", &Index::default(), false, false);
+        assert_eq!((r.persp, r.file), (Persp::Document, None));
+        let problems = Place::Problems {
+            item: Some("demo/lib:L-8".into()),
+            file: None,
+        };
+        let (p, place) = in_its_project(&problems, "demo/a", &served);
+        assert_eq!((p.as_str(), place.items()), ("demo/lib", vec!["L-8"]));
     }
 
     /// <tyr-item id="84747002-7581-4e7e-a471-ec955bec2854" type="unittest">

@@ -441,6 +441,7 @@ pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<V
             Ok(()) => api::read(&p, "set", args).await,
             Err(e) => Err(e),
         };
+        s.waited();
         let v = match wrote {
             Ok(v) => v,
             Err(e) => {
@@ -469,6 +470,7 @@ pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<V
                     .map_err(|e| e.message),
             ),
         };
+        s.waited();
         let (t, warn) = saved(&v, &field, fixed, elsewhere.as_deref());
         match warn {
             true => s.toast_warn(t),

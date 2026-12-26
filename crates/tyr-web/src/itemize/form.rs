@@ -1607,7 +1607,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
                 {crate::edit::mode_switch(rich, Signal::stored(false))}
                 {move || if rich.get() {
                     // Ctrl+Enter is the form's, as in its other fields.
-                    rich_editor(text, label.clone(), changed, Callback::new(|()| ()), Some(file.clone()), Headings::Below)
+                    rich_editor(text, Signal::stored(label.clone()), changed, Callback::new(|()| ()), Some(file.clone()), Headings::Below)
                 } else {
                     view! {
                         <textarea class="plain" rows="8" spellcheck="true" aria-label=area.clone()

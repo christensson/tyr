@@ -65,9 +65,7 @@ fn new_item_page() -> AnyView {
 /// Browse with the text editor on `row`'s text, or on its Markdown field (ADR 0027).
 fn editor_page(row: &Row, field: Option<String>) -> AnyView {
     let s = store();
-    let (id, was) = (row.id.clone(), row.name());
-    let name =
-        move || (s.index.with(|x| x.find(&id).map(Row::name))).unwrap_or_else(|| was.clone());
+    let name = name_now(row);
     let what = (field.as_ref()).map_or("Editing the text as written".to_string(), |f| {
         format!("Editing {f}")
     });
@@ -79,7 +77,7 @@ fn editor_page(row: &Row, field: Option<String>) -> AnyView {
     view! {
         <div class="browse">
             <article class="item-page">
-                <div class="item-meta"><span class="key">{name}</span><span class="type">{row.ty.clone()}</span><span class="muted">{what}</span></div>
+                <div class="item-meta"><span class="key">{move || name.get()}</span><span class="type">{row.ty.clone()}</span><span class="muted">{what}</span></div>
                 {crate::edit::text_editor_read(row, field, move || close.run(()))}
             </article>
         </div>
@@ -111,9 +109,19 @@ pub(super) fn browse() -> AnyView {
     });
     let item = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
     // The focused item's editor: its id, and the Markdown field edited, if not its text.
+    // Deleted meanwhile, the item keeps its editor and what is typed, for copying, while the
+    // address names it: the item found last, by the address's name for it.
+    let found = StoredValue::new((String::new(), String::new()));
     let editing = crate::effects::memo(move || {
         let item = item.get()?;
-        let id = s.index.with(|x| x.find(&item).map(|r| r.id.clone()))?;
+        let id = s.index.with(|x| x.find(&item).map(|r| r.id.clone()));
+        let id = match id {
+            Some(id) => {
+                found.set_value((item, id.clone()));
+                id
+            }
+            None => found.with_value(|(i, id)| (*i == item).then(|| id.clone()))?,
+        };
         let field = s
             .field_edit
             .with(|e| (e.as_ref().filter(|(i, _)| *i == id)).map(|(_, f)| f.clone()));

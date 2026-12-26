@@ -73,19 +73,23 @@ pub enum Pick {
     },
 }
 
-/// The project and the name there of an item that a request names as another project's
-/// (`PROJECT:KEY`), when that one of `served` is not the request's `project`.
-pub fn in_other<'a>(
-    item: &'a str,
-    project: &str,
-    served: &'a [String],
-) -> Option<(&'a str, &'a str)> {
-    (served.iter().filter(|p| *p != project)).find_map(|p| {
-        Some((
-            p.as_str(),
-            item.strip_prefix(p.as_str())?.strip_prefix(':')?,
-        ))
-    })
+/// The project a place of a request is shown in, and the place as that one names it: the
+/// request's `project`, or another one of `served` when the place's item, its changes or
+/// its problems are named as that one's (`PROJECT:KEY`).
+pub fn in_its_project(place: &Place, project: &str, served: &[String]) -> (String, Place) {
+    let mut there = place.clone();
+    let item = match &mut there {
+        Place::Item { item, .. } | Place::Change { item, .. } => Some(item),
+        Place::Problems { item, .. } => item.as_mut(),
+        _ => None,
+    };
+    let other = item.and_then(|item| {
+        let (p, name) = (served.iter().filter(|p| *p != project))
+            .find_map(|p| Some((p, item.strip_prefix(p.as_str())?.strip_prefix(':')?)))?;
+        *item = name.to_string();
+        Some(p.clone())
+    });
+    (other.unwrap_or_else(|| project.to_string()), there)
 }
 
 /// Where a place is shown, what the view then picks, and why it is shown elsewhere when

@@ -1602,7 +1602,10 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
 
 /// The inspector's actions that write: new items, obsolete, delete; `referring`: whether
 /// [`refer_to`] is open.
-pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
+///
+/// Drawn again with each answer about the item: a question open then (`asking`) stays, the
+/// keyboard in it.
+pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> AnyView {
     if let Some(p) = v["project"].as_str() {
         return elsewhere_note(v, p);
     }
@@ -1624,7 +1627,10 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
     let obsolete = s
         .index
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
-    let confirm = RwSignal::new(false);
+    let Asking { confirm, retiring } = asking;
+    if untrack(|| confirm.get() || retiring.get()) {
+        focus_if_nowhere("[data-keep]");
+    }
     // The references that name it dangle once it is deleted: the confirm says where, and
     // the delete then goes through (`force`).
     let (ask, force) = delete_question(v);
@@ -1650,7 +1656,6 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
     });
     // Asked only while active items link to it.
     let link_here = if obsolete { None } else { obsolete_question(v) };
-    let retiring = RwSignal::new(false);
     let retire = Callback::new(move |()| {
         // The buttons are drawn again with the change, which may come before the answer.
         ACTED.with(|a| a.set(js_sys::Date::now() + 3000.0));
@@ -1660,10 +1665,10 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
             "Marked obsolete"
         };
         let args = json!({"item": id1, "undo": obsolete, "expected": h1});
-        write("obsolete", args, done, |_| focus_retire());
+        write("obsolete", args, done, |_| focus_if_nowhere(RETIRE));
     });
     if ACTED.with(|a| js_sys::Date::now() < a.get()) {
-        focus_retire();
+        focus_if_nowhere(RETIRE);
     }
     let no_way = (crate::itemize::ways(&ty).is_empty())
         .then_some("No link type in the model reaches this item's type from another");
@@ -1713,13 +1718,30 @@ thread_local! {
     static ACTED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-/// The keyboard to Mark obsolete (or Bring back), unless it is somewhere else by now.
-fn focus_retire() {
+/// The questions open in the item pane's actions: whether to delete the item, and to mark it
+/// obsolete.
+#[derive(Clone, Copy)]
+pub struct Asking {
+    confirm: RwSignal<bool>,
+    retiring: RwSignal<bool>,
+}
+
+impl Asking {
+    pub fn new() -> Self {
+        Asking {
+            confirm: RwSignal::new(false),
+            retiring: RwSignal::new(false),
+        }
+    }
+}
+
+/// The keyboard to what `sel` finds, unless it is somewhere else by now.
+fn focus_if_nowhere(sel: &'static str) {
     // Looked at once the buttons are drawn: until then the ones before may have it.
     set_timeout(
-        || {
+        move || {
             if keyboard_nowhere() {
-                crate::shell::focus_in(None, RETIRE);
+                crate::shell::focus_in(None, sel);
             }
         },
         std::time::Duration::from_millis(0),
@@ -1984,13 +2006,15 @@ pub fn text_editor(
         Some(f) => Of::Field(item_id.clone(), f.clone()),
         None => Of::Text(item_id.clone()),
     };
-    let name = row.name();
+    let name = crate::views::name_now(row);
     let fd = StoredValue::new(field.clone());
     let pick = move |d: &crate::state::Detail| fd.with_value(|f| edited(d, f.as_deref()));
     let start_text = pick(&start);
-    let label = match &field {
-        Some(f) => format!("{} of {name}", crate::words::name_text(&row.ty, f)),
-        None => format!("Text of {name}"),
+    let label = {
+        let of = field.as_ref().map(|f| crate::words::name_text(&row.ty, f));
+        crate::effects::memo(move || {
+            format!("{} of {}", of.as_deref().unwrap_or("Text"), name.get())
+        })
     };
     let (base, text, restored) = match drafts::open(&project, &of) {
         Some(d) if d.text != start_text => (d.base, d.text, true),
@@ -2124,9 +2148,6 @@ pub fn text_editor(
         });
     };
     let do_save = StoredValue::new_local(do_save);
-    let n4 = StoredValue::new(name.clone());
-    let n2 = name.clone();
-    let lb = StoredValue::new(label);
     let at = NodeRef::<leptos::html::Div>::new();
     // The editor takes the keys when the user opened it, and after a switch between Rich
     // text and Markdown.
@@ -2156,7 +2177,7 @@ pub fn text_editor(
             {move || conflict().map(|c| match c {
                 None => view! {
                     <div class="banner err">
-                        <strong>{format!("{n2} was deleted outside this window.")}</strong>
+                        <strong>{format!("{} was deleted outside this window.", name.get())}</strong>
                         " Your text is kept here; copy it, or discard it."
                     </div>
                 }.into_any(),
@@ -2166,7 +2187,7 @@ pub fn text_editor(
                     let drops = format!("Keep mine drops their change of {n} line{}.", if n == 1 { "" } else { "s" });
                     view! {
                         <div class="banner">
-                            <strong>{format!("{} changed outside this window.", n4.get_value())}</strong>
+                            <strong>{format!("{} changed outside this window.", name.get())}</strong>
                             " Compare your text with theirs, then keep one. " {drops.clone()}
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
@@ -2200,7 +2221,7 @@ pub fn text_editor(
             {move || if rich.get() {
                 crate::wysiwyg::rich_editor(
                     text,
-                    lb.get_value(),
+                    label.into(),
                     Callback::new(move |md: String| {
                         kept(&md);
                         text.set(md);
@@ -2212,7 +2233,7 @@ pub fn text_editor(
                 )
             } else {
                 view! {
-                    <textarea class="plain" spellcheck="true" aria-label=lb.get_value()
+                    <textarea class="plain" spellcheck="true" aria-label=move || label.get()
                         prop:value=move || text.get()
                         on:input=move |ev| {
                             let t = event_target_value(&ev);

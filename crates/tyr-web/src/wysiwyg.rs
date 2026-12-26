@@ -693,7 +693,7 @@ fn editor_number() -> usize {
 /// `headings`: which it offers ([`Headings`]).
 pub fn rich_editor(
     text: RwSignal<String>,
-    label_text: String,
+    label_text: Signal<String>,
     changed: Callback<String>,
     save: Callback<()>,
     refs_in: Option<String>,
@@ -1653,7 +1653,7 @@ pub fn rich_editor(
                 <span class="muted small hint">"Type / on an empty line for more"</span>
             </div>
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
-                aria-label=label_text spellcheck="true"
+                aria-label=move || label_text.get() spellcheck="true"
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
                 on:drop=on_drop on:dragstart=move |_| dragging.set_value(true)
                 on:dragend=move |_| dragging.set_value(false)

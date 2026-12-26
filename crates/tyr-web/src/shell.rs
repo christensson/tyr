@@ -397,6 +397,7 @@ pub fn route_chip(name: String, title: String, to: crate::state::Route) -> AnyVi
 pub fn App() -> impl IntoView {
     let s = store();
     crate::effects::effect(move || s.apply_theme());
+    s.follow_documents();
     // Load when the server has said hello, and again when the project changes; once
     // when both come together at start.
     Effect::new(move |prev: Option<(String, bool)>| {

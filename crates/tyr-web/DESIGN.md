@@ -827,6 +827,7 @@ shows its error and a link to the Source.
   button that opened it (`.head-action`), if it was in the form or nowhere. A question in place
   of its button (`confirm_view`: Mark obsolete… while active items link to the item, Delete…)
   starts on **Keep**; Escape and Keep give the button the keyboard back.
+  A question open (`Asking`) stays when the item is read again.
 - **A refused save** is said where it is: at the field the message names, until its value is
   another one, else above the buttons; no toast.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one

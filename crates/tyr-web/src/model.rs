@@ -294,6 +294,7 @@ pub fn model() -> AnyView {
         if write {
             spawn_local(async move {
                 let r = api::read(&p, "edit_model", args).await;
+                s.waited();
                 // More was typed meanwhile: it goes on, from the text just written.
                 let more = draft
                     .try_get_untracked()

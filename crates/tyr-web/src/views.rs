@@ -164,6 +164,16 @@ pub fn perspective() -> AnyView {
     .into_any()
 }
 
+/// The name of `row` as it is now, its last one once it is deleted: for what is not drawn
+/// again when the key changes.
+pub(crate) fn name_now(row: &Row) -> Memo<String> {
+    let (id, was, s) = (row.id.clone(), row.name(), store());
+    Memo::new(move |prev: Option<&String>| {
+        (s.index.with(|x| x.find(&id).map(Row::name)))
+            .unwrap_or_else(|| prev.unwrap_or(&was).clone())
+    })
+}
+
 pub(crate) fn name_of(v: &Value) -> String {
     v["key"]
         .as_str()

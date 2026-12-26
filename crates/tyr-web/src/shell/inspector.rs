@@ -361,6 +361,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
         })
     });
     let referring = RwSignal::new(false);
+    let asking = crate::edit::Asking::new();
     let gone = Signal::from(gone);
     view! {
         <div class="insp">
@@ -372,7 +373,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
             </section>
             <section>{move || v.with(|v| links_list(v, false))}</section>
             <section><h3>"Actions"</h3>
-                {move || v.with(|v| crate::edit::item_actions(v, referring))}
+                {move || v.with(|v| crate::edit::item_actions(v, referring, asking))}
                 {crate::edit::refer_to(v.into(), referring)}
             </section>
             {move || v.with(references)}
