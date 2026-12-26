@@ -368,6 +368,43 @@ comment that holds the item moves, not the code below it. While the list is open
 the files: a place another program adds shows in it. There is no undo: move the item
 back, or use version control.
 
+### Move a chapter
+
+A chapter is a heading with everything below it: its text, items and subchapters. In
+Document, select the heading in the outline (or choose it with `V`), then `space` `m`. The
+list has the places of the document, stepped in by the level the chapter gets there, and
+opens on the one it has:
+
+```text
+╭ Move the chapter Limits to: reqs/kettle.md (15/15) ─────╮
+│› █                                                      │
+│  after Safety                                           │
+│▶   before Tests (in Heating)  (here now)                │
+│      under Tests (in Heating)                           │
+│    after Tests (in Heating)                             │
+│  after Heating                                          │
+│    under Empty                                          │
+│  another document…                                      │
+│         enter: ok  end: another document  esc: cancel   │
+╰─────────────────────────────────────────────────────────╯
+```
+
+(The list is shortened here.)
+
+The chapter and its subheadings take the level of the place; no item changes. A place where
+an item would then stand under another heading is not in the list, and the last lines say how
+many are left out and why. **another document…** leads to the documents all its items may be
+in, and to **a new file…**, whose title the chapter's heading becomes.
+
+`Enter` on a place shows what the move does before it is made: what goes along, the level,
+fields read from the document that change, a file it removes, and the ordinary links that
+lose the heading (tyr names them and rewrites none). `Enter` moves, `Backspace` goes back to
+the places, `Esc` cancels. If a document changed meanwhile, nothing is moved and what the
+move does now is shown. After it the chapter's heading is selected in its new place, and the
+status line says where it was; in another document, `Esc` goes back to the one you left.
+There is no undo: move the chapter back, or use version control. The document's title does
+not move.
+
 ### Change fields, text and links
 
 The actions under `space`:
@@ -495,6 +532,7 @@ window manager takes for itself.
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
 | `V` / `c` | in Document: choose blocks of a Markdown document's text, `↑` `↓` or `k` `j` the previous or next alone, `Shift+↑` `↓` or `J` `K` the range (never past an item), `g` `G` the first or last, `Esc` lets go / with text chosen (or `Enter`), make [items of it](items.md#items-of-an-existing-document) |
 | `space` `T` / `space` `D` | change the focused item's title / delete it from its file, after showing where it is named (`tyr delete`) |
+| `space` `m` | move the focused item, or the chapter of the heading selected ([Move an item](#move-an-item), [Move a chapter](#move-a-chapter)) |
 | `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
@@ -505,7 +543,7 @@ window manager takes for itself.
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links, right after the item, or on a heading a new item under it and on a document's row one at its end; the questions for a new item say where it goes |
 | `Ctrl+T` | in the questions for a new item under a heading: right below the heading, above its text and items, or last again (in Search: words or query) |
-| `e` | open the item, or the heading selected, in your editor at its line (see [Your configuration](configuration.md#your-configuration-tyr-configyml)) |
+| `e` | open the item, or the heading or document selected, in your editor at its line (see [Your configuration](configuration.md#your-configuration-tyr-configyml)) |
 | `u` | open a web link of the focused item in your browser (a url field, or an [autolink](model.md#autolinks) in its text), or go to a [reference](items.md#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item, and [the links of the document's text](#document); several: pick one; a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain (rendered, also [field names and values](model.md#names-in-plain-words) as the model shows them) |

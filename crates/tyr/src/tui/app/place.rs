@@ -10,7 +10,7 @@ use super::wizard::{created, moved};
 use super::*;
 use tyr_core::api::create::prose::types_for;
 use tyr_core::api::moving::type_allowed_in;
-use tyr_core::api::place::{self, At, Outline, Part, Place, PlaceArgs};
+use tyr_core::api::place::{self, At, ChapterAt, Outline, Part, Place, PlaceArgs};
 
 /// A row selected that is no item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,8 +63,10 @@ pub struct Spot {
     /// The document's path in the project.
     pub file: String,
     /// Its headings, or its code, and items; `None` for a file not there yet.
-    outline: Option<Rc<Outline>>,
+    pub(super) outline: Option<Rc<Outline>>,
     pub at: At,
+    /// Of a place for a chapter, which `at` finds by its heading: the side of it.
+    pub(super) chapter: Option<ChapterAt>,
 }
 
 impl Spot {
@@ -74,7 +76,62 @@ impl Spot {
             outline: place::outline(ws, &file).ok().map(Rc::new),
             file,
             at: At::End,
+            chapter: None,
         }
+    }
+
+    /// The heading on `line` of `outline`.
+    fn heading(outline: Outline, line: usize) -> Spot {
+        Spot {
+            file: outline.file.clone(),
+            outline: Some(Rc::new(outline)),
+            at: At::Under { line, first: false },
+            chapter: None,
+        }
+    }
+
+    /// The place `at` for a chapter in the document `outline`.
+    pub(super) fn of_chapter(outline: Rc<Outline>, at: ChapterAt) -> Spot {
+        Spot {
+            file: outline.file.clone(),
+            outline: Some(outline),
+            at: match at {
+                ChapterAt::Before { line }
+                | ChapterAt::After { line }
+                | ChapterAt::Under { line } => At::Under { line, first: false },
+                ChapterAt::End => At::End,
+            },
+            chapter: Some(at),
+        }
+    }
+
+    /// The place of a chapter in the document as it is on disk now.
+    pub(super) fn chapter_at(&self, ws: &Workspace) -> Result<ChapterAt> {
+        let line = match self.found(ws)? {
+            At::Under { line, .. } => line,
+            _ => return Ok(ChapterAt::End),
+        };
+        Ok(match self.chapter {
+            Some(ChapterAt::Before { .. }) => ChapterAt::Before { line },
+            Some(ChapterAt::After { .. }) => ChapterAt::After { line },
+            Some(ChapterAt::Under { .. }) => ChapterAt::Under { line },
+            Some(ChapterAt::End) | None => ChapterAt::End,
+        })
+    }
+
+    /// The line of its heading, if it has one.
+    pub(super) fn heading_line(&self) -> Option<usize> {
+        match self.at {
+            At::Under { line, .. } => Some(line),
+            _ => None,
+        }
+    }
+
+    /// Its heading in words, told apart from an equal one; empty: none.
+    pub(super) fn heading_text(&self) -> String {
+        let o = self.outline.as_ref().zip(self.heading_line());
+        o.and_then(|(o, line)| Some(o.headings().find(|h| h.line == line)?.label()))
+            .unwrap_or_default()
     }
 
     /// The place in the core's words.
@@ -114,7 +171,7 @@ impl Spot {
     }
 
     /// The place in the document as it is on disk now.
-    fn found(&self, ws: &Workspace) -> Result<At> {
+    pub(super) fn found(&self, ws: &Workspace) -> Result<At> {
         if let (At::Line(line), Some(was)) = (&self.at, &self.outline) {
             let now = place::outline(ws, &self.file)?;
             let line = now.same_code(was, *line).ok_or_else(|| {
@@ -234,7 +291,11 @@ pub(super) fn title_hint() -> String {
 
 /// Whether two spots of a document read twice are one place: beside the same item, or first
 /// or last under the same heading, whatever its line.
-fn same_place(a: &Spot, b: &Spot) -> bool {
+pub(super) fn same_place(a: &Spot, b: &Spot) -> bool {
+    let side = |s: &Spot| s.chapter.as_ref().map(std::mem::discriminant);
+    if side(a) != side(b) {
+        return false;
+    }
     let heading = |s: &Spot, line: usize| {
         let o = s.outline.as_ref()?;
         let h = o.headings().find(|h| h.line == line)?;
@@ -290,6 +351,8 @@ pub struct PlaceRow {
     pub spot: Spot,
     /// The spot in words, as its label.
     pub place: Place,
+    /// How far its row is stepped in: for a chapter, by the level it gets there.
+    pub step: usize,
     /// The title of the item its words name; empty: none.
     pub title: String,
     /// Where the item being moved stands now.
@@ -414,19 +477,13 @@ impl App {
 
     /// Where `n` puts a new item on `row`, or why it puts none there.
     pub(super) fn spot_at(&self, row: &NonItem) -> std::result::Result<Spot, String> {
-        let (project, file) = match row {
-            NonItem::Document(k, path) => (*k, path.clone()),
-            _ => (self.doc.as_ref())
-                .map(|d| (d.project, d.doc.file.clone()))
-                .ok_or("no document is open")?,
+        let file = match row {
+            NonItem::Document(k, path) => {
+                self.doc_changes(*k)?;
+                path.clone()
+            }
+            _ => self.open_doc_changes()?,
         };
-        if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            return Err(self.read_only());
-        }
-        if project != 0 {
-            let id = self.project_id(project).unwrap_or_default();
-            return Err(format!("the document {}", self.change_elsewhere(&id)));
-        }
         if types_for(&self.ws.project().model, &file).is_empty() {
             return Err(format!(
                 "no item type may be in {file} (the model's files and paths)"
@@ -435,21 +492,43 @@ impl App {
         let NonItem::Heading { text, line } = row else {
             return Ok(Spot::end(&self.ws, file));
         };
-        let outline = place::outline(&self.ws, &file).map_err(|e| format!("{e:#}"))?;
-        let of = |h: &&place::Heading| h.text == *text;
-        let Some(line) = (outline.headings().filter(of))
-            .min_by_key(|h| h.line.abs_diff(*line))
-            .map(|h| h.line)
-        else {
-            return Err(format!(
-                "'{text}' is in an HTML comment, or gone: no item goes under it"
-            ));
-        };
-        Ok(Spot {
-            file,
-            outline: Some(Rc::new(outline)),
-            at: At::Under { line, first: false },
-        })
+        (self.heading_spot(&file, text, *line)).map_err(|e| format!("{e}: no item goes under it"))
+    }
+
+    /// Why no document of project `project` is changed from here, if none is.
+    fn doc_changes(&self, project: usize) -> std::result::Result<(), String> {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            return Err(self.read_only());
+        }
+        if project != 0 {
+            let id = self.project_id(project).unwrap_or_default();
+            return Err(format!("the document {}", self.change_elsewhere(&id)));
+        }
+        Ok(())
+    }
+
+    /// The open document, or why it is not changed from here.
+    pub(super) fn open_doc_changes(&self) -> std::result::Result<String, String> {
+        let d = self.doc.as_ref().ok_or("no document is open")?;
+        self.doc_changes(d.project)?;
+        Ok(d.doc.file.clone())
+    }
+
+    /// The heading `text` of `file` nearest to `line`.
+    pub(super) fn heading_spot(
+        &self,
+        file: &str,
+        text: &str,
+        line: usize,
+    ) -> std::result::Result<Spot, String> {
+        let outline = place::outline(&self.ws, file).map_err(|e| format!("{e:#}"))?;
+        let near = (outline.headings().filter(|h| h.text == text))
+            .min_by_key(|h| h.line.abs_diff(line))
+            .map(|h| h.line);
+        match near {
+            Some(line) => Ok(Spot::heading(outline, line)),
+            None => Err(format!("'{text}' is in an HTML comment, or gone")),
+        }
     }
 
     /// Whether `n` makes an item on the row selected: `under it` or `at its end`, for the
@@ -492,12 +571,17 @@ impl App {
         }
     }
 
-    /// `e`: the item in focus in your editor at its line, or the heading selected.
+    /// `e`: the item in focus in your editor at its line, or the heading or document selected.
     pub(super) fn edit_selected(&self) -> Action {
         if let Some(NonItem::Heading { line, .. }) = self.selected_row()
             && let Some(d) = &self.doc
         {
             return Action::Edit(d.stamp.0.clone(), line, 1);
+        }
+        if let Some(NonItem::Document(k, path)) = self.selected_row()
+            && let Some(m) = self.ws.snapshot().world().member(k)
+        {
+            return Action::Edit(m.project.model.root.join(path), 1, 1);
         }
         match self.focus {
             Some(f) => {
@@ -637,8 +721,10 @@ impl App {
                     file: rel.clone(),
                     outline: None,
                     at: At::End,
+                    chapter: None,
                 },
                 place,
+                step: 0,
                 title: String::new(),
                 here: false,
             };
@@ -757,8 +843,10 @@ impl App {
                     file: rest.file.clone(),
                     outline: Some(rest.clone()),
                     at,
+                    chapter: None,
                 },
                 place,
+                step: 0,
                 title: beside.map(|x| x.title.clone()).unwrap_or_default(),
                 here,
             });
@@ -798,7 +886,7 @@ impl App {
     }
 
     /// The files but `shown` items of all of `types` may be in, as [`App::other_files`].
-    fn files_for(&self, types: &[&str], shown: &str) -> Vec<String> {
+    pub(super) fn files_for(&self, types: &[&str], shown: &str) -> Vec<String> {
         let p = self.ws.project();
         let model = &p.model;
         let allowed = |path: &std::path::Path| {
@@ -827,10 +915,14 @@ impl App {
     /// Which file the items `from` go to other than `shown`, the one whose places were
     /// listed, each with its number of items; last a new one.
     pub(super) fn other_file_picker(&self, from: &[usize], shown: &str) -> Picker {
-        let mut options = self.file_opts(self.other_files(from, shown));
+        self.file_picker(&self.moving(from), self.other_files(from, shown))
+    }
+
+    /// Which of `files` the thing `moving` goes to; last a new one.
+    pub(super) fn file_picker(&self, moving: &str, files: Vec<String>) -> Picker {
+        let mut options = self.file_opts(files);
         options.push(Opt::new("a new file…", NEW_OPT));
-        let title = format!("Move {}: which document", self.moving(from));
-        let mut p = Picker::new(title, options);
+        let mut p = Picker::new(format!("Move {moving}: which document"), options);
         p.typed.as_typed = true;
         p.keep_last = true;
         p
@@ -876,8 +968,10 @@ impl App {
         let Mode::Wizard(w) = &self.mode else {
             return false;
         };
-        matches!(w.kind, WizardKind::Move | WizardKind::MoveMany)
-            && matches!(w.prompt, Prompt::Pick(_))
+        matches!(
+            w.kind,
+            WizardKind::Move | WizardKind::MoveMany | WizardKind::MoveChapter
+        ) && matches!(w.prompt, Prompt::Pick(_))
     }
 
     /// After a rescan: the open list of a move shows the places and files there are now, with
@@ -893,6 +987,13 @@ impl App {
         if self.origin_gone(&w) {
             self.status = format!("{} is gone: nothing moved", w.name);
             return;
+        }
+        if let Some(why) = self.chapter_gone(&w) {
+            self.status = why;
+            return;
+        }
+        if let Some(c) = &mut w.chapter {
+            c.read_again(&self.ws);
         }
         let now = match self.next_prompt(&w) {
             Ok(now) => now,

@@ -1,6 +1,15 @@
 use super::place::NonItem;
 use super::*;
 
+fn open_in_editor() -> MenuItem {
+    MenuItem {
+        on: None,
+        key: 'e',
+        label: "open in your editor".into(),
+        blocked: None,
+    }
+}
+
 impl App {
     /// The actions menu: for the items chosen in Search when there are several, else for the
     /// focused item.
@@ -220,12 +229,7 @@ impl App {
                     && self.references().is_empty())
                 .then(|| "it has no web links, autolinks or references".to_string()),
             },
-            MenuItem {
-                on: None,
-                key: 'e',
-                label: "open in your editor".into(),
-                blocked: None,
-            },
+            open_in_editor(),
             MenuItem {
                 on: None,
                 key: 'y',
@@ -268,9 +272,9 @@ impl App {
             NonItem::Heading { text, .. } => {
                 items.push(MenuItem {
                     on: None,
-                    key: 'e',
-                    label: "open in your editor".into(),
-                    blocked: None,
+                    key: 'm',
+                    label: "move the chapter with its items".into(),
+                    blocked: self.chapter_at(row).err(),
                 });
                 let short: String = text.chars().take(40).collect();
                 let cut = if short.len() < text.len() { "…" } else { "" };
@@ -279,6 +283,7 @@ impl App {
             NonItem::Document(_, path) => format!("Actions for {path}"),
             NonItem::Other(_) => return,
         };
+        items.push(open_in_editor());
         self.mode = Mode::Actions(ActionsMenu {
             title,
             items,
@@ -322,6 +327,7 @@ impl App {
                     blocked,
                 },
                 self.new_item_action(&NonItem::Document(k, path.to_string())),
+                open_in_editor(),
                 MenuItem {
                     on: None,
                     key: 'p',
@@ -387,7 +393,10 @@ impl App {
             'l' => self.start(WizardKind::RefList),
             'w' => self.start(WizardKind::RefQuery),
             't' => self.start(WizardKind::RefTable),
-            'm' => self.start(WizardKind::Move),
+            'm' => match self.selected_row() {
+                Some(row @ NonItem::Heading { .. }) => self.start_chapter(&row),
+                _ => self.start(WizardKind::Move),
+            },
             'b' => self.turn_back(),
             'r' => self.review_links(),
             'd' => self.remove_from_doc(),

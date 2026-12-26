@@ -246,14 +246,15 @@ impl App {
         };
         let e = match self.origin_gone(&w) {
             true => Stop(format!("{} is gone: nothing written", w.name)).into(),
-            false => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
+            false => match self.chapter_gone(&w) {
+                Some(why) => Stop(why).into(),
+                None => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
+            },
         };
         let asked = match w.kind {
             _ if e.is::<Stop>() => false,
             // What would change is looked at anew.
-            _ if w.kind.of_many() || w.kind == WizardKind::Delete => {
-                self.ask_many_again(&mut w, &e)
-            }
+            _ if w.kind.shows_first() => self.ask_many_again(&mut w, &e),
             // A file typed that the item may not be in.
             WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
             // The title shown is read again too.
@@ -264,6 +265,9 @@ impl App {
             // Read again: the write may have found the document changed.
             if let Some(s) = &mut w.spot {
                 s.read_again(&self.ws);
+            }
+            if let Some(c) = &mut w.chapter {
+                c.read_again(&self.ws);
             }
             w.place = self.wizard_place(&w).map(Box::new);
             self.mode = Mode::Wizard(Box::new(w));
@@ -678,6 +682,7 @@ impl App {
                 }
                 Ok(None)
             }
+            WizardKind::MoveChapter => self.chapter_prompt(w),
             WizardKind::Title => self.title_prompt(w),
             WizardKind::Delete => self.delete_prompt(w),
             WizardKind::ImpactBase => Ok(None),
@@ -1014,6 +1019,7 @@ impl App {
                 };
                 return Ok(with_findings(done, &r.findings));
             }
+            WizardKind::MoveChapter => return self.make_chapter(w),
             WizardKind::Title => return self.set_title(w),
             WizardKind::Delete => return self.delete_item(w),
             WizardKind::RemoveList => return self.remove_shown(),
@@ -1136,6 +1142,7 @@ impl App {
             | WizardKind::RefQuery
             | WizardKind::RefTable
             | WizardKind::Move
+            | WizardKind::MoveChapter
             | WizardKind::RemoveList
             | WizardKind::Under
             | WizardKind::FromText => {

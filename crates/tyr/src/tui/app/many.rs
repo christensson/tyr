@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT};
+use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT, same_place};
 use super::*;
 use tyr_core::api::link::{LinkArgs, LinkManyResult};
 use tyr_core::api::moving::{self, MoveArgs};
@@ -13,7 +13,7 @@ use tyr_core::api::set::{SetArgs, SetManyResult};
 use tyr_core::model::FieldDef;
 
 /// The answer of a [`Look`]: write it.
-const WRITE: &str = "\u{1}write";
+pub(super) const WRITE: &str = "\u{1}write";
 
 /// The answer that removes a field that takes several values.
 const REMOVE: &str = "\u{1}remove";
@@ -114,7 +114,7 @@ pub(super) fn counted(n: usize, what: &str) -> String {
 }
 
 /// The first of `names`, and how many of `count` are not named.
-fn some(names: &[String], count: usize) -> String {
+pub(super) fn some(names: &[String], count: usize) -> String {
     const SHOWN: usize = 3;
     let shown = names.len().min(SHOWN);
     match count - shown {
@@ -260,8 +260,9 @@ impl App {
         match &mut w.prompt {
             Prompt::Input(i) => i.value = answer.to_string(),
             Prompt::Pick(p) if answer == PLACE_OPT => {
-                let at = w.spot.as_ref().map(|s| &s.at);
-                if let Some(r) = p.places.iter().find(|r| Some(&r.spot.at) == at) {
+                let was = w.spot.as_ref();
+                let same = |r: &&place::PlaceRow| was.is_some_and(|s| same_place(s, &r.spot));
+                if let Some(r) = p.places.iter().find(same) {
                     (p.selected, p.unchosen) = (r.option, false);
                 }
             }

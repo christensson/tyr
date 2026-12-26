@@ -32,6 +32,7 @@ use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
 
 mod actions;
+mod chapter;
 mod fields;
 mod item;
 mod itemize;
@@ -266,6 +267,8 @@ pub struct Typed {
     pub obsolete: Vec<String>,
     /// How many of those hold what is typed: the last line says so.
     pub hidden: usize,
+    /// What is said below the options, such as why places are left out.
+    pub below: Option<String>,
     /// What was chosen before anything was typed, for when it is deleted again.
     untyped: Option<(usize, bool)>,
 }
@@ -502,6 +505,8 @@ pub enum WizardKind {
     RefTable,
     /// Move the focused item under a heading, or before or after another item.
     Move,
+    /// Move the chapter of the heading selected in Document, with its items.
+    MoveChapter,
     /// Remove the list or table whose query shows the focused item, in Document.
     RemoveList,
     /// Make items of the text chosen in Document (`V`, then `c`).
@@ -521,6 +526,11 @@ impl WizardKind {
             self,
             WizardKind::Child | WizardKind::Sibling | WizardKind::Under | WizardKind::FromText
         )
+    }
+
+    /// Whether it shows what would change, as its last question, before it is written.
+    pub(super) fn shows_first(&self) -> bool {
+        self.of_many() || matches!(self, WizardKind::Delete | WizardKind::MoveChapter)
     }
 
     /// Whether it changes the items chosen in Search together.
@@ -595,6 +605,8 @@ pub struct Wizard {
     pub error: Option<String>,
     /// The heading or document an item goes to ([`WizardKind::Under`], [`WizardKind::Move`]).
     pub spot: Option<place::Spot>,
+    /// The chapter that moves ([`WizardKind::MoveChapter`]), as its heading.
+    pub chapter: Option<Box<place::Spot>>,
     /// Where the item goes, once it is known: for a new one a line of each question.
     pub place: Option<Box<tyr_core::api::place::Place>>,
     /// What the item it started from is called, for when that is gone; empty: it started
@@ -614,6 +626,7 @@ impl Wizard {
             later: Vec::new(),
             error: None,
             spot: None,
+            chapter: None,
             place: None,
             name: String::new(),
             beside: None,
@@ -1795,7 +1808,7 @@ impl App {
             Mode::Wizard(mut w) => {
                 match key.code {
                     KeyCode::Esc => {
-                        self.status = match w.kind.creates() || w.kind.of_many() {
+                        self.status = match w.kind.creates() || w.kind.shows_first() {
                             true => "cancelled: nothing written".into(),
                             false => "cancelled".into(),
                         }

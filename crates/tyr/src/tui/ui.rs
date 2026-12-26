@@ -3105,11 +3105,19 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
     }
     // Below the matches: what is typed is also in items that are not offered.
     let hidden = p.typed.hidden;
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut note = Vec::new();
+    if let Some(said) = &p.typed.below {
+        note = super::document::plain_lines(said, list.width as usize, faint);
+        // The options keep the most of a low window.
+        note.truncate((list.height / 2).into());
+    }
     let [list, below] = Layout::vertical([
         Constraint::Min(1),
-        Constraint::Length(u16::from(hidden > 0)),
+        Constraint::Length(u16::from(hidden > 0) + note.len() as u16),
     ])
     .areas(list);
+    f.render_widget(Paragraph::new(note), below);
     if hidden > 0 {
         let said = match hidden {
             1 => "1 obsolete item matches (z o shows obsolete items)".to_string(),
@@ -3200,7 +3208,8 @@ fn beside_label(selected: bool) -> Style {
 /// after them, cut at its end, and whether the item stands there, which is never cut.
 fn place_row(row: &super::app::place::PlaceRow, room: usize, selected: bool) -> ListItem<'static> {
     let here = if row.here { "  (here now)" } else { "" };
-    let room = room.saturating_sub(here.len());
+    let step = "  ".repeat(row.step);
+    let room = room.saturating_sub(here.len() + step.len());
     let mut words = place_text(&row.place, room);
     if words.chars().count() > room {
         words = words.chars().take(room.saturating_sub(1)).collect();
@@ -3212,7 +3221,7 @@ fn place_row(row: &super::app::place::PlaceRow, room: usize, selected: bool) -> 
         title.pop();
         title.push('…');
     }
-    let mut spans = vec![Span::raw(words)];
+    let mut spans = vec![Span::raw(step), Span::raw(words)];
     // Less than a few letters say nothing.
     if !title.is_empty() && (title.chars().count() > 6 || title == row.title) {
         spans.push(Span::styled(format!("  {title}"), beside_label(selected)));
@@ -3399,7 +3408,7 @@ struct Asked<'a> {
     error: Option<&'a str>,
     /// The key for the other place under the same heading, where there is one.
     other: Option<&'static str>,
-    /// It is about several items: Enter leads to what would change.
+    /// It shows it before it writes: Enter leads to what would change.
     many: bool,
     /// Backspace goes back to the question before.
     back: bool,
@@ -3417,7 +3426,7 @@ impl<'a> Asked<'a> {
                 At::Under { first: true, .. } => "ctrl+t: first",
                 _ => "ctrl+t: last",
             }),
-            many: w.kind.of_many(),
+            many: w.kind.shows_first(),
             back: match &w.prompt {
                 Prompt::Input(_) => w.goes_back(),
                 _ => w.has_before(),
@@ -3458,7 +3467,12 @@ fn place_text(place: &Place, width: usize) -> String {
         return place.text.clone();
     };
     let cut = cut_middle(h, h.chars().count().saturating_sub(over).max(12));
-    (place.text).replacen(&format!("under {h}"), &format!("under {cut}"), 1)
+    let side = ["under", "after", "before"];
+    let side = side
+        .iter()
+        .find(|s| place.text.contains(&format!("{s} {h}")));
+    let side = side.unwrap_or(&"under");
+    (place.text).replacen(&format!("{side} {h}"), &format!("{side} {cut}"), 1)
 }
 
 /// Why an answer was refused, in red, wrapped to `width`.
@@ -3550,7 +3564,8 @@ fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, asked: &Aske
     let more = if max > 0 { "↑↓: scroll  " } else { "" };
     let back = if asked.back { "backspace: back  " } else { "" };
     let keys = format!(" {enter}{more}{back}esc: cancel ");
-    let b = block(format!(" {} ", l.title), true)
+    let title = cut_middle(&l.title, usize::from(width).saturating_sub(4));
+    let b = block(format!(" {title} "), true)
         .title_bottom(Line::styled(keys, faint).right_aligned())
         .padding(ratatui::widgets::Padding::horizontal(1));
     f.render_widget(
@@ -3610,8 +3625,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  v             show the text rendered (Markdown) or plain; rendered, field\n",
             "                names and values as the model's display: shows them\n",
             "  y Y           copy the focused item's key / its id\n",
-            "  e             open the item, or the heading selected, in your editor at its\n",
-            "                line (tyr config)\n",
+            "  e             open the item, or the heading or document selected, in your\n",
+            "                editor at its line (tyr config)\n",
             "  u             open a web link of the focused item in your browser (a url\n",
             "                field, or an autolink in its text), or go to a\n",
             "                reference: an item it refers to, one that refers to it, the\n",
@@ -3806,7 +3821,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                links (with review: true in the model), open in the editor,\n",
             "                copy its key or id; what cannot be done says why. Each has its\n",
             "                key; a, c, n, e, u, y and Y also work without space. On a\n",
-            "                heading: a new item under it, or your editor at its line.\n",
+            "                heading: a new item under it, move the chapter (m), or your\n",
+            "                editor at its line.\n",
             "  space T       change the item's title\n",
             "  space D       delete the item from its file, after showing where it is\n",
             "                named; not one that others link to, or in a source file",
@@ -3851,6 +3867,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                ↑ ↓ choose another, enter moves it there; type a heading's\n",
             "                words, a key or a title to get there faster; the last row\n",
             "                (end), another document…, leads to the other files\n",
+            "  space m       on a heading: move its chapter, the items and subchapters with\n",
+            "                it, to a place of the list or another document; its headings\n",
+            "                take the level there, no item changes. What it does is shown\n",
+            "                first, with the links that lose the heading; enter moves\n",
             "  space b       turn the item back into text (tyr delete --keep-text)\n",
             "  u             also the links of the text: one to a Markdown file of the\n",
             "                project opens it here at its heading, esc comes back; a\n",

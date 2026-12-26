@@ -324,7 +324,7 @@ fn an_item_is_deleted_from_the_actions_menu() {
         assert!(s.contains(said), "{said}: {s}");
     }
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.status, "cancelled");
+    assert_eq!(app.status, "cancelled: nothing written");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
 
     act(&mut app, 'D');

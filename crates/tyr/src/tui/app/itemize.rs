@@ -111,6 +111,25 @@ impl App {
             })
     }
 
+    /// Choose the heading at `line` of the open document alone, as `V` does.
+    pub(in crate::tui) fn choose_heading(&mut self, line: usize) {
+        let Some(d) = &self.doc else { return };
+        let at = d.doc.parts.iter().enumerate().find_map(|(part, p)| {
+            let Part::Text { line: first, .. } = p else {
+                return None;
+            };
+            let starts = |b: &Block| first + b.lines.start == line;
+            let block = d.blocks(part).iter().position(starts)?;
+            Some((part, block))
+        });
+        self.choice = at.map(|(part, block)| Choice {
+            file: d.doc.file.clone(),
+            part,
+            anchor: block,
+            head: block,
+        });
+    }
+
     /// Why the open document's text cannot be made items of here, if it cannot.
     fn choose_blocked(&self) -> Option<String> {
         let Some(d) = &self.doc else {

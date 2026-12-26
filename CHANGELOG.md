@@ -209,6 +209,10 @@ pre-release and builds from source.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where.
   `e` on a heading opens its line.
+- Terminal UI: `space` `m` on a heading of a document moves its chapter with everything in it, to
+  a place in the document, another document or a new file. It shows first what goes along, the
+  level the chapter gets and the links that lose the heading. `e` on a document's row opens that
+  document in your editor instead of the item in focus.
 - Terminal UI: `/` finds in the help (`?`).
 - Terminal UI: Move (`space` `m`) lists the places of the item's own document in their order
   and opens on the one the item has; other files are behind its last row.
