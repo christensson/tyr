@@ -1677,7 +1677,7 @@ fn run_project(
             let r = api::document::run_edit_doc(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        // Here, not in clap: a group more for it does not fit the small stack.
+        // Here, not in clap: a group more for it takes stack from every command line.
         Command::Doc(DocCli { line: Some(_), .. }) => bail!(tyr_core::err!(
             InvalidInput,
             "--line goes with --replace, --add or --move"

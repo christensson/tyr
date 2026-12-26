@@ -691,7 +691,9 @@ fn definitions_taken_from_a_root_project() {
 /// Two projects name two checkouts of a third by a `path:` in their models, and one takes
 /// definitions from both: the model is refused, naming both directories, and the command of
 /// the message, run as it stands, makes it load, also where a `tyr-projects.yml` gave the
-/// second checkout.
+/// second checkout, and where the run names a project by a relative path. `diff` and
+/// `report --base` against a version with the two say so without a command, which would
+/// change where the projects are found now.
 /// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -751,7 +753,38 @@ fn two_checkouts_of_a_source_and_the_way_out() {
     let r = tyr(&b, &["projects", "add", "--local", "t/p", "../p1"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     refused("--force ");
+    // `a` finds `b` through a location of the run, relative to where tyr is started.
+    let relative = tyr(&a, &["--project-path", "t/b=../b", "check"]);
+    let path = tyr_core::api::projects::dir_word(&top.join("my p2"));
+    let command = format!("projects add --local --force t/p {path}");
+    let command = tyr_core::api::projects::in_own_directory(&b, &command);
+    let says = format!("Say where it is: `{command}`");
+    assert!(relative.stderr.contains(&says), "{}", relative.stderr);
     run(&["--force"]);
+
+    std::fs::remove_file(&projects).unwrap();
+    let old = std::fs::read_to_string(a.join("tyr-model.yaml")).unwrap();
+    std::fs::write(a.join("tyr-model.yaml"), format!("vcs: git\n{old}")).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-qm", "two"],
+    ] {
+        assert!(git(&top, args), "{args:?}");
+    }
+    let one = format!("vcs: git\n{old}").replace("../my p2", "../p1");
+    std::fs::write(a.join("tyr-model.yaml"), one).unwrap();
+    let r = tyr(&a, &["diff"]);
+    let report = tyr(&a, &["report", "--base", "HEAD"]);
+    for r in [r, report] {
+        assert!(
+            r.stdout.contains("must be the same one"),
+            "{}{}",
+            r.stdout,
+            r.stderr
+        );
+        assert!(!r.stdout.contains("Say where it is"), "{}", r.stdout);
+    }
 }
 
 /// The product of [`types_taken_from_a_product`], with its own requirements and rules.

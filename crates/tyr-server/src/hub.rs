@@ -306,6 +306,19 @@ fn stamped_before(ws: &Workspace, start: SystemTime) -> DiskState {
     )
 }
 
+/// `message` with the files of `dir` by their paths in it, but not in a command
+/// (`` `tyr …` ``), which may be run anywhere.
+pub(crate) fn within(dir: &Path, message: &str) -> String {
+    let dir = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+    let parts = message.split('`').enumerate().map(|(n, part)| {
+        match n % 2 == 1 && part.starts_with("tyr ") {
+            true => part.to_string(),
+            false => part.replace(&dir, ""),
+        }
+    });
+    parts.collect::<Vec<_>>().join("`")
+}
+
 impl Hub {
     /// Open the project at `dir` and its externals: those for writing when
     /// `externals_writable`, unless `readonly` or the opened project's model marks one
@@ -962,8 +975,7 @@ impl Hub {
         if let Err(e) = done {
             // A model left invalid: the last snapshot stays, and the windows say so. Its
             // file by its name alone: people read this, and the cause comes sooner.
-            let dir = format!("{}{}", p.dir.display(), std::path::MAIN_SEPARATOR);
-            self.tell_broken(p, Some(e.message.replace(&dir, "")));
+            self.tell_broken(p, Some(within(&p.dir, &e.message)));
             return;
         }
         read();

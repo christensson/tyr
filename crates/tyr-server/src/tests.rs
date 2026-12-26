@@ -2737,7 +2737,7 @@ async fn a_write_without_its_lock_is_refused() {
 /// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
-async fn errors_name_no_flag() {
+async fn errors_about_headings_name_no_flag() {
     let (_d, root) = example();
     let text = "# T\n\n## With `--line`\n\nA.\n\n## With `--line`\n\nB.\n\n## Once\n\n## Last\n\n## Last\n";
     std::fs::write(root.join("requirements/software/twice.md"), text).unwrap();
@@ -2780,5 +2780,26 @@ async fn errors_name_no_flag() {
     assert!(
         moved.contains(", and which one is meant cannot be said here; go next to an item"),
         "{moved}"
+    );
+}
+
+/// <tyr-item id="7091be7e-e4b1-4499-bd4f-07edfe5f4cf8" type="unittest">
+/// What the windows are told of a model that broke names the project's files by their paths
+/// in it, and leaves the directories of a command to run as they are.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_broken_model_keeps_the_directories_of_a_command() {
+    let dir = std::path::Path::new("top").join("a");
+    let at = |rel: &str| dir.join(rel).display().to_string();
+    let command = format!("`tyr -C {} projects add --local t/p {}`", at("b"), at("p1"));
+    let message = format!(
+        "invalid model {}: `x` in {}: {command}",
+        at("m.yaml"),
+        at("p2")
+    );
+    assert_eq!(
+        crate::hub::within(&dir, &message),
+        format!("invalid model m.yaml: `x` in p2: {command}")
     );
 }

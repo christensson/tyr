@@ -273,12 +273,16 @@ pub(super) fn unavailable(
 fn add_local(by_dir: &Path, id: &str, path: &str, again: bool) -> String {
     let force = if again { "--force " } else { "" };
     let command = format!("projects add --local {force}{id} {path}");
-    crate::api::projects::in_own_directory(by_dir, &command)
+    crate::api::projects::in_own_directory(&absolute(by_dir), &command)
+}
+
+/// `dir` as a command run elsewhere names it: a location of the run may be relative.
+fn absolute(dir: &Path) -> PathBuf {
+    crate::resolver::lexical(&std::path::absolute(dir).unwrap_or(dir.to_path_buf()))
 }
 
 /// The error of the project `decl`, already found at `first`, which the project `by` in
-/// `by_dir` finds at `other` through `found`. The hint records the first one there. A
-/// location of the run is the same for every project, so it never leads here.
+/// `by_dir` finds at `other` through `found`. The hint records the first one there.
 pub(super) fn two_checkouts(
     decl: &ExternalDecl,
     first: &Path,
@@ -287,7 +291,7 @@ pub(super) fn two_checkouts(
     found: Option<Source>,
 ) -> Error {
     let id = &decl.id;
-    let path = crate::api::projects::dir_word(first);
+    let path = crate::api::projects::dir_word(&absolute(first));
     let command = add_local(by_dir, id, &path, matches!(found, Some(Source::Local(_))));
     err!(
         Model,
@@ -301,8 +305,8 @@ pub(super) fn two_checkouts(
 /// How the hint of [`unavailable`] and [`two_checkouts`] starts, up to its command.
 const HINT: &str = "Say where it is: `";
 
-/// `message` without the hints of [`unavailable`] and [`two_checkouts`], for an old version: the project is found
-/// now, but was not there then.
+/// `message` without the hints of [`unavailable`] and [`two_checkouts`], for an old version:
+/// they change where the project is found now, which may be right.
 pub fn without_hint(message: &str) -> String {
     let hint = format!(" {HINT}");
     let mut parts = message.split(&hint);

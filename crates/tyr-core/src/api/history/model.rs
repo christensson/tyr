@@ -201,7 +201,7 @@ fn taken_diff(
             // than all shown as taken or no longer taken.
             Err(e) => {
                 let why = match at {
-                    // Where the projects are now is known: the hint would not help.
+                    // The hint changes where projects are found now, which may be right.
                     At::Rev(rev) => {
                         crate::model::shared::without_hint(&e.message).replace(rev, name)
                     }

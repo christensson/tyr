@@ -207,7 +207,8 @@ pub(super) fn change(
     if base_ws.is_none() {
         r.notes.push(format!(
             "findings, gaps, suspect links and reviews are not compared: the model at {base_rev} does not load ({})",
-            base_at.model.as_ref().err().cloned().unwrap_or_default()
+            (base_at.model.as_ref().err())
+                .map_or(String::new(), |e| crate::model::shared::without_hint(e))
         ));
     }
     let head = state(&head_ws, args)?;
