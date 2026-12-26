@@ -412,6 +412,10 @@ pre-release and builds from source.
 - The command that the error about two checkouts of one project gives, for a project that a model takes
   definitions from, did not help where a model's `path:` led to one of them. It records the
   first checkout for the project that names the second, and can be run as it stands.
+- Terminal UI: started in a folder of the project, `n` on a heading or document and Move said that
+  they cannot read the document. Move stays at the place chosen, when it is gone back to or a
+  document changed, also where the next heading under the same one reads the same: it went to the
+  first of them.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - The terminal UI closed the question of a field whose value was refused, and what was typed was
   gone. It stays open with the value and the reason.

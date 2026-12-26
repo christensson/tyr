@@ -5,21 +5,22 @@
 use std::rc::Rc;
 
 use super::many::{Look, Tone, WRITE, counted, some};
-use super::place::{NEW_OPT, NonItem, OTHER_OPT, PLACE_OPT, PlaceRow, Spot};
+use super::place::{NEW_OPT, NonItem, OTHER_OPT, PLACE_OPT, PlaceRow, Spot, in_root, read_outline};
 use super::*;
 use tyr_core::api::chapter::{self, LostLink};
 use tyr_core::api::document::{EditDocArgs, EditDocResult, run_edit_doc};
-use tyr_core::api::place::{self, ChapterArgs, Outline, Place};
+use tyr_core::api::place::{ChapterArgs, Outline, Place};
 
 /// The arguments of the operation for those of the core's places.
-fn edit_args(a: ChapterArgs) -> EditDocArgs {
+fn edit_args(ws: &Workspace, a: ChapterArgs) -> EditDocArgs {
+    let path = |f: String| in_root(ws, &f).to_string_lossy().into_owned();
     EditDocArgs {
-        file: Some(a.file),
+        file: Some(path(a.file)),
         move_section: Some(a.heading),
         before: a.before,
         after: a.after,
         under: a.under,
-        to: a.to,
+        to: a.to.map(path),
         expected: a.expected,
         ..Default::default()
     }
@@ -66,7 +67,7 @@ fn said(r: &EditDocResult, new_file: bool) -> String {
 
 impl App {
     /// The chapter of the heading `row`, or why it is not moved.
-    pub(super) fn chapter_at(&self, row: &NonItem) -> std::result::Result<Spot, String> {
+    pub(in crate::tui) fn chapter_at(&self, row: &NonItem) -> std::result::Result<Spot, String> {
         let NonItem::Heading { text, line } = row else {
             return Err("choose a heading first".into());
         };
@@ -97,9 +98,13 @@ impl App {
     /// Why the chapter `w` moves is not there any more, if it is not.
     pub(super) fn chapter_gone(&self, w: &Wizard) -> Option<String> {
         let c = w.chapter.as_ref()?;
-        (c.found(&self.ws).err()).map(|_| {
-            let (it, file) = (c.heading_text(), &c.file);
-            format!("the chapter {it} is gone from {file}: nothing moved")
+        c.found(&self.ws).err()?;
+        let (it, file) = (c.heading_text(), &c.file);
+        Some(match c.equals_now(&self.ws) {
+            0 => format!("the chapter {it} is gone from {file}: nothing moved"),
+            _ => format!(
+                "{file} changed, and which heading {it} was meant is not clear now: nothing moved"
+            ),
         })
     }
 
@@ -110,7 +115,7 @@ impl App {
         let mut now = (**c).clone();
         now.at = c.found(&self.ws)?;
         let line = now.heading_line().ok_or_else(gone)?;
-        Ok((place::outline(&self.ws, &c.file)?, line))
+        Ok((read_outline(&self.ws, &c.file)?, line))
     }
 
     /// The next question of the move of a chapter: a place, another file, a new one; then what
@@ -189,7 +194,7 @@ impl App {
     /// there; below, how many places are left out and why. Opened on the place it has, in
     /// another document on none.
     fn chapter_picker(&self, from: &Outline, line: usize, file: &str) -> Result<Picker> {
-        let other = (from.file != file).then(|| place::outline(&self.ws, file));
+        let other = (from.file != file).then(|| read_outline(&self.ws, file));
         let to = Rc::new(other.transpose()?.unwrap_or_else(|| from.clone()));
         let found = from.chapter_places(line, &to);
         let below = found.left_out_words();
@@ -236,21 +241,23 @@ impl App {
         let last = w.answers.iter().rev().find(|a| *a != WRITE);
         let Some(goal) = (w.spot.as_ref()).filter(|_| last.is_some_and(|a| a == PLACE_OPT)) else {
             let heading = from.headings().find(|h| h.line == line);
-            return Ok(edit_args(ChapterArgs {
-                heading: heading.map(|h| h.named()).unwrap_or_default(),
-                to: last.cloned(),
-                file: from.file,
-                ..Default::default()
-            }));
+            return Ok(edit_args(
+                &self.ws,
+                ChapterArgs {
+                    heading: heading.map(|h| h.named()).unwrap_or_default(),
+                    to: last.cloned(),
+                    file: from.file,
+                    ..Default::default()
+                },
+            ));
         };
         let to = match goal.file == from.file {
             true => from.clone(),
-            false => place::outline(&self.ws, &goal.file)?,
+            false => read_outline(&self.ws, &goal.file)?,
         };
         let args = from.chapter_args(line, &to, &goal.chapter_at(&self.ws)?);
-        Ok(edit_args(args.ok_or_else(|| {
-            anyhow::anyhow!("the place is gone from {}: choose another", goal.file)
-        })?))
+        let gone = || anyhow::anyhow!("the place is gone from {}: choose another", goal.file);
+        Ok(edit_args(&self.ws, args.ok_or_else(gone)?))
     }
 
     /// What the move does, before it is made.
@@ -327,7 +334,7 @@ impl App {
         // An item of the document, else none: the document stays open all the same.
         let here = |r: ItemRef| r.is_local() && self.ws.item_ref(r).file == file;
         if !self.focus.is_some_and(here) {
-            let first = (place::outline(&self.ws, file).ok())
+            let first = (read_outline(&self.ws, file).ok())
                 .and_then(|o| o.chapter(line))
                 .and_then(|c| c.items.first().map(|(id, _)| id.clone()))
                 .and_then(|id| self.by_id(&id));

@@ -758,7 +758,7 @@ impl App {
         };
         let mut args = CreateArgs {
             item_type: m.item_type.clone(),
-            file: Some(PathBuf::from(&m.file)),
+            file: Some(super::place::in_root(&self.ws, &m.file)),
             expected: Some(m.hash.clone()),
             ..Default::default()
         };

@@ -12,6 +12,17 @@ use tyr_core::api::create::prose::types_for;
 use tyr_core::api::moving::type_allowed_in;
 use tyr_core::api::place::{self, At, ChapterAt, Outline, Part, Place, PlaceArgs};
 
+/// The document `file` (its path in the project) for an argument: as an argument's relative
+/// path it would be looked up in the folder tyr was started in.
+pub(super) fn in_root(ws: &Workspace, file: &str) -> PathBuf {
+    ws.project().model.root.join(file)
+}
+
+/// The places of the document `file` (its path in the project) as it is on disk.
+pub(super) fn read_outline(ws: &Workspace, file: &str) -> tyr_core::Result<Outline> {
+    place::outline(ws, &in_root(ws, file).to_string_lossy())
+}
+
 /// A row selected that is no item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::tui) enum NonItem {
@@ -73,7 +84,7 @@ impl Spot {
     /// At the end of `file`.
     pub(super) fn end(ws: &Workspace, file: String) -> Spot {
         Spot {
-            outline: place::outline(ws, &file).ok().map(Rc::new),
+            outline: read_outline(ws, &file).ok().map(Rc::new),
             file,
             at: At::End,
             chapter: None,
@@ -164,7 +175,7 @@ impl Spot {
 
     /// The document read again: its heading by its words, on whatever line it now stands.
     pub(super) fn read_again(&mut self, ws: &Workspace) {
-        if let (Ok(now), Ok(at)) = (place::outline(ws, &self.file), self.found(ws)) {
+        if let (Ok(now), Ok(at)) = (read_outline(ws, &self.file), self.found(ws)) {
             self.outline = Some(Rc::new(now));
             self.at = at;
         }
@@ -173,7 +184,7 @@ impl Spot {
     /// The place in the document as it is on disk now.
     pub(super) fn found(&self, ws: &Workspace) -> Result<At> {
         if let (At::Line(line), Some(was)) = (&self.at, &self.outline) {
-            let now = place::outline(ws, &self.file)?;
+            let now = read_outline(ws, &self.file)?;
             let line = now.same_code(was, *line).ok_or_else(|| {
                 anyhow::anyhow!(
                     "the place {} is gone from {}: choose another",
@@ -189,10 +200,17 @@ impl Spot {
         let Some(h) = was.headings().find(|h| h.line == *line) else {
             return Ok(self.at.clone());
         };
-        let now = place::outline(ws, &self.file)?;
+        let now = read_outline(ws, &self.file)?;
         let line = match &h.apart {
-            // The only one of its words: gone, or no longer the only one, the core refuses.
-            None => now.heading(&h.whole, None)?.line,
+            None => match equals(&now, h).as_slice() {
+                [one] => *one,
+                [] => now.heading(&h.whole, None)?.line,
+                _ => anyhow::bail!(
+                    "several headings read {} in {} now: choose the place again",
+                    h.label(),
+                    self.file
+                ),
+            },
             // One of several: the one under the same headings, never another that is left.
             Some(_) => {
                 let (before, after) = (equals(was, h), equals(&now, h));
@@ -218,6 +236,13 @@ impl Spot {
         })
     }
 
+    /// How many headings of the document as it is on disk now read as its heading.
+    pub(super) fn equals_now(&self, ws: &Workspace) -> usize {
+        let h = (self.outline.as_ref().zip(self.heading_line()))
+            .and_then(|(o, line)| o.headings().find(|h| h.line == line));
+        (h.zip(read_outline(ws, &self.file).ok())).map_or(0, |(h, now)| equals(&now, h).len())
+    }
+
     /// The arguments of `create` and `move` for this place in the document as it is now.
     pub(super) fn args(&self, ws: &Workspace) -> Result<PlaceArgs> {
         // Next to an item: by its id, whatever else changed.
@@ -237,7 +262,7 @@ impl Spot {
             At::Under { .. } | At::Line(_) | At::End => {}
         }
         let at = self.found(ws)?;
-        let now = place::outline(ws, &self.file).ok();
+        let now = read_outline(ws, &self.file).ok();
         Ok(now.and_then(|o| o.args(&at)).unwrap_or_default())
     }
 
@@ -290,7 +315,7 @@ pub(super) fn title_hint() -> String {
 }
 
 /// Whether two spots of a document read twice are one place: beside the same item, or first
-/// or last under the same heading, whatever its line.
+/// or last under the same heading, whatever its line; of equal ones, the same in their order.
 pub(super) fn same_place(a: &Spot, b: &Spot) -> bool {
     let side = |s: &Spot| s.chapter.as_ref().map(std::mem::discriminant);
     if side(a) != side(b) {
@@ -299,7 +324,11 @@ pub(super) fn same_place(a: &Spot, b: &Spot) -> bool {
     let heading = |s: &Spot, line: usize| {
         let o = s.outline.as_ref()?;
         let h = o.headings().find(|h| h.line == line)?;
-        Some((h.whole.clone(), headings_around(o, line)))
+        let around = headings_around(o, line);
+        let mut all = equals(o, h);
+        all.retain(|&l| headings_around(o, l) == around);
+        let nth = all.iter().position(|&l| l == line)?;
+        Some((h.whole.clone(), around, nth, all.len()))
     };
     match (&a.at, &b.at) {
         (At::Under { line, first }, At::Under { line: l, first: f }) => {
@@ -521,7 +550,7 @@ impl App {
         text: &str,
         line: usize,
     ) -> std::result::Result<Spot, String> {
-        let outline = place::outline(&self.ws, file).map_err(|e| format!("{e:#}"))?;
+        let outline = read_outline(&self.ws, file).map_err(|e| format!("{e:#}"))?;
         let near = (outline.headings().filter(|h| h.text == text))
             .min_by_key(|h| h.line.abs_diff(line))
             .map(|h| h.line);
@@ -681,7 +710,7 @@ impl App {
         let r = create::run(
             &self.ws,
             &CreateArgs {
-                file: Some(PathBuf::from(&spot.file)),
+                file: Some(in_root(&self.ws, &spot.file)),
                 under: at.under,
                 first: at.first,
                 line: at.line,
@@ -738,7 +767,7 @@ impl App {
         let is_markdown = |path: &std::path::Path| {
             (p.model.file_type_for(path)).is_some_and(|ft| ft.layout().markdown)
         };
-        let (rows, headers) = self.places_down(place::outline(&self.ws, file)?, &items);
+        let (rows, headers) = self.places_down(read_outline(&self.ws, file)?, &items);
         // `tyr move` takes the comment that holds the item, not what it stands above.
         let headers = match items.iter().all(|it| is_markdown(&it.path)) {
             true => headers,
@@ -995,6 +1024,16 @@ impl App {
         if let Some(c) = &mut w.chapter {
             c.read_again(&self.ws);
         }
+        // The document whose places are listed may be gone: back to the files.
+        let gone = match (&w.prompt, w.answers.last()) {
+            (Prompt::Pick(p), Some(f)) if p.places.first().is_some_and(|r| r.spot.file == *f) => {
+                (!in_root(&self.ws, f).exists()).then(|| f.clone())
+            }
+            _ => None,
+        };
+        if gone.is_some() {
+            w.answers.pop();
+        }
         let now = match self.next_prompt(&w) {
             Ok(now) => now,
             Err(e) => {
@@ -1002,7 +1041,10 @@ impl App {
                 return;
             }
         };
-        if let (Prompt::Pick(old), Some(Prompt::Pick(mut p))) = (&w.prompt, now) {
+        if let Some(file) = gone {
+            w.error = Some(format!("{file} is gone: choose another"));
+            w.prompt = now.unwrap_or(w.prompt);
+        } else if let (Prompt::Pick(old), Some(Prompt::Pick(mut p))) = (&w.prompt, now) {
             if !old.input.is_empty() {
                 p.input = old.input.clone();
                 p.refilter();
@@ -1039,6 +1081,7 @@ impl App {
             return Ok(format!("{name} is already {place}; nothing written"));
         }
         let at = spot.args(&self.ws)?;
+        let file = in_root(&self.ws, &spot.file);
         let r = tyr_core::api::moving::run(
             &mut self.ws,
             &tyr_core::api::moving::MoveArgs {
@@ -1050,7 +1093,7 @@ impl App {
                 first: at.first,
                 line: at.line,
                 // Also beside an item: refused when that went to another file meanwhile.
-                to: Some(spot.file.clone()),
+                to: Some(file.to_string_lossy().into_owned()),
                 expected: Vec::new(),
             },
         )?;

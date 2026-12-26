@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT, same_place};
+use super::place::{NEW_OPT, OTHER_OPT, PLACE_OPT, in_root, same_place};
 use super::*;
 use tyr_core::api::link::{LinkArgs, LinkManyResult};
 use tyr_core::api::moving::{self, MoveArgs};
@@ -833,14 +833,14 @@ impl App {
             under: at.under,
             first: at.first,
             line: at.line,
-            to: Some(spot.file.clone()),
+            to: Some(in_root(&self.ws, &spot.file).to_string_lossy().into_owned()),
             expected: Vec::new(),
         })
     }
 
     fn look_at_move(&self, w: &Wizard, items: &[usize]) -> Result<Prompt> {
         let args = self.move_many_args(w, items)?;
-        let file = args.to.clone().unwrap_or_default();
+        let file = w.spot.as_ref().map(|s| s.file.clone()).unwrap_or_default();
         let r = moving::look(&self.ws, &args)?;
         let place = w.place.as_ref().map_or("there", |p| &p.text);
         let n = counted(r.items, "item");
@@ -936,7 +936,7 @@ impl App {
                 self.reload_written()?;
                 let place = w.place.as_ref().map_or("there", |p| &p.text);
                 let n = counted(r.moved.len() + r.more, "item");
-                let file = args.to.unwrap_or_default();
+                let file = w.spot.as_ref().map(|s| s.file.clone()).unwrap_or_default();
                 let mut said = match r.unchanged {
                     true => format!("{n} stand {place} already; nothing written"),
                     false if place.contains(&file) => format!("moved {n} {place}"),

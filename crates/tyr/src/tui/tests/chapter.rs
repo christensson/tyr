@@ -489,8 +489,8 @@ fn a_chapters_move_does_what_was_shown() {
 }
 
 /// <tyr-item id="fae4c181-08c2-448c-aa59-817621fedc20" type="unittest">
-/// The menu says why a chapter does not move: the document's title, and in a read-only
-/// session. `e` on a document's row, and in its menu, opens that document in your editor.
+/// The menu says why a chapter does not move: the document's title, a heading in a comment,
+/// in another project's document, and in a read-only session. `e` on a document's row, and in its menu, opens that document in your editor.
 /// <tyr-link type="verifies" target="3d740d71-9b1a-4bcf-a046-e5c2b765a6cc"></tyr-link>
 /// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
 /// </tyr-item>
@@ -530,4 +530,173 @@ fn what_a_heading_and_a_document_offer() {
     screen(&app, 160, 40);
     on(&mut app, "Lid", 0);
     assert!(why(&mut app).is_some_and(|w| w.contains("read-only")));
+
+    write_later(
+        &d.path().join("notes.md"),
+        "# Notes\n\n<!--\n## Hidden\n-->\n",
+    );
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.load();
+    let hidden = app::place::NonItem::Heading {
+        text: "Hidden".into(),
+        line: 4,
+    };
+    app.open_document("notes.md");
+    let blocked = app.chapter_at(&hidden).unwrap_err();
+    assert!(blocked.contains("in an HTML comment"), "{blocked}");
+
+    let (_e, mut app) = example();
+    app.show_document(1, "requirements/customer.md");
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    let rows = app.outline();
+    let is = |r: &OutlineRow| matches!(r, OutlineRow::Heading { .. });
+    app.doc.as_mut().unwrap().outline_sel = rows.iter().rposition(is).unwrap();
+    app.pane = Pane::Tree;
+    assert!(why(&mut app).is_some_and(|w| w.contains("belongs to project")));
+}
+
+/// <tyr-item id="d38ef908-303b-4193-99b6-a059afbc7c51" type="unittest">
+/// Of two equal headings under one the place chosen stays the one it was: after Backspace,
+/// also in the move of several items, and when the document changed below. A heading that reads
+/// like an item's key is a heading. When another program adds an equal heading, the move of
+/// the chapter ends saying so, not that it is gone, and a place is asked for again.
+/// <tyr-link type="verifies" target="3d740d71-9b1a-4bcf-a046-e5c2b765a6cc"></tyr-link>
+/// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_place_of_equal_headings_stays_itself() {
+    let (d, mut app) = project("\n");
+    let file = d.path().join(KETTLE);
+    let text = kettle().replace("## Lid\n", "## Lid\n\n### Tests\n\nMore.\n");
+    let text = text + "\n## K-1\n\nWords.\n";
+    write_later(&file, &text);
+    app.reload().unwrap();
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Limits", 0);
+    let chosen = |app: &App| offered(app).into_iter().find(|o| o.ends_with(" *"));
+    begin(&mut app);
+    typed(&mut app, "after tests (in lid");
+    press(&mut app, KeyCode::Down);
+    let was = chosen(&app);
+    assert_eq!(offered(&app)[1..2], [was.clone().unwrap()]);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(chosen(&app), was);
+    write_later(&file, &format!("{text}\nOne more line.\n"));
+    assert!(app.files_changed());
+    assert_eq!(chosen(&app), was);
+    press(&mut app, KeyCode::Esc);
+
+    // Several items: their list, looked at and gone back to.
+    press(&mut app, KeyCode::Char('3'));
+    app.search.text = "K-".into();
+    app.search.part = crate::tui::search::Part::Input;
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('*'));
+    begin(&mut app);
+    typed(&mut app, "under tests (in lid");
+    press(&mut app, KeyCode::Down);
+    let was = chosen(&app);
+    assert!(
+        was.as_ref().is_some_and(|w| offered(&app)[0] != *w),
+        "{was:?}"
+    );
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(chosen(&app), was);
+    press(&mut app, KeyCode::Esc);
+
+    // Beside the chapter K-1, not the item K-1.
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Safety", 0);
+    begin(&mut app);
+    typed(&mut app, "after k-1");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(shown(&app).0[0], "under Kettle, after the chapter K-1");
+    press(&mut app, KeyCode::Esc);
+
+    // An equal heading added by another program, at the preview: of the place, of the chapter.
+    begin(&mut app);
+    typed(&mut app, "after k-1");
+    press(&mut app, KeyCode::Enter);
+    let two = read(&d, KETTLE) + "\n## K-1\n\nAgain.\n";
+    write_later(&file, &two);
+    press(&mut app, KeyCode::Enter);
+    let (title, _, why) = question(&app);
+    assert_eq!(title, "Move the chapter Safety to: reqs/kettle.md");
+    let why = why.unwrap_or_default();
+    assert!(
+        why.contains("several headings read K-1") && !why.contains("--line"),
+        "{why}"
+    );
+    write_later(&file, &(two + "\n## Safety\n\nAgain.\n"));
+    app.files_changed();
+    assert!(
+        app.status
+            .contains("which heading Safety was meant is not clear now: nothing moved"),
+        "{}",
+        app.status
+    );
+}
+
+/// <tyr-item id="565b7e6f-eeca-4982-b02f-daea5d081337" type="unittest">
+/// The document whose places are listed deleted by another program: the files are listed again
+/// with the reason. Started in a folder of the project, a chapter and an item move, and an
+/// item is made, by paths of the project.
+/// <tyr-link type="verifies" target="3d740d71-9b1a-4bcf-a046-e5c2b765a6cc"></tyr-link>
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_from_a_folder_and_to_a_file_that_goes() {
+    let (d, mut app) = project("\n");
+    on(&mut app, "Lid", 0);
+    begin(&mut app);
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "notes");
+    press(&mut app, KeyCode::Enter);
+    std::fs::remove_file(d.path().join("notes.md")).unwrap();
+    assert!(app.files_changed());
+    assert_eq!(offered(&app)[1..], ["a new file…"]);
+    assert_eq!(
+        question(&app).2.as_deref(),
+        Some("notes.md is gone: choose another")
+    );
+
+    let (d, _) = project("\n");
+    let ws = Workspace::open(&d.path().join("reqs"), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.load();
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Lid", 0);
+    begin(&mut app);
+    for _ in 0..2 {
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Enter);
+    }
+    answer(&mut app, "reqs/lid.md");
+    assert!(
+        shown(&app)
+            .0
+            .contains(&"reqs/lid.md is made, with this heading as its title".into())
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        read(&d, "reqs/lid.md").starts_with("# Lid\n"),
+        "{}",
+        app.status
+    );
+    assert!(!d.path().join("reqs/reqs").exists());
+    press(&mut app, KeyCode::Char('n'));
+    typed(&mut app, "Fits");
+    press(&mut app, KeyCode::Enter);
+    while matches!(app.mode, Mode::Wizard(_)) {
+        press(&mut app, KeyCode::Enter);
+    }
+    assert!(read(&d, "reqs/lid.md").contains("Fits"), "{}", app.status);
 }

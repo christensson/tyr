@@ -3531,7 +3531,8 @@ fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked
     }
     let r = popup(area, width, lines.len() as u16 + 2);
     f.render_widget(Clear, r);
-    let b = block(format!(" {} ", i.title), true);
+    let title = cut_middle(&i.title, usize::from(width).saturating_sub(4));
+    let b = block(format!(" {title} "), true);
     f.render_widget(Paragraph::new(lines).block(b), r);
 }
 

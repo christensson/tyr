@@ -518,6 +518,14 @@ impl Outline {
             let h = o.headings().find(|h| h.line == line)?;
             Some(h.named())
         };
+        // Its whole line: `K-1` alone would be the item of that name.
+        let beside = |line: usize| {
+            let h = to.headings().find(|h| h.line == line)?;
+            Some(match &h.apart {
+                Some(_) => format!("{}:{}", h.whole, h.line),
+                None => h.whole.clone(),
+            })
+        };
         let mut args = ChapterArgs {
             file: self.file.clone(),
             heading: named(self, line)?,
@@ -525,8 +533,8 @@ impl Outline {
             ..ChapterArgs::default()
         };
         match at {
-            ChapterAt::Before { line } => args.before = Some(named(to, *line)?),
-            ChapterAt::After { line } => args.after = Some(named(to, *line)?),
+            ChapterAt::Before { line } => args.before = Some(beside(*line)?),
+            ChapterAt::After { line } => args.after = Some(beside(*line)?),
             ChapterAt::Under { line } => args.under = Some(named(to, *line)?),
             ChapterAt::End => args.to = Some(to.file.clone()),
         }
@@ -678,6 +686,12 @@ mod tests {
         });
         assert_eq!(under.under.as_deref(), Some("Notes"));
         assert_eq!((under.heading.as_str(), under.to), ("Lid", None));
+        // Beside a heading by its whole line: its text may be the name of an item.
+        let line = line("Notes");
+        assert_eq!(
+            args(ChapterAt::After { line }).after,
+            Some(o.headings().find(|h| h.line == line).unwrap().whole.clone())
+        );
     }
 
     /// <tyr-item id="5e3a4b9d-1c60-4b0f-9b43-8e2f7d5c6a18" type="unittest">

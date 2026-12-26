@@ -1,7 +1,7 @@
 use super::many::counted;
-use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, title_hint};
+use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
 use super::*;
-use tyr_core::api::place::{self, At, Place};
+use tyr_core::api::place::{At, Place};
 
 /// After a change of a key: how many references have the new one, and where the old one
 /// stays.
@@ -138,7 +138,7 @@ impl App {
     /// The place right after item `i`, with its file when the open document only lists it.
     fn place_after(&self, i: usize) -> Place {
         let it = self.ws.item(i);
-        let said = (place::outline(&self.ws, &it.file).ok())
+        let said = (read_outline(&self.ws, &it.file).ok())
             .and_then(|o| o.place(&At::After(it.id.clone())))
             .unwrap_or_default();
         let elsewhere = self.perspective == Perspective::Document
