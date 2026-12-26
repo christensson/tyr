@@ -13,7 +13,7 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
 ## Decision
 
 - **The same operations, with more items.** `set` takes `items` or a `query`, `link` and
-  `unlink` several items on both sides or a `query` for the source, `move` a `query`. No
+  `unlink` several items on both sides (`link` also a `query` for the sources), `move` a `query`. No
   operation `bulk` beside them. One item named answers as before (`SetResult`,
   `LinkResult`); several items or a query, also one that finds one item, answer with the
   counts and the changes grouped by value. The arguments decide, not the number found.
@@ -23,9 +23,11 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
 - **All or nothing.** Every item is checked before a file is written, and the refusal names
   those in the way. A file that cannot be written, or read back as asked, puts back every
   file written before it. Half a change is the worst answer: nobody knows which half.
-- **`check` looks first**, an argument of the operation, so that every front end has it: the
+- **`check` looks first**, an argument of `set`, so that every front end has it: the
   same answer without a write, with the number of reviewed links that would turn suspect.
   It says nothing about `tyr check`'s other findings, which are known after the write.
+  `link` and `move` have none: a new link turns no other suspect and `unlink` takes it back,
+  and a move leaves every link as it is.
 - **No undo.** Version control has one, and a project without it has the preview. An undo of
   tyr's own would need a journal beside the files, wrong once somebody edits them.
 - **Links turn suspect as with one item** (ADR 0006): a renamed value of a field that counts

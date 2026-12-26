@@ -859,7 +859,7 @@ impl App {
                 let (lt, to) = a[0].split_once('\t').unwrap_or(("", &a[0]));
                 let r = link::unlink(
                     &self.ws,
-                    &LinkArgs {
+                    &LinkOne {
                         from: w.origin.clone(),
                         link_type: (!lt.is_empty()).then(|| lt.to_string()),
                         to: to.to_string(),
@@ -971,7 +971,7 @@ impl App {
         let model = &self.ws.project().model;
         match w.kind {
             WizardKind::Link => {
-                let args = LinkArgs {
+                let args = LinkOne {
                     from: w.origin.clone(),
                     link_type: a.get(1).cloned(),
                     to: a[0].clone(),
@@ -1088,7 +1088,7 @@ impl App {
             self.ws.refresh_written()?;
             let l = link::link(
                 &self.ws,
-                &LinkArgs {
+                &LinkOne {
                     from: w.origin.clone(),
                     link_type: Some(lt),
                     to: r.id.clone(),

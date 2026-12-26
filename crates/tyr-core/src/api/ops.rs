@@ -20,7 +20,7 @@ use super::document::{DocArgs, DocResult, EditDocArgs, EditDocResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::info::{InfoArgs, InfoResult};
 use super::init::{InitArgs, InitResult};
-use super::link::{LinkArgs, LinkResult, UnlinkArgs};
+use super::link::{LinkArgs, LinkOutput, UnlinkArgs};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::projects::{ProjectsArgs, ProjectsResult};
@@ -391,8 +391,8 @@ pub enum Output {
     Diff(DiffResult),
     Set(SetOutput),
     Create(CreateOutput),
-    Link(LinkResult),
-    Unlink(LinkResult),
+    Link(LinkOutput),
+    Unlink(LinkOutput),
     Ref(RefResult),
     Obsolete(ObsoleteResult),
     Review(ReviewResult),
@@ -737,23 +737,20 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "link",
             title: "Link items",
-            description: "Add a link from `from` to `to`, written in `from`. A link of a reviewed type records its target as reviewed.",
+            description: "Link each item of `from` (or that a `query` finds) to each of `to`, written in `from`, all or nothing. A link of a reviewed type records its target as reviewed.",
             kind: Kind::Write,
             args_schema: schema::<LinkArgs>,
-            result_schema: schema::<LinkResult>,
-            run: Runner::Project(|ws, a| Ok(Output::Link(link::link(ws, &args(a)?)?))),
+            result_schema: schema::<LinkOutput>,
+            run: Runner::Project(|ws, a| Ok(Output::Link(link::run_link(ws, &args(a)?)?))),
         },
         Operation {
             name: "unlink",
             title: "Unlink items",
-            description: "Remove the links from `from` to `to`, only of `link_type` when given.",
+            description: "Remove the links from `from` to `to`, all or nothing.",
             kind: Kind::Destructive,
             args_schema: schema::<UnlinkArgs>,
-            result_schema: schema::<LinkResult>,
-            run: Runner::Project(|ws, a| {
-                let a: UnlinkArgs = args(a)?;
-                Ok(Output::Unlink(link::unlink(ws, &a.into())?))
-            }),
+            result_schema: schema::<LinkOutput>,
+            run: Runner::Project(|ws, a| Ok(Output::Unlink(link::run_unlink(ws, &args(a)?)?))),
         },
         Operation {
             name: "ref",
@@ -1475,7 +1472,7 @@ mod tests {
         let listed = review.run(&mut ws, json!({}));
         assert!(listed.is_ok(), "{:?}", listed.err());
         // The library functions check too, not only the registry.
-        let l = link::LinkArgs {
+        let l = link::LinkOne {
             from: "SW-BRK-1".into(),
             link_type: None,
             to: "SYS-BRK-2".into(),

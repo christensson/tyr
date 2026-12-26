@@ -690,7 +690,15 @@ fn link_cycles_are_warned() {
         "{}",
         r.stdout
     );
-    let r = tyr(p, &["link", "R-4", "refines", "R-4"]);
+    // `link` refuses a link from an item to itself; one written by hand is a cycle.
+    assert_eq!(tyr(p, &["link", "R-4", "refines", "R-3"]).code, 0);
+    let j = tyr(p, &["show", "R-3", "R-4", "--format", "json"]).json();
+    let id = |n: usize| j["items"][n]["id"].as_str().unwrap().to_string();
+    let text = read(p, "reqs.md");
+    let at = text.rfind(&format!("target=\"{}\"", id(0))).unwrap();
+    let own = text[at..].replacen(&id(0), &id(1), 1);
+    std::fs::write(p.join("reqs.md"), format!("{}{own}", &text[..at])).unwrap();
+    let r = tyr(p, &["check"]);
     assert!(r.stdout.contains("cycle: R-4 → R-4"), "{}", r.stdout);
     assert_eq!(tyr(p, &["link", "R-1", "relates", "R-4"]).code, 0);
     assert_eq!(tyr(p, &["link", "R-4", "relates", "R-1"]).code, 0);

@@ -439,3 +439,150 @@ fn a_changed_key_and_what_names_it() {
     let j = tyr(p, &["set", "LAMP-2", "owner=ana", "--format", "json"]).json();
     assert!(j.get("names").is_none(), "{j}");
 }
+
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a06" type="integrationtest">
+/// `tyr link` links each item named, or that a query finds, to each target, counting the
+/// links that are there, and `tyr unlink` takes them out again, leaving the files as they
+/// were; when one link is not allowed nothing is written and the item is named. A link of
+/// one item to one other answers as before.
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn link_many_items() {
+    let d = lamps(4);
+    let p = d.path();
+    let was = files(p);
+    // SW-1 and SW-2 have one of the links each; SW-4 is obsolete.
+    assert_eq!(tyr(p, &["obsolete", "SW-4"]).code, 0);
+    let j = tyr(
+        p,
+        &[
+            "link",
+            "-q",
+            "type == \"sw\"",
+            "refines",
+            "SYS-1",
+            "SYS-2",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(
+        (
+            &j["links"],
+            &j["items"],
+            &j["files"],
+            &j["unchanged"],
+            &j["obsolete"],
+            &j["reviewed"]
+        ),
+        (
+            &4.into(),
+            &3.into(),
+            &1.into(),
+            &2.into(),
+            &1.into(),
+            &4.into()
+        ),
+        "{j}"
+    );
+    assert_eq!(
+        j["changed"],
+        serde_json::json!([
+            {"link_type": "refines", "to": "SYS-2", "count": 2, "from": ["SW-1", "SW-3"]},
+            {"link_type": "refines", "to": "SYS-1", "count": 2, "from": ["SW-2", "SW-3"]},
+        ]),
+        "{j}"
+    );
+    assert_eq!(
+        tyr(p, &["check", "--strict"])
+            .stdout
+            .matches("suspect")
+            .count(),
+        0
+    );
+    assert_eq!(tyr(p, &["obsolete", "SW-4", "--undo"]).code, 0);
+    let r = tyr(p, &["unlink", "SW-1", "SYS-2", "SYS-3"]);
+    assert!(
+        r.stdout.starts_with(concat!(
+            "removed 1 link in 1 item, 1 file\n",
+            "  refines → SYS-2  1: SW-1\n",
+            "  1 pair without such a link\n",
+        )),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert_eq!(tyr(p, &["unlink", "SW-2", "refines", "SYS-1"]).code, 0);
+    let r = tyr(p, &["unlink", "SW-3", "refines", "SYS-1", "SYS-2"]);
+    assert!(
+        r.stdout.starts_with("removed 2 links in 1 item, 1 file\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(files(p), was);
+    // Links needing a review, and links there already.
+    let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3", "--unreviewed"]);
+    assert!(r.stdout.contains("  2 links to review\n"), "{}", r.stdout);
+    let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3"]);
+    assert_eq!(
+        r.stdout, "nothing to change\n  2 links there already\n",
+        "{}",
+        r.stderr
+    );
+
+    let was = files(p);
+    for (args, msg) in [
+        (
+            &["link", "-q", "true", "SYS-1"][..],
+            "4 of 8 items cannot be: SYS-1: an item cannot link to itself; SYS-2, SYS-3, SYS-4: ",
+        ),
+        (
+            &["link", "SW-1", "SYS-1", "SYS-99"],
+            "no item matches 'SYS-99'",
+        ),
+        (&["link", "SW-1", "refines"], "no item matches 'refines'"),
+        (
+            &["link", "SW-1", "nope", "SYS-1"],
+            "'nope' is neither a link type",
+        ),
+        (&["link", "SW-1"], "expected FROM [LINKTYPE] TO…"),
+        (
+            &["unlink", "SW-1", "SYS-4", "SW-2"],
+            "none of the items has such a link",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+        assert_eq!(files(p), was, "{args:?}");
+    }
+}
+
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a07" type="integrationtest">
+/// `tyr link` refuses a link from an item to itself, and one that the model allows only
+/// the other way round with the command that writes that one.
+/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+/// </tyr-item>
+#[test]
+fn refused_links_say_the_way() {
+    let d = lamps(2);
+    let p = d.path();
+    let was = files(p);
+    let r = tyr(p, &["link", "SW-1", "SW-1"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("an item cannot link to itself"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["link", "SYS-2", "SW-1"]);
+    let hint = "the other way round it is: `tyr link SW-1 SYS-2`";
+    assert!(r.stderr.contains(hint), "{}", r.stderr);
+    let r = tyr(p, &["link", "SYS-2", "refines", "SW-1"]);
+    let hint = "the other way round it is: `tyr link SW-1 refines SYS-2`";
+    assert!(r.stderr.contains(hint), "{}", r.stderr);
+    assert_eq!(files(p), was);
+    assert_eq!(tyr(p, &["link", "SW-1", "refines", "SYS-2"]).code, 0);
+}

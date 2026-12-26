@@ -7,76 +7,111 @@ use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::Model;
 
+mod many;
+pub use many::{LinkChange, LinkManyResult};
+
+/// What `link` takes: every item of `from` is linked to every item of `to`.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkArgs {
-    /// Source item: the link is written in it.
-    pub from: String,
-    /// Link type; optional when the model allows one between the two types.
+    /// The items the links are written in.
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub from: Vec<String>,
+    /// Instead of `from`: all this CEL query finds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// Optional when the model allows one between the types.
     #[serde(default)]
     pub link_type: Option<String>,
-    /// Target item.
-    pub to: String,
-    /// Write the link as needing a review (no fingerprint), for a reviewed link type.
+    /// The targets.
+    #[serde(deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub to: Vec<String>,
+    /// Write no fingerprint: a link of a reviewed type then needs a review.
     #[serde(default)]
     pub unreviewed: bool,
-    /// `from`'s `hash`: refused if it changed since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expected: Option<String>,
-    /// Leave out `findings` (the check after the write): for a front end that loads the
-    /// project again anyway (the TUI). Not an argument of the operations.
-    #[serde(skip)]
-    #[schemars(skip)]
-    pub quiet: bool,
+    /// The `hash`es of `from`: refused if one changed since.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "super::one_or_many"
+    )]
+    #[schemars(with = "Vec<String>")]
+    pub expected: Vec<String>,
 }
 
-impl LinkArgs {
-    /// From the command line form `FROM [LINKTYPE] TO`.
-    pub fn from_positional(args: &[String]) -> Result<LinkArgs> {
-        match args {
-            [from, to] => Ok(LinkArgs {
-                from: from.clone(),
-                link_type: None,
-                to: to.clone(),
-                ..Default::default()
-            }),
-            [from, lt, to] => Ok(LinkArgs {
-                from: from.clone(),
-                link_type: Some(lt.clone()),
-                to: to.clone(),
-                ..Default::default()
-            }),
-            _ => bail!(InvalidInput, "expected FROM [LINKTYPE] TO"),
-        }
-    }
-}
-
-/// What `unlink` takes: the link's ends, and its type when only links of that type go.
+/// What `unlink` takes: the links' ends, and their type when only links of that type go.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnlinkArgs {
-    /// Source item: the link is written in it.
-    pub from: String,
-    /// Link type; without it, every link from `from` to `to` goes.
+    /// The items the links are written in.
+    #[serde(deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub from: Vec<String>,
+    /// Without it, links of every type go.
     #[serde(default)]
     pub link_type: Option<String>,
-    /// Target item.
-    pub to: String,
-    /// `from`'s `hash`: refused if it changed since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expected: Option<String>,
+    /// The targets.
+    #[serde(deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub to: Vec<String>,
+    /// The `hash`es of `from`: refused if one changed since.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "super::one_or_many"
+    )]
+    #[schemars(with = "Vec<String>")]
+    pub expected: Vec<String>,
 }
 
-impl From<UnlinkArgs> for LinkArgs {
-    fn from(a: UnlinkArgs) -> LinkArgs {
-        LinkArgs {
-            from: a.from,
-            link_type: a.link_type,
-            to: a.to,
-            expected: a.expected,
-            ..Default::default()
+/// One link, to write or to remove.
+#[derive(Debug, Clone, Default)]
+pub struct LinkOne {
+    pub from: String,
+    pub link_type: Option<String>,
+    pub to: String,
+    pub unreviewed: bool,
+    pub expected: Option<String>,
+    /// Leave out `findings` (the check after the write): for a front end that loads the
+    /// project again anyway (the TUI).
+    pub quiet: bool,
+}
+
+/// The words of the command line, `FROM [LINKTYPE] TO…` or, when a query gives the
+/// sources, `[LINKTYPE] TO…`: the source, the link type and the targets. The word before
+/// the last ones is the link type when the model has one of that name.
+pub fn from_positional(
+    ws: &Workspace,
+    args: &[String],
+    query: bool,
+) -> Result<(Vec<String>, Option<String>, Vec<String>)> {
+    let (from, rest) = args.split_at(usize::from(!query).min(args.len()));
+    let model = &ws.project().model;
+    // `unlink` also takes a type the model has dropped, as an item still writes it.
+    let known = |t: &str| {
+        model.has_link(t)
+            || (from.first())
+                .and_then(|f| ws.resolve(f).ok())
+                .is_some_and(|f| ws.item(f).links.iter().any(|l| l.link_type == t))
+    };
+    let (link_type, to) = match rest {
+        [t, to @ ..] if !to.is_empty() && known(t) => (Some(t.clone()), to),
+        [t, to @ ..] if !to.is_empty() && ws.resolve_named(t).is_err() => bail!(
+            InvalidInput,
+            "'{t}' is neither a link type (the model defines: {}) nor an item",
+            model.link_names().join(", ")
+        ),
+        to => (None, to),
+    };
+    if to.is_empty() {
+        match query {
+            true => bail!(InvalidInput, "expected [LINKTYPE] TO… with --query"),
+            false => bail!(InvalidInput, "expected FROM [LINKTYPE] TO…"),
         }
     }
+    Ok((from.to_vec(), link_type, to.to_vec()))
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -98,6 +133,16 @@ pub struct LinkResult {
     /// (`code: message`), such as a link to an obsolete item or a missing required link.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+}
+
+/// What `link` and `unlink` return: of one link named, or of several (more than one item on
+/// a side, or a query).
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[schemars(transform = super::create::object_root)]
+pub enum LinkOutput {
+    One(Box<LinkResult>),
+    Many(LinkManyResult),
 }
 
 /// Pick the link type for a link between two item types: the one given (checked), or the only
@@ -184,11 +229,15 @@ pub fn resolve_target(ws: &Workspace, reference: &str) -> Result<Target> {
     })
 }
 
-pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
-    ws.require_write("add links")?;
-    let f = ws.resolve_own(&args.from, "write a link into")?;
-    ws.check_expected(f, args.expected.as_deref())?;
-    let to = resolve_target(ws, &args.to)?;
+/// Whether `from` has a link of type `lt` to `to`.
+fn has_link(from: &crate::scan::Item, lt: &str, to: &Target) -> bool {
+    (from.links.iter()).any(|l| l.link_type == lt && l.target == to.id && l.project == to.project)
+}
+
+/// The type of a new link from item `f` to `to`, when there may be one: both have an id,
+/// they are two items, and the model allows it. A link the model allows only the other way
+/// round is refused with the command that writes that one.
+fn check_link(ws: &Workspace, f: usize, to: &Target, given: Option<&str>) -> Result<String> {
     let from = ws.item(f);
     if from.id.is_empty() || to.id.is_empty() {
         bail!(
@@ -196,17 +245,86 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             "both items need an id (run `tyr check --fix`)"
         );
     }
+    if to.item == ItemRef::local(f) {
+        bail!(NotAllowed, "an item cannot link to itself");
+    }
     let model = &ws.project().model;
-    let lt = choose_link_type(
-        model,
-        &from.item_type,
-        &to.type_name,
-        args.link_type.as_deref(),
-    )?;
-    let exists = from
-        .links
-        .iter()
-        .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
+    choose_link_type(model, &from.item_type, &to.type_name, given).map_err(|mut e| {
+        // The link would be written in the target: only in this project.
+        let back = model.links_between(&to.type_name, &from.item_type);
+        if e.kind == crate::ErrorKind::NotAllowed
+            && to.item.is_local()
+            && given.is_none_or(|t| back.contains(&t))
+            && !back.is_empty()
+        {
+            let (a, b) = (ItemRef::local(f), to.item);
+            let lt = given.map(|t| format!("{t} ")).unwrap_or_default();
+            e.message.push_str(&format!(
+                "; the other way round it is: `tyr link {} {lt}{}`",
+                ws.name_across(b),
+                ws.name_across(a)
+            ));
+        }
+        e
+    })
+}
+
+pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
+    match many::one(&args.from, args.query.as_deref(), &args.to, &args.expected) {
+        Some(one) => {
+            let one = LinkOne {
+                link_type: args.link_type.clone(),
+                unreviewed: args.unreviewed,
+                ..one
+            };
+            Ok(LinkOutput::One(Box::new(link(ws, &one)?)))
+        }
+        None => Ok(LinkOutput::Many(many::link(
+            ws,
+            &many::Many {
+                from: &args.from,
+                query: args.query.as_deref(),
+                link_type: args.link_type.as_deref(),
+                to: &args.to,
+                unreviewed: args.unreviewed,
+                expected: &args.expected,
+            },
+        )?)),
+    }
+}
+
+pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
+    match many::one(&args.from, None, &args.to, &args.expected) {
+        Some(one) => {
+            let one = LinkOne {
+                link_type: args.link_type.clone(),
+                ..one
+            };
+            Ok(LinkOutput::One(Box::new(unlink(ws, &one)?)))
+        }
+        None => Ok(LinkOutput::Many(many::unlink(
+            ws,
+            &many::Many {
+                from: &args.from,
+                query: None,
+                link_type: args.link_type.as_deref(),
+                to: &args.to,
+                unreviewed: false,
+                expected: &args.expected,
+            },
+        )?)),
+    }
+}
+
+pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
+    ws.require_write("add links")?;
+    let f = ws.resolve_own(&args.from, "write a link into")?;
+    ws.check_expected(f, args.expected.as_deref())?;
+    let to = resolve_target(ws, &args.to)?;
+    let from = ws.item(f);
+    let model = &ws.project().model;
+    let lt = check_link(ws, f, &to, args.link_type.as_deref())?;
+    let exists = has_link(from, &lt, &to);
     // A link to an obsolete item is not reviewed, as `tyr review` does not review one: it
     // gets no fingerprint, and `check` warns `link-to-obsolete` instead.
     let obsolete = ws.snapshot().world().item(to.item).obsolete;
@@ -266,7 +384,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     })
 }
 
-pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
+pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     ws.require_write("remove links")?;
     let f = ws.resolve_own(&args.from, "remove a link from")?;
     ws.check_expected(f, args.expected.as_deref())?;

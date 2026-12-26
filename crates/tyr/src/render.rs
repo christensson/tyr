@@ -15,7 +15,7 @@ use tyr_core::api::history::{
 };
 use tyr_core::api::info::InfoResult;
 use tyr_core::api::init::InitResult;
-use tyr_core::api::link::LinkResult;
+use tyr_core::api::link::{LinkManyResult, LinkOutput, LinkResult};
 use tyr_core::api::list::{LinkView, ListResult, RefView, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};

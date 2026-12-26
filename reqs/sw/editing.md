@@ -195,7 +195,7 @@ In a Markdown document, a new item's title shall be one level below the heading 
 
 ### Add links
 
-`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists. A link the model does not allow shall be refused naming the link types allowed between the two types, or when there are none, what the source type may link to (`satisfies → stk`), and `check` shall say the same of such a link in a file.
+`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists. A link the model does not allow shall be refused naming the link types allowed between the two types, or when there are none, what the source type may link to (`satisfies → stk`), and `check` shall say the same of such a link in a file. When the model allows the link only the other way round, the refusal shall give the command that writes that one. A link from an item to itself shall be refused.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-1</tyr-field>
@@ -214,6 +214,20 @@ In a Markdown document, a new item's title shall be one level below the heading 
 ```xml tyr
 <tyr-field name="key">SW-LINK-2</tyr-field>
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7672280c-7dd3-4aa8-a2e2-07c7232f103c" type="sw-req" status="implemented">
+```
+
+### Links between many items
+
+With several TO (MCP: several `from`, several `to`), `tyr link` shall link every source to every target, and with `-q QUERY` in place of FROM every item the query finds, as `tyr set` takes one (SW-EDIT-25); `tyr unlink` shall take several TO. The word before TO shall be the link type when the model has one of that name. It shall be all or nothing: when one link may not be written, nothing is, and the items in the way are named with why. A link that exists, or one to remove that is not there, shall be counted, not refused, but removing none at all shall be. The answer shall give the number of links, items and files, the links by type and target, how many record their target as reviewed or need a review, and what the change added to the check's report by code. A call for one source and one target shall answer as before.
+
+```xml tyr
+<tyr-field name="key">SW-LINK-3</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
 
@@ -484,7 +498,7 @@ A write that changes several items (`tyr review`, `tyr check --fix` where it wri
 
 ### Look at a change of many items first
 
-`tyr set`, `tyr link` and `tyr unlink` with `--check` (MCP `check`) shall write nothing, take no write lock, run on a read-only project, and answer what the same call without it would do: the items, files and changes, and how many reviewed links would turn suspect, those of other loaded projects included. The call shall refuse what the write would refuse. For `set` of one item it shall also say the number that a value ending in `#` takes.
+`tyr set` with `--check` (MCP `check`) shall write nothing, take no write lock, run on a read-only project, and answer what the same call without it would do: the items, files and changes, and how many reviewed links would turn suspect, those of other loaded projects included. The call shall refuse what the write would refuse. For one item it shall also say the number that a value ending in `#` takes.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-26</tyr-field>

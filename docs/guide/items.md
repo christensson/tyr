@@ -190,6 +190,8 @@ blocks of its own when it moves, and when it is deleted the other keeps its tags
 tyr create test tests/test_brake.py -l SW-BRK-1 --title "Measures the pedal latency."   # a new test item, linked
 tyr create test tests/test_brake.py --line 12 -l SW-BRK-1 --title "Measures the pedal latency."   # above the test at line 12
 tyr link 1cb97a70 verifies SW-BRK-1                                                     # items that are there
+tyr link 1cb97a70 SW-BRK-1 SW-BRK-2                                                     # to several at once
+tyr link -q 'type == "test" && !links_to("verifies")' SW-BRK-1                          # from all a query finds
 ```
 
 The link is written into the test's item: the requirement's file does not change. `tyr check`

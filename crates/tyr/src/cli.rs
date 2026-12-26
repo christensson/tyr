@@ -461,10 +461,13 @@ pub enum Command {
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
 
-    /// Add a link: FROM [LINKTYPE] TO.
+    /// Add links: FROM [LINKTYPE] TO….
     ///
     /// The link is written into FROM. LINKTYPE may be left out when the model allows only
-    /// one link type between the two items' types. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
+    /// one link type between the two items' types. With several TO, or with --query for the
+    /// sources, every source is linked to every TO, all or nothing: when one link is not
+    /// allowed, nothing is written and each item in the way is named. Links that exist are
+    /// counted. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     ///
     /// In a file, a link is `<tyr-link type="LINKTYPE" target="ID"/>` inside FROM. Written by
     /// hand with the target's key as `target`, `tyr check --fix` writes the id; with
@@ -492,7 +495,7 @@ pub enum Command {
     #[command(after_help = REF_HELP)]
     Ref(RefCli),
 
-    /// Remove a link: FROM [LINKTYPE] TO.
+    /// Remove links: FROM [LINKTYPE] TO….
     ///
     /// Without LINKTYPE, links of every type are removed. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Unlink(UnlinkCli),
@@ -1107,9 +1110,14 @@ pub struct LogCli {
 
 #[derive(Args, Debug)]
 pub struct LinkCli {
-    /// FROM [LINKTYPE] TO
-    #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
+    /// FROM [LINKTYPE] TO…; with --query, [LINKTYPE] TO…. The word before TO is the link
+    /// type when the model has one of that name.
+    #[arg(num_args = 1.., required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
     pub args: Vec<String>,
+    /// Instead of FROM: every item this CEL query finds, as `tyr list -q` does. Obsolete
+    /// ones are left out and counted, unless the query uses `obsolete`.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
     /// Write the link without its target's fingerprint, as needing a review: `tyr check`
     /// warns unreviewed-link until `tyr review FROM --to TO` confirms it. For a link
     /// brought in from another tool where it needed a review. No effect for a link type
@@ -1120,7 +1128,7 @@ pub struct LinkCli {
     /// The hash of FROM as last read (`tyr show --format json`): refuse the change if
     /// the item changed since.
     #[arg(long, value_name = "HASH")]
-    pub expected: Option<String>,
+    pub expected: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -1197,13 +1205,14 @@ pub struct RefCli {
 
 #[derive(Args, Debug)]
 pub struct UnlinkCli {
-    /// FROM [LINKTYPE] TO
-    #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
+    /// FROM [LINKTYPE] TO…. The word before TO is the link type when the model has one of
+    /// that name.
+    #[arg(num_args = 1.., required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
     pub args: Vec<String>,
     /// The hash of FROM as last read (`tyr show --format json`): refuse the change if
     /// the item changed since.
     #[arg(long, value_name = "HASH")]
-    pub expected: Option<String>,
+    pub expected: Vec<String>,
 }
 
 #[derive(Args, Debug)]

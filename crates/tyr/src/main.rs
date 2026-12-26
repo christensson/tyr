@@ -2374,15 +2374,20 @@ fn run_project(
         }
         Command::Link(LinkCli {
             args,
+            query,
             unreviewed,
             expected,
         }) => {
+            let (from, link_type, to) = link::from_positional(ws, &args, query.is_some())?;
             let args = link::LinkArgs {
+                from,
+                query,
+                link_type,
+                to,
                 unreviewed,
                 expected,
-                ..link::LinkArgs::from_positional(&args)?
             };
-            let r = link::link(ws, &args)?;
+            let r = link::run_link(ws, &args)?;
             emit(f, &r, |s| r.text(s, false))?;
         }
         Command::Ref(RefCli {
@@ -2427,11 +2432,14 @@ fn run_project(
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Unlink(UnlinkCli { args, expected }) => {
-            let args = link::LinkArgs {
+            let (from, link_type, to) = link::from_positional(ws, &args, false)?;
+            let args = link::UnlinkArgs {
+                from,
+                link_type,
+                to,
                 expected,
-                ..link::LinkArgs::from_positional(&args)?
             };
-            let r = link::unlink(ws, &args)?;
+            let r = link::run_unlink(ws, &args)?;
             emit(f, &r, |s| r.text(s, true))?;
         }
         Command::Init(InitCli { .. })
@@ -2668,14 +2676,14 @@ mod tests {
                 "positionals ITEM [TYPE] ITEM, read as a sentence",
             ),
             ("link", "link_type", "the optional middle positional"),
-            ("link", "to", "the last positional"),
+            ("link", "to", "the last positionals"),
             (
                 "unlink",
                 "from",
                 "positionals ITEM [TYPE] ITEM, as tyr link",
             ),
             ("unlink", "link_type", "the optional middle positional"),
-            ("unlink", "to", "the last positional"),
+            ("unlink", "to", "the last positionals"),
             (
                 "set",
                 "fields",
@@ -2935,6 +2943,7 @@ mod tests {
             // Only printed.
             ("create sw_req --title T", "create", false),
             ("link SW-1 SYS-1", "link", true),
+            ("link -q true refines SYS-1", "link", true),
             ("ref SW-1 SW-2", "ref", true),
             ("unlink SW-1 SYS-1", "unlink", true),
             ("set SW-1 --title T", "set", true),

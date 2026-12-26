@@ -258,6 +258,9 @@ pre-release and builds from source.
   is as before.
 - `tyr set` says, when a key changes, how many references show the old one, where it stays in
   plain words, queries or the model, and which other projects show it.
+- `tyr link` and `tyr unlink` take several targets, `tyr link -q QUERY` its sources from a query
+  (MCP `from`, `to`, `query`), all or nothing. A link that the model allows only the other
+  way round is refused with the command for that one.
 
 ### Changed
 
@@ -282,6 +285,8 @@ pre-release and builds from source.
   unnoticed. Escape and Cancel ask once more when something was given in the form.
 - README is an overview of tyr; the user guide is in `docs/guide/`, and the release
   archives carry it.
+- `tyr link` refuses a link from an item to itself; it was written and then reported as a
+  `link-cycle`. `tyr check` still reports one written by hand.
 
 ### Fixed
 

@@ -22,7 +22,7 @@ use super::search;
 use super::tree::{self, Tree};
 use super::ui;
 use tyr_core::api::create::{CreateArgs, KeyAt};
-use tyr_core::api::link::LinkArgs;
+use tyr_core::api::link::LinkOne;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
 use tyr_core::api::{Workspace, create, link, obsolete, set};

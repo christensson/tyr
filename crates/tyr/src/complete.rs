@@ -167,8 +167,7 @@ pub fn fields_any(current: &OsStr) -> Vec<CompletionCandidate> {
 /// with a query, any field of the model.
 pub fn set_args(current: &OsStr) -> Vec<CompletionCandidate> {
     let words = typed_words();
-    let queried = (words.iter()).any(|w| w == "-q" || w == "--query" || w.starts_with("--query="));
-    if queried {
+    if queried(&words) {
         return fields_any(current);
     }
     let pos = positionals_after(&words, "set", &set_opts());
@@ -181,6 +180,11 @@ pub fn set_args(current: &OsStr) -> Vec<CompletionCandidate> {
         out.extend(items(current));
     }
     out
+}
+
+/// Whether the items are given by a query.
+fn queried(words: &[String]) -> bool {
+    (words.iter()).any(|w| w == "-q" || w == "--query" || w.starts_with("--query="))
 }
 
 /// The options of `set` that take a value.
@@ -408,12 +412,12 @@ pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
     filter(current, out)
 }
 
-/// `link FROM [LINKTYPE] TO`
+/// `link FROM [LINKTYPE] TO…`
 pub fn link_args(current: &OsStr) -> Vec<CompletionCandidate> {
     link_like(current, "link")
 }
 
-/// `unlink FROM [LINKTYPE] TO`: only links FROM actually has.
+/// `unlink FROM [LINKTYPE] TO…`: only links FROM actually has.
 pub fn unlink_args(current: &OsStr) -> Vec<CompletionCandidate> {
     link_like(current, "unlink")
 }
@@ -423,7 +427,17 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
         return Vec::new();
     };
     let words = typed_words();
-    let pos = positionals_after(&words, sub, &GLOBAL_OPTS);
+    let opts = [&GLOBAL_OPTS[..], &["-q", "--query", "--expected"]].concat();
+    let pos = positionals_after(&words, sub, &opts);
+    if queried(&words) {
+        // The sources are the query's: a link type, then the targets.
+        let mut out = match pos.is_empty() {
+            true => link_types(current),
+            false => Vec::new(),
+        };
+        out.extend(items(current));
+        return out;
+    }
     let m = &s.project().model;
     let items = &s.project().items;
     let out = match pos.as_slice() {
@@ -434,9 +448,6 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
             };
             let from_it = &items[f];
             let typed_link = rest.first().filter(|w| m.has_link(w)).cloned();
-            if rest.len() >= 2 || (rest.len() == 1 && typed_link.is_none()) {
-                return Vec::new(); // TO already given
-            }
             // Candidate targets.
             let targets: Vec<usize> = if sub == "unlink" {
                 s.graph().outgoing[f]
@@ -462,7 +473,7 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
                     .collect()
             };
             let mut out = Vec::new();
-            if typed_link.is_none() {
+            if rest.is_empty() {
                 // Second word: a link type FROM may use, or directly TO.
                 let names: Vec<String> = if sub == "unlink" {
                     let mut v: Vec<String> =
