@@ -517,7 +517,8 @@ pre-release and builds from source.
 - Terminal UI: Move no longer says that an item alone above its function stands after the item
   of the function before; that is a place of its own.
 - Web UI: Move and the form of a new item name the title of the item a place is beside, not
-  only its id.
+  only its id, and New downstream starts with the file of the nearest item that has one of the
+  type, not with the first file.
 - `tyr move` takes an item out of a tag block it shares with another: each gets blocks of its
   own (it was refused with "would change it unexpectedly"), also where `tyr create` or
   `tyr move` puts an item next to it. Tags that share a line are refused with what to do.
