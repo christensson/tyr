@@ -312,11 +312,16 @@ impl App {
                         if targets.is_empty() && external.is_empty() {
                             anyhow::bail!("the model allows no links from {ft}");
                         }
-                        Ok(Some(Prompt::Pick(self.item_picker(
-                            &format!("Link {} to", self.name_of(from)),
-                            Some(&targets),
-                            &external,
-                        ))))
+                        let why = |i: usize| {
+                            if i == from {
+                                return format!("{} is the item itself", self.name_of(i));
+                            }
+                            self.no_link(i, ft)
+                        };
+                        let title = format!("Link {} to", self.name_of(from));
+                        let mut p = self.item_picker(&title, Some(&targets), &external, &why);
+                        p.typed.by_name = true;
+                        Ok(Some(Prompt::Pick(p)))
                     }
                     1 => {
                         let to = self.ws.resolve_any(&a[0])?;
@@ -353,18 +358,20 @@ impl App {
                         .collect();
                     let external: Vec<ItemRef> =
                         found.into_iter().filter(|r| !r.is_local()).collect();
-                    Ok(Some(Prompt::Pick(self.item_picker(
-                        "Refer to the item it mentions",
-                        Some(&local),
-                        &external,
-                    ))))
+                    let why = |i: usize| {
+                        let (name, it) = (self.name_of(i), self.name_of(from));
+                        format!("the text of {it} does not mention {name} just once")
+                    };
+                    let title = "Refer to the item it mentions";
+                    let mut p = self.item_picker(title, Some(&local), &external, &why);
+                    p.typed.by_name = true;
+                    Ok(Some(Prompt::Pick(p)))
                 } else {
                     let local: Vec<usize> = (0..items.len()).filter(|&i| i != from).collect();
-                    Ok(Some(Prompt::Pick(self.item_picker(
-                        "List the item",
-                        Some(&local),
-                        &all,
-                    ))))
+                    let why = |i: usize| format!("{} is the item itself", self.name_of(i));
+                    let mut p = self.item_picker("List the item", Some(&local), &all, &why);
+                    p.typed.by_name = true;
+                    Ok(Some(Prompt::Pick(p)))
                 }
             }
             WizardKind::RefMention | WizardKind::RefList => Ok(None),
@@ -516,23 +523,21 @@ impl App {
                                 ""
                             }
                         };
+                        // On the value it has, so that Enter alone changes nothing.
+                        let pick = |values: &[String]| {
+                            let opts = (values.iter())
+                                .map(|v| self.value_opt(f, v, mark(v)))
+                                .chain(remove)
+                                .collect();
+                            let mut p = unchosen(title.clone(), opts);
+                            if let Some(v) = now.as_deref().filter(|v| !v.is_empty()) {
+                                p.choose(v);
+                            }
+                            Prompt::Pick(p)
+                        };
                         Ok(Some(match &f.kind {
-                            FieldKind::Enum(values) => Prompt::Pick(Picker::new(
-                                title,
-                                values
-                                    .iter()
-                                    .map(|v| self.value_opt(f, v, mark(v)))
-                                    .chain(remove)
-                                    .collect(),
-                            )),
-                            FieldKind::Bool => Prompt::Pick(Picker::new(
-                                title,
-                                ["true", "false"]
-                                    .iter()
-                                    .map(|v| self.value_opt(f, v, mark(v)))
-                                    .chain(remove)
-                                    .collect(),
-                            )),
+                            FieldKind::Enum(values) => pick(values),
+                            FieldKind::Bool => pick(&["true".to_string(), "false".to_string()]),
                             kind => Prompt::Input(Input {
                                 title,
                                 hint: if f.required {
@@ -614,7 +619,7 @@ impl App {
             }
             WizardKind::FromText => self.text_items_prompt(w),
             WizardKind::Under => Ok(match self.under_step(w)? {
-                Step::Ask(p) => Some(p),
+                Step::Ask(p) => Some(*p),
                 Step::Make(_) => None,
             }),
             WizardKind::RemoveList => {
@@ -724,8 +729,8 @@ impl App {
                 opts(values),
                 &[],
             )),
-            FieldKind::Enum(values) => Prompt::Pick(Picker::new(title, opts(values))),
-            FieldKind::Bool => Prompt::Pick(Picker::new(
+            FieldKind::Enum(values) => Prompt::Pick(unchosen(title, opts(values))),
+            FieldKind::Bool => Prompt::Pick(unchosen(
                 title,
                 opts(&["true".to_string(), "false".to_string()]),
             )),
@@ -1214,5 +1219,13 @@ pub(super) fn moved(m: &tyr_core::api::moving::Moved, unchanged: bool) -> String
         Some(p) if unchanged => format!("{name} is already {}; nothing written", p.text),
         Some(p) => format!("moved {name} {}", place_at(p, &at)),
         None => format!("moved {name} to {at}"),
+    }
+}
+
+/// A list with nothing chosen until the user chooses: a value nobody gave is never written.
+fn unchosen(title: String, options: Vec<Opt>) -> Picker {
+    Picker {
+        unchosen: true,
+        ..Picker::new(title, options)
     }
 }

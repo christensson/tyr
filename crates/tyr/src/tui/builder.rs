@@ -246,6 +246,11 @@ impl BuilderPopup {
         let Some(field) = self.catalog.field(&c.field).cloned() else {
             return;
         };
+        let on = |mut p: Picker, value: &str| {
+            p.choose(value);
+            p
+        };
+        let now = c.values.first().map_or("", String::as_str);
         let pick = match self.slot {
             Slot::Field => {
                 let mut p = Picker::new(
@@ -276,16 +281,17 @@ impl BuilderPopup {
                 }
                 p
             }
-            Slot::Op => Picker::new(
-                "Comparison",
-                (qb::ops_for(&field).into_iter())
+            // The choices open on what the line has, so that Enter alone changes nothing.
+            Slot::Op => {
+                let ops = (qb::ops_for(&field).into_iter())
                     .map(|o| opt(o.label(), o.label().to_string()))
-                    .collect(),
-            ),
+                    .collect();
+                on(Picker::new("Comparison", ops), c.op.label())
+            }
             Slot::Value => {
                 let values = qb::values_for(&self.catalog, &field, c.op);
                 if c.names_item() {
-                    Picker::new("Item", self.items.clone())
+                    on(Picker::new("Item", self.items.clone()), now)
                 } else if values.is_empty() {
                     self.sub = Some(Sub::Text(c.values.first().cloned().unwrap_or_default()));
                     return;
@@ -301,7 +307,7 @@ impl BuilderPopup {
                         Takes::Several => {
                             Picker::checklist("Values (space ticks)", options, &c.values)
                         }
-                        _ => Picker::new("Value", options),
+                        _ => on(Picker::new("Value", options), now),
                     }
                 }
             }

@@ -196,6 +196,14 @@ impl Opt {
         }
     }
 
+    /// Whether this option is the item with the key, id or short id `name` (in lower case).
+    fn named(&self, name: &str) -> bool {
+        let key = (self.search.to_lowercase())
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.starts_with(' '));
+        !name.is_empty() && (key || name.len() >= 8 && self.value.starts_with(name))
+    }
+
     /// The option whose label shows `written` as `shown`: found by typing either, with
     /// `written` beside the label where the two read apart.
     pub fn written(mut self, shown: &str, written: &str) -> Opt {
@@ -235,6 +243,23 @@ pub struct Picker {
     /// The last option is no match but a way on: listed last whatever is typed, and not
     /// counted.
     pub keep_last: bool,
+    /// What typing an item's key or short id chooses; boxed, for the size of what holds a
+    /// picker.
+    pub typed: Box<Typed>,
+}
+
+/// What typing chooses in a [`Picker`].
+#[derive(Debug, Clone, Default)]
+pub struct Typed {
+    /// Enter on an item writes to it or links it: an input that looks like a key and is no
+    /// offered item's chooses nothing.
+    pub by_name: bool,
+    /// The items not offered, by key and short id in lower case, and why.
+    pub left_out: Vec<([String; 2], String)>,
+    /// Why nothing is offered: what is typed names an item left out.
+    pub why_none: Option<String>,
+    /// What was chosen before anything was typed, for when it is deleted again.
+    untyped: Option<(usize, bool)>,
 }
 
 impl Picker {
@@ -251,6 +276,7 @@ impl Picker {
             unchosen: false,
             places: Vec::new(),
             keep_last: false,
+            typed: Box::default(),
         };
         p.refilter();
         p
@@ -347,6 +373,20 @@ impl Picker {
         self.filtered = scored.into_iter().map(|(.., i)| i).collect();
         self.filtered.extend(n..self.options.len());
         self.selected = 0;
+        self.typed.why_none = None;
+        if !self.typed.left_out.is_empty() || self.typed.by_name {
+            let name = self.input.trim().to_lowercase();
+            let offered = self.filtered.iter().any(|&i| self.options[i].named(&name));
+            if !offered && let Some(why) = self.why_left_out(&name) {
+                self.typed.why_none = Some(why);
+                self.filtered.clear();
+            }
+            if self.typed.by_name {
+                let a_key = !name.contains(char::is_whitespace)
+                    && name.ends_with(|c: char| c.is_ascii_digit());
+                self.unchosen = a_key && !offered;
+            }
+        }
         // With nothing typed again, places are as when opened: on where the item stands,
         // else with none chosen.
         if !typed && !self.places.is_empty() {
@@ -355,6 +395,16 @@ impl Picker {
                 None => self.unchosen = true,
             }
         }
+    }
+
+    /// Why the item with this key or short id (in lower case) is not offered.
+    fn why_left_out(&self, name: &str) -> Option<String> {
+        if name.is_empty() {
+            return None;
+        }
+        (self.typed.left_out.iter())
+            .find(|(names, _)| names.iter().any(|n| n == name))
+            .map(|(_, why)| why.clone())
     }
 
     /// How many options match, and how many there are.
@@ -1537,6 +1587,8 @@ impl App {
                             ) {
                                 return self.set_perspective(Perspective::Browse);
                             }
+                        } else if let Some(why) = p.typed.why_none {
+                            self.status = why;
                         }
                     }
                     _ => {
@@ -1621,8 +1673,12 @@ impl App {
                                 self.advance(w);
                             }
                             None => {
-                                if matches!(&w.prompt, Prompt::Pick(p) if p.unchosen) {
-                                    self.status = "choose one first: ↑ ↓ or type".into();
+                                if let Prompt::Pick(p) = &w.prompt {
+                                    if let Some(why) = &p.typed.why_none {
+                                        self.status = why.clone();
+                                    } else if p.unchosen {
+                                        self.status = "choose one first: ↑ ↓ or type".into();
+                                    }
                                 }
                                 self.mode = Mode::Wizard(w);
                             }
@@ -1798,7 +1854,7 @@ impl App {
             KeyCode::Char('/') => {
                 // Items of external projects can be looked up too.
                 let external = self.external_items(|_| true);
-                let mut p = self.item_picker("Go to", None, &external);
+                let mut p = self.item_picker("Go to", None, &external, &|_| String::new());
                 // Documents first, as in the web UI: there are fewer of them.
                 p.options.splice(0..0, self.doc_opts());
                 // The pinned items before all, while nothing is typed.
@@ -3011,9 +3067,15 @@ impl App {
         out
     }
 
-    /// Picker over items, optionally limited to some, followed by `external` items of
-    /// other projects.
-    pub fn item_picker(&self, title: &str, only: Option<&[usize]>, external: &[ItemRef]) -> Picker {
+    /// Picker over items, optionally limited to some (`why` says of an item why it is not
+    /// among them), followed by `external` items of other projects.
+    pub fn item_picker(
+        &self,
+        title: &str,
+        only: Option<&[usize]>,
+        external: &[ItemRef],
+        why: &dyn Fn(usize) -> String,
+    ) -> Picker {
         let p = &self.ws.project();
         let all: Vec<usize> = (0..p.items.len()).collect();
         let shown = |r: &ItemRef| {
@@ -3028,7 +3090,41 @@ impl App {
             .filter(shown)
             .map(|r| self.item_opt(r))
             .collect();
-        Picker::new(title, options)
+        let mut picker = Picker::new(title, options);
+        let within: Option<HashSet<usize>> = only.map(|o| o.iter().copied().collect());
+        let refused = |r: &ItemRef| {
+            let out = |s: &HashSet<usize>| r.is_local() && !s.contains(&r.item);
+            within.as_ref().is_some_and(out).then(|| why(r.item))
+        };
+        picker.typed.left_out = (all.iter().map(|&i| ItemRef::local(i)))
+            .chain(external.iter().copied())
+            .filter_map(|r| {
+                let why = refused(&r).or_else(|| (!shown(&r)).then(|| self.hidden(r)))?;
+                Some(self.left_out(r, why))
+            })
+            .collect();
+        picker
+    }
+
+    /// Item `r` as one a picker does not offer, and why.
+    pub(super) fn left_out(&self, r: ItemRef, why: String) -> ([String; 2], String) {
+        let s = self.ws.summary_ref(r);
+        let key = s.key.unwrap_or_default().to_lowercase();
+        ([key, s.short_id.to_lowercase()], why)
+    }
+
+    /// Why item `i` is not offered as the target of a link from an item of type `from`.
+    pub(super) fn no_link(&self, i: usize, from: &str) -> String {
+        let name = self.name_of(i);
+        let ty = &self.ws.project().items[i].item_type;
+        format!("{name} is a {ty}: no such link from a {from} may go there")
+    }
+
+    /// Why the obsolete item `r` is not offered.
+    pub(super) fn hidden(&self, r: ItemRef) -> String {
+        let s = self.ws.summary_ref(r);
+        let name = s.key.unwrap_or(s.short_id);
+        format!("{name} is obsolete (z o shows obsolete items)")
     }
 }
 
@@ -3073,8 +3169,18 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
             let before = p.input.clone();
             input_key(&mut p.input, key);
             if p.input != before {
+                if before.trim().is_empty() {
+                    p.typed.untyped = Some((p.selected, p.unchosen));
+                }
                 p.refilter();
-                p.unchosen = p.unchosen && p.input.trim().is_empty();
+                match p.typed.untyped {
+                    // Deleted again: as it was, never the first option in its stead.
+                    Some((selected, unchosen)) if p.input.trim().is_empty() => {
+                        (p.selected, p.unchosen) = (selected, unchosen);
+                    }
+                    // An item picker decides it by what is typed (`by_name`).
+                    _ => p.unchosen = p.unchosen && p.typed.by_name,
+                }
             }
         }
     }

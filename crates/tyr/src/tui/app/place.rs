@@ -245,7 +245,7 @@ pub struct PlaceRow {
 
 /// The next question of [`WizardKind::Under`], or what its answers make.
 pub(super) enum Step {
-    Ask(Prompt),
+    Ask(Box<Prompt>),
     Make(Box<CreateArgs>),
 }
 
@@ -419,20 +419,18 @@ impl App {
                 Some(t) => t.clone(),
                 None => {
                     let opts = several.iter().map(|t| Opt::new(t, t)).collect();
-                    return Ok(Step::Ask(Prompt::Pick(Picker::new(
-                        "New item of type",
-                        opts,
-                    ))));
+                    let p = Picker::new("New item of type", opts);
+                    return Ok(Step::Ask(Box::new(Prompt::Pick(p))));
                 }
             },
         };
         let def = (model.item_type(&ty)).ok_or_else(|| anyhow::anyhow!("unknown type {ty}"))?;
         let Some(title) = answers.next() else {
-            return Ok(Step::Ask(Prompt::Input(Input {
+            return Ok(Step::Ask(Box::new(Prompt::Input(Input {
                 title: format!("New {ty}: title"),
                 hint: String::new(),
                 value: String::new(),
-            })));
+            }))));
         };
         let mut args = CreateArgs {
             item_type: ty.clone(),
@@ -451,7 +449,7 @@ impl App {
                 if let Prompt::Pick(p) = &mut prompt {
                     p.unchosen = p.checked.is_none();
                 }
-                return Ok(Step::Ask(prompt));
+                return Ok(Step::Ask(Box::new(prompt)));
             };
             // The one answered last: refused at its own question, a taken key above all.
             if answers.len() == 0 {
@@ -476,7 +474,7 @@ impl App {
             match answers.next() {
                 Some(to) if to.is_empty() => {}
                 Some(to) => args.link.push(format!("{}={to}", rule.name)),
-                None => return Ok(Step::Ask(Prompt::Pick(p))),
+                None => return Ok(Step::Ask(Box::new(Prompt::Pick(p)))),
             }
         }
         Ok(Step::Make(Box::new(args)))

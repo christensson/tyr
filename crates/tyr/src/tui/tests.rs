@@ -6369,7 +6369,7 @@ fn obsolete_toggle() {
     typed(&mut app, "SYS-BRK-2");
     app.handle_key(key(KeyCode::Enter));
     assert!(app.down.iter().all(|e| app.ws.item_ref(e.item).id != id));
-    let picker = app.item_picker("Search", None, &[]);
+    let picker = app.item_picker("Search", None, &[], &|_| String::new());
     assert!(picker.options.iter().all(|o| o.value != id));
 
     view(&mut app, 'o');
@@ -6380,7 +6380,7 @@ fn obsolete_toggle() {
     );
     assert!(app.down.iter().any(|e| app.ws.item_ref(e.item).id == id));
     assert!(
-        app.item_picker("Search", None, &[])
+        app.item_picker("Search", None, &[], &|_| String::new())
             .options
             .iter()
             .any(|o| o.value == id)
@@ -7765,6 +7765,21 @@ fn builder_groups_by_keys() {
     press(&mut app, KeyCode::Enter);
     typed(&mut app, "sys_req");
     press(&mut app, KeyCode::Enter);
+    // Asked again, the comparison and the value open on what the line has.
+    for (back, has) in [(KeyCode::Right, "sys_req"), (KeyCode::Left, "is")] {
+        press(&mut app, back);
+        press(&mut app, KeyCode::Enter);
+        match &app.mode {
+            Mode::Builder(b) => match &b.sub {
+                Some(super::builder::Sub::Pick(p, _)) => {
+                    assert_eq!(p.current().map(|o| o.value.as_str()), Some(has))
+                }
+                _ => panic!("no picker"),
+            },
+            _ => panic!("no builder"),
+        }
+        press(&mut app, KeyCode::Esc);
+    }
     // A group, its first condition: asil is D.
     press(&mut app, KeyCode::Char('g'));
     press(&mut app, KeyCode::Enter);
@@ -10384,6 +10399,130 @@ fn move_to_another_document() {
     );
     assert_eq!(focused_key(&app), "SW-PED-1");
     assert_eq!(app.doc.as_ref().unwrap().doc.file, long);
+}
+
+/// A project of one file, in no repository.
+fn small(model: &str, file: &str, text: &str) -> (tempfile::TempDir, App) {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+    std::fs::write(d.path().join(file), text).unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.load();
+    (d, app)
+}
+
+const PEDALS: &str = concat!(
+    "field_types:\n  - {name: state, type: enum, values: [draft, approved]}\n",
+    "items:\n  - name: need\n    fields:\n",
+    "      - {name: key, type: string, unique: true}\n",
+    "      - {name: status, type: state, required: true}\n",
+    "      - {name: safe, type: bool}\n",
+    "  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+    "links:\n  - {name: refines, from: req, to: need}\n",
+);
+
+/// The items of `PEDALS`: the letters and digits of `N-7` lie scattered in N-6's short id.
+const PEDAL_ITEMS: &str = concat!(
+    "<tyr-item id=\"b34b79f2-1a1b-4c1d-8e1f-000000000006\" type=\"need\" key=\"N-6\" status=\"approved\">\nReach the pedal.\n</tyr-item>\n\n",
+    "<tyr-item id=\"c1c1c1c1-1a1b-4c1d-8e1f-000000000007\" type=\"need\" key=\"N-7\" status=\"draft\" obsolete=\"true\">\nSee it.\n</tyr-item>\n\n",
+    "<tyr-item id=\"d2d2d2d2-1a1b-4c1d-8e1f-000000000010\" type=\"need\" key=\"N-10\" status=\"draft\">\nFeel it.\n</tyr-item>\n\n",
+    "<tyr-item id=\"e3e3e3e3-1a1b-4c1d-8e1f-000000000001\" type=\"req\" key=\"R-1\">\nWidth.\n</tyr-item>\n\n",
+    "<tyr-item id=\"f4f4f4f4-1a1b-4c1d-8e1f-000000000002\" type=\"req\" key=\"R-2\">\nForce.\n</tyr-item>\n",
+);
+
+/// <tyr-item id="2f6d0c3e-8a4b-4f17-b5d9-71c3e60a92d4" type="unittest">
+/// A key typed for an item that is not offered never chooses another: the link picker
+/// says that it is obsolete, of a type the link may not go to or the item itself, Go to
+/// that it is obsolete, and a key no item has chooses nothing until the user does.
+/// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_key_not_offered_chooses_nothing() {
+    let (d, mut app) = small(PEDALS, "a.md", PEDAL_ITEMS);
+    app.focus_key_for_test("R-1");
+    app.load();
+    press(&mut app, KeyCode::Char('a'));
+    let clear = |app: &mut App, n: usize| (0..n).for_each(|_| press(app, KeyCode::Backspace));
+    for (typed_key, why) in [
+        ("N-7", "N-7 is obsolete (z o shows obsolete items)"),
+        ("c1c1c1c1", "N-7 is obsolete (z o shows obsolete items)"),
+        ("r-2", "R-2 is a req: no such link from a req may go there"),
+        ("R-1", "R-1 is the item itself"),
+    ] {
+        typed(&mut app, typed_key);
+        assert_eq!(picker(&app).typed.why_none.as_deref(), Some(why));
+        assert!(rows(&app).is_empty() && picker(&app).current().is_none());
+        for (w, h) in [(160, 40), (100, 30), (70, 24)] {
+            let s = screen(&app, w, h);
+            assert!(s.contains(&why[..30.min(why.len())]), "{s}");
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, why);
+        clear(&mut app, typed_key.len());
+        assert_eq!(rows(&app).len(), 2);
+    }
+    // No item's key: N-10 is listed, and not chosen.
+    typed(&mut app, "N-1");
+    assert_eq!(rows(&app).len(), 1);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    typed(&mut app, "0");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("linked refines"), "{}", app.status);
+    let text = std::fs::read_to_string(d.path().join("a.md")).unwrap();
+    assert!(text.contains("target=\"d2d2d2d2"), "{text}");
+
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "N-7");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "N-7 is obsolete (z o shows obsolete items)");
+    assert_eq!(focused_key(&app), "R-1");
+}
+
+/// <tyr-item id="8b1e5a72-3c9f-4d60-a7e4-05f2d96b1c38" type="unittest">
+/// The question for a new item's required choice opens with nothing chosen, also after
+/// typing and deleting, and setting a field opens on its value, so that Enter alone
+/// changes nothing; a field without one has nothing chosen.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_choice_opens_on_no_value_nobody_gave() {
+    let (d, mut app) = small(PEDALS, "a.md", PEDAL_ITEMS);
+    let text = || std::fs::read_to_string(d.path().join("a.md")).unwrap();
+    app.focus_key_for_test("N-6");
+    app.load();
+    let set = |app: &mut App, field: &str| {
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('s'));
+        answer(app, field);
+    };
+    set(&mut app, "status");
+    assert_eq!(picker(&app).current().unwrap().value, "approved");
+    typed(&mut app, "d");
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(picker(&app).current().unwrap().value, "approved");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(text(), PEDAL_ITEMS);
+    set(&mut app, "safe");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(text(), PEDAL_ITEMS);
+
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Hear the pedal");
+    answer(&mut app, "N-11");
+    for _ in 0..2 {
+        assert!(picker(&app).unchosen, "{:?}", question(&app));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+        typed(&mut app, "d");
+        press(&mut app, KeyCode::Backspace);
+    }
+    answer(&mut app, "appr");
+    assert!(app.status.starts_with("created N-11"), "{}", app.status);
+    assert!(text().contains("status=\"approved\""));
 }
 
 /// <tyr-item id="96ccb9aa-ee8b-46bf-88d5-a87b81108170" type="unittest">

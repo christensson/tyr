@@ -424,6 +424,17 @@ impl App {
             opts.push(Opt::new("no link yet: tyr check reports it", ""));
         }
         let mut picker = Picker::new(format!("{} (each item links to)", rule.name), opts);
+        picker.typed.by_name = true;
+        picker.typed.left_out = (0..p.items.len())
+            .filter_map(|t| {
+                let (it, r) = (&p.items[t], ItemRef::local(t));
+                if !rule.allows_to(&it.item_type) {
+                    let why = self.no_link(t, of.item_type);
+                    return Some(self.left_out(r, why));
+                }
+                (it.obsolete && !self.tree.show_obsolete).then(|| self.left_out(r, self.hidden(r)))
+            })
+            .collect();
         picker.unchosen = beside.is_none();
         Some(picker)
     }

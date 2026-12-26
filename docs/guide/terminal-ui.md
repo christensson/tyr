@@ -308,7 +308,7 @@ the item will stand:
 
 `Ctrl+T` changes to right below the heading, above its text and items, and back; the
 chapter's introduction then follows the item, and in a plain Markdown viewer it reads as
-part of it ([Where a new item goes](items.md#where-a-new-item-goes)). A required choice has
+part of it ([Where a new item goes](items.md#where-a-new-item-goes)). A choice has
 nothing chosen until you choose, and so has a required link when no item of the same type
 stands in the document; `no link yet` leaves it for later. The new item is then the one
 selected: `n` again makes the next one after it, and `e` writes its text.
@@ -320,6 +320,10 @@ value the model does not allow, at its own question (a taken key with the next f
 filled in, and `Enter` goes on with the answers you gave after it), and any other error of
 the write at the last one, where `Enter` tries again. `Esc` cancels everything: nothing is
 written.
+
+Where a question asks for an item, type its key, or words of its title or text. A word with
+a digit is found only as you typed it, and the key of an item that is not offered says why
+(`N-7 is obsolete`) instead of choosing another. Setting a field opens on the value it has.
 
 ### Move an item
 

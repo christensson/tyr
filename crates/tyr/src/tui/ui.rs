@@ -3054,6 +3054,12 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
         ])),
         input,
     );
+    if let Some(why) = &p.typed.why_none {
+        let faint = Style::new().fg(Color::DarkGray);
+        let why = Paragraph::new(why.as_str()).style(faint);
+        f.render_widget(why.wrap(Wrap { trim: true }), list);
+        return;
+    }
     // Section headers, while nothing is typed (the options are then in their order).
     let headed = p.input.is_empty() && !p.headers.is_empty();
     let mut items: Vec<ListItem> = Vec::new();
