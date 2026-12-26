@@ -470,7 +470,7 @@ pub fn unwrap_item(
     id: &str,
 ) -> Result<Option<(usize, usize, Option<String>)>> {
     let doc = Doc::load(model, path)?;
-    if doc.item(id)?.close.is_none() {
+    if doc.editable(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
     if !doc.layout.markdown {

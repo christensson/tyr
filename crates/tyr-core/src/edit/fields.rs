@@ -46,7 +46,7 @@ pub(super) fn with_ids(text: &str, opens: &mut [usize]) -> (String, Vec<String>)
 /// changed; the result is re-parsed to confirm the item reads back as intended.
 pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Result<bool> {
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let open = raw.open.clone();
     let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone()).ok_or_else(|| {
         err!(
@@ -128,7 +128,7 @@ pub fn set_links_reviewed(
     values: &[(usize, String)],
 ) -> Result<usize> {
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for (index, value) in values {
         let Some(link) = raw.links.get(*index) else {
@@ -234,7 +234,7 @@ pub fn replace_text(
         );
     }
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let Some(close) = raw.close.clone() else {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     };
@@ -488,7 +488,7 @@ pub fn set_field(
         bail!(InvalidInput, "a field value is one line");
     }
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let open = raw.open.clone();
     let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone()).ok_or_else(|| {
         err!(
@@ -672,7 +672,7 @@ pub fn set_long_field(
         bail!(InvalidInput, "field '{name}': {m}");
     }
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let attr_now = raw.attr(name).map(str::to_string);
     let field = raw.fields.iter().find(|f| f.name.as_deref() == Some(name));
     let current = attr_now

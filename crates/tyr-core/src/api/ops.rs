@@ -1053,6 +1053,139 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="e92b7c04-6d1f-4a83-b5e7-48f0a3c916db" type="unittest">
+    /// An item in a blockquote is not written: every operation on it or next to it is
+    /// refused, a call for several items too before the first is changed, and no byte
+    /// changes; no place beside it is offered. The item with a quote in its text, the one
+    /// whose wrapped tag ends in a `>` of its own line, and new items at the document's end
+    /// are written as ever, and `check --fix` leaves the quoted one.
+    /// <tyr-link type="verifies" target="16e8921d-179d-4592-87f2-c1e15386e54a"></tyr-link>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_item_in_a_quote_is_not_written() {
+        let item = |n: usize, text: &str| {
+            format!(
+                concat!(
+                    "```xml tyr\n<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000{n}\" type=\"req\" key=\"R-{n}\">\n```\n\n",
+                    "{text}\n\n```xml tyr\n<tyr-link type=\"refines\" target=\"aaaaaaaa-0000-4000-8000-000000000009\"/>\n</tyr-item>\n```\n"
+                ),
+                n = n,
+                text = text
+            )
+        };
+        let quote = |t: &str| -> String {
+            (t.lines())
+                .map(|l| format!("> {l}").trim_end().to_string() + "\n")
+                .collect()
+        };
+        let wrapped = concat!(
+            "```xml tyr\n<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000009\" type=\"req\" key=\"R-9\"\n",
+            "><tyr-field name=\"note\">x</tyr-field>\n```\n\nWrapped.\n\n```xml tyr\n</tyr-item>\n```\n"
+        );
+        let text = [
+            "# Doc\n",
+            &item(1, "First.\n\n> A quote in its text."),
+            &quote(&item(2, "Quoted.")),
+            &item(3, "Third."),
+            wrapped,
+        ]
+        .join("\n");
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            concat!(
+                "items:\n  - name: req\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: note, type: string}\n",
+                "      - {name: long, type: markdown}\n",
+                "links:\n  - {name: refines, from: req, to: req, review: true}\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(d.path().join("a.md"), &text).unwrap();
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let quoted: Vec<String> = (crate::check::check(&ws.snapshot().world()).iter())
+            .filter(|d| d.code == crate::diagnostic::Code::ItemInQuote)
+            .map(|d| format!("{} {:?}", d.line, d.severity))
+            .collect();
+        assert_eq!(quoted, ["17 Warning"]);
+        let before = contents(d.path());
+        for (op, args) in [
+            ("set", json!({"item": "R-2", "fields": ["note=x"]})),
+            ("set", json!({"item": "R-2", "fields": {"long": "a\n\nb"}})),
+            ("set", json!({"item": "R-2", "title": "X"})),
+            ("set", json!({"item": "R-2", "text": "X"})),
+            (
+                "link",
+                json!({"from": "R-2", "link_type": "refines", "to": "R-3"}),
+            ),
+            ("unlink", json!({"from": "R-2", "to": "R-9"})),
+            ("ref", json!({"from": "R-2", "to": ["R-3"], "list": true})),
+            (
+                "ref",
+                json!({"from": "a.md", "to": ["R-3"], "list": true, "after": "R-2"}),
+            ),
+            ("review", json!({"items": ["R-2"]})),
+            ("review", json!({"items": ["a.md"]})),
+            ("obsolete", json!({"item": "R-2"})),
+            ("delete", json!({"items": ["R-2"]})),
+            ("delete", json!({"items": ["R-3", "R-2"]})),
+            (
+                "delete",
+                json!({"items": ["R-3", "R-2"], "keep_text": true}),
+            ),
+            ("move", json!({"items": ["R-2"], "to": "b.md"})),
+            ("move", json!({"items": ["R-3", "R-2"], "to": "b.md"})),
+            ("move", json!({"items": ["R-1"], "after": "R-2"})),
+            ("move", json!({"items": ["R-3"], "before": "R-2"})),
+            (
+                "create",
+                json!({"type": "req", "title": "X", "after": "R-2"}),
+            ),
+            (
+                "create",
+                json!({"type": "req", "title": "X", "before": "R-2"}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "X", "after": "R-2"}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "a.md", "add": "X", "before": "R-2"}),
+            ),
+        ] {
+            let e = find(op).unwrap().run(&mut ws, args.clone()).err();
+            let e = e.unwrap_or_else(|| panic!("{op} {args} was done"));
+            assert_eq!(e.kind, ErrorKind::NotAllowed, "{op} {args}: {e}");
+            assert!(
+                e.to_string().contains("in a blockquote"),
+                "{op} {args}: {e}"
+            );
+            assert_eq!(contents(d.path()), before, "{op} {args}");
+        }
+        let outline = crate::api::place::outline(&ws, "a.md").unwrap();
+        let places = serde_json::to_string(&outline).unwrap();
+        assert!(places.contains("R-1") && places.contains("R-3"), "{places}");
+        assert!(!places.contains("R-2"), "{places}");
+
+        let mut run = |op: &str, args: Value| {
+            (find(op).unwrap().run(&mut ws, args)).unwrap_or_else(|e| panic!("{op}: {e}"))
+        };
+        run("assign_ids", json!({}));
+        run("set", json!({"item": "R-1", "fields": ["note=x"]}));
+        run("set", json!({"item": "R-9", "fields": ["note=y"]}));
+        run(
+            "create",
+            json!({"type": "req", "title": "Last", "file": "a.md"}),
+        );
+        run("move", json!({"items": ["R-1"], "after": "R-3"}));
+        let now = std::fs::read_to_string(d.path().join("a.md")).unwrap();
+        assert!(now.contains(&quote(&item(2, "Quoted."))), "{now}");
+        assert!(now.contains("name=\"note\">y<"), "{now}");
+    }
+
     /// <tyr-item id="5a7d2e90-1c4b-4b3f-9e68-c20f7d81a5b6" type="unittest">
     /// No operation takes an argument it does not have, in its nested objects neither: the
     /// refusal names it with the one meant or those there are, and nothing is written.

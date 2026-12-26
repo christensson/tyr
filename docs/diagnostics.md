@@ -17,6 +17,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `unterminated-node` | A &lt;tyr-link>, &lt;tyr-field>, &lt;tyr-ref> or &lt;tyr-list> is neither self-closing nor closed. |
 | `outside-item` | A &lt;tyr-link> or &lt;tyr-field> is not inside an item. |
 | `unterminated-item` | An item has no closing tag. |
+| `item-in-quote` | An item in Markdown is in a blockquote (`>`), where tyr does not read tag blocks: the fence lines and the `>` count as its text, so its title and text may be wrong, and tyr refuses to write to it or put anything next to it. Take its lines out of the quote (a warning). |
 | `text-in-tag-block` | An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block. |
 | `long-tag` | An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own. |
 | `self-closing-tag` | A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `<tyr-link …></tyr-link>`. |

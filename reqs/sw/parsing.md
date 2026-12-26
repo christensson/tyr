@@ -191,7 +191,7 @@ tyr shall give every item a title taken from its text, as the item's format defi
 
 ### Tag blocks in Markdown
 
-In Markdown, tyr shall read the content of a fenced code block whose info string starts with the word `xml` and holds the word `tyr` as tyr tags, shall not count the fence lines as item text, and shall keep treating every other code block as an example. `tyr check` shall warn about text in such a block that is not a tag.
+In Markdown, tyr shall read the content of a fenced code block whose info string starts with the word `xml` and holds the word `tyr` as tyr tags, shall not count the fence lines as item text, and shall keep treating every other code block as an example. `tyr check` shall warn about text in such a block that is not a tag. In a blockquote tyr does not read tag blocks: `tyr check` shall warn `item-in-quote` at the opening tag of an item with a tag in one, but not for a quote in an item's text.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-6</tyr-field>

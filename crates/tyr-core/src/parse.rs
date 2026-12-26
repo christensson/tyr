@@ -89,6 +89,18 @@ impl RawItem {
             .chain(self.close.clone().filter(|c| !c.is_empty()))
     }
 
+    /// Whether a tag of the item is in a Markdown blockquote ([`quoted`]). A `>` that starts
+    /// a line as the end of a wrapped tag is none.
+    pub fn in_quote(&self, text: &str) -> bool {
+        self.tags().any(|r| {
+            quoted(text, &r) && {
+                let ls = text[..r.start].rfind('\n').map_or(0, |p| p + 1);
+                let mark = ls + text[ls..].find('>').unwrap_or(0);
+                !self.tags().any(|t| t.contains(&mark))
+            }
+        })
+    }
+
     /// Whether the item's tags can be rewritten in another style: it is terminated, each tag
     /// but the opening one (which may be wrapped) fits on one line, and no tag is in a
     /// Markdown blockquote, where tyr does not read fences.
@@ -99,6 +111,9 @@ impl RawItem {
                 .all(|r| !quoted(text, &r) && (r == self.open || !text[r.clone()].contains('\n')))
     }
 }
+
+/// What is said of an item in a blockquote, after its name.
+pub const IN_QUOTE: &str = "in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote";
 
 /// How one tag is written: in a tag block, as a code span, or plain.
 pub fn span_style(text: &str, views: &Views, r: &Range<usize>) -> WrittenStyle {

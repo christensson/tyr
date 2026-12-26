@@ -414,6 +414,21 @@ impl Doc {
         Ok(&self.parsed.raw[idx])
     }
 
+    /// Item `id` to be written, or to put something next to. Refused in a blockquote
+    /// ([`RawItem::in_quote`]).
+    fn editable(&self, id: &str) -> Result<&RawItem> {
+        let raw = self.item(id)?;
+        if self.layout.markdown && raw.in_quote(&self.text) {
+            bail!(
+                NotAllowed,
+                "item {} is {}",
+                crate::scan::short_id(&canonical_id(id)),
+                crate::parse::IN_QUOTE
+            );
+        }
+        Ok(raw)
+    }
+
     /// The comments of a source file, markers included, and its string literals; none in
     /// Markdown.
     fn comments(&self) -> (Vec<Range<usize>>, Vec<Range<usize>>) {

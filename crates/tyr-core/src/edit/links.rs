@@ -29,7 +29,7 @@ pub fn add_link(
 pub fn add_link_to(model: &Model, path: &Path, from_id: &str, link: &NewLink) -> Result<()> {
     let (link_type, target) = (link.link_type.as_str(), link.target.as_str());
     let doc = Doc::load(model, path)?;
-    let it = doc.item(from_id)?;
+    let it = doc.editable(from_id)?;
     let Some(close) = it.close.clone() else {
         bail!(
             NotAllowed,
@@ -207,7 +207,7 @@ pub fn remove_link(
     target: &str,
 ) -> Result<Vec<String>> {
     let doc = Doc::load(model, path)?;
-    let it = doc.item(from_id)?;
+    let it = doc.editable(from_id)?;
     let target = canonical_id(target);
     let mut spans: Vec<(Range<usize>, String)> = it
         .links

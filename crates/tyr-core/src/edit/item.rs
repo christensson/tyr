@@ -385,7 +385,7 @@ pub fn insert_item(
         }
         Placement::After { path, id } => {
             let mut doc = Doc::load(model, path)?;
-            if doc.layout.markdown && doc.item(id)?.close.is_some() {
+            if doc.layout.markdown && doc.editable(id)?.close.is_some() {
                 doc = ready_beside(model, doc, id)?;
             }
             let anchor = doc.item(id)?;
@@ -456,7 +456,7 @@ pub fn insert_item(
 /// item is a comment of its own before that one; after code on its line it is refused.
 fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result<(PathBuf, usize)> {
     let mut doc = Doc::load(model, path)?;
-    if doc.layout.markdown && doc.item(id)?.close.is_some() {
+    if doc.layout.markdown && doc.editable(id)?.close.is_some() {
         doc = ready_beside(model, doc, id)?;
     }
     let anchor = doc.item(id)?;

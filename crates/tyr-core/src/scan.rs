@@ -679,6 +679,17 @@ pub(crate) fn scan_text_views(
     let mut items = Vec::new();
     for raw in &parsed.items {
         let (line, col) = idx.pos(text, raw.open.start);
+        if markdown && raw.in_quote(text) {
+            diagnostics.push(Diagnostic {
+                item: None,
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Warning,
+                code: Code::ItemInQuote,
+                message: format!("the item is {}", parse::IN_QUOTE),
+            });
+        }
         let raw_id = raw.attr("id").map(str::to_string);
         let item_type = raw.attr("type").unwrap_or("").to_string();
         let obsolete = match raw.attr("obsolete").map(str::trim) {

@@ -119,7 +119,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         }
         ProseEdit::Before { id, text } => {
             text_of(text)?;
-            let at = doc.item_span(doc.item(id)?).start;
+            let at = doc.item_span(doc.editable(id)?).start;
             out.insert_str(
                 at,
                 &format!("{}{nl}{nl}", text.trim_end().replace('\n', nl)),
@@ -127,7 +127,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         }
         ProseEdit::After { id, text } => {
             text_of(text)?;
-            let end = doc.item_span(doc.item(id)?).end;
+            let end = doc.item_span(doc.editable(id)?).end;
             let lead = if doc.text[..end].ends_with('\n') {
                 ""
             } else {

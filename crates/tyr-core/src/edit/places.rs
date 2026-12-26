@@ -264,7 +264,12 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
                 .find(|h| h.item == Some(span.start))
                 .map(|h| h.level);
             let id = it.id.clone();
-            (span, Part::Item { id, name, level })
+            // Nothing goes next to one in a blockquote ([`Doc::editable`]).
+            let part = match raw.in_quote(&doc.text) {
+                true => Part::Text,
+                false => Part::Item { id, name, level },
+            };
+            (span, part)
         })
         .collect();
     items.sort_by_key(|(r, _)| r.start);
@@ -285,13 +290,16 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
             .iter()
             .filter(|(r, _)| from <= r.start && r.start < to)
         {
-            if text(at, r.start) {
+            let after_text = |out: &[Part]| matches!(out.last(), Some(Part::Text));
+            if text(at, r.start) && !after_text(&out) {
                 out.push(Part::Text);
             }
-            out.push(item.clone());
+            if !matches!(item, Part::Text) || !after_text(&out) {
+                out.push(item.clone());
+            }
             at = at.max(r.end);
         }
-        if text(at, to) {
+        if text(at, to) && !matches!(out.last(), Some(Part::Text)) {
             out.push(Part::Text);
         }
         out

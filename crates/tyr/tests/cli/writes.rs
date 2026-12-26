@@ -750,10 +750,12 @@ fn deletes_items_out_of_a_shared_tag_block() {
         let list = |t: &str| format!("- Entry\n\n{}", indented(t));
         check(&list(&pair), &[gone], &list(&run(&[left], "\n")));
     }
-    // In a quote the fences are text: only the item's own lines go.
+    // In a quote the fences are text: no item there is written.
     std::fs::write(p.join(f), quoted(&pair)).unwrap();
-    assert_eq!(tyr(p, &["delete", two]).code, 0);
-    assert_eq!(read(p, f), quoted(&run(&[1], "\n")));
+    let r = tyr(p, &["delete", two]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("is in a blockquote"), "{}", r.stderr);
+    assert_eq!(read(p, f), quoted(&pair));
 
     let whole = |n: usize| format!("{}\nText {n}.\n{end}", open(n));
     for (was, item, why) in [

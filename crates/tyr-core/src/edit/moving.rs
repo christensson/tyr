@@ -6,7 +6,7 @@ use super::*;
 /// result says so.
 pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
     let doc = Doc::load(model, path)?;
-    if doc.item(id)?.close.is_none() {
+    if doc.editable(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
     if !doc.layout.markdown {
@@ -46,7 +46,7 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
 /// numbers, before it changes the first.
 pub fn check_deletable(model: &Model, path: &Path, id: &str, keep_text: bool) -> Result<()> {
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let text = match keep_text && raw.close.is_some() {
         true => text_range(&doc, raw).map(|_| ()),
         false => Ok(()),
@@ -212,11 +212,11 @@ fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result
             out.push_str(&block);
         }
         MoveTo::Before(id) => {
-            let at = doc.item_span(doc.item(id)?).start;
+            let at = doc.item_span(doc.editable(id)?).start;
             out.insert_str(at, &format!("{block}{nl}"));
         }
         MoveTo::After(id) => {
-            let at = doc.item_span(doc.item(id)?).end;
+            let at = doc.item_span(doc.editable(id)?).end;
             let lead = if doc.text[..at].ends_with('\n') {
                 nl.to_string()
             } else {
@@ -270,7 +270,7 @@ fn in_own_blocks(
     doc: &Doc,
     id: &str,
 ) -> Result<Option<(Doc, Vec<(usize, usize, usize)>)>> {
-    let raw = doc.item(id)?;
+    let raw = doc.editable(id)?;
     let (true, Some(close)) = (doc.layout.markdown, &raw.close) else {
         return Ok(None);
     };
@@ -679,8 +679,8 @@ pub fn move_section(
     let nl = dest.nl;
     let at = match place {
         SectionTo::End => None,
-        SectionTo::Item { id, after: false } => Some(dest.item_span(dest.item(id)?).start),
-        SectionTo::Item { id, after: true } => Some(dest.item_span(dest.item(id)?).end),
+        SectionTo::Item { id, after: false } => Some(dest.item_span(dest.editable(id)?).start),
+        SectionTo::Item { id, after: true } => Some(dest.item_span(dest.editable(id)?).end),
         SectionTo::Heading { text, after } => {
             let s = section_span(model, &dest, text)?;
             Some(if *after { s.end } else { s.start })

@@ -177,3 +177,20 @@ A project is known by its `id` alone, so that checkouts in different places are 
 <tyr-link type="affects" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c10e07d3-b68d-4622-b956-0cf89496d2ab" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U2, U5">
+```
+
+### An item in a blockquote is read with the quote's marks
+
+In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; tyr refuses to write to an item in one.
+
+```xml tyr
+<tyr-field name="key">KI-11</tyr-field>
+<tyr-link type="affects" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+</tyr-item>
+```

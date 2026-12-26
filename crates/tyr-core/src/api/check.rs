@@ -423,21 +423,34 @@ pub fn add_unscanned(scope: &Scope, found: &[Diagnostic], diagnostics: &mut Vec<
     }
 }
 
-/// Whether another item has the id of item `i`: the fixes, written by the id, leave it.
-fn is_shared(ws: &Workspace, i: usize) -> bool {
-    (ws.graph().shared_id(&ws.project().items, i)).is_some()
+/// The items that the fixes written by an item's id leave: another item has the id, or it
+/// is in a blockquote, where edits are refused.
+fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
+    let p = ws.project();
+    let quoted: std::collections::HashSet<(&str, usize)> = (p.diagnostics.iter())
+        .filter(|d| d.code == crate::diagnostic::Code::ItemInQuote)
+        .map(|d| (d.file.as_str(), d.line))
+        .collect();
+    let copies = ws.graph().copies.iter();
+    let ids: std::collections::HashSet<&str> = copies.map(|&i| p.items[i].id.as_str()).collect();
+    (p.items.iter().enumerate())
+        .filter(|(_, it)| {
+            ids.contains(it.id.as_str()) || quoted.contains(&(it.file.as_str(), it.line))
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The reviewed links between items of this project that are current: (source id, index
 /// of the link among its links, target id).
 fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
-    let project = ws.project();
+    let (project, left) = (ws.project(), left_alone(ws));
     let by_id: std::collections::HashMap<&str, &crate::scan::Item> = (project.items.iter())
         .map(|it| (it.id.as_str(), it))
         .collect();
     let mut out = Vec::new();
     for (i, it) in project.items.iter().enumerate() {
-        if is_shared(ws, i) {
+        if left.contains(&i) {
             continue;
         }
         for (k, l) in it.links.iter().enumerate() {
@@ -524,7 +537,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         type Written = (std::path::PathBuf, Vec<(Option<String>, String)>);
         let mut written: BTreeMap<String, Written> = BTreeMap::new();
         {
-            let project = ws.project();
+            let (project, left) = (ws.project(), left_alone(ws));
             let model = &project.model;
             for (i, it) in project.items.iter().enumerate() {
                 let Some(def) = model.item_type(&it.item_type) else {
@@ -533,7 +546,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 for f in &it.raw_fields {
                     if scope.contains(&it.file)
                         && !it.id.is_empty()
-                        && !is_shared(ws, i)
+                        && !left.contains(&i)
                         && def.field(&f.name).is_some_and(|d| d.derive.is_some())
                     {
                         (written.entry(it.file.clone()))
@@ -802,8 +815,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         {
             let world = ws.snapshot().world();
             let keep = |it: &crate::scan::Item| scope.contains(&it.file);
+            let left = left_alone(ws);
             let upgrades = crate::review::upgrades(&world, &keep);
-            for (i, k, value) in upgrades.into_iter().filter(|u| !is_shared(ws, u.0)) {
+            for (i, k, value) in upgrades.into_iter().filter(|u| !left.contains(&u.0)) {
                 by_item.entry(i).or_default().push((k, value));
             }
         }

@@ -344,6 +344,7 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-7: coverage limited to paths | CI passes no paths (A15) |
 | KI-9: an exception's query counts links of other projects by name | Write exceptions over a field of the item; the tool owner approves them (A4) |
 | KI-10: two projects with one id are taken for the same | An id of its own for each project; the gate in every project (A15) |
+| KI-11: an item in a blockquote is read with the quote's marks | `check --strict` in the gate fails on its warning (A15) |
 
 ## Where the standards are answered
 

@@ -73,6 +73,7 @@ codes! {
     UnterminatedNode = "unterminated-node": "A <tyr-link>, <tyr-field>, <tyr-ref> or <tyr-list> is neither self-closing nor closed.",
     OutsideItem = "outside-item": "A <tyr-link> or <tyr-field> is not inside an item.",
     UnterminatedItem = "unterminated-item": "An item has no closing tag.",
+    ItemInQuote = "item-in-quote": "An item in Markdown is in a blockquote (`>`), where tyr does not read tag blocks: the fence lines and the `>` count as its text, so its title and text may be wrong, and tyr refuses to write to it or put anything next to it. Take its lines out of the quote (a warning).",
     TextInTagBlock = "text-in-tag-block": "An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block.",
     LongTag = "long-tag": "An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own.",
     SelfClosingTag = "self-closing-tag": "A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `<tyr-link …></tyr-link>`.",

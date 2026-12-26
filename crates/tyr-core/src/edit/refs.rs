@@ -411,7 +411,7 @@ fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
 fn host_region(doc: &Doc, host: &RefHost, path: &Path) -> Result<(Range<usize>, Option<usize>)> {
     Ok(match host {
         RefHost::Item(id) => {
-            let raw = doc.item(id)?;
+            let raw = doc.editable(id)?;
             let Some(close) = raw.close.clone() else {
                 bail!(InvalidInput, "the item is not terminated; fix it first");
             };
@@ -609,7 +609,7 @@ pub fn add_refs(
             "`before` and `after` place a new list or table; a mention becomes a reference where it stands"
         ),
         SectionTo::Item { id, after } => {
-            let s = doc.item_span(doc.item(id)?);
+            let s = doc.item_span(doc.editable(id)?);
             Some(if *after { s.end } else { s.start })
         }
         SectionTo::Heading { text, after } => {

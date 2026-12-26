@@ -520,3 +520,17 @@ An id that more than one item of the project has (a copied item, or a merge that
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="16e8921d-179d-4592-87f2-c1e15386e54a" type="sw-req" status="implemented">
+```
+
+### Items in a blockquote are not written
+
+An item with a tag in a Markdown blockquote (`item-in-quote`, SW-PARSE-6) shall be refused by every write: `set`, `link`, `unlink`, `ref`, `review`, `obsolete`, `delete` and `move`, and as the item that something new or moved goes next to, with what to do (take its lines out of the quote) and before anything of the call is written. The places offered for an item shall leave out those directly before and after it. New items at the end of the file and moving a whole section with the quote in it stay possible, and `check --fix` shall still write ids, link targets and generated text there.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-22</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```

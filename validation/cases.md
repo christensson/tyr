@@ -2288,6 +2288,26 @@ Malfunction it reveals: A query that can never match passed as an empty or a ful
 ```
 
 ```xml tyr
+<tyr-item id="6c5e66fb-39f7-4e2b-bbf3-c542de5ee919" type="case">
+```
+
+### An item in a blockquote is a warning
+
+Fault: `R-1` stands in a blockquote, its tag blocks and all.
+
+Near miss: The text of `R-2` holds a quote, and the wrapped opening tag of `R-3` ends in a line that starts with `>`: neither item is in a quote.
+
+Expected: One `item-in-quote` warning at the opening tag of `R-1` (`a.md:4`), whose title and text are read with the quote's marks; the check still passes (`ok` true). `R-2` and `R-3` are not reported.
+
+Malfunction it reveals: An item read with a fence as its title without a word, or an item reported for a quote in its own text.
+
+```xml tyr
+<tyr-field name="case">item-in-quote</tyr-field>
+<tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="22c61b0d-c886-46b8-9b36-a6450600004b" type="case">
 ```
 

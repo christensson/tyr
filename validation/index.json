@@ -1030,6 +1030,15 @@
       ]
     },
     {
+      "case": "item-in-quote",
+      "hash": "f0d3e4643528eb22",
+      "id": "6c5e66fb-39f7-4e2b-bbf3-c542de5ee919",
+      "title": "An item in a blockquote is a warning",
+      "verifies": [
+        "SW-PARSE-6"
+      ]
+    },
+    {
       "case": "link-by-key",
       "hash": "df57fd46ec06b38a",
       "id": "22c61b0d-c886-46b8-9b36-a6450600004b",
@@ -1801,6 +1810,22 @@
       "title": "Two projects with one id are taken for the same",
       "uses": [
         "U3"
+      ]
+    },
+    {
+      "affects": [
+        "SW-PARSE-6"
+      ],
+      "found_in": "0.2.0",
+      "hash": "5ccd69567df0787d",
+      "id": "c10e07d3-b68d-4622-b956-0cf89496d2ab",
+      "key": "KI-11",
+      "kind": "limit",
+      "text": "In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; tyr refuses to write to an item in one.",
+      "title": "An item in a blockquote is read with the quote's marks",
+      "uses": [
+        "U2",
+        "U5"
       ]
     }
   ],
@@ -2785,10 +2810,11 @@
     {
       "cases": [
         "coverage-every-format",
+        "item-in-quote",
         "tag-style",
         "text-in-tag-block"
       ],
-      "hash": "fda83208cb0e22e2",
+      "hash": "56e2f94612b6356f",
       "id": "67d96271-b176-4936-8a8c-e4d06e01fb5c",
       "key": "SW-PARSE-6",
       "title": "Tag blocks in Markdown",

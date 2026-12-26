@@ -1,0 +1,124 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "item-in-quote",
+        "col": 3,
+        "file": "a.md",
+        "item": "R-1",
+        "line": 4,
+        "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": true,
+    "warnings": 1
+  },
+  "codes": [
+    "item-in-quote"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "a.md",
+          "hash": "acef8dbba739de25",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 4,
+          "title": "> ```",
+          "type": "req"
+        },
+        {
+          "file": "a.md",
+          "hash": "786b588a8e9efa19",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 14,
+          "title": "Its text holds a quote:",
+          "type": "req"
+        },
+        {
+          "file": "a.md",
+          "hash": "6ae13c412af51d87",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 26,
+          "title": "Its opening tag is wrapped and ends in a line that starts with `>`.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "a432140d1b2b36308cfdb2cfbabca62c909cf814be32d948b42cb39d6f4bb8f4"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "item-in-quote",
+            "col": 3,
+            "file": "a.md",
+            "item": "R-1",
+            "line": 4,
+            "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}
