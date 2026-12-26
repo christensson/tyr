@@ -7,10 +7,14 @@ pub(super) fn Inspector() -> impl IntoView {
     let s = store();
     // Fetched again when the item or an item linking to it changed, not on every change
     // of the project: an open form keeps what the user typed.
+    // What the address names and the id it had when it was read: a key may change while a
+    // form of the item is open, which is not the item gone.
+    let read = StoredValue::new((String::new(), String::new()));
+    let was = move |item: &str| read.with_value(|(i, id)| (i == item).then(|| id.clone()));
     let signature = crate::effects::memo(move || {
         let item = s.route.with(|r| r.item.clone())?;
         s.index.with(|i| {
-            let row = i.find(&item)?;
+            let row = (i.find(&item)).or_else(|| i.find(&was(&item)?))?;
             let mut sig = row.hash.clone();
             for r in &i.rows {
                 if r.links.iter().any(|l| l.target == row.id) {
@@ -26,7 +30,20 @@ pub(super) fn Inspector() -> impl IntoView {
         let _ = signature.get();
         async move {
             match item {
-                Some(i) => Some(api::read(&p, "show", json!({"item": i})).await),
+                Some(i) => {
+                    let mut r = api::read(&p, "show", json!({"item": i})).await;
+                    if is_gone(&r)
+                        && let Some(id) = was(&i).filter(|id| untrack(|| has_form(id)))
+                    {
+                        r = api::read(&p, "show", json!({"item": id})).await;
+                    }
+                    if let (Ok(v), true) =
+                        (&r, s.route.with_untracked(|r| r.item.as_ref() == Some(&i)))
+                    {
+                        read.set_value((i, v["id"].as_str().unwrap_or("").to_string()));
+                    }
+                    Some(r)
+                }
                 None => None,
             }
         }
@@ -67,7 +84,7 @@ pub(super) fn Inspector() -> impl IntoView {
         Some(Some(Ok(v))) => v,
         _ => prev.cloned().unwrap_or_default(),
     });
-    let gone = crate::effects::memo(move || matches!(shown.get(), Some(Some(Err(_)))));
+    let gone = crate::effects::memo(move || shown.get().flatten().is_some_and(|r| is_gone(&r)));
     let what = Memo::new(move |prev: Option<&Shows>| match shown.get() {
         None => Shows::Nothing(true),
         Some(None) => Shows::Nothing(false),
@@ -144,7 +161,16 @@ fn keep_keyboard() {
     else {
         return;
     };
-    let name = |e: &web_sys::Element| (e.tag_name(), e.get_attribute("aria-label"));
+    // A tick box has its label's words only.
+    let name = |e: &web_sys::Element| {
+        let label = || {
+            e.closest("label")
+                .ok()
+                .flatten()
+                .and_then(|l| l.text_content())
+        };
+        (e.tag_name(), e.get_attribute("aria-label").or_else(label))
+    };
     let had = name(&e);
     let caret = match (
         e.dyn_ref::<web_sys::HtmlInputElement>(),
@@ -171,6 +197,11 @@ fn keep_keyboard() {
             }
         }
     });
+}
+
+/// Whether an answer says that there is no such item; any other error says nothing of it.
+fn is_gone(r: &Result<Value, api::ApiError>) -> bool {
+    r.as_ref().is_err_and(|e| e.kind == "not-found")
 }
 
 /// Whether a form of the item `id` is open in the pane.

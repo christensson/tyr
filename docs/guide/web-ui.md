@@ -477,7 +477,8 @@ you changed from the text you both started from.
 
 The form of the fields stays open and follows the item: a field you did not type in shows
 the new value, and below one you both changed stands what it is now, with **Keep mine** and
-**Use theirs**; **Save** waits until you chose. An item deleted while you type leaves its
+**Use theirs**; **Save** waits until you chose. `Escape` asks once more before it drops what
+you typed. An item deleted while you type leaves its
 form open, to copy from.
 
 ### What you typed and did not save

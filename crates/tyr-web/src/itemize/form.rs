@@ -640,7 +640,7 @@ pub fn form_body() -> AnyView {
             // Another form meanwhile stays, and so does what the user has gone on to.
             let here = fields.try_get_untracked().is_some();
             if is_new {
-                drafts::drop(&draft.0, &draft.1);
+                drafts::discard(&draft.0, &draft.1);
             }
             if st().gone.get_untracked() == form {
                 let_go();

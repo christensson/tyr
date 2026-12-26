@@ -188,7 +188,7 @@ pub fn model() -> AnyView {
     let of = crate::effects::memo(move || (project.get(), crate::edit::writable()));
     crate::effects::effect(move || {
         let (p, writable) = of.get();
-        let before = drafts::load(&p, &Of::Model).filter(|_| writable);
+        let before = drafts::open(&p, &Of::Model).filter(|_| writable);
         opened.set_value(None);
         theirs.set(None);
         verdict.set(None);
@@ -266,8 +266,12 @@ pub fn model() -> AnyView {
         if mine == t || untouched() {
             opened.set_value(Some(t.clone()));
             theirs.set(None);
-            draft.set(None);
             draft.set(Some((t, h)));
+            kept();
+        } else if opened.with_value(|o| o.as_ref() == Some(&t)) {
+            // The text it started from, written again: saved here while more was typed.
+            theirs.set(None);
+            draft.set(Some((mine, h)));
             kept();
         } else {
             verdict.set(Some((CHANGED.into(), true)));
@@ -285,10 +289,19 @@ pub fn model() -> AnyView {
         busy.set(true);
         saving.set(write);
         armed.set(false);
+        let (sent, on_disk) = (drafts::load(&p, &Of::Model), text.clone());
         let args = json!({"content": text, "expected": hash, "check": !write});
         if write {
             spawn_local(async move {
                 let r = api::read(&p, "edit_model", args).await;
+                // More was typed meanwhile: it goes on, from the text just written.
+                let more = draft
+                    .try_get_untracked()
+                    .flatten()
+                    .filter(|d| d.0 != on_disk);
+                if more.is_some() && r.is_ok() {
+                    opened.try_set_value(Some(on_disk));
+                }
                 let _ = busy.try_set(false);
                 match r {
                     Ok(v) => {
@@ -306,8 +319,10 @@ pub fn model() -> AnyView {
                         st.toast(t, false);
                         // Types and fields the forms offer come from the model.
                         st.model_changed();
-                        drafts::drop(&p, &Of::Model);
-                        let _ = draft.try_set(None);
+                        drafts::saved(&p, &Of::Model, sent.as_ref());
+                        if more.is_none() {
+                            let _ = draft.try_set(None);
+                        }
                         let _ = theirs.try_set(None);
                         let _ = restored.try_set(false);
                         again.update(|n| *n += 1);
@@ -377,12 +392,11 @@ pub fn model() -> AnyView {
                     })}
                 </div>
                 {move || if editing.get() {
-                    let text = draft.with_untracked(|d| d.as_ref().map(|d| d.0.clone()).unwrap_or_default());
                     view! {
                         <div class="model-editor" on:keydown=on_key>
                             {move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
                             <textarea class="source" rows="30" spellcheck="false" aria-label="tyr-model.yaml"
-                                prop:value=text
+                                prop:value=move || draft.with(|d| d.as_ref().map(|d| d.0.clone()).unwrap_or_default())
                                 on:input=move |ev| {
                                     let t = event_target_value(&ev);
                                     draft.update(|d| if let Some(d) = d { d.0 = t; });
@@ -408,7 +422,6 @@ pub fn model() -> AnyView {
                                             typing();
                                         } title="Save your text over the file as it is now">"Keep mine"</button>
                                         <button on:click=move |_| {
-                                            draft.set(None);
                                             theirs.set(None);
                                             verdict.set(None);
                                             opened.set_value(Some(t2.clone()));
@@ -504,15 +517,17 @@ mod tests {
         assert!(part("let kept = move", "\n    };").contains("drafts::keep(&p, &Of::Model"));
         assert!(
             part("let (p, writable) = of.get();", "\n    });")
-                .contains("drafts::load(&p, &Of::Model)")
+                .contains("drafts::open(&p, &Of::Model)")
         );
         let escape = part("ev.key() == \"Escape\"", "} else if");
         assert!(escape.contains("armed.get_untracked() || untouched()"));
         assert!(escape.contains("armed.set(true)"));
         assert!(
-            part("st.model_changed();", "again.update").contains("drafts::drop(&p, &Of::Model)")
+            part("st.model_changed();", "again.update").contains("drafts::saved(&p, &Of::Model")
         );
         assert!(part("let drop_it = move", "\n    };").contains("drafts::drop("));
+        // The text area shows the draft, also when it follows the file or takes theirs.
+        assert!(part("<textarea class", "on:input").contains("prop:value=move || draft.with("));
         // The dot on the tab says so in every perspective.
         assert!(crate::shell::SOURCE.contains("(p == Persp::Model && unsaved.get())"));
     }

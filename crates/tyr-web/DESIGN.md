@@ -793,7 +793,10 @@ shows its error and a link to the Source.
   key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it
   and says "Your unsaved text from before is back." (`.notice`), with the form's own choice
-  when what it started from changed. Where it waits, its button says so: "Edit text (unsaved
+  when what it started from changed. A window drops only drafts it showed itself
+  (`drafts::drop`), a save only the draft it sent (`drafts::saved`): what is typed while it
+  is on its way stays, and the form goes on. **Drop it**, for a draft not shown, asks once
+  more in its own words ("Really drop it"). Where it waits, its button says so: "Edit text (unsaved
   draft)", "Edit (unsaved)" (shown without hovering), "Add link (unfinished)", a dot (`.mt-dot`) on the Model tab. A
   draft goes 30 days after it was last typed in; a full or blocked storage is said once,
   and the draft then lives as long as the page. Escape with something typed asks once more.

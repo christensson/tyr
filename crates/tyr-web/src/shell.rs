@@ -236,10 +236,19 @@ pub fn follow_refs(ev: web_sys::MouseEvent) {
 }
 
 pub fn copy(text: &str, what: &str) {
-    if let Some(w) = web_sys::window() {
-        let _ = w.navigator().clipboard().write_text(text);
-        store().toast(format!("Copied {what}: {text}"), false);
-    }
+    let Some(w) = web_sys::window() else { return };
+    let done = w.navigator().clipboard().write_text(text);
+    // A key or an id is shown, a whole text is not.
+    let said = match text.contains('\n') || text.chars().count() > 80 {
+        true => format!("Copied {what}"),
+        false => format!("Copied {what}: {text}"),
+    };
+    spawn_local(async move {
+        match wasm_bindgen_futures::JsFuture::from(done).await {
+            Ok(_) => store().toast(said, false),
+            Err(_) => store().toast("The browser does not let tyr copy".to_string(), true),
+        }
+    });
 }
 
 /// The item's marks: ✗ an error or a required link missing, ! a warning or a wanted link

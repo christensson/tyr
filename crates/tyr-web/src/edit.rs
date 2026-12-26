@@ -6,6 +6,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
+use wasm_bindgen::JsCast;
 
 use tyr_core::model::WebLink;
 
@@ -861,6 +862,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         })
         .collect();
     let typed = StoredValue::new(typed);
+    // The item as followed last.
+    let seen = StoredValue::new(first.clone());
     // Which of them wait for a choice.
     let choose = RwSignal::new(Vec::<bool>::new());
     let follow = move || {
@@ -873,7 +876,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     };
     // Opened: as the item is, with what was typed before.
     let start = move || {
-        let d = of.with_value(|(p, of)| drafts::load(p, of));
+        let d = of.with_value(|(p, of)| drafts::open(p, of));
         let d: Option<Value> = d.and_then(|d| serde_json::from_str(&d.text).ok());
         restored.set(d.is_some());
         v.with_untracked(|v| {
@@ -887,13 +890,16 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 }
             })
         });
+        seen.set_value(v.get_untracked());
         untrack(follow);
     };
     if editing.get_untracked() {
         start();
     }
     crate::effects::effect(move || {
-        if editing.get() {
+        // What a save writes comes back as a change: looked at once it has answered.
+        if editing.get() && !busy.get() && v.with(|v| seen.with_value(|s| s != v)) {
+            seen.set_value(v.get_untracked());
             follow();
         }
     });
@@ -913,7 +919,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             false => drafts::keep(p, of, "", &Value::Object(kept).to_string()),
         });
     });
+    // Escape with something typed asks once more.
+    let armed = RwSignal::new(false);
     let done = move || {
+        armed.set(false);
         set_editing(false);
         of.try_with_value(|(p, of)| drafts::drop(p, of));
     };
@@ -949,14 +958,30 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             args["fields"] = json!(pairs);
         }
         let draft = of.get_value();
+        let sent = drafts::load(&draft.0, &draft.1);
+        let mine =
+            typed.with_value(|t| t.iter().map(|t| t.mine.get_untracked()).collect::<Vec<_>>());
         busy.set(true);
         write("set", args, "Saved", move |r| {
-            busy.try_set(false);
             if r.is_ok() {
                 // The user may have gone on to another item: the draft goes all the same.
-                open_form(&draft.1, false);
-                drafts::drop(&draft.0, &draft.1);
+                drafts::saved(&draft.0, &draft.1, sent.as_ref());
+                // More was typed meanwhile: it goes on, from what was just written.
+                let more = typed.try_with_value(|t| {
+                    let more = t
+                        .iter()
+                        .zip(&mine)
+                        .any(|(t, m)| t.mine.with_untracked(|x| x != m));
+                    if more {
+                        t.iter().zip(mine).for_each(|(t, m)| t.start.set(m));
+                    }
+                    more
+                });
+                if more != Some(true) {
+                    open_form(&draft.1, false);
+                }
             }
+            busy.try_set(false);
         });
     };
     let save_fields = StoredValue::new(save_fields);
@@ -1003,7 +1028,21 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             {move || if editing.get() {
                 let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
-                    <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
+                    <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }
+                        on:input=move |_| armed.set(false)
+                        on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
+                            ev.prevent_default();
+                            ev.stop_propagation();
+                            if armed.get_untracked() || !typed.with_value(|t| t.iter().any(|t| untrack(|| t.touched()))) {
+                                let section = (ev.current_target())
+                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                    .and_then(|e| e.closest("section").ok().flatten());
+                                done();
+                                crate::shell::focus_in(section, ".head-action");
+                            } else {
+                                armed.set(true);
+                            }
+                        }>
                         {move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
                         {move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> })}
                         {typed.with_value(|t| t.iter().enumerate().map(|(k, t)| field(k, t)).collect_view())}
@@ -1013,6 +1052,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                                 {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{ty.with_value(|ty| crate::words::name_label(ty, &f.name))}</span> }).collect_view()}
                             </p>
                         })}
+                        {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
                         <div class="form-actions">
                             <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                             <button type="button" on:click=move |_| done()>"Cancel"</button>
@@ -1026,6 +1066,15 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         </section>
     }
     .into_any()
+}
+
+/// The keyboard to the field above the row of the button pressed, which goes: letters
+/// typed next would run as shortcuts.
+fn to_field(ev: &web_sys::MouseEvent) {
+    let field = crate::shell::around(ev, ".field-clash").and_then(|r| r.previous_element_sibling());
+    if field.is_some() {
+        crate::shell::focus_in(field, "input, textarea, select, button");
+    }
 }
 
 /// Below a field changed here and meanwhile there, to `now`: which one stands. `follow`
@@ -1049,9 +1098,9 @@ fn clash_row(
         <div class="field-clash" role="status">{theirs}
             <span class="btns">
                 <button type="button" class="sm" title="Save yours over theirs"
-                    on:click=move |_| { start.set(keep.clone()); follow.run(()); }>"Keep mine"</button>
+                    on:click=move |ev| { to_field(&ev); start.set(keep.clone()); follow.run(()); }>"Keep mine"</button>
                 <button type="button" class="sm" title="Drop yours and take theirs"
-                    on:click=move |_| { start.set(take.clone()); mine.set(take.clone()); follow.run(()); }>"Use theirs"</button>
+                    on:click=move |ev| { to_field(&ev); start.set(take.clone()); mine.set(take.clone()); follow.run(()); }>"Use theirs"</button>
             </span>
         </div>
     }
@@ -1272,7 +1321,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     // Opened with the link chosen before and not made.
     let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
     let start = StoredValue::new(move || {
-        let d = of.with_value(|(p, of)| drafts::load(p, of));
+        let d = of.with_value(|(p, of)| drafts::open(p, of));
         let Some(d) = d.and_then(|d| serde_json::from_str::<Value>(&d.text).ok()) else {
             return;
         };
@@ -1705,7 +1754,7 @@ pub fn text_editor(
         Some(f) => format!("{} of {name}", crate::words::name_text(&row.ty, f)),
         None => format!("Text of {name}"),
     };
-    let (base, text, restored) = match drafts::load(&project, &of) {
+    let (base, text, restored) = match drafts::open(&project, &of) {
         Some(d) if d.text != start_text => (d.base, d.text, true),
         _ => (start.hash.clone(), start_text.clone(), false),
     };
@@ -1739,6 +1788,10 @@ pub fn text_editor(
     let merged = RwSignal::new(None::<usize>);
     // The item changed: followed, taken in or merged when nothing needs choosing.
     crate::effects::effect(move || {
+        // What a save writes comes back as a change: looked at once it has answered.
+        if busy.get() {
+            return;
+        }
         if let Some(r) = theirs.get()
             && r.hash != base.get_untracked()
         {
@@ -1785,6 +1838,7 @@ pub fn text_editor(
     });
     let conflict = move || match (now.get(), theirs.get()) {
         (None, _) => Some(None),
+        _ if busy.get() => None,
         (_, Some(r)) if r.hash != base.get() => Some(Some(r)),
         _ => None,
     };
@@ -1792,6 +1846,7 @@ pub fn text_editor(
     let do_save = move |expected: String| {
         let (p, of) = pid.get_value();
         let f2 = file.clone();
+        let (sent, written) = (drafts::load(&p, &of), text.get_untracked());
         // References, lists and tables added in the editor are tags only: their text is
         // written after the save, as `check --fix` does, in this file. Decided now: the
         // editor may be gone when the answer comes.
@@ -1807,15 +1862,23 @@ pub fn text_editor(
             }
         };
         write("set", args, "Saved", move |r| {
-            busy.set(false);
+            // More was typed meanwhile: it goes on, from the text just written.
+            let more = text.try_with_untracked(|t| *t != written) == Some(true);
+            if more && r.is_ok() {
+                orig.set(written.clone());
+                started.set(Some(written));
+            }
+            busy.try_set(false);
             match r {
                 Ok(_) => {
-                    drafts::drop(&p, &of);
+                    drafts::saved(&p, &of, sent.as_ref());
                     if fix_refs {
                         write("assign_ids", json!({"paths": [f2.clone()]}), FILLED, |_| {});
                     }
                     // The editor may be gone by now (the user moved on): try.
-                    close.try_run(());
+                    if !more {
+                        close.try_run(());
+                    }
                 }
                 Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
                 Err(e) => saved_err.set(Some(e.message)),

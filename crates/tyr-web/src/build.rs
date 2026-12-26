@@ -525,7 +525,7 @@ impl ProseEdit {
     /// Of `part`, going on with its draft `name` where it has one.
     pub fn open(project: &str, file: &str, part: Prose, name: Option<String>) -> ProseEdit {
         let before = name.and_then(|n| {
-            let d = drafts::load(project, &Of::Prose(n.clone(), file.to_string()))?;
+            let d = drafts::open(project, &Of::Prose(n.clone(), file.to_string()))?;
             Some((n, serde_json::from_str::<Prose>(&d.base).ok()?, d.text))
         });
         match before {
@@ -550,37 +550,42 @@ impl ProseEdit {
     }
 }
 
+/// Whether `now` is `was`, changed: under the same first heading, or with half its words.
+/// Another text is never offered to be written over.
+fn alike(was: &str, now: &str) -> bool {
+    let heading =
+        |t: &str| (t.lines().find(|l| l.starts_with('#'))).map(|l| l.trim_end().to_string());
+    let words = |t: &str| -> std::collections::BTreeSet<String> {
+        (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (a, b) = (words(was), words(now));
+    let shared = a.intersection(&b).count();
+    heading(was).is_some_and(|h| heading(now) == Some(h)) || shared > 0 && shared * 2 >= a.len()
+}
+
 /// The drafts of a document's text, `(name, what it started from, what was typed)`, at the
 /// lines of its `parts` they belong to now: the part with the text it started from, the
-/// nearest of equal ones; else, that text changed meanwhile, the nearest part left. `None`:
-/// no part is left for it. One that is the document's text already, saved from another
-/// window, is left out.
+/// nearest of equal ones; else that text as changed meanwhile ([`alike`]). `None`: it is
+/// gone. One that is the document's text already, saved from another window, is left out.
 pub fn prose_drafts(
     parts: &[Prose],
     drafts: Vec<(String, Prose, String)>,
 ) -> Vec<(String, Option<u64>)> {
     let mut out: Vec<(String, Option<u64>)> = Vec::new();
-    let mut free: Vec<&Prose> = parts.iter().collect();
-    let nearest = |free: &mut Vec<&Prose>, line: u64, text: Option<&str>| -> Option<Prose> {
-        let k = (free.iter().enumerate())
-            .filter(|(_, p)| text.is_none_or(|t| p.text == t))
-            .min_by_key(|(_, p)| p.line.abs_diff(line))?
-            .0;
-        Some(free.remove(k).clone())
-    };
-    let mut later = Vec::new();
     for (name, base, typed) in drafts {
-        match nearest(&mut free, base.line, Some(&base.text)) {
-            Some(p) => out.push((name, Some(p.line))),
-            None => later.push((name, base, typed)),
-        }
-    }
-    for (name, base, typed) in later {
-        if parts.iter().any(|p| p.text == typed) {
+        let nearest = |is: &dyn Fn(&str) -> bool| {
+            (parts.iter().filter(|p| is(&p.text)))
+                .map(|p| p.line)
+                .min_by_key(|l| l.abs_diff(base.line))
+        };
+        let at = nearest(&|t| t == base.text);
+        if at.is_none() && parts.iter().any(|p| p.text == typed) {
             continue;
         }
-        let p = nearest(&mut free, base.line, None);
-        out.push((name, p.map(|p| p.line)));
+        out.push((name, at.or_else(|| nearest(&|t| alike(&base.text, t)))));
     }
     out
 }
@@ -649,6 +654,8 @@ pub fn prose_editor(
         let fix = crate::edit::needs_fix(&text, &now);
         let f = file.get_value();
         let (p, draft_of) = of.get_value();
+        let sent = drafts::load(&p, &draft_of);
+        let (was, written) = (text.clone(), now.clone());
         busy.set(true);
         write(
             "edit_doc",
@@ -668,17 +675,28 @@ pub fn prose_editor(
                             );
                         }
                         // The editor may be gone (the user moved on): its draft goes too.
-                        drafts::drop(&p, &draft_of);
-                        close.try_run(());
+                        drafts::saved(&p, &draft_of, sent.as_ref());
+                        // More was typed meanwhile: it goes on, from the text just written.
+                        match draft.try_get_untracked() {
+                            Some(t) if t != written => {
+                                let (text, hash) = (written, None);
+                                base.set(Prose { line, hash, text });
+                                kept(&t);
+                            }
+                            _ => {
+                                close.try_run(());
+                            }
+                        }
                     }
-                    Err(e) if e.kind == "conflict" || e.kind == "not_found" => {
+                    Err(e) if e.kind == "conflict" || e.kind == "not-found" => {
                         let p = st.project();
                         spawn_local(async move {
                             let Some(f) = file.try_get_value() else {
                                 return;
                             };
                             let v = api::read(&p, "doc", json!({"file": f})).await;
-                            theirs.try_set(Some(v.ok().and_then(|v| nearest_prose(&v, line))));
+                            theirs
+                                .try_set(Some(v.ok().and_then(|v| nearest_prose(&v, line, &was))));
                         });
                     }
                     Err(_) => {}
@@ -771,8 +789,8 @@ pub fn prose_editor(
     .into_any()
 }
 
-/// The prose part of a `doc` answer nearest to `line`.
-pub fn nearest_prose(v: &Value, line: u64) -> Option<Prose> {
+/// The prose part of a `doc` answer that `was` is now, the nearest to `line`.
+pub fn nearest_prose(v: &Value, line: u64, was: &str) -> Option<Prose> {
     v["parts"]
         .as_array()?
         .iter()
@@ -784,6 +802,7 @@ pub fn nearest_prose(v: &Value, line: u64) -> Option<Prose> {
                 line: p["line"].as_u64()?,
             })
         })
+        .filter(|p| alike(was, &p.text))
         .min_by_key(|p| p.line.abs_diff(line))
 }
 
@@ -891,21 +910,22 @@ mod tests {
             {"line": 11, "text": "listed", "listed": true},
         ]});
         assert_eq!(
-            nearest_prose(&doc, 8),
+            nearest_prose(&doc, 8, "## R"),
             Some(Prose {
                 text: "## R".into(),
                 hash: Some("b".into()),
                 line: 9
             })
         );
-        assert_eq!(nearest_prose(&json!({}), 8), None);
+        assert_eq!(nearest_prose(&json!({}), 8, "## R"), None);
     }
 
     /// <tyr-item id="c2403bb5-a62c-4d60-aca7-e77394eab401" type="unittest">
     /// A draft of a document's text comes back at the text it started from, wherever that
-    /// stands now, the nearest of equal ones; at the nearest text without a draft when it
-    /// was changed meanwhile, which is then said; with no text left it has no place, and
-    /// one saved from another window is no draft any more.
+    /// stands now, the nearest of equal ones; at that text as changed meanwhile, which is
+    /// then said; never at another text, which **Keep mine** would replace: its text gone,
+    /// it has no place. Two windows' drafts of one text stand at it both, and one saved
+    /// from another window is no draft any more.
     /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -929,14 +949,39 @@ mod tests {
             at(&parts, vec![d("1", 28, "Alpha.", "A")]),
             [("1".into(), Some(30))]
         );
-        // Two drafts never share a text, and one changed meanwhile leaves the others theirs.
+        // Its text gone; and two windows.
         assert_eq!(
             at(
                 &parts,
-                vec![d("1", 19, "Old.", "New."), d("2", 20, "Beta.", "B")]
+                vec![
+                    d("1", 19, "Old.", "New."),
+                    d("2", 20, "Beta.", "B"),
+                    d("3", 20, "Beta.", "C")
+                ]
             ),
-            [("2".into(), Some(20)), ("1".into(), Some(30))]
+            [
+                ("1".into(), None),
+                ("2".into(), Some(20)),
+                ("3".into(), Some(20))
+            ]
         );
+        // Changed meanwhile: by its heading, by its words.
+        let now = [
+            p(3, "# Water\n\nNew words."),
+            p(9, "The fan runs at night."),
+        ];
+        assert_eq!(
+            at(
+                &now,
+                vec![
+                    d("1", 9, "# Water\n\nOld.", "x"),
+                    d("2", 3, "The fan runs by day.", "y")
+                ]
+            ),
+            [("1".into(), Some(3)), ("2".into(), Some(9))]
+        );
+        assert!(!alike("# Vents\n\nBeta prose.", "# Water\n\nAlpha prose."));
+        assert!(!alike("", "Alpha."));
         // Saved in another window; and no text left.
         assert!(at(&parts, vec![d("1", 20, "Old.", "Beta.")]).is_empty());
         assert_eq!(

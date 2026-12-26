@@ -5,7 +5,7 @@
 //! that is said once.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use leptos::prelude::*;
 use serde_json::{Value, json};
@@ -99,6 +99,8 @@ thread_local! {
     /// What the browser did not take.
     static HERE: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
     static SAID: Cell<bool> = const { Cell::new(false) };
+    /// Those written or gone on with in this window: only these are its to drop.
+    static OWN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -127,6 +129,13 @@ pub fn load(project: &str, of: &Of) -> Option<Draft> {
     read(&raw(&full_key(project, of))?)
 }
 
+/// The draft of `of`, to go on with here.
+pub fn open(project: &str, of: &Of) -> Option<Draft> {
+    let d = load(project, of)?;
+    OWN.with(|o| o.borrow_mut().insert(full_key(project, of)));
+    Some(d)
+}
+
 /// Keep what is typed.
 pub fn keep(project: &str, of: &Of, base: &str, text: &str) {
     let key = full_key(project, of);
@@ -151,13 +160,30 @@ pub fn keep(project: &str, of: &Of, base: &str, text: &str) {
             );
         }
     }
+    OWN.with(|o| o.borrow_mut().insert(full_key(project, of)));
     if begun {
         moved();
     }
 }
 
-/// Saved or cancelled, or as it was before anything was typed.
+/// Cancelled, or as it was before anything was typed. A draft typed in another window
+/// meanwhile, which this one never showed, stays.
 pub fn drop(project: &str, of: &Of) {
+    let key = full_key(project, of);
+    if OWN.with(|o| o.borrow_mut().remove(&key)) {
+        discard(project, of);
+    }
+}
+
+/// Saved as `sent`, the draft when the save began: gone, unless more was typed since.
+pub fn saved(project: &str, of: &Of, sent: Option<&Draft>) {
+    if load(project, of).as_ref() == sent {
+        discard(project, of);
+    }
+}
+
+/// The draft goes, wherever it was typed: the user said so of the draft itself.
+pub fn discard(project: &str, of: &Of) {
     let key = full_key(project, of);
     if raw(&key).is_none() {
         return;

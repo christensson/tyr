@@ -10,7 +10,7 @@ e5810cdcc564c1a8 6b039292f3173f32 docs/guide/events.md
 3ca46b600d857bae 4e70b6a9a1665fd6 docs/guide/review-and-history.md
 0ccacf1155d2a2eb 8a5e664e34284b2d docs/guide/several-projects.md
 fa6df9b10d7cd270 199382dc3fecad0b docs/guide/terminal-ui.md
-e86e9bc6eee1dc97 32f5fbfc4259703b docs/guide/web-ui.md
+7e4abef6559f43b1 02b241b75a977831 docs/guide/web-ui.md
 5be58239815831f0 04fed05ddfca03f8 examples/brake/README.md
 dac47bfd31ac905d 985411947148a807 examples/brake/requirements/overview.md
 cdde771ebf36c01f b5748283f756e38d examples/brake/requirements/software/brake-sw.md
@@ -62,4 +62,4 @@ b963ddb8296e24e5 8b71a16a5edc7a2a reqs/sw/projects.md
 fcd6544332e75673 db40b3ef76856a42 reqs/sw/tui.md
 d9b6b0213f4a609b 53c476d0c44b9c6d reqs/sw/validation.md
 a808554759350667 8b152e78c4332b29 reqs/sw/vcs.md
-0bf0018af0fbd02f 9c5a5635a8fcc7a5 reqs/sw/webui.md
+04100e3dac169c5e 971f6cbf52020c59 reqs/sw/webui.md

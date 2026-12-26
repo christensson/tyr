@@ -753,14 +753,54 @@ fn kept() -> Vec<(String, Kept)> {
 
 /// What is typed in the form for a new item is kept as its draft while the form is shown.
 pub(super) fn keep_draft() {
-    crate::effects::effect(|| {
+    let here = || {
+        (
+            st().home.get_untracked(),
+            Of::New(st().draft.get_untracked()),
+        )
+    };
+    // What the user gave last. The places follow the project by themselves: that alone
+    // brings back no draft that is gone, its item created in another window.
+    let last = StoredValue::new(None::<Kept>);
+    let had = StoredValue::new(false);
+    crate::effects::effect(move || {
         let Some(now) = Kept::now() else { return };
-        let of = Of::New(st().draft.get_untracked());
-        let home = st().home.get_untracked();
+        let (home, of) = here();
+        let given = last.with_value(|l| {
+            l.as_ref().is_none_or(|l| {
+                let new = l.new.clone();
+                Kept { new, ..now.clone() } != *l
+            })
+        });
+        last.set_value(Some(now.clone()));
         match (typed(), serde_json::to_string(&now)) {
-            (true, Ok(form)) => drafts::keep(&home, &of, "", &form),
-            _ => drafts::drop(&home, &of),
+            (true, Ok(form)) => {
+                if given || drafts::load(&home, &of).is_some() {
+                    drafts::keep(&home, &of, "", &form);
+                    had.set_value(true);
+                }
+            }
+            _ => {
+                had.set_value(false);
+                drafts::drop(&home, &of);
+            }
         }
+    });
+    crate::effects::effect(move || {
+        drafts::follow();
+        let (home, of) = here();
+        // Once this window's own Create or Cancel has let the form go.
+        request_animation_frame(move || {
+            let open = here() == (home.clone(), of.clone()) && opened_now();
+            let gone = open && typed() && drafts::load(&home, &of).is_none();
+            if gone && had.try_get_value() == Some(true) {
+                had.set_value(false);
+                store().toast(
+                    "This item was created or dropped in another window: Create makes another one",
+                    true,
+                );
+            }
+        });
     });
 }
 
@@ -815,11 +855,8 @@ fn go_on(name: String) {
             k.page = Some(r.name());
         } else if gone {
             let all = [k.title.trim(), k.text.trim()].join("\n\n");
-            if let Some(w) = web_sys::window() {
-                let _ = w.navigator().clipboard().write_text(all.trim());
-            }
-            let said = "is gone: the title and text you typed are copied, to paste into a new item";
-            store().toast(format!("{} {said}", k.host), true);
+            crate::shell::copy(all.trim(), "the title and text, to paste into a new item");
+            store().toast(format!("{} is gone", k.host), true);
             return;
         }
         put_aside();
@@ -841,6 +878,11 @@ fn go_on(name: String) {
         }
         reveal();
     });
+}
+
+/// A line of what is not finished is gone: the keyboard to the next, else to the tree.
+pub fn to_next_line() {
+    crate::shell::focus_in(None, ".left-form button, .tree");
 }
 
 /// The lines over Browse and Document that name the new items not finished, each with
@@ -867,7 +909,13 @@ pub fn unfinished() -> AnyView {
         let shown = shown.then(|| state.draft.get());
         let mut out: Vec<(Option<String>, String)> = (untrack(kept).into_iter())
             .filter(|(n, _)| Some(n) != shown.as_ref())
-            .map(|(n, k)| (Some(n), k.new.title()))
+            .map(|(n, k)| {
+                let title = match k.new.ask {
+                    Ask::End => format!("New item at the end of {}", k.new.file.file),
+                    _ => k.new.title(),
+                };
+                (Some(n), title)
+            })
             .collect();
         if let Some((c, _)) = state.aside.get().filter(|_| at_home()) {
             out.push((None, format!("Items of chosen text in {}", c.file)));
@@ -878,19 +926,29 @@ pub fn unfinished() -> AnyView {
         (left.get().into_iter())
             .map(|(name, title)| {
                 let name = StoredValue::new(name);
+                let sure = RwSignal::new(false);
                 view! {
                     <p class="notice left-form">{format!("{title}: not finished, what you typed is kept.")}
                         <button class="sm" on:click=move |_| match name.get_value() {
                             Some(n) => go_on(n),
                             None => reveal(),
                         }>"Continue"</button>
-                        <button class="sm ghost" on:click=move |_| match name.get_value() {
-                            // One in memory too, on the page of an item left meanwhile.
-                            Some(n) if st().draft.get_untracked() != n || !opened_now() => {
-                                drafts::drop(&store().project(), &Of::New(n));
+                        <button class="sm ghost" on:click=move |_| {
+                            if !sure.get_untracked() {
+                                return sure.set(true);
                             }
-                            _ => let_go(),
-                        }>"Drop it"</button></p>
+                            match name.get_value() {
+                                Some(n) => {
+                                    drafts::discard(&store().project(), &Of::New(n.clone()));
+                                    // In memory too, on the page of an item left meanwhile.
+                                    if st().draft.get_untracked() == n && opened_now() {
+                                        let_go();
+                                    }
+                                }
+                                None => let_go(),
+                            }
+                            to_next_line();
+                        }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
                 }
             })
             .collect_view()
@@ -1202,7 +1260,7 @@ mod tests {
     fn leaving_a_form_drops_nothing() {
         let form = include_str!("form.rs");
         assert!(form.contains("new_item::keep_draft();"));
-        assert!(form.contains("drafts::drop(&draft.0, &draft.1);"));
+        assert!(form.contains("drafts::discard(&draft.0, &draft.1);"));
         let base = include_str!("../itemize.rs");
         let part = |of: &'static str, from: &str| {
             let s = &of[of.find(from).unwrap_or_else(|| panic!("{from}"))..];
@@ -1214,7 +1272,7 @@ mod tests {
         assert!(drawing.contains("None if untrack(open) && typed() => put_aside(),"));
         let new = include_str!("new_item.rs");
         let left = part(new, "pub fn unfinished()");
-        for w in ["drafts::follow();", "\"Continue\"", "\"Drop it\""] {
+        for w in ["drafts::follow();", "\"Continue\"", "\"Really drop it\""] {
             assert!(left.contains(w), "{w}");
         }
     }

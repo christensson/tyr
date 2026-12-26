@@ -38,10 +38,13 @@ pub(super) fn document() -> AnyView {
         let (p, Some(f)) = place.get_untracked() else {
             return;
         };
+        // An answer to an older change is not taken: the next one is asked for already.
+        let asked = version.get_untracked();
         leptos::task::spawn_local(async move {
             let r = api::read(&p, "doc", json!({"file": f})).await;
             if let Ok(v) = r
                 && place.try_get_untracked() == Some((p, Some(f.clone())))
+                && version.try_get_untracked() == Some(asked)
             {
                 ed.about.try_set(doc_about(&v, &f));
             }
@@ -494,10 +497,14 @@ fn prose_kept(project: &str, file: &str) -> Vec<(String, Prose, String)> {
 fn lost_text(of: Of) -> AnyView {
     let p = store().project();
     let (p2, of2) = (p.clone(), of.clone());
+    let sure = RwSignal::new(false);
     view! {
         <p class="notice left-form" role="status">"What you typed for this document is kept, but the text it was to change is gone."
             <button class="sm" on:click=move |_| if let Some(d) = crate::drafts::load(&p, &of) { crate::shell::copy(&d.text, "the text") }>"Copy it"</button>
-            <button class="sm" on:click=move |_| crate::drafts::drop(&p2, &of2)>"Drop it"</button>
+            <button class="sm" on:click=move |_| match sure.get_untracked() {
+                true => { crate::drafts::discard(&p2, &of2); crate::itemize::to_next_line(); }
+                false => sure.set(true),
+            }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button>
         </p>
     }
     .into_any()
