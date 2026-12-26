@@ -820,6 +820,9 @@ pub struct App {
     pub lock_wait: std::time::Duration,
     /// When the tree was last walked.
     walked: std::time::Instant,
+    /// The ids of the item in focus and of Search's chosen items and row, taken before a
+    /// write ([`App::locked`]) for the rescan after it.
+    before_write: Option<(Option<String>, search::Ids)>,
     /// Where the files written by the write under way start ([`App::write_lock`]).
     write_from: Option<tyr_core::edit::Mark>,
     /// What the write under way found changed outside when it took the lock, said after
@@ -1076,6 +1079,7 @@ impl App {
             lock_wait: WAIT,
             walked: std::time::Instant::now(),
             write_from: None,
+            before_write: None,
             said: None,
             on_screen: false,
             repaint: false,
@@ -1375,8 +1379,9 @@ impl App {
     /// Read the project again; `outside`: the changes were made outside the TUI; `now`:
     /// what to read.
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
-        let keep = self.focused_id();
-        let chosen = self.search_ids();
+        // A write may have read the project again itself: items have other indices then.
+        let (keep, chosen) =
+            (self.before_write.take()).unwrap_or_else(|| (self.focused_id(), self.search_ids()));
         // A document's row stays selected (focusing the item again would reveal it).
         let doc_row = (self.tree_doc().is_some())
             .then(|| self.tree.selected().map(|r| r.key.clone()))
@@ -2499,9 +2504,11 @@ impl App {
         let _lock = self.write_lock()?;
         // The edit takes the parse of a file it wrote before, while the file holds it.
         let offered = self.ws.offer_parses();
+        self.before_write = Some((self.focused_id(), self.search_ids()));
         let done = op(self);
         drop(offered);
         let read = self.reload_unread();
+        self.before_write = None;
         done.and_then(|d| read.map(|()| d))
     }
 

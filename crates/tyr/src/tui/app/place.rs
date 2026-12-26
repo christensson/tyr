@@ -380,7 +380,8 @@ impl App {
 
     /// Ctrl+T in a question for a new item: the other place under its heading.
     pub(super) fn other_place(&self, w: &mut Wizard) {
-        if let Some(s) = &mut w.spot
+        if w.kind == WizardKind::Under
+            && let Some(s) = &mut w.spot
             && let Some(at) = s.other()
         {
             s.at = at;
@@ -524,7 +525,7 @@ impl App {
         let file = rel.as_str();
         if !path.exists() {
             let place = Place {
-                text: format!("in {file}, a new file"),
+                text: format!("into {file}, a new file"),
                 ..Default::default()
             };
             let row = PlaceRow {

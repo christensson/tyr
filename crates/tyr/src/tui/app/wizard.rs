@@ -187,7 +187,6 @@ impl App {
                     wrote = Some(msg.clone());
                     Ok(msg)
                 });
-                self.choose_again(&w.many);
                 match (done, wrote) {
                     (Ok(msg), _) => {
                         self.status = self.after_write(msg);

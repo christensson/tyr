@@ -99,6 +99,8 @@ pub struct MoveLook {
     pub items: usize,
     /// The files they are in now.
     pub files: Vec<String>,
+    /// Those that hold nothing else, which the move removes.
+    pub files_removed: Vec<String>,
     /// They stand there already, in that order.
     pub unchanged: bool,
 }
@@ -119,9 +121,13 @@ pub fn look(ws: &Workspace, args: &MoveArgs) -> Result<MoveLook> {
             None => files.push((path, vec![i])),
         }
     }
+    let mut removed = Vec::new();
     for (path, of) in &files {
         let ids: Vec<&str> = of.iter().map(|&i| ws.item(i).id.as_str()).collect();
-        let cannot = crate::edit::not_movable(model, path, &ids)?;
+        let (cannot, empty) = crate::edit::not_movable(model, path, &ids)?;
+        if empty && *path != asked.to {
+            removed.push(model.rel_path(path));
+        }
         refused.extend(cannot.into_iter().map(|(n, e)| (of[n], e)));
     }
     if !refused.is_empty() {
@@ -135,6 +141,7 @@ pub fn look(ws: &Workspace, args: &MoveArgs) -> Result<MoveLook> {
     Ok(MoveLook {
         items: ids.len(),
         files: files.iter().map(|(p, _)| model.rel_path(p)).collect(),
+        files_removed: removed,
         unchanged: stand_there(model, &asked, &ids)?,
     })
 }

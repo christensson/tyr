@@ -250,7 +250,7 @@ fn a_change_of_many_refused_keeps_the_answers() {
 
 /// <tyr-item id="c4a42764-cc30-4767-b72d-fd044ae7decb" type="unittest">
 /// A field of several values is set, added to or taken from for the chosen items; taking away
-/// a value leaves the others, and an item without it is counted as having it already.
+/// a value leaves the others, and an item without it is counted as such.
 /// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -300,7 +300,7 @@ fn values_added_and_taken_away() {
     let (lines, does) = look(&app);
     assert_eq!(does.as_deref(), Some("set 1 item"));
     assert!(
-        lines.contains(&"1 has it already.".to_string()),
+        lines.contains(&"1 does not have it.".to_string()),
         "{lines:?}"
     );
     press(&mut app, KeyCode::Enter);
@@ -439,10 +439,10 @@ fn move_the_chosen_items() {
     assert_eq!(value, "notes/lamp.md");
     assert!(error.unwrap().contains("may not be in"));
     answer(&mut app, "reqs/lamp.md");
-    assert_eq!(rows(&app)[0], "▶ in reqs/lamp.md, a new file");
+    assert_eq!(rows(&app)[0], "▶ into reqs/lamp.md, a new file");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
-    let said = "moved 2 items in reqs/lamp.md, a new file";
+    let said = "moved 2 items into reqs/lamp.md, a new file";
     assert!(app.status.starts_with(said), "{}", app.status);
     let new = std::fs::read_to_string(d.path().join("reqs/lamp.md")).unwrap();
     assert_eq!(new.matches("<tyr-item").count(), 2);
@@ -535,4 +535,164 @@ fn types_without_a_common_document_do_not_move() {
         app.status
     );
     assert_eq!(app.search.chosen.len(), 4);
+}
+
+/// Two types that may both be linked by `relates`, one of them by `refines` and `covers`
+/// too, in documents of their own.
+fn two_types() -> (tempfile::TempDir, App) {
+    let model = concat!(
+        "items:\n",
+        "  - name: a\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: ref, type: string}\n",
+        "  - name: b\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: ref, type: string, unique: true}\n",
+        "  - name: s\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        "links:\n  - {name: refines, from: a, to: s}\n  - {name: covers, from: a, to: s}\n  - {name: relates}\n",
+    );
+    let (d, mut app) = small(model, "need.md", &item(9, "s", "S-1"));
+    for (n, ty) in [(1, "a"), (2, "a"), (3, "b")] {
+        let key = format!("{}-{n}", ty.to_uppercase());
+        let text = format!("# Part {n}\n\n{}", item(n, ty, &key));
+        std::fs::write(d.path().join(format!("part{n}.md")), text).unwrap();
+    }
+    app.rescan().unwrap();
+    (d, app)
+}
+
+fn item(n: u32, ty: &str, key: &str) -> String {
+    format!(
+        "<tyr-item id=\"{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-000000000000\" type=\"{ty}\" key=\"{key}\">\nThe bell rings {n} times.\n</tyr-item>\n"
+    )
+}
+
+fn action(app: &mut App, key: char) {
+    press(app, KeyCode::Char(' '));
+    press(app, KeyCode::Char(key));
+}
+
+/// <tyr-item id="6bc7f070-da8a-4044-b6f3-69db7f75411d" type="unittest">
+/// The link type is one that every chosen item may use: the only one is taken, not the
+/// default of each item's own type, and of several one is asked for. A target changed after
+/// it was shown refuses the write, since the link would count as reviewed; so does a chosen
+/// item deleted meanwhile, and the others are linked with the next Enter.
+/// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn one_link_type_for_all_of_them() {
+    let (d, mut app) = two_types();
+    let read = |n: u32| std::fs::read_to_string(d.path().join(format!("part{n}.md"))).unwrap();
+    choose(&mut app, "type != \"s\"");
+    action(&mut app, 'a');
+    answer(&mut app, "S-1");
+    assert_eq!(look(&app).0[1], "relates → S-1  3: A-1, A-2, B-3");
+    press(&mut app, KeyCode::Esc);
+
+    choose(&mut app, "type == \"a\"");
+    action(&mut app, 'a');
+    answer(&mut app, "S-1");
+    assert_eq!(question(&app).0, "Link type");
+    let types = rows(&app);
+    assert_eq!(types.len(), 3, "{types:?}");
+    answer(&mut app, "covers");
+    assert_eq!(look(&app).0[1], "covers → S-1  2: A-1, A-2");
+    let louder = item(9, "s", "S-1").replace("rings", "rings loudly");
+    std::fs::write(d.path().join("need.md"), louder).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let error = |app: &App| match &app.mode {
+        Mode::Wizard(w) => w.error.clone().unwrap_or_default(),
+        _ => panic!("no wizard: {}", app.status),
+    };
+    assert!(error(&app).contains("S-1 changed"), "{}", error(&app));
+    std::fs::remove_file(d.path().join("part2.md")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let said = "1 of the items was deleted meanwhile";
+    assert!(error(&app).contains(said), "{}", error(&app));
+    assert!(!read(1).contains("covers"));
+    assert_eq!(look(&app).0[1], "covers → S-1  1: A-1");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.starts_with("added 1 link in 1 file"),
+        "{}",
+        app.status
+    );
+    assert!(read(1).contains("covers"));
+}
+
+/// <tyr-item id="fc8e3d5f-4e03-471f-a383-d6fc482b787c" type="unittest">
+/// A field that is unique in one of the chosen types only is not offered, whichever comes
+/// first. A chosen item without an id is refused before any question, with the command that
+/// gives it one.
+/// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_cannot_be_changed_together_is_said_first() {
+    let (d, mut app) = two_types();
+    choose(&mut app, "type != \"s\"");
+    action(&mut app, 's');
+    assert!(
+        app.status.contains("no field that several"),
+        "{}",
+        app.status
+    );
+
+    let bare = "\n<tyr-item type=\"a\" key=\"A-7\">\nThe horn.\n</tyr-item>\n";
+    let file = d.path().join("part1.md");
+    let text = std::fs::read_to_string(&file).unwrap() + bare;
+    std::fs::write(&file, &text).unwrap();
+    app.rescan().unwrap();
+    choose(&mut app, "type == \"a\"");
+    if chosen(&app).contains(&"A-7".to_string()) {
+        action(&mut app, 's');
+        let fix = "has no id: `tyr check --fix`";
+        assert!(app.status.contains(fix), "{}", app.status);
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+/// <tyr-item id="6ade6861-fd6c-401a-9bec-4d9a7b4cb686" type="unittest">
+/// Moving the chosen items says which files would be left empty and removed; Ctrl+T, for new
+/// items, changes nothing there. The items stay chosen when a rescan finds that the search
+/// no longer matches them, and when Search is left and opened again.
+/// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
+/// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn moving_says_what_goes_and_the_choice_stays() {
+    let (d, mut app) = two_types();
+    let bare = std::fs::read_to_string(d.path().join("part2.md")).unwrap();
+    let bare = bare.replace("# Part 2\n\n", "");
+    std::fs::write(d.path().join("part2.md"), bare).unwrap();
+    app.rescan().unwrap();
+    choose(&mut app, "type == \"a\" && file != \"part3.md\"");
+    let focused = focused_key(&app);
+    action(&mut app, 'm');
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "part3");
+    typed(&mut app, "under part 3");
+    press(&mut app, KeyCode::Enter);
+    let gone = "part2.md holds nothing else and is removed.".to_string();
+    let shown = look(&app);
+    assert!(shown.0.contains(&gone), "{shown:?}");
+    press_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(look(&app), shown);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains("removed, now empty: part2.md"),
+        "{}",
+        app.status
+    );
+    assert_eq!(focused_key(&app), focused);
+    let text = std::fs::read_to_string(d.path().join("part3.md")).unwrap();
+    assert!(
+        text.find("B-3").unwrap() < text.find("A-1").unwrap(),
+        "{text}"
+    );
+    assert!(app.search.matches.is_empty());
+    std::fs::write(d.path().join("other.md"), "# Other\n").unwrap();
+    app.rescan().unwrap();
+    press(&mut app, KeyCode::Char('1'));
+    press(&mut app, KeyCode::Char('3'));
+    assert_eq!(chosen(&app), ["A-1", "A-2"]);
 }

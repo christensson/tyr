@@ -99,6 +99,9 @@ pub struct SearchView {
     read_cache: RefCell<Option<ReadCache>>,
 }
 
+/// The chosen items and the item of the cursor's row, by id ([`App::search_ids`]).
+pub type Ids = (Vec<String>, Option<String>);
+
 struct ReadCache {
     /// The project as it was (a rescan makes a new snapshot).
     snap: Arc<Snapshot>,
@@ -216,10 +219,13 @@ impl SearchView {
         self.find(ws, mode, &text, prune);
     }
 
-    /// Run the search last run again (a rescan, columns added), not what is typed.
+    /// Run the search last run again (a rescan, columns added), not what is typed. The
+    /// chosen items stay chosen, also those it no longer finds since they changed: only a
+    /// search the user runs lets them go.
     pub fn rerun(&mut self, ws: &Workspace) {
         if let Some((m, t)) = self.ran.clone() {
-            self.find(ws, m, &t, true);
+            self.find(ws, m, &t, false);
+            self.committed = self.ran.clone();
         }
     }
 
@@ -828,7 +834,7 @@ impl App {
     }
 
     /// The chosen items and the cursor row's item, by id: item indices change on a rescan.
-    pub fn search_ids(&self) -> (Vec<String>, Option<String>) {
+    pub fn search_ids(&self) -> Ids {
         let p = self.ws.project();
         let id = |r: &ItemRef| p.items.get(r.item).map(|it| it.id.clone());
         let s = &self.search;
@@ -838,8 +844,8 @@ impl App {
         )
     }
 
-    /// After a rescan: the matches found again, the chosen ones kept that still match.
-    pub fn rerun_search(&mut self, (chosen, cursor): (Vec<String>, Option<String>)) {
+    /// After a rescan: the matches found again, the chosen items kept that still exist.
+    pub fn rerun_search(&mut self, (chosen, cursor): Ids) {
         let p = self.ws.project();
         let at: HashMap<&str, usize> = (p.items.iter().enumerate())
             .map(|(i, it)| (it.id.as_str(), i))

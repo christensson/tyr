@@ -40,6 +40,8 @@ pub struct Look {
     pub go: Option<String>,
     /// The items' hashes as looked at: one changed meanwhile refuses the write.
     expected: Vec<String>,
+    /// The hash of the item they get a link to, which counts as reviewed as it was shown.
+    target: Option<String>,
     pub scroll: u16,
     /// The last line it can scroll to, written by the drawing.
     pub max: Rc<std::cell::Cell<u16>>,
@@ -52,6 +54,7 @@ impl Look {
             lines,
             go,
             expected: Vec::new(),
+            target: None,
             scroll: 0,
             max: Rc::default(),
         }
@@ -168,7 +171,19 @@ impl App {
         let Some(chosen) = self.chosen_together() else {
             return;
         };
-        let ids = chosen.iter().map(|&i| self.ws.item(i).id.clone()).collect();
+        let items = &self.ws.project().items;
+        if let Some(it) = chosen
+            .iter()
+            .map(|&i| &items[i])
+            .find(|it| it.id.is_empty())
+        {
+            self.status = format!(
+                "the item at {}:{} has no id: `tyr check --fix` gives it one, or let its row go (m)",
+                it.file, it.line
+            );
+            return;
+        }
+        let ids = self.ids(&chosen);
         let mut w = Wizard::new(kind, String::new());
         w.many = Rc::new(ids);
         self.advance(w);
@@ -180,18 +195,6 @@ impl App {
         (w.many.iter())
             .filter_map(|id| by_id.get(id).copied())
             .collect()
-    }
-
-    /// The items a change of several was made to stay chosen, also those the search no
-    /// longer finds, so that another change of them can follow; a search run lets those go.
-    pub(super) fn choose_again(&mut self, ids: &[String]) {
-        let by_id = &self.ws.graph().by_id;
-        for id in ids {
-            if let Some(&i) = by_id.get(id) {
-                self.search.let_go.remove(id);
-                self.search.chosen.insert(ItemRef::local(i));
-            }
-        }
     }
 
     /// The next question of a change of several items; None: write it.
@@ -251,6 +254,11 @@ impl App {
         if answer != WRITE {
             return true;
         }
+        // One deleted meanwhile, which the refusal named: the others go on.
+        let left = self.many(w);
+        if left.len() < w.many.len() {
+            w.many = Rc::new(self.ids(&left));
+        }
         match self.next_prompt(w) {
             Ok(Some(p)) => w.prompt = p,
             Ok(None) => {}
@@ -278,21 +286,21 @@ impl App {
         let mut out: Vec<FieldHere> = Vec::new();
         for (ty, of) in &types {
             for def in model.item_type(ty).iter().flat_map(|d| &d.fields) {
+                let shown = self.name_shown(def);
+                let refused = if let Err(e) = tyr_core::derive::refuse_write(def) {
+                    Some(e.message)
+                } else if def.unique || def.name == "key" {
+                    Some(format!(
+                        "{shown} is each item's own: set it for one item at a time"
+                    ))
+                } else if def.kind.is_long() {
+                    Some(format!(
+                        "{shown} holds several lines: set it for one item at a time"
+                    ))
+                } else {
+                    None
+                };
                 let Some(have) = out.iter_mut().find(|f| f.def.name == def.name) else {
-                    let shown = self.name_shown(def);
-                    let refused = if let Err(e) = tyr_core::derive::refuse_write(def) {
-                        Some(e.message)
-                    } else if def.unique || def.name == "key" {
-                        Some(format!(
-                            "{shown} is each item's own: set it for one item at a time"
-                        ))
-                    } else if def.kind.is_long() {
-                        Some(format!(
-                            "{shown} holds several lines: set it for one item at a time"
-                        ))
-                    } else {
-                        None
-                    };
                     out.push(FieldHere {
                         def,
                         items: of.clone(),
@@ -303,12 +311,10 @@ impl App {
                 have.items.extend(of);
                 let same = have.def.multiple == def.multiple
                     && have.def.kind.describe() == def.kind.describe();
-                if !same && have.refused.is_none() {
-                    let shown = self.name_shown(def);
-                    have.refused = Some(format!(
-                        "the types of the chosen items define {shown} differently: choose items of one type"
-                    ));
-                }
+                let differ = (!same).then(|| {
+                    format!("the types of the chosen items define {shown} differently: choose items of one type")
+                });
+                have.refused = have.refused.take().or(refused).or(differ);
             }
         }
         out
@@ -548,8 +554,15 @@ impl App {
         if r.more > 0 {
             lines.push((Tone::Row, format!("and {}", counted(r.more, "more change"))));
         }
-        let removes = args.fields[0] == format!("{}=", f.def.name);
-        lines.extend(already(r.unchanged, if removes { "none" } else { "it" }));
+        let arg = args.fields[0].as_str();
+        lines.extend(
+            match (r.unchanged, arg.starts_with(&format!("{}-=", f.def.name))) {
+                (1, true) => Some((Tone::Faint, "1 does not have it.".into())),
+                (n, true) if n > 1 => Some((Tone::Faint, format!("{n} do not have it."))),
+                (n, _) if arg == format!("{}=", f.def.name) => already(n, "none"),
+                (n, _) => already(n, "it"),
+            },
+        );
         let left = all - f.items.len();
         if left > 0 {
             let have = if left == 1 { "is" } else { "are" };
@@ -605,19 +618,22 @@ impl App {
         types
     }
 
+    /// The link types every item of the types `from` may have to an item of type `to`.
+    fn links_together(&self, from: &[&str], to: &str) -> Vec<&str> {
+        let model = &self.ws.project().model;
+        let mut every = model.links_between(from[0], to);
+        for f in &from[1..] {
+            let may = model.links_between(f, to);
+            every.retain(|l| may.contains(l));
+        }
+        every
+    }
+
     fn link_many_prompt(&self, w: &Wizard, items: &[usize]) -> Result<Prompt> {
         let model = &self.ws.project().model;
         let all = &self.ws.project().items;
         let from = self.types_of(items);
-        // The link types every chosen item may have to an item of type `to`.
-        let between = |to: &str| -> Vec<&str> {
-            let mut every = model.links_between(from[0], to);
-            for f in &from[1..] {
-                let may = model.links_between(f, to);
-                every.retain(|l| may.contains(l));
-            }
-            every
-        };
+        let between = |to: &str| self.links_together(&from, to);
         let n = items.len();
         let Some(to) = w.answers.first() else {
             let mut may: HashMap<&str, bool> = HashMap::new();
@@ -681,22 +697,35 @@ impl App {
         }
         lines.extend(already(r.unchanged, "it"));
         if r.reviewed > 0 {
-            let said = format!("They count as reviewed, against {name} as it is now.");
+            let count = match r.reviewed {
+                1 => "It counts",
+                _ => "They count",
+            };
+            let said = format!("{count} as reviewed, against {name} as it is now.");
             lines.push((Tone::Faint, said));
         }
         let go = (r.links > 0).then(|| format!("add {}", counted(r.links, "link")));
         Ok(Prompt::Look(Look {
             expected: self.hashes(items),
-            ..Look::new(format!("Link {n} items to {name}"), lines, go)
+            target: Some(self.ws.item_ref(target).hash()),
+            ..Look::new(format!("Link {} to {name}", counted(n, "item")), lines, go)
         }))
     }
 
     fn link_many_args(&self, w: &Wizard, items: &[usize]) -> Result<LinkArgs> {
         let to = (w.answers.first()).ok_or_else(|| anyhow::anyhow!("no item is chosen"))?;
+        let to_type = (self.ws.snapshot().world()).type_name(self.ws.resolve_any(to)?, 0);
+        // Asked for, or the only one every item may use.
+        let link_type = match w.answers.get(1).filter(|a| *a != WRITE) {
+            Some(asked) => asked.clone(),
+            None => (self.links_together(&self.types_of(items), &to_type).first())
+                .map(|l| l.to_string())
+                .ok_or_else(|| anyhow::anyhow!("no link type goes there from every item"))?,
+        };
         Ok(LinkArgs {
             from: self.ids(items),
             query: None,
-            link_type: (w.answers.get(1)).filter(|a| *a != WRITE).cloned(),
+            link_type: Some(link_type.to_string()),
             to: vec![to.clone()],
             unreviewed: false,
             expected: Vec::new(),
@@ -795,6 +824,14 @@ impl App {
                 false => format!("from {} to {file}", some(&r.files, r.files.len())),
             },
         ));
+        if !r.files_removed.is_empty() {
+            let files = some(&r.files_removed, r.files_removed.len());
+            let holds = match r.files_removed.len() {
+                1 => "holds nothing else and is removed",
+                _ => "hold nothing else and are removed",
+            };
+            lines.push((Tone::Warn, format!("{files} {holds}.")));
+        }
         let names: Vec<String> = items.iter().map(|&i| self.name_of(i)).collect();
         lines.push((Tone::Row, some(&names, names.len())));
         Ok(Prompt::Look(Look {
@@ -808,8 +845,13 @@ impl App {
         let Prompt::Look(look) = &w.prompt else {
             anyhow::bail!("the questions are not all answered");
         };
-        let expected = look.expected.clone();
+        let (expected, target) = (look.expected.clone(), look.target.clone());
         let items = self.many(w);
+        match w.many.len() - items.len() {
+            0 => {}
+            1 => anyhow::bail!("nothing was changed: 1 of the items was deleted meanwhile"),
+            n => anyhow::bail!("nothing was changed: {n} of the items were deleted meanwhile"),
+        }
         match w.kind {
             WizardKind::SetMany => {
                 let fields = self.fields_here(&items);
@@ -829,12 +871,20 @@ impl App {
                     expected,
                     ..self.link_many_args(w, &items)?
                 };
-                let r = match link::run_link(&mut self.ws, &args)? {
-                    link::LinkOutput::Many(r) => r,
-                    link::LinkOutput::One(_) => anyhow::bail!("one item is left: link it alone"),
-                };
+                let to = self.ws.resolve_any(&args.to[0])?;
+                if target.is_some_and(|t| t != self.ws.item_ref(to).hash()) {
+                    let name = self.ws.summary_ref(to).name();
+                    anyhow::bail!("nothing was changed: {name} changed since it was shown");
+                }
+                let r = link::run_link(&mut self.ws, &args)?;
                 self.reload_written()?;
-                Ok(link_many_said(&r))
+                Ok(match r {
+                    link::LinkOutput::Many(r) => link_many_said(&r),
+                    // The others were deleted meanwhile.
+                    link::LinkOutput::One(r) => {
+                        with_findings("added 1 link in 1 file".into(), &r.findings)
+                    }
+                })
             }
             _ => {
                 let args = MoveArgs {
@@ -848,6 +898,7 @@ impl App {
                 let file = args.to.unwrap_or_default();
                 let mut said = match r.unchanged {
                     true => format!("{n} stand {place} already; nothing written"),
+                    false if place.contains(&file) => format!("moved {n} {place}"),
                     false => format!("moved {n} {place} · {file}"),
                 };
                 if !r.files_removed.is_empty() {

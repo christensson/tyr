@@ -3383,7 +3383,9 @@ struct Asked<'a> {
 
 impl<'a> Asked<'a> {
     fn of(w: &'a super::app::Wizard) -> Asked<'a> {
-        let other = w.spot.as_ref().and_then(|s| s.other());
+        // Only a new item: a move lists both places.
+        let new = w.kind == super::app::WizardKind::Under;
+        let other = (w.spot.as_ref().filter(|_| new)).and_then(|s| s.other());
         Asked {
             place: w.place.as_deref(),
             error: w.error.as_deref(),

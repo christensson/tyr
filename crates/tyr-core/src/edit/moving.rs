@@ -415,8 +415,14 @@ fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String, usiz
 }
 
 /// Which of the items `ids` cannot leave the file at `path` ([`move_item`]), by their place
-/// in the list, each with why: one parse for them all.
-pub fn not_movable(model: &Model, path: &Path, ids: &[&str]) -> Result<Vec<(usize, crate::Error)>> {
+/// in the list, each with why; and whether the file would hold nothing without them, which
+/// removes it when they go to another. One parse for them all.
+#[allow(clippy::type_complexity)]
+pub fn not_movable(
+    model: &Model,
+    path: &Path,
+    ids: &[&str],
+) -> Result<(Vec<(usize, crate::Error)>, bool)> {
     let doc = Doc::load(model, path)?;
     let why = |id: &str| -> Result<()> {
         let raw = doc.editable(id)?;
@@ -426,9 +432,25 @@ pub fn not_movable(model: &Model, path: &Path, ids: &[&str]) -> Result<Vec<(usiz
             false => Ok(()),
         }
     };
-    Ok((ids.iter().enumerate())
+    let refused: Vec<_> = (ids.iter().enumerate())
         .filter_map(|(n, id)| Some((n, why(id).err()?)))
-        .collect())
+        .collect();
+    let mut spans: Vec<Range<usize>> = (ids.iter())
+        .filter_map(|id| Some(doc.item_span(doc.item(id).ok()?)))
+        .collect();
+    spans.sort_by_key(|s| s.start);
+    let mut at = 0;
+    let mut empty = true;
+    for s in spans {
+        empty &= s.start <= at || blank(&doc.text[at..s.start]);
+        at = at.max(s.end);
+    }
+    Ok((refused, empty && blank(&doc.text[at..])))
+}
+
+/// Whether nothing is left in `text`, a byte order mark aside.
+fn blank(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}').trim().is_empty()
 }
 
 /// Refuse an item without an end of its own.
@@ -481,7 +503,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     let span = removal_span(model, &src, &raw)?;
     let mut rest = src.text.clone();
     rest.replace_range(span.clone(), "");
-    if rest.trim_start_matches('\u{feff}').trim().is_empty() && from != to {
+    if blank(&rest) && from != to {
         rest.clear();
     }
     let others = |d: &Doc| contents(d, Some(id));
