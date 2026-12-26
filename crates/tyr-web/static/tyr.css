@@ -1030,6 +1030,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 
 .make-items .label { min-width: 7em; color: var(--muted); font-size: var(--t-sm); }
 .make-items input[type="text"][data-value] { width: 160px; }
+.make-items p.row > :last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .make-items .hint { flex: 1 1 10em; font-size: var(--t-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .make-items .row, .make-items .row:hover { background: none; cursor: default; }
 .make-items input, .make-items textarea, .make-items select { color: var(--text); }
@@ -1067,7 +1068,8 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .md[data-part] > .new-item { margin-right: 80px; font-family: var(--sans); opacity: 0; }
 .md[data-part] > .new-item.always, .md[data-part] > .beside:hover + .new-item, .md[data-part] > .new-item:hover, .md[data-part] > .new-item:focus-visible { opacity: 1; }
 @media (hover: none) { .md[data-part] > .new-item { opacity: 1; } }
-.nothing { display: flex; align-items: center; gap: var(--s3); }
+.nothing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s2) 0; }
+.nothing > * { margin: 0; }
 /* Items only chosen while the form stands within a text: the form stays. */
 .prose.hidden:has(.make-items) { display: block !important; }
 .prose.hidden:has(.make-items) > :not(.make-items) { display: none; }

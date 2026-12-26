@@ -184,12 +184,38 @@ struct UnderList {
     first: bool,
 }
 
-/// [`run`], for an item of a list that goes under a heading too.
+/// [`run`], for an item of a list that goes under a heading too. A new document's title and
+/// introduction are written before the item: when that fails, the file goes again.
 fn run_in_list(
     ws: &Workspace,
     args: &CreateArgs,
     list: Option<&UnderList>,
 ) -> Result<CreateResult> {
+    let root = &ws.project().model.root;
+    let new = (args.file.as_ref())
+        .and_then(|f| edit::project_path(&ws.project().model, ws.cwd(), &ws.locate(f)).ok())
+        .filter(|p| !crate::store::exists(p));
+    // Its folder may be a link: the file would be written where the project does not read it.
+    let real = |p: &std::path::Path| crate::store::canonical(p).ok();
+    if let Some(folder) = (new.iter().flat_map(|p| p.ancestors().skip(1))).find_map(real)
+        && real(root).is_some_and(|r| !folder.starts_with(r))
+    {
+        bail!(
+            NotAllowed,
+            "'{}' is in a linked folder outside the project at {}; name a file in the project's own folders",
+            args.file.as_deref().unwrap_or(root).display(),
+            root.display()
+        );
+    }
+    let titled = args.doc_title.is_some() || args.intro.is_some();
+    write_one(ws, args, list).inspect_err(|_| {
+        if let Some(p) = new.filter(|_| titled).filter(|p| crate::store::exists(p)) {
+            let _ = edit::remove_file(&p);
+        }
+    })
+}
+
+fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Result<CreateResult> {
     if args.expected.is_some() {
         bail!(
             InvalidInput,

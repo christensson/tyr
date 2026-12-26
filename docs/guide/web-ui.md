@@ -316,6 +316,14 @@ nothing in it.
 **New after** in the item pane puts one after the item, and **New downstream** one linked to
 it, at the end of a file you may change, or name anew.
 
+Where no document is shown, **New item** makes one: in Browse without an item, on Document's
+page without a document, in the empty tree of a new project ("No documents yet."), and in Go
+to (`Ctrl+K`, "new item in a document"). It asks for the **File**, one that is there or a new
+one, and says at once when the item may not go there.
+
+A new Markdown file, there or with **New downstream**, also asks for its **Document title**.
+The document is written together with its first item, or not at all.
+
 All open the same form, where the item will be: in the document shown, else in Browse below
 the item. The cursor is in its title. **Place** says where in the words `tyr create --under`
 answers with (`under Limits, after SW-PED-1`) and offers the other places there, such as

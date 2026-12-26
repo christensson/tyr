@@ -195,6 +195,53 @@ fn a_document_on_the_command_line() {
     assert_eq!(tyr(p, &["check"]).code, 0);
 }
 
+/// <tyr-item id="7d824a9f-5b0b-4350-9088-a3fc3a83a599" type="integrationtest">
+/// A new document comes with its item or not at all: when the item cannot be written below
+/// the introduction (its code block is not closed), or its type or fields are refused, no
+/// file is left.
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_document_without_its_item() {
+    let d = example();
+    let p = d.path();
+    for more in [&["--intro", "```\nnot closed"][..], &["-f", "nothing=1"]] {
+        let mut args = vec!["create", "note", "requirements/new.md", "--title", "First"];
+        args.extend(["--doc-title", "Notes"]);
+        args.extend(more);
+        let r = tyr(p, &args);
+        assert_ne!(r.code, 0, "{}", r.stdout);
+        assert!(!p.join("requirements/new.md").exists(), "{}", r.stderr);
+    }
+}
+
+/// <tyr-item id="a598c522-2afb-483d-9672-b7e2204259fc" type="integrationtest">
+/// `create` writes no new file outside the project: not above it, nor through a folder that
+/// is a link to one outside, which the project's files are not read from.
+/// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn no_document_outside_the_project() {
+    let d = example();
+    let p = d.path();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), p.join("requirements/out")).unwrap();
+    for f in [
+        "requirements/out/new.md",
+        "requirements/out/a/new.md",
+        "../../new.md",
+    ] {
+        let r = tyr(
+            p,
+            &["create", "note", f, "--title", "N", "--doc-title", "D"],
+        );
+        assert_ne!(r.code, 0, "{f}: {}", r.stdout);
+        assert!(r.stderr.contains("outside the project"), "{}", r.stderr);
+    }
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
 /// <tyr-item id="2f0b7c4e-9a1d-4c6b-8e3f-5d7a1b9c0e42" type="integrationtest">
 /// `tyr doc FILE --item-text` gives each item the values its layout places, by place and
 /// name: the paths' layout in a specification, a list's own layout for the items it

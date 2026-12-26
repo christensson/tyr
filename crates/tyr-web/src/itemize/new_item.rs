@@ -110,6 +110,8 @@ pub(super) enum Ask {
         name: String,
         link: String,
     },
+    /// In a document to be named, one that is there or a new one, at its end.
+    File,
 }
 
 /// A file as places for an item.
@@ -120,6 +122,9 @@ pub(crate) struct Places {
     pub outline: Option<Outline>,
     /// Not there yet: the item makes it.
     pub fresh: bool,
+    /// Why the server does not read it, such as a link to a file outside the project.
+    #[serde(default)]
+    pub refused: Option<String>,
 }
 
 /// A new item asked for: the places of its file as last read, and the one chosen.
@@ -138,7 +143,7 @@ impl New {
         let at = Some(match &ask {
             Ask::Under(h) => under_line(h.line, false),
             Ask::After { id, .. } => Spot::After(id.clone()),
-            Ask::End | Ask::Down { .. } => Spot::End,
+            Ask::End | Ask::Down { .. } | Ask::File => Spot::End,
         });
         New {
             ask,
@@ -155,7 +160,24 @@ impl New {
             Ask::End => "New item".to_string(),
             Ask::After { name, .. } => format!("New item after {name}"),
             Ask::Down { name, .. } => format!("New item downstream of {name}"),
+            Ask::File => "New item in a document".to_string(),
         }
+    }
+
+    /// Whether the form asks for the file.
+    pub fn asks_file(&self) -> bool {
+        matches!(self.ask, Ask::Down { .. } | Ask::File)
+    }
+
+    /// Whether the item makes a document, which is asked for its title.
+    pub fn makes_document(&self) -> bool {
+        self.asks_file() && self.file.fresh && is_markdown(&self.file.file)
+    }
+
+    /// Whether it is not known yet if the file asked for is there.
+    pub fn reading(&self) -> bool {
+        let f = &self.file;
+        self.asks_file() && !f.fresh && f.outline.is_none() && is_markdown(&f.file)
     }
 
     /// The id of the item it was asked for from.
@@ -327,6 +349,7 @@ impl New {
         match (&self.ask, &other.ask) {
             (Ask::Under(a), Ask::Under(b)) => file && a.label() == b.label(),
             (Ask::End, Ask::End) => file,
+            (Ask::File, Ask::File) => true,
             (Ask::After { id: a, .. }, Ask::After { id: b, .. })
             | (Ask::Down { id: a, .. }, Ask::Down { id: b, .. }) => a == b,
             _ => false,
@@ -432,6 +455,9 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
             add(flag, &name(&id));
         }
     }
+    if let Some(t) = s("doc_title") {
+        add("--doc-title ", &t);
+    }
     if let Some(t) = s("title") {
         add("--title ", &t);
     }
@@ -489,11 +515,12 @@ pub fn reveal() {
         }
         None => {
             r.persp = crate::state::Persp::Document;
-            r.file = Some(match state.aside.get_untracked() {
+            let file = match state.aside.get_untracked() {
                 Some((c, _)) => c.file,
                 None if state.new.with_untracked(Option::is_some) => state.host.get_untracked(),
                 None => DRAWN.with(|d| d.borrow().file.clone()),
-            });
+            };
+            r.file = Some(file).filter(|f| !f.is_empty());
             (r.q, r.sort) = (None, None);
             s.go(r);
         }
@@ -598,6 +625,84 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
     });
 }
 
+/// Whether a new item can be started in a document to be named: some type may be in one,
+/// and the project may be written (tracked).
+fn starts() -> bool {
+    crate::edit::writable() && (store().model).with(|m| !types_for(m, DOCUMENT).is_empty())
+}
+
+/// Open the form for a new item in a document to be named, on Document's page without one.
+pub fn open_file() {
+    let s = store();
+    if !untrack(starts) {
+        let why = crate::edit::read_only_why(None);
+        s.toast(why.unwrap_or_else(|| NO_TYPE.to_string()), true);
+        return;
+    }
+    if in_the_way() {
+        return;
+    }
+    let project = s.project();
+    let first = (s.model).with_untracked(|m| document_types(m).into_iter().next());
+    leptos::task::spawn_local(async move {
+        let read = match places(&start_file(&first.unwrap_or_default())).await {
+            Ok(o) => o,
+            Err(e) => return s.toast(e.message, true),
+        };
+        if s.project() == project && !opened_now() {
+            open_or_go_on(New::open(read, Ask::File), ".start-new".to_string(), None);
+        }
+    });
+}
+
+/// Said where no document can be started.
+const NO_TYPE: &str = "No item type may be in a Markdown document (the model's files)";
+
+/// **New item** where no document is shown, and, while the project has none, that; why not
+/// where nothing can be written.
+pub fn start() -> AnyView {
+    use crate::state::Wait;
+    let s = store();
+    let none = crate::effects::memo(move || {
+        s.reading.with(|w| matches!(w, Wait::Done))
+            && s.index.with(|i| i.rows.is_empty() && i.docs.is_empty())
+    });
+    let can = crate::effects::memo(starts);
+    (move || {
+        let none = none.get();
+        let button = can.get().then(|| {
+            view! {
+                <button class="sm start-new" title="New item in a document, there or new (tyr create TYPE FILE)"
+                    on:click=move |_| open_file()>{icon(Icon::Plus)}"New item"</button>
+            }
+        });
+        let why = (none && button.is_none()).then(|| {
+            let why = crate::edit::read_only_why(None);
+            crate::edit::read_only_note(why.unwrap_or_else(|| NO_TYPE.to_string()), "no-new")
+        });
+        view! { <div class="nothing">{none.then(|| view! { <span class="muted">"No documents yet."</span> })}{button}{why}</div> }
+    })
+    .into_any()
+}
+
+/// The form of a new item in a document to be named, on the page without one, else `page`.
+pub fn or_page(page: impl Fn() -> AnyView + Send + 'static) -> AnyView {
+    let here = crate::effects::memo(|| {
+        let s = st();
+        at_home()
+            && s.new
+                .with(|n| n.as_ref().is_some_and(|n| n.ask == Ask::File))
+            && s.host.with(String::is_empty)
+    });
+    (move || match here.get() {
+        true => {
+            view! { <div class="pad"><div class="form-slot">{form_body()}</div></div> }.into_any()
+        }
+        false => page(),
+    })
+    .into_any()
+}
+
 /// Whether the document drawn is `file` of `project`.
 fn drawn(project: &str, file: &str) -> bool {
     DRAWN.with(|d| {
@@ -618,7 +723,13 @@ fn opened(new: New, opener: String, page: Option<String>) {
     s.panes.drawer.set(None);
     state.draft.set(drafts::name());
     let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
+    let on_no_document = new.ask == Ask::File;
     state.new.set(Some(new));
+    if on_no_document {
+        state.host.set(String::new());
+        state.stand.set(Some((0, None)));
+        return reveal();
+    }
     if let Some(item) = page {
         let r = s.route.get_untracked();
         if let Some(to) = crate::edit::editor_route(&r, &item, false) {
@@ -687,6 +798,8 @@ pub(super) struct Kept {
     opener: String,
     title: String,
     text: String,
+    #[serde(default)]
+    doc_title: String,
     ty: String,
     answered: bool,
     values: Vec<(String, String)>,
@@ -712,6 +825,7 @@ impl Kept {
             opener: s.opener.get(),
             title: s.title.get(),
             text: s.text.get(),
+            doc_title: s.doc_title.get(),
             ty: s.ty.get(),
             answered: s.answered.get(),
             values: s.values.get(),
@@ -732,12 +846,16 @@ impl Kept {
         s.opener.set(self.opener);
         s.title.set(self.title);
         s.text.set(self.text);
+        s.doc_title.set(self.doc_title);
         s.ty.set(self.ty);
         s.answered.set(self.answered);
         s.values.set(self.values);
         s.per_item.set(self.per_item);
         s.links.set(self.links);
         s.file_typed.set(self.file_typed);
+        // On the page without a document there is one place for it.
+        let no_document = self.page.is_none() && self.host.is_empty();
+        s.stand.set(no_document.then_some((0, None)));
         s.host.set(self.host);
         s.page.set(self.page);
         s.new.set(Some(self.new));
@@ -904,7 +1022,10 @@ pub fn unfinished() -> AnyView {
         let doc = r.persp == crate::state::Persp::Document;
         let shown = match state.page.with(Option::is_some) {
             true => !doc && on_page(r.item.as_deref()),
-            false => doc && state.new.with(Option::is_some) && r.file == Some(state.host.get()),
+            false => {
+                let file = r.file.unwrap_or_default();
+                doc && state.new.with(Option::is_some) && state.host.with(|h| *h == file)
+            }
         };
         let shown = shown.then(|| state.draft.get());
         let mut out: Vec<(Option<String>, String)> = (untrack(kept).into_iter())
@@ -972,6 +1093,112 @@ pub(super) fn down_file(parent: &str, t: &str) -> String {
     (store().index).with_untracked(|i| crate::edit::downstream_file(&i.rows, parent, t))
 }
 
+/// A Markdown file no `paths` are asked of, to find the types a document may hold.
+const DOCUMENT: &str = "x.md";
+
+/// The item types that may be in some Markdown document.
+pub(super) fn document_types(m: &Value) -> Vec<String> {
+    let mut m = m.clone();
+    for t in m["items"].as_array_mut().into_iter().flatten() {
+        t["paths"] = Value::Null;
+    }
+    types_for(&m, DOCUMENT)
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect()
+}
+
+/// The file a new item of type `ty` starts in where no document is shown: `requirements.md`
+/// in the folder its `paths` name; empty, to be chosen, where they name none, or when
+/// documents hold the type already.
+pub(super) fn start_file(ty: &str) -> String {
+    let s = store();
+    if s.index
+        .with_untracked(|i| i.rows.iter().any(|r| r.ty == ty))
+    {
+        return String::new();
+    }
+    s.model.with_untracked(|m| start_file_in(m, ty))
+}
+
+fn start_file_in(m: &Value, ty: &str) -> String {
+    let of = |t: &&Value| t["name"] == ty;
+    let def = (m["items"].as_array().into_iter().flatten()).find(of);
+    let paths = def.and_then(|t| t["paths"].as_array());
+    (paths.into_iter().flatten())
+        .filter_map(Value::as_str)
+        .filter_map(|p| {
+            let Some(at) = p.find(['*', '?', '[', '{', '\\']) else {
+                return Some(p.to_string());
+            };
+            let dir = &p[..=p[..at].rfind('/')?];
+            Some(format!("{dir}requirements.md"))
+        })
+        .find(|f| is_markdown(f) && types_for(m, f).iter().any(|(t, _)| t == ty))
+        .unwrap_or_default()
+}
+
+/// What keeps an item of type `ty` out of `file` as typed, by the model `m`, and whether that
+/// is wrong or only not complete yet; none for a file it may go in, or an empty one.
+pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool)> {
+    let file = file.trim();
+    if file.is_empty() {
+        return None;
+    }
+    let drive = file.as_bytes().get(1) == Some(&b':');
+    if file.starts_with(['/', '\\']) || drive {
+        let why = "Give the path within the project, such as reqs/new.md";
+        return Some((why.to_string(), true));
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for p in file.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    let why = format!(
+                        "{file} is outside the project: give a path within it, such as reqs/new.md"
+                    );
+                    return Some((why, true));
+                }
+            }
+            p => parts.push(p),
+        }
+    }
+    let ended = parts.last().is_some_and(|n| n.contains('.')) && !file.ends_with('/');
+    if !ended {
+        let why = "A file with its ending, .md for a document";
+        return Some((why.to_string(), false));
+    }
+    let path = parts.join("/");
+    let types: Vec<String> = types_for(m, &path).into_iter().map(|(t, _)| t).collect();
+    if types.iter().any(|t| t == ty) {
+        return None;
+    }
+    // The file types and paths of the one chosen, then the types that may be there.
+    let of = |t: &&Value| t["name"] == ty;
+    let def = (m["items"].as_array().into_iter().flatten()).find(of);
+    let list = |k: &str| -> Vec<&str> {
+        let l = def.and_then(|t| t[k].as_array());
+        l.into_iter().flatten().filter_map(Value::as_str).collect()
+    };
+    let (files, paths) = (list("files"), list("paths"));
+    let mut why = format!("No {ty} may be in {file}");
+    let only = [
+        (!files.is_empty()).then(|| format!("{} files", files.join(" or "))),
+        (!paths.is_empty()).then(|| paths.join(" or ")),
+    ];
+    let only: Vec<String> = only.into_iter().flatten().collect();
+    why.push_str(&match only.is_empty() {
+        true => ": tyr reads no items from such a file".to_string(),
+        false => format!(", only in {}", only.join(" at ")),
+    });
+    if !types.is_empty() {
+        why.push_str(&format!("; {} may", types.join(", ")));
+    }
+    Some((why, true))
+}
+
 /// `file` as it is on disk now.
 pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
     let mut out = Places {
@@ -1000,18 +1227,19 @@ pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
 /// it was asked for from moved elsewhere read its places again.
 pub(super) fn follow_changes() {
     let s = store();
-    let file = crate::effects::memo(|| st().new.with(|n| n.as_ref().map(|n| n.file.file.clone())));
-    // The project's revision too: the file need not be the document shown.
-    let version = crate::effects::memo(move || {
-        let key = crate::state::doc_key(&s.project(), &file.get().unwrap_or_default());
+    // The project's revision too: the file need not be the document shown. All in one memo: an
+    // effect reading the file and one made of it is not run when only the file changes.
+    let read = crate::effects::memo(move || {
+        let file = st().new.with(|n| n.as_ref().map(|n| n.file.file.clone()));
+        let key = crate::state::doc_key(&s.project(), file.as_deref().unwrap_or_default());
         let v = s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0));
-        (v, s.rev.get())
+        (file, v, s.rev.get())
     });
     crate::effects::effect(move || {
-        // Read, not only tracked: a memo nothing reads follows nothing.
         // At once too: the file may have changed while the form was not shown.
-        let _ = version.get();
-        let Some(mut file) = file.get() else { return };
+        let (Some(mut file), ..) = read.get() else {
+            return;
+        };
         // The view of another project is about to take this one's place.
         if !untrack(at_home) {
             return;
@@ -1027,7 +1255,19 @@ pub(super) fn follow_changes() {
             file = r.file;
         }
         leptos::task::spawn_local(async move {
-            let Ok(now) = places(&file).await else { return };
+            let asks = st()
+                .new
+                .with_untracked(|n| n.as_ref().is_some_and(New::asks_file));
+            let now = match places(&file).await {
+                Ok(now) => now,
+                // Said at the file that is asked for.
+                Err(e) if asks => Places {
+                    file,
+                    refused: Some(e.message),
+                    ..Default::default()
+                },
+                Err(_) => return,
+            };
             if !untrack(at_home) {
                 return;
             }
@@ -1044,8 +1284,10 @@ pub(super) fn follow_changes() {
 
 /// The form's slot below part `k` of the document.
 pub fn slot(k: usize) -> AnyView {
-    let stand = st().stand;
-    (move || match stand.get() == Some((k, None)) {
+    let s = st();
+    // Not the one on the page without a document, on its way there from this one.
+    let named = move || s.host.with(|h| !h.is_empty());
+    (move || match s.stand.get() == Some((k, None)) && named() {
         true => view! { <div class="form-slot">{form_body()}</div> }.into_any(),
         false => ().into_any(),
     })
@@ -1180,7 +1422,7 @@ mod tests {
         Places {
             file: o.file.clone(),
             outline: Some(o),
-            fresh: false,
+            ..Default::default()
         }
     }
 
@@ -1222,6 +1464,7 @@ mod tests {
             opener: ".x".into(),
             title: "Open the vents".into(),
             text: "At 25 °C.\n\n- \"slowly\"".into(),
+            doc_title: "Cooling".into(),
             ty: "req".into(),
             answered: true,
             values: vec![("key".into(), "R-9".into())],
@@ -1493,8 +1736,8 @@ mod tests {
         // again, not whatever stands on its old line.
         let missing = Places {
             file: "reqs/a.md".into(),
-            outline: None,
             fresh: true,
+            ..Default::default()
         };
         let other = under(&was, 24).follow(missing, None);
         let back = outline(&[(2, "Limits", 24, &[]), (2, "Other", 30, &[])]);
@@ -1590,6 +1833,78 @@ mod tests {
         assert_eq!(n.follow(code, None).gone.as_deref(), Some("R-1"));
     }
 
+    /// <tyr-item id="74b444fa-5689-4679-ac2b-8c487a1058fb" type="unittest">
+    /// A new item in a document to be named starts in the folder its type's paths name, says
+    /// what is wrong with a file while it is typed (outside the project, not one its type may
+    /// be in, naming where that may be and which types may), and asks for the title of a
+    /// document it makes, sent in the same `create`; not of one that is there, nor of a source
+    /// file. Its draft goes on wherever it was asked for, one kept before it had a document's title too.
+    /// <tyr-link type="verifies" target="48b73bb8-2068-4f84-b378-bfb086bc5b08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_first_document_is_asked_for() {
+        let m = json!({
+            "files": [{"name": "markdown", "extensions": [".md"]}, {"name": "rust", "extensions": [".rs"]}],
+            "items": [
+                {"name": "need", "files": ["markdown"], "paths": ["reqs/system/**"]},
+                {"name": "plan", "files": [], "paths": ["docs/plan.md"]},
+                {"name": "spec", "files": [], "paths": ["reqs/*-spec.md"]},
+                {"name": "note", "files": [], "paths": []},
+                {"name": "test", "files": ["rust"], "paths": []}
+            ]
+        });
+        assert_eq!(document_types(&m), ["need", "plan", "spec", "note"]);
+        assert_eq!(start_file_in(&m, "need"), "reqs/system/requirements.md");
+        assert_eq!(start_file_in(&m, "plan"), "docs/plan.md");
+        assert_eq!(start_file_in(&m, "spec"), "");
+        assert_eq!(start_file_in(&m, "note"), "");
+        let note = |ty: &str, f: &str| file_note(&m, ty, f);
+        for ok in ["reqs/system/a.md", "./reqs/x/../system/A.MD", ""] {
+            assert_eq!(note("need", ok), None, "{ok}");
+        }
+        assert_eq!(note("need", "reqs/system").map(|n| n.1), Some(false));
+        assert_eq!(note("need", "reqs/v1.2/").map(|n| n.1), Some(false));
+        for out in ["../a.md", "reqs/../../a.md"] {
+            assert!(note("need", out).unwrap().0.contains("outside the project"));
+        }
+        assert!(note("need", "/tmp/a.md").unwrap().0.contains("within"));
+        assert_eq!(
+            note("need", "a.md").unwrap().0,
+            "No need may be in a.md, only in markdown files at reqs/system/**; note may"
+        );
+        let unknown = "No note may be in a.txt: tyr reads no items from such a file";
+        assert_eq!(note("note", "a.txt"), Some((unknown.to_string(), true)));
+
+        let new = |file: &str, fresh| {
+            let file = Places {
+                file: file.into(),
+                fresh,
+                ..Default::default()
+            };
+            New::open(file, Ask::File)
+        };
+        let n = new("reqs/system/a.md", true);
+        assert!(n.makes_document() && !n.reading());
+        assert_eq!(n.args(), json!({"file": "reqs/system/a.md"}));
+        assert_eq!(words(&n), ["in a.md, a new file"]);
+        assert!(!new("src/a.rs", true).makes_document());
+        let unread = new("reqs/system/a.md", false);
+        assert!(unread.reading() && !unread.makes_document());
+        let there = New::open(file(outline(&[(1, "Needs", 1, &[])])), Ask::File);
+        assert!(!there.reading() && !there.makes_document());
+        assert!(n.same(&there));
+        let a =
+            json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
+        assert_eq!(
+            command(&a, &|id: &str| id.to_string()),
+            "tyr create need reqs/a.md --doc-title 'Our needs' --title Dry"
+        );
+        let old = json!({"new": n, "page": null, "host": "", "opener": "", "title": "", "text": "",
+            "ty": "need", "answered": false, "values": [], "per_item": [], "links": [],
+            "file_typed": false, "far": []});
+        assert_eq!(serde_json::from_value::<Kept>(old).unwrap().doc_title, "");
+    }
+
     /// <tyr-item id="a79abb51-9d3f-459d-9a8d-b9a239db9f32" type="unittest">
     /// New downstream goes to its file's end, named in the core's words, also when the
     /// file is new or a source file, and sends that file.
@@ -1608,8 +1923,8 @@ mod tests {
         assert_eq!(n.args(), json!({"file": "reqs/a.md"}));
         let new = Places {
             file: "reqs/new.md".into(),
-            outline: None,
             fresh: true,
+            ..Default::default()
         };
         assert_eq!(
             words(&New::open(new.clone(), ask.clone())),

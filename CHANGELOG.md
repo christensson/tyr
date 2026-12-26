@@ -176,6 +176,9 @@ pre-release and builds from source.
 - **New item** in the web UI's Document: beside every heading, also one with nothing below
   it, and in the document's bar. The form opens where the item will be and says where; what
   is typed is kept when the file changes, when the write is refused and on the first Escape.
+- **New item** in the web UI where no document is shown: it makes a document with its title and
+  first item, so that an empty project can be started in the browser. New downstream asks for
+  the title of a new document too.
 - **More fields** in the web UI's form of a new item: every field the type does not require, to
   fill in at once instead of after **Create**.
 - **Move…** in the web UI, at the item in Document, in the item pane and in Go to: an item under
@@ -276,6 +279,12 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr create` (MCP `tyr_create`) refuses a new file in a folder that is a link to one outside the
+  project: it wrote there, where tyr reads no items.
+- New downstream in the web UI reads the places of a file typed in its **File**: a new document
+  is said to be one.
+- `tyr create` with `--doc-title` or `--intro` (MCP `tyr_create`) leaves no file with the title
+  alone when the item cannot be written.
 - A click in a required text field of the web UI's form of a new item no longer looks for an item
   of the field's name.
 - Enter in the web UI's Go to no longer also presses the button that was used before it.

@@ -716,6 +716,20 @@ In Document of a Markdown document some item type may be in, unless served read-
 ```
 
 ```xml tyr
+<tyr-item id="48b73bb8-2068-4f84-b378-bfb086bc5b08" type="sw-req" status="implemented">
+```
+
+### A project's first document
+
+Unless served read-only, the web UI shall make a project's first document with its first item: **New item** shall stand where no document is shown, in Browse without an item, on Document's page without a document and in the tree while it is empty, and be a command of Go to. Where the project has no document, that shall be said there ("No documents yet."), and where nothing can be written, why, in place of the button. It shall open the form of a new item (SW-WEB-49) on Document's page without a document, asking first for the file: one that is there, the item going to its end, or a new one. The file shall start as `requirements.md` in the folder the `paths` of the type name, and follow the type while it is not typed; else, or where documents hold the type already, empty. The types offered shall be those that may be in a Markdown document. A file the item may not go in (outside the project, or one its type may not be in by the model's `files` and `paths`) shall be said at the file while it is typed, naming where the type may be and which types may be there, and keep **Create** disabled; so in New downstream too. For a Markdown file that is not there yet, the form, also that of New downstream, shall ask for the document's title. **Create** shall write the document, its title and the item in one `create`, or nothing (SW-EDIT-10), and open the document with the keyboard on the item. What is typed shall be kept as in every form of a new item, asked for again from anywhere.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-53</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2d463d5b-b358-4fad-a13b-e273b1a51261" type="sw-req" status="implemented">
 ```
 

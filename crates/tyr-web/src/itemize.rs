@@ -30,8 +30,8 @@ pub(crate) use form::shell_word;
 use form::*;
 pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
-    in_the_way, land, on_page, open_beside, open_new, page_of, settle, slot, to_next_line,
-    unfinished, ways,
+    in_the_way, land, on_page, open_beside, open_file, open_new, or_page, page_of, settle, slot,
+    start, to_next_line, unfinished, ways,
 };
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
@@ -127,6 +127,8 @@ struct State {
     /// What is typed in the form: kept here, so that the document drawn again keeps it.
     title: ArcRwSignal<String>,
     text: ArcRwSignal<String>,
+    /// The title of the document a new item makes.
+    doc_title: ArcRwSignal<String>,
     /// What the form says in red: why it was refused, or that it is in the way of another.
     said: ArcRwSignal<String>,
     /// Another answer was given.
@@ -168,6 +170,7 @@ fn st() -> State {
             opener: ArcRwSignal::new(String::new()),
             title: ArcRwSignal::new(String::new()),
             text: ArcRwSignal::new(String::new()),
+            doc_title: ArcRwSignal::new(String::new()),
             said: ArcRwSignal::new(String::new()),
             answered: ArcRwSignal::new(false),
             ty: ArcRwSignal::new(String::new()),
@@ -218,6 +221,7 @@ fn forget() {
     s.ty.set(String::new());
     s.title.set(String::new());
     s.text.set(String::new());
+    s.doc_title.set(String::new());
     s.said.set(String::new());
     s.answered.set(false);
     s.values.set(Vec::new());
@@ -243,7 +247,10 @@ fn opened_now() -> bool {
 fn typed() -> bool {
     let s = st();
     let blank = |t: &String| t.trim().is_empty();
-    s.answered.get_untracked() || !s.title.with_untracked(blank) || !s.text.with_untracked(blank)
+    s.answered.get_untracked()
+        || [s.title, s.text, s.doc_title]
+            .iter()
+            .any(|t| !t.with_untracked(blank))
 }
 
 /// The blocks of prose `text` that can be chosen.
@@ -260,6 +267,14 @@ pub fn drawing(file: &str, parts: &[Value]) {
         let d = d.borrow();
         d.file != file || d.project != project
     });
+    let state = st();
+    // Also the page without a document, where the form of a new one may stand: not for a
+    // document drawn once more while the view is on its way there.
+    let elsewhere = state.new.with_untracked(Option::is_some)
+        && state.page.with_untracked(Option::is_none)
+        && state.host.with_untracked(|h| h != file)
+        && (store().route).with_untracked(|r| r.file.as_deref() == Some(file));
+    let other = other || elsewhere;
     let mut d = Drawn {
         project,
         file: file.to_string(),
@@ -291,7 +306,6 @@ pub fn drawing(file: &str, parts: &[Value]) {
             ));
         }
     }
-    let state = st();
     let chosen = state.choice.with_untracked(Option::is_some);
     // Another document: what was chosen in the one before goes. A form something was typed
     // in is only put aside: a new item's draft says so (`unfinished`), and one of chosen
@@ -897,14 +911,18 @@ fn glob(pat: &str, path: &str) -> bool {
 }
 
 fn is_markdown(file: &str) -> bool {
-    file.ends_with(".md") || file.ends_with(".markdown")
+    let end = file.rsplit_once('.').map_or("", |(_, e)| e);
+    ["md", "markdown"]
+        .iter()
+        .any(|e| end.eq_ignore_ascii_case(e))
 }
 
 /// The item types `file` may hold, by the model's `files` and `paths`.
 pub(crate) fn types_for(m: &Value, file: &str) -> Vec<(String, Vec<String>)> {
+    let lower = file.to_lowercase();
     let ends = |f: &Value| {
         (f["extensions"].as_array().into_iter().flatten())
-            .any(|x| x.as_str().is_some_and(|x| file.ends_with(x)))
+            .any(|x| x.as_str().is_some_and(|x| lower.ends_with(x)))
     };
     let kinds: Vec<String> = (m["files"].as_array().into_iter().flatten())
         .filter(|f| ends(f))
@@ -919,7 +937,8 @@ pub(crate) fn types_for(m: &Value, file: &str) -> Vec<(String, Vec<String>)> {
         .filter(|t| {
             let files = list(&t["files"]);
             let paths = list(&t["paths"]);
-            (files.is_empty() || files.iter().any(|f| kinds.contains(f)))
+            // A file of no kind the model knows holds no items.
+            (!kinds.is_empty() && files.is_empty() || files.iter().any(|f| kinds.contains(f)))
                 && (paths.is_empty() || paths.iter().any(|p| glob(p, file)))
         })
         .map(|t| {

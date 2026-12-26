@@ -172,11 +172,12 @@ pub(super) fn document() -> AnyView {
             {crate::itemize::unfinished()}
             {move || match doc.get() {
                 None => view! { <p class="muted pad">{crate::shell::loading("Loading…")}</p> }.into_any(),
-                Some(None) => {
+                Some(None) => crate::itemize::or_page(move || {
                     let files: Vec<String> = s.index.with(|i| i.files());
                     view! {
                         <div class="pad">
                             <h2>"Documents"</h2>
+                            {crate::itemize::start()}
                             <ul class="files">{files.into_iter().map(|f| {
                                 let f2 = f.clone();
                                 let mut r = s.route.get_untracked();
@@ -190,7 +191,7 @@ pub(super) fn document() -> AnyView {
                             }).collect_view()}</ul>
                         </div>
                     }.into_any()
-                }
+                }),
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                 Some(Some(Ok(v))) => {
                     let t0 = api::perf::now();

@@ -791,7 +791,7 @@ mod tests {
                 file: file.to_string(),
                 chapters,
             }),
-            fresh: false,
+            ..Default::default()
         }
     }
 

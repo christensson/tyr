@@ -594,7 +594,7 @@ shows its error and a link to the Source.
   `hover: none`. Its accessible name is `New item under Limits`. The document bar has New
   item (`sm`), and an empty document "Nothing here yet." with the button.
   New after and New downstream (the item pane) open the same form. The form is the one
-  above with its title, the file (downstream only: a text field with the project's files), the
+  above with its title, the file (downstream or without a document: a text field with the project's files), the
   place (a select of the core's words; plain text when there is one), type (when there is a
   choice), title and text, which are set once, so that another type keeps them, then the key,
   the required fields in the model's order and the links, and last **More fields (3)**, a
@@ -602,6 +602,13 @@ shows its error and a link to the Source.
   "None", boxes for several values, an area for several lines, else a line whose placeholder
   says what it takes. Folded or not is kept (`tyr-more-fields`); a value in one of them, or a
   refusal about one, unfolds it.
+  Where no document is shown (`start`: Browse without an item, Document's page without a
+  document, the empty tree; in Go to), New item (`sm`) opens it on that page (`Ask::File`,
+  `or_page`), asking for the file as downstream does. In an empty project "No documents yet."
+  (`--muted`) stands before the button, or the reason nothing can be written in its place.
+  Under the file a line says what is wrong with it (`file_note`): muted while it has no
+  ending yet, in red once it names a file the type may not be in. For a new Markdown file
+  **Document title** follows, required.
   It stands where the item will be (`stand`: below a part, `slot`, or within a
   text) and does not move when another place is chosen; when that document is not the one
   shown, on the item's page in Browse, below its text (`on_page`; built once). One left

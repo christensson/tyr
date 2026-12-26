@@ -84,6 +84,12 @@ pub fn form_body() -> AnyView {
         types = ways.with_value(|w| w.iter().map(|(t, _)| (t.clone(), Vec::new())).collect());
     }
     let down = StoredValue::new(down);
+    // In a document to be named: the types that may be in one, whatever its path.
+    let named = new.with_untracked(|n| n.as_ref().is_some_and(|n| n.ask == new_item::Ask::File));
+    if named {
+        let all = model.with_value(new_item::document_types);
+        types = all.into_iter().map(|t| (t, Vec::new())).collect();
+    }
     if types.is_empty() {
         return view! { <div class="edit-form make-items" role="alert">{format!("No item type may be in {doc_file} (the model's files and paths)")}</div> }.into_any();
     }
@@ -115,7 +121,7 @@ pub fn form_body() -> AnyView {
     let first = near.first().filter(|_| above).map(|(_, t)| t);
     let start = (first
         .or_else(most)
-        .filter(|_| down.with_value(Option::is_none)))
+        .filter(|_| !named && down.with_value(Option::is_none)))
     .and_then(|t| types.iter().position(|(x, _)| x == t))
     .unwrap_or(0);
     // The line above the item, for the key offered.
@@ -318,16 +324,19 @@ pub fn form_body() -> AnyView {
     // links' suggested targets. What was answered before and still fits it stays.
     let take = move |k: usize| {
         let t = chosen.with_value(|(_, _, types)| types[k].0.clone());
-        if let Some((_, link)) = ways.with_value(|w| w.get(k).cloned())
-            && let Some(parent) = down.get_value()
-        {
+        let way = ways.with_value(|w| w.get(k).map(|(_, l)| l.clone()));
+        let parent = down.get_value().filter(|_| way.is_some());
+        if named || parent.is_some() {
             // Downstream, another file: that of the item's others of the type.
             st().new.update(|n| {
                 let Some(n) = n else { return };
-                if let new_item::Ask::Down { link: l, .. } = &mut n.ask {
+                if let (new_item::Ask::Down { link: l, .. }, Some(link)) = (&mut n.ask, way) {
                     *l = link;
                 }
-                let to = new_item::down_file(&parent, &t);
+                let to = match &parent {
+                    Some(p) => new_item::down_file(p, &t),
+                    None => new_item::start_file(&t),
+                };
                 if !untrack(|| st().file_typed.get()) && to != n.file.file && !to.is_empty() {
                     n.file = Places {
                         file: to,
@@ -443,6 +452,23 @@ pub fn form_body() -> AnyView {
             }
         })
     };
+    // What is wrong with the file asked for, while it is typed: by the model, else as the
+    // server says; and whether it is wrong or not complete yet.
+    let file_note = crate::effects::memo(move || {
+        let refused = (st().new).with(|n| {
+            let n = n.as_ref().filter(|n| n.asks_file())?;
+            Some(n.file.refused.clone())
+        })?;
+        let by_model =
+            model.with_value(|m| ty.with(|t| file_now.with(|f| new_item::file_note(m, t, f))));
+        by_model.or(refused.map(|e| (e, true)))
+    });
+    let makes_document = crate::effects::memo(move || {
+        let makes = st()
+            .new
+            .with(|n| n.as_ref().is_some_and(|n| n.makes_document()));
+        makes && file_note.with(Option::is_none)
+    });
     // Every choice made and every required value given: Make waits for them (no default
     // is chosen for the user). The choices first, then the values each item needs.
     let missing = move || -> Vec<String> {
@@ -451,8 +477,14 @@ pub fn form_body() -> AnyView {
         let mut out = Vec::new();
         if is_new {
             let state = st();
-            if file_now.with(|f| f.trim().is_empty()) {
+            let reading = (state.new).with(|n| n.as_ref().is_some_and(|n| n.reading()));
+            if file_note.with(Option::is_some) {
+                out.push("another File".to_string());
+            } else if reading || file_now.with(|f| f.trim().is_empty()) {
                 out.push("File".to_string());
+            }
+            if makes_document.get() && state.doc_title.with(|x| x.trim().is_empty()) {
+                out.push("Document title".to_string());
             }
             if (state.new).with(|n| n.as_ref().is_some_and(|n| n.at.is_none())) {
                 out.push("Place".to_string());
@@ -534,6 +566,9 @@ pub fn form_body() -> AnyView {
                     .new
                     .with(|n| n.as_ref().map(|n| n.args()))
                     .unwrap_or_default();
+                if makes_document.get() {
+                    a["doc_title"] = json!(state.doc_title.with(|t| t.trim().to_string()));
+                }
                 let text = state.text.get();
                 if !text.trim().is_empty() {
                     a["text"] = json!(text.trim_end());
@@ -647,7 +682,12 @@ pub fn form_body() -> AnyView {
             }
             // An item just made is not in the index yet: focused by its key.
             if let Some(first) = names.first().filter(|_| here) {
-                store().focus(first);
+                let mut to = store().focus_route(first);
+                // The document made, or added to, opens.
+                if named {
+                    to.file = v["file"].as_str().map(str::to_string);
+                }
+                store().go(to);
                 st().landed.set(is_new);
             }
             if is_new {
@@ -697,12 +737,19 @@ pub fn form_body() -> AnyView {
         });
         let place = move || {
             let gone = places.get().and_then(|(_, gone)| gone);
-            let offered = st().new.with_untracked(|n| n.as_ref().map(|n| n.offered()));
+            let offered = st().new.with_untracked(|n| {
+                let n = n.as_ref().filter(|n| !n.file.file.trim().is_empty());
+                n.map(|n| n.offered())
+            });
+            if offered.is_none() {
+                return String::new();
+            }
             place_row(&offered.unwrap_or_default(), gone)
         };
         let label = |n: &str| escape(&crate::words::name_text(&t, n));
-        // Downstream only: another item goes in the file of the place chosen.
-        let file_row = down.with_value(Option::is_some).then(|| {
+        // Another item goes in the file of the place chosen.
+        let asks_file = named || down.with_value(Option::is_some);
+        let file_row = asks_file.then(|| {
             let files: String = s.index.with_untracked(|i| i.files()).iter()
                 .map(|f| format!("<option value=\"{}\">", escape(f)))
                 .collect();
@@ -720,7 +767,25 @@ pub fn form_body() -> AnyView {
                     let _ = list.insert_adjacent_html("beforeend", &more);
                 }
             });
-            view! { <div class="asked" inner_html=row></div> }
+            let note = move || match file_note.get() {
+                Some((why, wrong)) => {
+                    let class = if wrong { "error-text" } else { "muted small" };
+                    format!("<p class=\"{class}\">{}</p>", escape(&why))
+                }
+                None => String::new(),
+            };
+            let title = move || match makes_document.get() {
+                true => format!(
+                    "<label class=\"row\"><span class=\"label\">Document title</span><input type=\"text\" class=\"wide\" data-doc-title required placeholder=\"What the new document is about\" value=\"{}\"></label>",
+                    escape(&st().doc_title.get_untracked())
+                ),
+                false => String::new(),
+            };
+            view! {
+                <div class="asked" inner_html=row></div>
+                <div class="asked" role="status" inner_html=note></div>
+                <div class="asked" inner_html=title></div>
+            }
         });
         let types = types_names();
         let type_row = match types.len() {
@@ -967,14 +1032,21 @@ pub fn form_body() -> AnyView {
             state.title.set(value);
             return;
         }
+        if e.has_attribute("data-doc-title") {
+            state.doc_title.set(value);
+            return;
+        }
         state.answered.set(true);
         if e.has_attribute("data-file") {
             state.file_typed.set(true);
             state.new.update(|n| {
                 if let Some(n) = n {
                     let file = value.trim().to_string();
+                    // Until it is read, as the one before it: nothing comes and goes between
+                    // two letters.
                     n.file = Places {
                         file,
+                        fresh: n.file.fresh,
                         ..Default::default()
                     };
                 }
@@ -1490,7 +1562,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
     use crate::wysiwyg::{Headings, rich_editor};
     let text = RwSignal::from(st().text);
     let rich = RwSignal::new(crate::state::saved("tyr-editor").as_deref() != Some("plain"));
-    let titled = is_markdown(&file);
+    let titled = file.is_empty() || is_markdown(&file);
     let typed = move |md: String, done: bool| {
         armed.set(false);
         let state = st();

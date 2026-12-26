@@ -674,12 +674,19 @@ pub(super) fn Navigator() -> impl IntoView {
                     }).collect_view();
                     view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
                 }}
-                {move || rows.with(|r| r.is_empty()).then(|| view! { <p class="muted pad">{move || {
+                {move || rows.with(|r| r.is_empty()).then(|| view! { <div class="muted pad">{move || {
                     let filtered = !s.filter.with(String::is_empty) || s.tree_set.with(Option::is_some);
                     // A query sent and not yet answered: nothing is known to match or not.
                     let asked = s.filter.with(|f| is_query(f)) && query_ids.with(Option::is_none) && query_error.with(Option::is_none);
-                    note_view(tree_note(filtered, asked, &s.reading.get()))
-                }}</p> })}
+                    let wait = s.reading.get();
+                    // Nothing yet: how to start, which says itself that there is no document.
+                    let start = !filtered && matches!(wait, Wait::Done);
+                    let documents = s.index.with(|i| !(i.rows.is_empty() && i.docs.is_empty()));
+                    view! {
+                        {(!start || documents).then(|| note_view(tree_note(filtered, asked, &wait)))}
+                        {start.then(crate::itemize::start)}
+                    }
+                }}</div> })}
             </div>
         </aside>
     }
