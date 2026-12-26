@@ -95,6 +95,9 @@ pub struct ChapterArgs {
     /// The other document, when it goes to one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// The hash of the chapter that was looked at ([`crate::api::chapter::ChapterLook`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 /// Where a chapter goes in the text: a [`ChapterAt`], or beside an item.

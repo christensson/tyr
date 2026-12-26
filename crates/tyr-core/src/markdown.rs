@@ -572,6 +572,64 @@ pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
     out
 }
 
+/// The heading `whole` (its line, or its lines with the underline) with another text, written
+/// as it was: its `#`s, closing ones too, or its underline. Refused: a text that is empty, has
+/// several lines or would not read as itself in a heading, such as one ending in ` #`.
+pub fn heading_with(whole: &str, text: &str) -> crate::Result<String> {
+    let whole = whole.trim_end_matches(['\r', '\n']);
+    let text = text.trim();
+    let new = match heading(whole) {
+        Some((level, old)) => {
+            // Its text by where it stands: after the `#`s, before closing ones.
+            let hashes = whole.find('#').unwrap_or(0) + level;
+            let at = match old {
+                "" => whole.len(),
+                _ => hashes + whole[hashes..].find(old).unwrap_or(0),
+            };
+            let space = if old.is_empty() { " " } else { "" };
+            format!("{}{space}{text}{}", &whole[..at], &whole[at + old.len()..])
+        }
+        None => {
+            let line = whole.rfind('\n').map_or(0, |p| p + 1);
+            let nl = if whole[..line].ends_with("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            };
+            format!("{text}{nl}{}", &whole[line..])
+        }
+    };
+    let level = headings(whole).first().map(|h| h.1);
+    reads_as(&new, level, text)?;
+    Ok(new)
+}
+
+/// The line of a new heading of this level and text. Refused as [`heading_with`] refuses it.
+pub fn new_heading(level: usize, text: &str) -> crate::Result<String> {
+    let text = text.trim();
+    let line = format!("{} {text}", "#".repeat(level));
+    reads_as(&line, Some(level), text)?;
+    Ok(line)
+}
+
+/// Refuse `written` unless it is one heading of this level and text and nothing else.
+fn reads_as(written: &str, level: Option<usize>, text: &str) -> crate::Result<()> {
+    if text.is_empty() {
+        crate::bail!(InvalidInput, "a heading needs a text");
+    }
+    if text.contains(['\n', '\r']) {
+        crate::bail!(InvalidInput, "a heading is one line");
+    }
+    let read = headings(written);
+    if text.contains("<tyr-") || read.len() != 1 || Some(read[0].1) != level || read[0].2 != text {
+        crate::bail!(
+            InvalidInput,
+            "'{text}' would not read as this heading; write it another way"
+        );
+    }
+    Ok(())
+}
+
 /// `line` with its code spans blanked out.
 fn without_code_spans(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
@@ -728,6 +786,31 @@ pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="8f2d6c1b-3a97-4e54-b0c8-15d9e7a4f362" type="unittest">
+    /// A heading gets another text as it is written: `#`s, closing ones, an underline; one
+    /// that would be empty, have several lines or not read as that text is refused.
+    /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn headings_with_another_text() {
+        for (whole, new) in [
+            ("## Old", "## New `x`"),
+            (" ##  Old ## ", " ##  New `x` ## "),
+            ("##", "## New `x`"),
+            ("Old\none\n---", "New `x`\n---"),
+            ("Old\r\n===\r\n", "New `x`\r\n==="),
+        ] {
+            assert_eq!(heading_with(whole, " New `x` ").unwrap(), new);
+        }
+        assert_eq!(new_heading(3, "C#").unwrap(), "### C#");
+        for bad in ["", "  ", "a\nb", "a #", "<tyr-ref to=\"x\"/>"] {
+            assert!(heading_with("## Old", bad).is_err(), "{bad}");
+            assert!(new_heading(2, bad).is_err(), "{bad}");
+        }
+        assert!(heading_with("Old\n---", "- a").is_err());
+        assert!(heading_with("Old\n---", "# a").is_err());
+    }
 
     /// <tyr-item id="a4c7e2f9-1b36-4d58-9e0a-6f3b8d2c5e17" type="unittest">
     /// A link between Markdown files leads to the file it names relative to the file it is

@@ -91,6 +91,34 @@ fn find_head(
     }
 }
 
+/// The hash of a chapter's text, for `expected`: with LF line breaks, the blank lines around it
+/// left out, so that what stands next to it does not count.
+fn chapter_hash(text: &str) -> String {
+    crate::scan::text_hash(text.replace("\r\n", "\n").trim())
+}
+
+/// The document `path` with the heading `heading` written as `with`, for a look at a new name:
+/// the text before and after, and the heading's line.
+pub(crate) fn renamed(
+    model: &Model,
+    path: &Path,
+    heading: &str,
+    line: Option<usize>,
+    with: &str,
+) -> Result<(String, String, usize)> {
+    let doc = Doc::load(model, path)?;
+    let all = heads(&doc);
+    let k = find_head(model, path, &all, heading, line, |_| true)?;
+    let at = starts(&doc, &all[k]);
+    let whole = doc.text[at..all[k].end].trim_end_matches(['\r', '\n']);
+    let mut now = doc.text.clone();
+    now.replace_range(
+        at..at + whole.len(),
+        &with_line_endings(with.trim(), doc.nl),
+    );
+    Ok((doc.text.clone(), now, all[k].line))
+}
+
 /// The blank lines that end `text`, after the line break of its last line.
 fn end_blank(text: &str) -> &str {
     let rest = &text[text.trim_end().len()..];
@@ -202,6 +230,8 @@ pub struct ChapterPlan {
     pub line: usize,
     /// How many lines it has.
     pub lines: usize,
+    /// The hash of its text ([`chapter_hash`]).
+    pub hash: String,
     /// Its level now, and before.
     pub level: usize,
     pub was_level: usize,
@@ -484,6 +514,7 @@ pub fn plan_chapter(
         heading: title.clone(),
         was_line,
         line,
+        hash: chapter_hash(&src.text[span.clone()]),
         lines: src.text[span.clone()].lines().count(),
         level: landing.level,
         was_level,

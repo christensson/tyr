@@ -1028,9 +1028,8 @@ pub struct DocCli {
     #[arg(long, value_name = "FILE", requires = "move_section", value_hint = ValueHint::FilePath)]
     pub to: Option<String>,
     /// Several edits in one go: a JSON list of edits, each with the arguments of the
-    /// `edit_doc` operation (replace, with, add, before, after, under, move, to, file), from a file
-    /// or `-`;
-    /// all or nothing.
+    /// `edit_doc` operation (replace, with, add, before, after, under, move, to, file), from a
+    /// file or `-`; all or nothing.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
     pub from: Option<String>,

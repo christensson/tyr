@@ -911,6 +911,7 @@ pub struct EditDocArgs {
     #[serde(default)]
     pub to: Option<String>,
     /// With `replace`: its part's `hash` from `doc`; refused if changed.
+    // Also with `move`, from `chapter::look`, which only the UIs have: not described.
     #[serde(default)]
     pub expected: Option<String>,
     /// Several edits, in order, all or nothing; `file` outside applies to each.
@@ -962,12 +963,17 @@ pub(super) fn text_place(
     line: usize,
 ) -> Option<crate::edit::places::Place> {
     let p = ws.project();
-    let items: Vec<(String, usize)> = (p.items.iter())
+    let outline = crate::edit::places::outline(&p.model, &p.model.root.join(rel)).ok()?;
+    Some(outline.text_at(line, &items_of(p, rel)))
+}
+
+/// The items of the file `rel` as [`crate::edit::places::Outline::text_at`] takes them: name
+/// and last line.
+pub(super) fn items_of(p: &Project, rel: &str) -> Vec<(String, usize)> {
+    (p.items.iter())
         .filter(|it| it.file == rel)
         .map(|it| (crate::graph::key_or_short(p, it), it.end_line))
-        .collect();
-    let outline = crate::edit::places::outline(&p.model, &p.model.root.join(rel)).ok()?;
-    Some(outline.text_at(line, &items))
+        .collect()
 }
 
 /// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
@@ -1225,7 +1231,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         }
         (_, Some(_)) => bail!(
             InvalidInput,
-            "`expected` goes with `replace`: the hash of the prose it replaces"
+            "`expected` goes with `replace` or `move`: the hash of what it changes"
         ),
         (_, None) => {}
     }

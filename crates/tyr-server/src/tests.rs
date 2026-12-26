@@ -266,6 +266,79 @@ async fn operations_over_http() {
     );
 }
 
+/// <tyr-item id="b16f3c70-28da-4b1e-9d5f-c04a7e92b8d1" type="unittest">
+/// The web UI looks at a chapter's move with `edit_doc`'s arguments, as the outline gives
+/// them for a place: the place, the level, the links it would lose and the hash, nothing
+/// written. A heading that is not there and a file that leads out of the project are refused
+/// with the operations' kinds.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_at_a_chapters_move() {
+    use tyr_core::api::place::ChapterAt;
+    use tyr_core::api::wire::ChapterLook;
+    let (_d, root) = example();
+    let lamp = "requirements/software/lamp.md";
+    let text = "# Lamp\n\nSee [x](#rear).\n\n## Rear\n\nIts text.\n\n## Front\n";
+    std::fs::write(root.join(lamp), text).unwrap();
+    #[cfg(unix)]
+    let _out = {
+        let out = tempfile::tempdir().unwrap();
+        std::fs::write(out.path().join("o.md"), "# Secret\n").unwrap();
+        std::os::unix::fs::symlink(out.path().join("o.md"), root.join("out.md")).unwrap();
+        out
+    };
+    let (port, token, _, hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |body: String| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/chapter",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body,
+            )
+        })
+    };
+    let model = tyr_core::model::Model::load(&root.join("tyr-model.yaml")).unwrap();
+    let o = tyr_core::edit::places::outline(&model, &root.join(lamp)).unwrap();
+    let args = o
+        .chapter_args(5, &o, &ChapterAt::Under { line: 9 })
+        .unwrap();
+    let r = ask(serde_json::to_string(&args).unwrap()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["revision"], hub.home().revision());
+    let l: ChapterLook = serde_json::from_value(v["result"].clone()).unwrap();
+    assert_eq!(l.lines(), ["its heading goes from level 2 to 3"]);
+    assert_eq!(l.place.unwrap().text, "under Front");
+    assert!(l.links.is_empty() && l.expected.is_some());
+    let r = ask(format!(r#"{{"file":"{lamp}","move":"Rear","to":"b.md"}}"#)).await;
+    assert!(r.body.contains(r##""link":"#rear""##), "{}", r.body);
+    assert_eq!(std::fs::read_to_string(root.join(lamp)).unwrap(), text);
+    assert!(!root.join("b.md").exists());
+    for (body, status) in [
+        (
+            format!(r#"{{"file":"{lamp}","move":"Nowhere","under":"Front"}}"#),
+            404,
+        ),
+        (
+            r#"{"file":"out.md","move":"Secret","to":"b.md"}"#.to_string(),
+            422,
+        ),
+        (r#"{"file":"a.md"}"#.to_string(), 400),
+    ] {
+        #[cfg(not(unix))]
+        if body.contains("out.md") {
+            continue;
+        }
+        let r = ask(body).await;
+        assert_eq!(r.status, status, "{}", r.body);
+    }
+}
+
 /// <tyr-item id="95573db6-11d2-4c09-8f12-98a344b6dd02" type="unittest">
 /// The web UI reads the places of a document as an operation: its headings with their
 /// lines and what stands under each, from which the browser offers the core's words and

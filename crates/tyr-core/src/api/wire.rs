@@ -33,6 +33,11 @@ pub struct PlacesArgs {
     pub file: String,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/chapter` answers, a read for the web UI alone as
+/// `places` is: it takes `edit_doc`'s arguments
+/// ([`ChapterArgs`](super::place::ChapterArgs) for a move).
+pub use super::chapter::ChapterLook;
+
 /// What `POST /api/v1/projects/{project}/ops/find` takes: the items to choose one from, in
 /// the project and those its model lists. Like `places` a read for the web UI alone, whose
 /// index holds the items of one project: [`find`](super::find::find).

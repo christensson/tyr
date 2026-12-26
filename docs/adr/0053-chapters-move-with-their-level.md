@@ -33,6 +33,11 @@ command line could offer the places at all.
 - **Links to a heading are named, not rewritten**: an ordinary link is the author's text, and
   tyr's own references follow by `check --fix`. The answer to the write names each link that
   leads nowhere, or to another heading, from then on.
+- **A look before the move, for the UIs**: `api::chapter::look` takes `edit_doc`'s arguments
+  and says what the write would do. As `ops/places` it is a read of the server's outside the
+  registry (`ops/chapter`): on the command line and over MCP the answer to the write says it
+  all, and names the way back. Its hash given as `expected` refuses the write of a chapter that
+  changed meanwhile.
 - **The places come from the outline** (ADR 0051) and are computed without another read, in the
   browser too; the command line refuses by the same rule.
 

@@ -4,7 +4,8 @@
 use std::path::Path;
 
 pub use crate::edit::places::{
-    At, Chapter, Code, Heading, Outline, Part, Place, PlaceArgs, told_apart,
+    At, Chapter, ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Code, Heading,
+    Outline, Part, Place, PlaceArgs, Stays, told_apart,
 };
 
 use super::Workspace;

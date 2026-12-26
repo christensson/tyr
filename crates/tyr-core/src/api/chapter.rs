@@ -6,7 +6,7 @@ use std::path::Path;
 mod links;
 
 use super::Workspace;
-use super::document::{EditDocArgs, EditDocResult, rel_file, text_place};
+use super::document::{EditDocArgs, EditDocResult, items_of, rel_file, text_place};
 use super::set::ValueChange;
 use crate::edit::places::{Outline, Place, Stays};
 use crate::edit::{ChapterPlan, SectionTo, Side};
@@ -133,12 +133,6 @@ fn plan(ws: &Workspace, args: &EditDocArgs, heading: &str) -> Result<ChapterPlan
             "`move` moves a chapter; give `replace` or `add` in an edit of their own"
         );
     }
-    if args.expected.is_some() {
-        bail!(
-            InvalidInput,
-            "`expected` goes with `replace`: the hash of the prose it replaces"
-        );
-    }
     let Some(file) = &args.file else {
         bail!(InvalidInput, "give the file that holds the chapter to move");
     };
@@ -202,7 +196,17 @@ fn plan(ws: &Workspace, args: &EditDocArgs, heading: &str) -> Result<ChapterPlan
     {
         *line = own.take();
     }
-    crate::edit::plan_chapter(&ws.project().model, &from, heading, own, &to, &place)
+    let plan = crate::edit::plan_chapter(&ws.project().model, &from, heading, own, &to, &place)?;
+    if let Some(e) = args.expected.as_deref().filter(|e| !e.is_empty())
+        && e != plan.hash
+    {
+        bail!(
+            Conflict,
+            "the chapter '{}' changed since it was read; look at it again",
+            plan.heading
+        );
+    }
+    Ok(plan)
 }
 
 /// The two files of `plan` as projects of their own: as they are, and after the move.
@@ -359,6 +363,114 @@ fn told(ws: &Workspace, plan: &ChapterPlan, files: &Files) -> Result<ChapterMove
         stays,
         takes: plan.takes.clone(),
         fields: changed_fields(files),
+    })
+}
+
+/// What an edit of a document's chapters would do, nothing written: the front ends show it
+/// before the user agrees (ADR 0053).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ChapterLook {
+    /// The document, and the heading's line in it.
+    pub file: String,
+    pub line: usize,
+    /// Give it back as `expected`: the write is refused when the chapter changed meanwhile.
+    /// Only of a move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// The document it goes to, and whether that is made for it.
+    pub to: String,
+    #[serde(default)]
+    pub new_file: bool,
+    /// Where it stands then, and what else the move does; none for a new name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<ChapterMove>,
+    /// The links it would lose.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LostLink>,
+    /// Its document holds nothing else, and goes.
+    #[serde(default)]
+    pub removes_file: bool,
+    /// It stands there already.
+    #[serde(default)]
+    pub unchanged: bool,
+}
+
+impl ChapterLook {
+    /// What it would do, a line each, for a preview; the links are a list of their own
+    /// ([`LostLink::line`]).
+    pub fn lines(&self) -> Vec<String> {
+        if self.unchanged {
+            return vec!["It stands there already.".to_string()];
+        }
+        let mut out: Vec<String> = self.moved.iter().flat_map(|m| m.lines(false)).collect();
+        if self.new_file {
+            out.push(format!(
+                "{} is made, with this heading as its title",
+                self.to
+            ));
+        }
+        if self.removes_file {
+            out.push(format!("{} holds nothing else and is removed", self.file));
+        }
+        out
+    }
+}
+
+/// What `edit_doc` with these arguments would do, without a write: a chapter's `move`, or a
+/// heading's new name (`replace` its whole heading `with` another). Refused as the write is.
+pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
+    let Some(file) = &args.file else {
+        bail!(InvalidInput, "give the file that holds the chapter");
+    };
+    // Refused as `doc` refuses them: links to files outside the project.
+    for f in [Some(file), args.to.as_ref()].into_iter().flatten() {
+        let (path, rel) = rel_file(ws, f)?;
+        if crate::store::exists(&path) {
+            super::document::read(ws.project(), &rel)?;
+        }
+    }
+    let model = &ws.project().model;
+    let Some(heading) = &args.move_section else {
+        let (Some(old), Some(new), None) = (&args.replace, &args.with, &args.add) else {
+            bail!(
+                InvalidInput,
+                "a look takes `move`, or `replace` a heading `with` its new name"
+            );
+        };
+        let (path, rel) = rel_file(ws, file)?;
+        let (was, now, line) = crate::edit::renamed(model, &path, old, args.line, new)?;
+        let texts = [Texts {
+            file: rel.clone(),
+            was: Some(&was),
+            now: Some(&now),
+        }];
+        return Ok(ChapterLook {
+            to: rel.clone(),
+            file: rel,
+            line,
+            links: lost_links(ws, &texts, &Change::Edited, false),
+            unchanged: was == now,
+            ..ChapterLook::default()
+        });
+    };
+    let plan = plan(ws, args, heading)?;
+    let both = Files::of(ws, &plan);
+    both.check(ws, &plan)?;
+    let to = model.rel_path(&plan.to);
+    let there = crate::edit::places::outline_in(model, &plan.to, &plan.now_to)?;
+    Ok(ChapterLook {
+        file: model.rel_path(&plan.from),
+        line: plan.was_line,
+        expected: Some(plan.hash.clone()),
+        new_file: plan.was_to.is_none() && plan.from != plan.to,
+        place: Some(there.text_at(plan.line, &items_of(&both.now, &to))),
+        moved: Some(told(ws, &plan, &both)?),
+        links: lost(ws, &plan, false),
+        removes_file: plan.now_from.is_none(),
+        unchanged: plan.unchanged(),
+        to,
     })
 }
 
@@ -546,5 +658,64 @@ mod tests {
             (m.fields[0].count, m.fields[0].items.as_slice()),
             (1, &["K-1".to_string()][..])
         );
+    }
+
+    /// <tyr-item id="e4f8b2a6-7d13-4c95-a0b6-92e1c5d7f384" type="unittest">
+    /// A look says what the write then does, in the words of before it, and writes nothing: a
+    /// move to a new file, with the document it leaves empty, and a heading's new name with the
+    /// links it loses. The hash it gives lets the write through, and refuses it once the
+    /// chapter changed; a change beside the chapter does not.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_look_before_the_move() {
+        let text = "## Heating\r\n\r\n### Tests\r\n\r\nT.\r\n";
+        let (d, mut ws) = project(&[("a.md", text), ("b.md", "# B\n\n[x](a.md#tests)\n")]);
+        let args = |v: serde_json::Value| -> EditDocArgs { serde_json::from_value(v).unwrap() };
+        let there = args(serde_json::json!({"file": "a.md", "move": "Heating", "to": "c.md"}));
+        let l = look(&ws, &there).unwrap();
+        assert_eq!(
+            l.lines(),
+            [
+                "1 chapter goes along: Tests",
+                "its headings go from level 2 to 1",
+                "c.md is made, with this heading as its title",
+                "a.md holds nothing else and is removed",
+            ]
+        );
+        assert_eq!(l.place.as_ref().unwrap().text, "at the start");
+        assert_eq!(
+            l.links[0].line(false),
+            "b.md:3: the link a.md#tests would lead nowhere"
+        );
+        let read = |f: &str| std::fs::read_to_string(d.path().join(f));
+        assert_eq!(read("a.md").unwrap(), text);
+        assert!(read("c.md").is_err());
+        // The same through JSON, as the browser reads it.
+        let v = serde_json::to_value(&l).unwrap();
+        assert_eq!(serde_json::from_value::<ChapterLook>(v).unwrap(), l);
+
+        let name = serde_json::json!(
+            {"file": "a.md", "replace": "### Tests", "with": "### Trials", "line": 3});
+        let r = look(&ws, &args(name)).unwrap();
+        assert_eq!((r.line, r.links.len(), r.moved), (3, 1, None));
+
+        let write = |ws: &mut Workspace, expected: &Option<String>| {
+            let mut a = there.clone();
+            a.expected = expected.clone();
+            run_edit_doc(ws, &a)
+        };
+        std::fs::write(d.path().join("a.md"), text.replace("T.", "U.")).unwrap();
+        ws.refresh().unwrap();
+        let e = write(&mut ws, &l.expected).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::Conflict);
+        std::fs::write(d.path().join("a.md"), format!("# A\r\n\r\n{text}")).unwrap();
+        ws.refresh().unwrap();
+        let r = write(&mut ws, &l.expected).unwrap();
+        assert_eq!(
+            r.moved.unwrap().lines(true)[1],
+            "its headings went from level 2 to 1"
+        );
+        assert_eq!(read("c.md").unwrap(), "# Heating\n\n## Tests\n\nT.\n");
     }
 }

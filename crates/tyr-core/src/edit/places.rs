@@ -267,6 +267,12 @@ pub fn outline(model: &Model, path: &Path) -> Result<Outline> {
     Ok(outline_of(model, &doc))
 }
 
+/// The document at `path` with this text, not the one it has.
+pub(crate) fn outline_in(model: &Model, path: &Path, text: &str) -> Result<Outline> {
+    let doc = Doc::from_text(model, path, text.to_string())?;
+    Ok(outline_of(model, &doc))
+}
+
 /// The name of `it` in the words of a place: its key, else its short id, else its line.
 fn name_of(model: &Model, it: &crate::scan::Item) -> String {
     crate::graph::key_in(model, it)

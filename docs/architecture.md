@@ -384,7 +384,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `ops/places` answers likewise with a document's places for an item
-  (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)), and
+  (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)),
+  `ops/chapter` with what `edit_doc` would do to a chapter, nothing written
+  (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
