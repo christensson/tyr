@@ -298,6 +298,8 @@ pre-release and builds from source.
   for a commit hook in a project with known gaps.
 - `tyr log --since` (MCP `since`) lists the commits since a date (`2026-12-19`, `1 week ago`)
   or a version, and names the commit a date became.
+- Both UIs offer to make items of a document's list **one per list entry**, first where two or
+  more entries hold the type's required words; `tyr create --prose` takes a list entry.
 
 ### Changed
 
@@ -347,6 +349,7 @@ pre-release and builds from source.
 - The web UI's **Mark obsolete** asks first when active items link to the item, naming them.
 - In the web UI's rich text, `**x**` and `` `x` `` become bold and code as you type the closing
   mark; Ctrl+Z gives back what was typed.
+- The title of an item whose text starts with a list entry is shown without its bullet (`- `, `+ `).
 
 ### Fixed
 

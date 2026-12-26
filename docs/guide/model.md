@@ -200,8 +200,8 @@ the files, and let `tyr check` name what is left:
 
 ## Titles
 
-An item's title is its text's first heading, else its first line, unless the model says
-otherwise. `title:` on an item type or a file type takes titles from a regex over the item's
+An item's title is its text's first heading, else its first line (without a
+list's bullet), unless the model says otherwise. `title:` on an item type or a file type takes titles from a regex over the item's
 text (multi-line mode; group `title`, else the first group) or, on item types, from a field:
 `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's setting wins;
 when it finds nothing, the first heading is used, else the first line (in a comment, the

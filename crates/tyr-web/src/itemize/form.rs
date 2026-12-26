@@ -30,18 +30,18 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
     itemize::proposals(&part.text, blocks, words, split)
         .into_iter()
         .map(|p| {
-            let (a, b) = (&blocks[p.blocks.start], &blocks[p.blocks.end - 1]);
-            let first = (lines[a.lines.start..b.lines.end].iter())
+            let own = &lines[p.lines.clone()];
+            let first = (own.iter())
                 .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
                 .map(|l| l.trim().chars().take(80).collect())
                 .unwrap_or_default();
             Planned {
-                prose: lines[a.lines.start..b.lines.end].join("\n"),
-                line: part.line + a.lines.start as u64,
+                prose: own.join("\n"),
+                line: part.line + p.lines.start as u64,
                 title: p.title,
                 first,
                 mark: p.mark,
-                headed: matches!(a.kind, BlockKind::Heading(_)),
+                headed: p.headed,
             }
         })
         .collect()

@@ -192,11 +192,13 @@ impl Registry {
     }
 }
 
-/// The first non-empty line of `data`, without leading `#`s and inline Markdown.
+/// The first non-empty line of `data`, without leading `#`s, a list entry's bullet and inline
+/// Markdown.
 pub fn first_line_title(data: &str) -> Option<String> {
     data.lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
+        .map(|l| l.strip_prefix("- ").or(l.strip_prefix("+ ")).unwrap_or(l))
         .map(|l| clean_title(l.trim_start_matches('#')))
         .filter(|t| !t.is_empty())
 }
@@ -561,6 +563,12 @@ mod tests {
             "No heading, bold link `a_b`"
         );
         assert_eq!(md("#hashtag line"), "hashtag line");
+        // A list entry without its bullet.
+        assert_eq!(md("- **one** a\n- two"), "one a");
+        assert_eq!(
+            (md("* a"), md("+ a"), md("-a")),
+            ("a".into(), "a".into(), "-a".into())
+        );
         assert_eq!(md("# C# and snake_case"), "C# and snake_case");
         assert_eq!(md("\n\n"), "");
         assert_eq!(clean_title("![alt](i.png)  __x__  2*3"), "alt x 2*3");

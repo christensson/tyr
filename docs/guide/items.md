@@ -230,11 +230,11 @@ tyr doc specs/legacy.md --outline --format json      # the prose, each part with
 tyr create sys_req specs/legacy.md --prose "The brake shall engage within 100 ms." -f key=SYS-BRK-# -f asil=QM
 ```
 
-`--prose` takes whole blocks of the text outside every item (paragraphs, headings, lists,
-tables, code, quotes), as `tyr doc FILE --outline` shows them: a text starting or ending
-inside a paragraph is refused, and so is a heading alone or one with a heading after its
-first line (headings stay the document's structure: make one item per section, its heading
-first).
+`--prose` takes whole blocks of the text outside every item (paragraphs, headings,
+lists, tables, code, quotes; or one entry of a list), as `tyr doc FILE --outline` shows
+them: a text starting or ending inside a paragraph is refused, and so is a heading alone
+or one with a heading after its first line (headings stay the document's structure: make
+one item per section, its heading first).
 
 The item's text is that text byte for byte, without the type's template; the tags go around
 it, so a diff shows only added lines. A heading it starts with is the title, else its first
@@ -245,11 +245,11 @@ refuses a text changed since it was read. `--from FILE` makes several items of o
 text in one write, all or nothing, keys counting up down the document.
 
 In the terminal UI, `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
-`↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type, one
-item, one per section or one per paragraph (a paragraph without the type's
-`required_words` joins the requirement before it as its note), a title, the required fields
-(a choice has nothing chosen until you choose one), the links, then one write. `space` `b`
-turns an item back into text.
+`↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type,
+one item, one per section, one per paragraph or one per list entry (a paragraph or entry
+without the type's `required_words` joins the requirement before it as its note), a
+title, the required fields (a choice has nothing chosen until you choose one), the
+links, then one write. `space` `b` turns an item back into text.
 
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
 its text stays byte for byte (a heading `--title` added stays, and the answer says so).

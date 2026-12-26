@@ -25,8 +25,9 @@ had been removed gave back the original items exactly, and a diff of only added 
   `line`, and with `expected` (the part's hash from `doc`) unchanged since it was read.
 - **Whole blocks.** The text starts at a top-level block's first line and ends at one's
   last (`markdown::blocks`: paragraphs, headings, lists, tables, code, quotes, HTML,
-  rules, front matter, the one rule both UIs choose by). A text starting or ending inside
-  a block is refused; splitting a paragraph is done by hand first, or later (below).
+  rules, front matter, the one rule both UIs choose by), or an entry's of a list that is
+  not nested in another (amended 2026-12-26). A text starting or ending inside
+  a block is refused otherwise; splitting a paragraph is done by hand first, or later (below).
 - **Verbatim.** The item's text is the text byte for byte, line ends the file's; the type's
   template is not used. A heading it starts with is the title, else its first line (as for
   any item without a heading). `title` writes a heading one level below the nearest
@@ -45,8 +46,9 @@ had been removed gave back the original items exactly, and a diff of only added 
   `title` and turned back gives the file as it was; a title's heading stays, and the
   result names it.
 - **Proposals in the core.** For chosen blocks and a type, `create::proposals` gives the
-  items to make: one item, one per section of the deepest heading level, or one per
-  paragraph, a block without the type's `required_words` joining the item before it as
+  items to make: one item, one per section of the deepest heading level, one per
+  paragraph, or one per list entry (a converted specification often lists its
+  requirements), a block without the type's `required_words` joining the item before it as
   its note. A proposal holding a required word more than once is marked, never split.
   Both UIs show the same proposals with the same words.
 - **Files without items.** A converted specification has no tags. `doc` with `all` lists

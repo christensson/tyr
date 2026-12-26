@@ -456,7 +456,7 @@ pub enum Command {
     /// Create an item from its type's template.
     ///
     /// With `--prose TEXT`, the item is made of a Markdown document's existing text where it
-    /// stands, byte for byte (whole paragraphs, headings, lists and tables outside items);
+    /// stands, byte for byte (whole paragraphs, headings, lists, list entries and tables outside items);
     /// `tyr delete ITEM --keep-text` turns it back into text. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON). A new item's missing incoming link is left out.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
@@ -2111,7 +2111,7 @@ pub struct CreateCli {
     #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
     /// Make the item of this text of the Markdown document FILE, in its place and byte for
-    /// byte, without the template: whole paragraphs, headings, lists and tables outside
+    /// byte, without the template: whole paragraphs, headings, lists, list entries and tables outside
     /// every item, as `tyr doc FILE` shows them. A leading heading is the title, else the
     /// first line; --title adds a heading one level below the section's. `-` reads it from
     /// standard input. `tyr delete ITEM --keep-text` turns it back into text.

@@ -517,6 +517,41 @@ pub fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// `blocks` (of `text`, as [`blocks`] gives them) with each list as its entries, a list each:
+/// an entry's lines run to the next one of the list itself, so a nested list stays in it.
+pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<Block> = Vec::new();
+    for b in blocks {
+        if b.kind != BlockKind::List {
+            out.push(b.clone());
+            continue;
+        }
+        let lead = |k: usize| lines[k].len() - lines[k].trim_start().len();
+        let mut open: Option<(char, usize)> = None;
+        // Where an entry's own text starts: a marker before that is the next entry's.
+        let mut inner = 0;
+        for k in b.lines.clone() {
+            let marker = list_marker(lines[k]).filter(|_| open.is_none() && lead(k) < inner.max(1));
+            match (open, fence(lines[k].trim_start())) {
+                (Some((c, n)), Some((c2, n2, ""))) if c2 == c && n2 >= n => open = None,
+                (None, Some((c, n, _))) => open = Some((c, n)),
+                _ => {}
+            }
+            if k == b.lines.start || marker.is_some_and(|_| !rule(lines[k])) {
+                inner = marker.unwrap_or(2);
+                out.push(Block {
+                    kind: BlockKind::List,
+                    lines: k..k + 1,
+                });
+            } else if let Some(e) = out.last_mut().filter(|_| !lines[k].trim().is_empty()) {
+                e.lines.end = k + 1;
+            }
+        }
+    }
+    out
+}
+
 /// Where a link written in the Markdown file `from` (project-relative) leads inside the
 /// project, by its address alone: the project-relative path of the file it names (a link
 /// of only `#anchor` names `from`) and the anchor after `#`, if any. `None` for a web

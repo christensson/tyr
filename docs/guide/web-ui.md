@@ -503,13 +503,13 @@ document](items.md#items-of-an-existing-document)): in Document, the handle besi
 of the text between items (a paragraph, a heading, a list), `V` or a text selection chooses
 it; Shift+click, Shift+↑ ↓ or a longer selection chooses more.
 
-**Make items…** (or `c`) opens a form right after the chosen text: one item, one per section
-or one per paragraph (each with its count), the type, the key once (`REG-#` counts up;
-emptied, no key, where it is optional), each required choice with nothing chosen (**Make**
-waits until every one is), the required links on the target the nearest item of the type in
-the document has, else with nothing chosen, and a preview with a row per item, its title and
-the values it needs; **Make** runs one `tyr create`, the command shown, and selects the
-first item made.
+**Make items…** (or `c`) opens a form right after the chosen text: one item, one per
+section, one per paragraph or one per list entry (each with its count), the type, the key
+once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with
+nothing chosen (**Make** waits until every one is), the required links on the target the
+nearest item of the type in the document has, else with nothing chosen, and a preview with a
+row per item, its title and the values it needs; **Make** runs one `tyr create`, the command
+shown, and selects the first item made.
 
 **Turn back into text** (on the bar after making, while the document still has the items, or
 in the item pane) takes an item's tags off again with `tyr delete --keep-text`, the text

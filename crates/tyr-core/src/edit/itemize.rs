@@ -1,7 +1,7 @@
 //! Items made of a document's text where it stands, and turned back into text (ADR 0039).
 
 use super::*;
-use crate::markdown::{BlockKind, blocks};
+use crate::markdown::{BlockKind, blocks, with_entries};
 
 /// Text of a Markdown document found for [`prose_to_items`]: where it stands and what
 /// the item made of it is titled by.
@@ -105,6 +105,10 @@ pub fn find_prose(
     let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
     let masked = prose_only(&doc);
     let all = blocks(&masked);
+    // Entries of a list count as blocks too: each may be an item.
+    let whole_ones = with_entries(&masked, &all);
+    let starts_at = |k: usize| (all.iter().chain(&whole_ones)).any(|b| b.lines.start == k);
+    let ends_at = |k: usize| (all.iter().chain(&whole_ones)).any(|b| b.lines.end == k + 1);
     let heads = crate::markdown::headings(&masked);
     let line_of = |at: usize| doc.text[..at].matches('\n').count();
     let mut spots = Vec::new();
@@ -136,10 +140,7 @@ pub fn find_prose(
                 line_of(r.start),
                 line_of(r.end.saturating_sub(1).max(r.start)),
             );
-            line_start(r.start)
-                && line_end(r.end)
-                && all.iter().any(|b| b.lines.start == first)
-                && all.iter().any(|b| b.lines.end == last + 1)
+            line_start(r.start) && line_end(r.end) && starts_at(first) && ends_at(last)
         };
         let found: Vec<Range<usize>> = doc
             .text
@@ -193,20 +194,20 @@ pub fn find_prose(
                 .find(|b| b.lines.contains(&k))
                 .map_or("paragraph", |b| b.kind.noun())
         };
-        let starts = at_line_start && all.iter().any(|b| b.lines.start == first);
+        let starts = at_line_start && starts_at(first);
         if !starts {
             bail!(
                 InvalidInput,
-                "the text starts inside a {} (line {}); give whole paragraphs, headings, lists and tables",
+                "the text starts inside a {} (line {}); give whole paragraphs, headings, lists, list entries and tables",
                 inside(first),
                 first + 1
             );
         }
-        let ends = at_line_end && all.iter().any(|b| b.lines.end == last + 1);
+        let ends = at_line_end && ends_at(last);
         if !ends {
             bail!(
                 InvalidInput,
-                "the text ends inside a {} (line {}); give whole paragraphs, headings, lists and tables",
+                "the text ends inside a {} (line {}); give whole paragraphs, headings, lists, list entries and tables",
                 inside(last),
                 last + 1
             );

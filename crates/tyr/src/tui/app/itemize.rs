@@ -500,15 +500,11 @@ impl App {
         let lines: Vec<&str> = ch.text.lines().collect();
         let items: Vec<Planned> = itemize::proposals(&ch.text, &ch.blocks, words, split)
             .into_iter()
-            .map(|pr| {
-                let first = &ch.blocks[pr.blocks.start];
-                let last = &ch.blocks[pr.blocks.end - 1];
-                Planned {
-                    prose: lines[first.lines.start..last.lines.end].join("\n"),
-                    line: ch.line + first.lines.start,
-                    title: pr.title,
-                    mark: pr.mark,
-                }
+            .map(|pr| Planned {
+                prose: lines[pr.lines.clone()].join("\n"),
+                line: ch.line + pr.lines.start,
+                title: pr.title,
+                mark: pr.mark,
             })
             .collect();
         if items.is_empty() {

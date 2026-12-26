@@ -287,10 +287,17 @@ pub enum Split {
     /// One per paragraph, list, table or code block; one without the type's required
     /// words joins the item before it, as its note.
     Paragraphs,
+    /// As per paragraph, but each entry of a list on its own (with the lists nested in it).
+    Entries,
 }
 
 impl Split {
-    pub const ALL: [Split; 3] = [Split::One, Split::Sections, Split::Paragraphs];
+    pub const ALL: [Split; 4] = [
+        Split::One,
+        Split::Sections,
+        Split::Paragraphs,
+        Split::Entries,
+    ];
 
     /// Its name in both UIs.
     pub fn label(self) -> &'static str {
@@ -298,6 +305,7 @@ impl Split {
             Split::One => "One item",
             Split::Sections => "One per section",
             Split::Paragraphs => "One per paragraph",
+            Split::Entries => "One per list entry",
         }
     }
 }
@@ -305,8 +313,10 @@ impl Split {
 /// An item to make of chosen blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
-    /// Its blocks, as indices into the blocks given (whole, in order).
-    pub blocks: std::ops::Range<usize>,
+    /// Its lines of the text given (0-based): whole blocks, or whole entries of a list.
+    pub lines: std::ops::Range<usize>,
+    /// Whether it starts with a heading, which is its title.
+    pub headed: bool,
     /// Its title: the heading it starts with, else its first line.
     pub title: String,
     /// Said when its text (headings left out) holds the type's required words more than
@@ -379,6 +389,14 @@ pub fn proposals(
 ) -> Vec<Proposal> {
     use crate::markdown::BlockKind;
     let lines: Vec<&str> = text.lines().collect();
+    let entries: Vec<crate::markdown::Block>;
+    let blocks = match split {
+        Split::Entries => {
+            entries = crate::markdown::with_entries(text, blocks);
+            &entries[..]
+        }
+        _ => blocks,
+    };
     let level = |b: &crate::markdown::Block| match b.kind {
         BlockKind::Heading(l) => Some(l),
         _ => None,
@@ -412,7 +430,7 @@ pub fn proposals(
             // A heading with no text after it in the choice stays the document's too.
             groups.retain(|g| g.end - g.start > 1);
         }
-        Split::Paragraphs => {
+        Split::Paragraphs | Split::Entries => {
             for (k, b) in blocks.iter().enumerate() {
                 if level(b).is_some() {
                     continue;
@@ -439,7 +457,7 @@ pub fn proposals(
                     .unwrap_or_default(),
                 _ => lines
                     .get(first.lines.start)
-                    .map(|l| l.trim().to_string())
+                    .and_then(|l| crate::formats::first_line_title(l))
                     .unwrap_or_default(),
             };
             let body: Vec<String> = (blocks[g.clone()].iter())
@@ -453,7 +471,8 @@ pub fn proposals(
                 format!("{n} × {}: one requirement per item?", names.join("/"))
             });
             Proposal {
-                blocks: g,
+                lines: first.lines.start..blocks[g.end - 1].lines.end,
+                headed: level(first).is_some(),
                 title,
                 mark,
             }
@@ -472,7 +491,7 @@ pub fn splits(
     let mut out = Vec::new();
     for s in Split::ALL {
         let p = proposals(text, blocks, required, s);
-        let shape: Vec<_> = p.iter().map(|p| p.blocks.clone()).collect();
+        let shape: Vec<_> = p.iter().map(|p| p.lines.clone()).collect();
         if p.is_empty() || seen.contains(&shape) {
             continue;
         }
@@ -483,8 +502,8 @@ pub fn splits(
 }
 
 /// The split offered first: per section when the blocks hold headings of one level, else
-/// per paragraph when the type has required words and two or more blocks hold them, else
-/// one item. Only one of `offered` ([`splits`]).
+/// per list entry or per paragraph when the type has required words and two or more entries,
+/// or two or more blocks, hold them, else one item. Only one of `offered` ([`splits`]).
 pub fn default_split(
     text: &str,
     blocks: &[crate::markdown::Block],
@@ -502,13 +521,18 @@ pub fn default_split(
     levels.sort_unstable();
     levels.dedup();
     let lines: Vec<&str> = text.lines().collect();
-    let holding = (blocks.iter())
-        .filter(|b| !matches!(b.kind, BlockKind::Heading(_)))
-        .filter(|b| !required_count(&block_text(&lines, b), required).is_empty())
-        .count();
+    let hold = |blocks: &[crate::markdown::Block], list: bool| {
+        (blocks.iter())
+            .filter(|b| !matches!(b.kind, BlockKind::Heading(_)))
+            .filter(|b| !list || b.kind == BlockKind::List)
+            .filter(|b| !required_count(&block_text(&lines, b), required).is_empty())
+            .count()
+    };
     if levels.len() == 1 && has(Split::Sections) {
         Split::Sections
-    } else if !required.is_empty() && holding >= 2 && has(Split::Paragraphs) {
+    } else if has(Split::Entries) && hold(&crate::markdown::with_entries(text, blocks), true) >= 2 {
+        Split::Entries
+    } else if hold(blocks, false) >= 2 && has(Split::Paragraphs) {
         Split::Paragraphs
     } else {
         Split::One
@@ -937,7 +961,14 @@ mod tests {
         let titles = |s: Split| -> Vec<(String, usize, bool)> {
             proposals(&text, &blocks, &required, s)
                 .into_iter()
-                .map(|p| (p.title, p.blocks.len(), p.mark.is_some()))
+                .map(|p| {
+                    let held = |b: &&crate::markdown::Block| p.lines.contains(&b.lines.start);
+                    (
+                        p.title,
+                        blocks.iter().filter(held).count(),
+                        p.mark.is_some(),
+                    )
+                })
                 .collect()
         };
         let t = |x: &str, n: usize, m: bool| (x.to_string(), n, m);
@@ -994,5 +1025,98 @@ mod tests {
         assert_eq!(proposals(&text, tail, &required, Split::Sections), []);
         // A heading alone: nothing to make.
         assert!(splits(&text, &blocks[4..5], &required).is_empty());
+    }
+
+    /// <tyr-item id="d00b06da-9794-4fe4-bd44-914bb53ed6f1" type="unittest">
+    /// A list of requirements is offered one per list entry: nested lists stay in their
+    /// entry, one without a required word joins the entry before it, and the text before the
+    /// list stays text; not where no entry holds a required word, nor for a list of one. The
+    /// items keep the entries byte for byte, are titled without the bullet, and turned back
+    /// into text give the document as it was.
+    /// <tyr-link type="verifies" target="6dd7e113-e82b-4dbe-9dad-c081b3000f0c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_item_per_list_entry() {
+        const DOC: &str = concat!(
+            "# Pumps\n",
+            "\n",
+            "It does this:\n",
+            "\n",
+            "- The unit shall run dry\n",
+            "  for 60 s.\n",
+            "  - Hot, it shall too.\n",
+            "- The **unit** shall report it.\n",
+            "\n",
+            "  ```\n",
+            "- no entry\n",
+            "  ```\n",
+            "- A note.\n",
+            "\n",
+            "End.\n",
+        );
+        let required = vec!["shall".to_string()];
+        let blocks = crate::markdown::blocks(DOC);
+        let list = &blocks[1..3];
+        let offered = splits(DOC, list, &required);
+        assert_eq!(
+            offered,
+            [(Split::One, 1), (Split::Paragraphs, 1), (Split::Entries, 2)]
+        );
+        assert_eq!(
+            default_split(DOC, list, &required, &offered),
+            Split::Entries
+        );
+        let made = proposals(DOC, list, &required, Split::Entries);
+        let titles: Vec<&str> = made.iter().map(|p| p.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["The unit shall run dry", "The unit shall report it."]
+        );
+        assert_eq!(
+            (made[0].lines.clone(), made[1].lines.clone()),
+            (4..7, 7..13)
+        );
+        assert!(made[0].mark.is_some() && made[1].mark.is_none() && !made[0].headed);
+        // No entry with a required word; no required words; one entry.
+        let must = vec!["must".to_string()];
+        assert_eq!(splits(DOC, list, &must), [(Split::One, 1)]);
+        assert_eq!(
+            splits(DOC, &blocks[2..3], &[]),
+            [(Split::One, 1), (Split::Entries, 3)]
+        );
+        let one = "1. It shall.\n   - a\n";
+        assert_eq!(
+            splits(one, &crate::markdown::blocks(one), &required).len(),
+            1
+        );
+
+        let (d, mut ws) = project(MODEL, DOC);
+        let lines: Vec<&str> = DOC.lines().collect();
+        let items: Vec<serde_json::Value> = (made.iter().enumerate())
+            .map(|(k, p)| {
+                let fields = serde_json::json!({"key": format!("R-{k}"), "status": "draft"});
+                serde_json::json!({"prose": lines[p.lines.clone()].join("\n"), "fields": fields})
+            })
+            .collect();
+        let CreateOutput::Many(many) = make(&mut ws, serde_json::json!({"items": items})).unwrap()
+        else {
+            panic!()
+        };
+        let named = |ws: &Workspace| -> Vec<String> {
+            (ws.project().items.iter())
+                .map(|i| i.title.clone())
+                .collect()
+        };
+        assert_eq!(named(&ws), titles);
+        for c in many.created {
+            crate::edit::unwrap_item(
+                &ws.project().model,
+                &d.path().join("spec.md"),
+                c.id.as_str(),
+            )
+            .unwrap();
+        }
+        let now = std::fs::read_to_string(d.path().join("spec.md")).unwrap();
+        assert_eq!(now, DOC);
     }
 }
