@@ -21,7 +21,7 @@ the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--offset N] [-s WORDS] [--sort [-]NAME,…] [--obsolete] [--project ID] [--tui] [--readonly] [--no-mouse] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND ([more](#tyr-list), [Queries](#queries)). |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is), and [references](items.md#references-in-text) both ways ([more](#tyr-show)). |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--all] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW [--line N]] [--add TEXT [--before\|--after ITEM]] [--move HEADING [--before\|--after ITEM\|HEADING] [--to FILE]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. It also edits the prose between the items: `--replace`, `--add`, `--move`, `--from` ([more](#tyr-doc)). |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--all] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM\|HEADING]] [--move HEADING [--before\|--after ITEM\|HEADING] [--to FILE]] [--line N] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. It also edits the prose between the items: `--replace`, `--add`, `--move`, `--from` ([more](#tyr-doc)). |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui] [--readonly] [--no-mouse]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse] [--mcp [--mcp-readonly\|--mcp-files] [--port N]]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. `--mcp` also serves MCP over HTTP for an agent (`P` shows its address and token). Standard input and output must be a terminal. See [Terminal UI](terminal-ui.md). |
 | `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--mcp [--write-externals] [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](web-ui.md). |
@@ -202,11 +202,13 @@ without headings and prose (a last line names `--outline`).
 - `--replace OLD --with NEW` changes it (`--line N`: the place on or after line N, where the
   text stands several times);
 - `--add TEXT` adds a heading or paragraph at the end (creating the file) or
-  `--before`/`--after` an item;
+  `--before`/`--after` an item or heading;
 - `--move HEADING` moves a section (the heading up to the next heading of the same or a
   higher level, with its items) `--before`/`--after` an item or heading, in this file or in
   `--to FILE` (created if missing, the section at its end without `--before`/`--after`); the
   items keep their ids and fingerprints;
+- `--line N` with a heading takes the first such one on or after line N, where several read
+  the same (with `--move`, of the section to move, else of the heading beside it);
 - `--from FILE` applies a JSON list of such edits, all or nothing.
 
 ### `tyr check`
@@ -364,7 +366,8 @@ file: then its text outside items. A reference is not a link: it counts for no c
   by `tyr check --fix` (over an external project with `--query-project ID`).
 - `--table` or `--columns` puts the items and the query into a `<tyr-table>`, a row each.
 - `--before`/`--after` an item or a heading places a new list or table in a document; else it
-  goes at the end.
+  goes at the end. `--line N` tells equal
+  headings apart.
 - `--remove` takes references out again: those to TO (only in the list or table on line N
   with `--line N`), or that list or table whole.
 

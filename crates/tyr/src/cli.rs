@@ -1028,8 +1028,9 @@ pub struct DocCli {
     #[arg(long, value_name = "HASH", requires = "replace")]
     pub expected: Option<String>,
     /// With --replace: replace the first place the text stands on or after line N, when it
-    /// stands in several.
-    #[arg(long, value_name = "N", requires = "replace")]
+    /// stands in several. With --move, --before or --after: the first such heading on or
+    /// after line N, when several read the same.
+    #[arg(long, value_name = "N")]
     pub line: Option<usize>,
 }
 
@@ -1198,8 +1199,9 @@ pub struct RefCli {
     #[arg(long, conflicts_with_all = ["show", "mention", "list", "query", "table", "columns"])]
     pub remove: bool,
     /// With --remove: a line of the list or table to remove whole, or with TO to take only
-    /// those items out of (`tyr doc FILE --outline` gives it).
-    #[arg(long, value_name = "N", requires = "remove")]
+    /// those items out of (`tyr doc FILE --outline` gives it). With a heading as --before or
+    /// --after: the first such heading on or after line N, when several read the same.
+    #[arg(long, value_name = "N")]
     pub line: Option<usize>,
 }
 

@@ -26,6 +26,20 @@ pub enum Kind {
     Table,
 }
 
+/// A heading a list or table can go after: its text, and its line where another heading of
+/// the document reads the same.
+pub type Chapter = (String, Option<usize>);
+
+/// The headings of a document, each its text and line, as [`Chapter`]s.
+pub fn chapters<'a>(headings: impl Iterator<Item = (&'a str, usize)> + Clone) -> Vec<Chapter> {
+    (headings.clone())
+        .map(|(h, line)| {
+            let several = headings.clone().filter(|(o, _)| *o == h).count() > 1;
+            (h.to_string(), several.then_some(line))
+        })
+        .collect()
+}
+
 /// The builder's choices, as the user left them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Spec {
@@ -39,6 +53,8 @@ pub struct Spec {
     /// In a document: the heading whose section a new list or table ends (`after`); empty
     /// for the document's end.
     pub after: String,
+    /// With `after`: the heading's line, where another reads the same.
+    pub line: Option<usize>,
 }
 
 fn words(s: &str) -> Vec<String> {
@@ -86,6 +102,9 @@ pub fn ref_args(
             }
             if !s.after.trim().is_empty() {
                 a["after"] = json!(s.after.trim());
+                if let Some(n) = s.line {
+                    a["line"] = json!(n);
+                }
             }
             if !q.is_empty() {
                 a["query"] = json!(q);
@@ -152,8 +171,10 @@ pub fn ref_command(args: &Value) -> String {
             c.push(format!("{flag} {}", sh(v)));
         }
     }
-    if let Some(n) = args["limit"].as_u64() {
-        c.push(format!("--limit {n}"));
+    for flag in ["limit", "line"] {
+        if let Some(n) = args[flag].as_u64() {
+            c.push(format!("--{flag} {n}"));
+        }
     }
     c.join(" ")
 }
@@ -268,7 +289,7 @@ pub fn refer_form(
     place: String,
     expected: Signal<Option<String>>,
     start: Kind,
-    headings: Vec<String>,
+    headings: Vec<Chapter>,
     close: impl Fn() + Send + Sync + 'static,
 ) -> AnyView {
     // One form for every caller: a closure type of its own would copy it. Run with
@@ -306,7 +327,7 @@ fn refer_form_built(
     place: String,
     expected: Signal<Option<String>>,
     start: Kind,
-    headings: Vec<String>,
+    headings: Vec<Chapter>,
     insert: Option<Callback<String>>,
     close: Callback<()>,
 ) -> AnyView {
@@ -465,13 +486,18 @@ fn refer_form_built(
                         </div>
                     })}
                     {(k == Kind::Table).then(|| field("Columns", |sp| sp.columns.clone(), |sp, v| sp.columns = v, "key, title, status".into()))}
-                    {(!headings.is_empty()).then(|| { let hs = headings.clone(); view! {
+                    {(!headings.is_empty()).then(|| { let hs = headings.clone(); let hs2 = hs.clone(); view! {
                         <label class="field"><span>"Place"</span>
                             <select title="Where a new list or table goes (tyr ref FILE --after HEADING)"
-                                on:change=move |ev| { let v = event_target_value(&ev); spec.update(|sp| sp.after = v); }>
+                                on:change=move |ev| {
+                                    let (after, line) = event_target_value(&ev).parse::<usize>().ok().and_then(|n| hs2.get(n).cloned()).unwrap_or_default();
+                                    spec.update(|sp| { sp.after = after; sp.line = line; });
+                                }>
                                 <option value="" selected=move || spec.with(|sp| sp.after.is_empty())>"At the end of the document"</option>
-                                {hs.into_iter().map(|h| { let h2 = h.clone(); view! {
-                                    <option value=h.clone() selected=move || spec.with(|sp| sp.after == h2)>{format!("At the end of “{h}”")}</option>
+                                {hs.into_iter().enumerate().map(|(n, (h, line))| {
+                                    let label = match line { Some(l) => format!("At the end of “{h}” (line {l})"), None => format!("At the end of “{h}”") };
+                                    view! {
+                                    <option value=n.to_string() selected=move || spec.with(|sp| sp.after == h && sp.line == line)>{label}</option>
                                 } }).collect_view()}
                             </select>
                         </label>
@@ -812,7 +838,8 @@ mod tests {
 
     /// <tyr-item id="663af2c6-72dd-45d2-9118-77d06e4bfa0f" type="unittest">
     /// In a document, a list or table placed at the end of a heading's section is written
-    /// with `after`, and the command shows `--after`; a reference takes no place.
+    /// with `after`, and the command shows `--after`, with the line of one of two equal
+    /// headings; a reference takes no place.
     /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -829,9 +856,17 @@ mod tests {
             ref_command(&a),
             "tyr ref doc.md --columns key,title -q 'asil == \"D\"' --after 'Safety levels'"
         );
+        // Of two equal headings, the one of the line it is on.
+        let all = [("A", 1), ("Tests", 4), ("B", 9), ("Tests", 12)];
+        let hs = chapters(all.into_iter());
+        assert_eq!(hs[0], ("A".to_string(), None));
+        (sp.after, sp.line) = hs[3].clone();
+        let a = ref_args(Kind::Table, "doc.md", None, &sp).unwrap();
+        assert_eq!((&a["after"], &a["line"]), (&json!("Tests"), &json!(12)));
+        assert!(ref_command(&a).ends_with(" --after Tests --line 12"));
         sp.to = vec!["SW-1".into()];
         let r = ref_args(Kind::Reference, "doc.md", None, &sp).unwrap();
-        assert!(r.get("after").is_none());
+        assert!(r.get("after").is_none() && r.get("line").is_none());
     }
 
     /// <tyr-item id="cdead0c9-630b-49e2-ac97-9637b351c46d" type="unittest">

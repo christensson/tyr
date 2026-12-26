@@ -1072,6 +1072,106 @@ fn move_sections() {
     assert!(out.contains("warning[stale]"), "{out}");
 }
 
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a0a" type="integrationtest">
+/// Of two headings that read the same, `line` names the one meant, the first on or after
+/// it: for `doc --add` and `ref` beside a heading, for the section `doc --move` moves, and
+/// for the heading it goes next to, also when the section came from above it. Without it
+/// the refusal gives the lines of both; a line after the last, and one with nothing to
+/// tell apart, are refused.
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn one_of_two_equal_headings() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/g.md";
+    let text = concat!(
+        "# Top\n\n## Limits\n\nL.\n\n### Tests\n\nOne.\n\n",
+        "## Doors\n\nD.\n\n### Tests\n\nTwo.\n\n## Last\n\nEnd.\n"
+    );
+    let run = |args: &[&str]| {
+        std::fs::write(p.join(f), text).unwrap();
+        let r = tyr(p, args);
+        (r.code, r.stderr.clone(), read(p, f))
+    };
+    let two = "2 headings read 'Tests' in requirements/g.md, on lines 7, 15; say which with `line`, such as 15";
+    for args in [
+        &["doc", f, "--add", "New.", "--after", "Tests"][..],
+        &["doc", f, "--move", "Tests", "--before", "Limits"],
+        &["doc", f, "--move", "Last", "--after", "Tests"],
+        &["ref", f, "SYS-BRK-1", "--list", "--after", "Tests"],
+    ] {
+        let (code, err, after) = run(args);
+        assert_eq!((code, after.as_str()), (2, text), "{args:?}");
+        assert!(err.contains(two), "{args:?}: {err}");
+    }
+    let (code, err, after) = run(&["doc", f, "--add", "New.", "--after", "Tests", "--line", "8"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(after, text.replace("Two.\n", "Two.\n\nNew.\n"));
+    let (code, err, after) = run(&[
+        "doc", f, "--move", "Tests", "--before", "Limits", "--line", "15",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let moved = text.replacen("### Tests\n\nTwo.\n\n", "", 1);
+    assert_eq!(
+        after,
+        moved.replace("## Limits", "### Tests\n\nTwo.\n\n## Limits")
+    );
+    // Beside the second, from above both and from between them.
+    let (code, err, after) = run(&[
+        "doc", f, "--move", "Limits", "--after", "Tests", "--line", "15",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let limits = "## Limits\n\nL.\n\n### Tests\n\nOne.\n\n";
+    let want = text
+        .replace(limits, "")
+        .replace("## Last", &format!("{limits}## Last"));
+    assert_eq!(after, want);
+    let args = [
+        "ref",
+        f,
+        "SYS-BRK-1",
+        "--list",
+        "--after",
+        "Tests",
+        "--line",
+        "15",
+    ];
+    let (code, err, after) = run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert!(after.contains("Two.\n\n<tyr-list>"), "{after}");
+    for (args, msg) in [
+        (
+            &[
+                "doc", f, "--add", "New.", "--after", "Tests", "--line", "16",
+            ][..],
+            "the last one is on line 15",
+        ),
+        (
+            &["doc", f, "--add", "New.", "--line", "3"],
+            "`line` goes with",
+        ),
+        (
+            &[
+                "ref",
+                f,
+                "SYS-BRK-1",
+                "--list",
+                "--after",
+                "SYS-BRK-1",
+                "--line",
+                "3",
+            ],
+            "is an item",
+        ),
+    ] {
+        let (code, err, after) = run(args);
+        assert_eq!((code, after.as_str()), (2, text), "{args:?}");
+        assert!(err.contains(msg), "{args:?}: {err}");
+    }
+}
+
 /// <tyr-item id="d3b0a6f4-1d55-4f43-9a40-6b3a8f2c5e21" type="integrationtest">
 /// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
 /// item no longer has fail with a conflict and change no file, and with the current hash

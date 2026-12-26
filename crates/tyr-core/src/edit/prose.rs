@@ -21,6 +21,8 @@ pub enum ProseEdit {
     AtHeading {
         heading: String,
         after: bool,
+        /// Of several that read the same, the first on or after this line.
+        line: Option<usize>,
         text: String,
     },
 }
@@ -142,10 +144,11 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         ProseEdit::AtHeading {
             heading,
             after,
+            line,
             text,
         } => {
             text_of(text)?;
-            let s = section_span(model, &doc, heading)?;
+            let s = section_span(model, &doc, heading, *line)?;
             let at = if *after { s.end } else { s.start };
             let (lead, trail) = block_around(&doc.text, at, nl);
             out.insert_str(

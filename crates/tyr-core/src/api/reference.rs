@@ -58,7 +58,8 @@ pub struct RefArgs {
     /// table); with `line` alone, that whole list or table.
     #[serde(default)]
     pub remove: bool,
-    /// With `remove`: a line of the list or table (`doc` gives it).
+    /// With `remove`: a line of the list or table (`doc` gives it). Else: the first such
+    /// heading from this line on.
     #[serde(default)]
     pub line: Option<usize>,
 }
@@ -124,10 +125,10 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let mut out = if args.remove {
         remove(ws, args)?
     } else {
-        if args.line.is_some() {
+        if args.line.is_some() && args.before.is_none() && args.after.is_none() {
             bail!(
                 InvalidInput,
-                "`line` goes with `remove`: the list or table to remove"
+                "`line` goes with `remove` (the list or table to remove), or with a heading as `before` or `after`"
             );
         }
         write(ws, args)?
@@ -408,6 +409,10 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         (Some(r), None) | (None, Some(r)) => {
             let after = args.after.is_some();
             match ws.resolve_own(r, "place a list next to") {
+                Ok(_) if args.line.is_some() => bail!(
+                    InvalidInput,
+                    "`line` tells equal headings apart, and '{r}' is an item"
+                ),
                 Ok(i) if ws.item(i).path == path => SectionTo::Item {
                     id: ws.item(i).id.clone(),
                     after,
@@ -421,6 +426,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 Err(_) => SectionTo::Heading {
                     text: r.clone(),
                     after,
+                    line: args.line,
                 },
             }
         }

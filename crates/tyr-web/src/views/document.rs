@@ -989,7 +989,7 @@ fn doc_body(
     let file3 = file.clone();
     let close_prose = Callback::new(move |()| editing.set(None));
     // The headings a new list or table may end the section of.
-    let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
+    let headings = crate::build::chapters(outline.iter().map(|e| (e.text.as_str(), e.line)));
     let written = written_by_line(&parts);
     let tables: std::collections::HashSet<u64> = (parts.iter())
         .filter(|p| p.get("table").is_some())

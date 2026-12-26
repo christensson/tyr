@@ -265,6 +265,8 @@ pre-release and builds from source.
 - `tyr list` finds a value that the model has dropped while items still have it, with a note
   saying how many (`notes` in JSON), so that `tyr set -q` can rename it. It was refused as
   unknown; in a `<tyr-query>` it still is.
+- `--line N` tells equal headings apart for `tyr doc --add` and `--move` and for `tyr ref`
+  (MCP `line`), as `tyr create` and `tyr move` have it; the web UI's list builder sends it.
 
 ### Changed
 

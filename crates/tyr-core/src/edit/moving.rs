@@ -575,7 +575,12 @@ pub enum SectionTo {
     /// Before or after the item with this id.
     Item { id: String, after: bool },
     /// Before this heading, or after its whole section.
-    Heading { text: String, after: bool },
+    Heading {
+        text: String,
+        after: bool,
+        /// Of several that read the same, the first on or after this line.
+        line: Option<usize>,
+    },
     /// At the end of the file.
     End,
 }
@@ -583,27 +588,46 @@ pub enum SectionTo {
 /// The section of `heading` in a Markdown document: from its line to the next heading of
 /// the same or a higher level outside items and code, or to the start of an item whose
 /// title (its first heading) is such a heading. `heading` is the heading's text, or its
-/// whole line with `#`s; it must name one heading outside items.
-pub(super) fn section_span(model: &Model, doc: &Doc, heading: &str) -> Result<Range<usize>> {
+/// whole line with `#`s, outside items; `line` takes the first one on or after it.
+pub(super) fn section_span(
+    model: &Model,
+    doc: &Doc,
+    heading: &str,
+    line: Option<usize>,
+) -> Result<Range<usize>> {
     let want = heading.trim();
     let lines = heads(doc);
     let found: Vec<&Head> = (lines.iter())
         .filter(|h| h.item.is_none() && (h.text == want || h.whole == want))
         .collect();
-    let one = match found.as_slice() {
-        [one] => *one,
-        [] => bail!(
+    let one = match (found.as_slice(), line) {
+        (many @ [.., last], Some(n)) => match many.iter().find(|h| h.line >= n) {
+            Some(one) => *one,
+            None => bail!(
+                NotFound,
+                "no heading '{want}' on or after line {n} of {}; the last one is on line {}",
+                model.rel_path(&doc.path),
+                last.line
+            ),
+        },
+        ([one], None) => *one,
+        ([], _) => bail!(
             NotFound,
             "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
             model.rel_path(&doc.path),
             model.rel_path(&doc.path)
         ),
-        many => bail!(
-            Ambiguous,
-            "{} headings read '{want}' in {}; give the whole line, with its #s",
-            many.len(),
-            model.rel_path(&doc.path)
-        ),
+        (many, None) => {
+            let lines: Vec<String> = many.iter().map(|h| h.line.to_string()).collect();
+            bail!(
+                Ambiguous,
+                "{} headings read '{want}' in {}, on lines {}; say which with `line`, such as {}",
+                many.len(),
+                model.rel_path(&doc.path),
+                lines.join(", "),
+                many[1].line
+            )
+        }
     };
     let end = (lines.iter())
         .filter(|h| h.at > one.at && h.level <= one.level)
@@ -616,11 +640,12 @@ pub(super) fn section_span(model: &Model, doc: &Doc, heading: &str) -> Result<Ra
 /// Move the section of `heading` (its heading, prose and items) from the Markdown file at
 /// `from` to `to` (the same file or another, created if missing), as `place` says. Its bytes
 /// move as they are; each file is parsed again and the move refused if an item would be
-/// lost, split or changed.
+/// lost, split or changed. `line`: of several such headings, the first on or after it.
 pub fn move_section(
     model: &Model,
     from: &Path,
     heading: &str,
+    line: Option<usize>,
     to: &Path,
     place: &SectionTo,
 ) -> Result<()> {
@@ -632,7 +657,7 @@ pub fn move_section(
             model.rel_path(from)
         );
     }
-    let span = section_span(model, &src, heading)?;
+    let span = section_span(model, &src, heading, line)?;
     let mut block = src.text[span.clone()].to_string();
     while block.ends_with(&format!("{0}{0}", src.nl)) {
         block.truncate(block.len() - src.nl.len());
@@ -654,8 +679,8 @@ pub fn move_section(
             SectionTo::Item { id, .. } => src
                 .item(id)
                 .is_ok_and(|r| span.contains(&src.item_span(r).start)),
-            SectionTo::Heading { text, .. } => {
-                section_span(model, &src, text).is_ok_and(|s| span.contains(&s.start))
+            SectionTo::Heading { text, line, .. } => {
+                section_span(model, &src, text, *line).is_ok_and(|s| span.contains(&s.start))
             }
             SectionTo::End => false,
         };
@@ -712,8 +737,15 @@ pub fn move_section(
         SectionTo::End => None,
         SectionTo::Item { id, after: false } => Some(dest.item_span(dest.editable(id)?).start),
         SectionTo::Item { id, after: true } => Some(dest.item_span(dest.editable(id)?).end),
-        SectionTo::Heading { text, after } => {
-            let s = section_span(model, &dest, text)?;
+        SectionTo::Heading { text, after, line } => {
+            // In one file, that line once the section is out of the text above it.
+            let first = src.text[..span.start].matches('\n').count() + 1;
+            let gone = src.text[span.clone()].matches('\n').count();
+            let line = line.map(|l| match from == to && l > first {
+                true => l.saturating_sub(gone).max(first),
+                false => l,
+            });
+            let s = section_span(model, &dest, text, line)?;
             Some(if *after { s.end } else { s.start })
         }
     };

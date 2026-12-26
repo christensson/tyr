@@ -886,7 +886,7 @@ pub struct EditDocArgs {
     /// The new text (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
-    /// With `replace`: the first match from this line on.
+    /// The first such text or heading from this line on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Prose to add (heading, paragraph): at the end of `file` (created if missing), or by
@@ -1004,7 +1004,7 @@ fn move_section(
         Some(t) => rel_file(ws, t)?,
         None => (from.clone(), rel.clone()),
     };
-    let place = match (&args.before, &args.after) {
+    let mut place = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
         (None, None) if args.to.is_none() => bail!(
             InvalidInput,
@@ -1027,10 +1027,23 @@ fn move_section(
                 Err(_) => SectionTo::Heading {
                     text: r.clone(),
                     after,
+                    line: None,
                 },
             }
         }
     };
+    // `line` tells the section to move from others that read the same, else the heading it
+    // goes next to.
+    let mut own = args.line;
+    let several = |o: crate::edit::places::Outline| {
+        let want = heading.trim();
+        (o.headings().filter(|h| h.text == want || h.whole == want)).count() > 1
+    };
+    if let SectionTo::Heading { line, .. } = &mut place
+        && !crate::edit::places::outline(&ws.project().model, &from).is_ok_and(several)
+    {
+        *line = own.take();
+    }
     // Every item of the files keeps its fingerprint, fields and links.
     let shape = |ws: &crate::api::Workspace| -> Vec<(String, String, usize)> {
         let mut v: Vec<(String, String, usize)> = (ws.project().items.iter())
@@ -1072,7 +1085,8 @@ fn move_section(
         }
         let _ = ws.refresh_written();
     };
-    if let Err(e) = crate::edit::move_section(&ws.project().model, &from, heading, &to, &place) {
+    if let Err(e) = crate::edit::move_section(&ws.project().model, &from, heading, own, &to, &place)
+    {
         restore(ws);
         return Err(e);
     }
@@ -1282,8 +1296,13 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         (None, None, Some(text), None) if heading.is_some() => ProseEdit::AtHeading {
             heading: heading.clone().unwrap_or_default(),
             after: args.after.is_some(),
+            line: args.line,
             text: text.clone(),
         },
+        (None, None, Some(_), _) if args.line.is_some() => bail!(
+            InvalidInput,
+            "`line` goes with `replace`, or with a heading as `before` or `after`: which of several"
+        ),
         (None, None, Some(text), None) => ProseEdit::Append { text: text.clone() },
         (None, None, Some(text), Some(a)) if args.before.is_some() => ProseEdit::Before {
             id: a.id.clone(),
