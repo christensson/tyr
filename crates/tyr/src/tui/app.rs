@@ -15,7 +15,6 @@ use super::check::{self, Check};
 use super::diff::{DiffView, Versions};
 use super::document::{self, DocView, Laid, OutlineRow, Shown};
 use super::find;
-use super::fuzzy;
 use super::impact::{self, Impact};
 use super::log::{self, History, Subject};
 use super::review::{self, ReviewView};
@@ -363,10 +362,16 @@ impl Picker {
         // By score, then for places the one last under a heading (what its words are most
         // often typed for), then in option order.
         let mut scored: Vec<(i64, bool, usize)> = (self.options[..n].iter().enumerate())
-            .filter(|(_, o)| self.places.is_empty() || fuzzy::as_typed(&self.input, &o.search))
+            .filter(|(_, o)| {
+                self.places.is_empty() || tyr_core::fuzzy::as_typed(&self.input, &o.search)
+            })
             .filter_map(|(i, o)| {
                 let last = self.place(i).is_some_and(|r| r.spot.last_under());
-                Some((fuzzy::score(&self.input, &o.search)?, typed && last, i))
+                Some((
+                    tyr_core::fuzzy::score(&self.input, &o.search)?,
+                    typed && last,
+                    i,
+                ))
             })
             .collect();
         scored.sort_by_key(|&(score, last, i)| (std::cmp::Reverse((score, last)), i));

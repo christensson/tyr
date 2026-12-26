@@ -398,7 +398,7 @@ and a paragraph you edit keeps its line breaks.
 ### Write references, lists and tables
 
 **Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a
-table with `tyr ref`: pick items by key or give a query, whose items show while you type,
+table with `tyr ref`: pick items by key or words, of this project or another one the model lists, or give a query, whose items show while you type,
 and the form shows the command it runs; in a document it also asks where a new list or table
 goes (at the end, or at the end of a heading's section).
 

@@ -39,7 +39,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   ref, `moving.rs` move; `create/key.rs` the key a new item is offered, for every front end;
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
-  both UIs), `events.rs` `tyr events`, `from_text.rs` what diffs say of an item made from a
+  both UIs), `events.rs` `tyr events`, `find.rs` the items a
+  web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
+  TUI's `/`), `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once;
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
@@ -94,7 +96,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   view), `builder.rs` (its query builder), `asked.rs` (what a new item is asked for),
   `panes.rs` (pane widths, rails, drawers),
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
-  combobox of fields and values), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
+  combobox of fields and values), `finder.rs` (items the server finds, also in other
+  projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
   of effects and sorts, for the wasm's size), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
@@ -121,7 +124,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `wizard.rs` `fields.rs` (wizards, long values), `place.rs` (where `n` and
   Move put an item), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
   drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
-  query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`),
+  query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
   (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff, model;
   `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`

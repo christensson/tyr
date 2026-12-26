@@ -1,9 +1,10 @@
-//! Small fuzzy matcher for the TUI search.
+//! Small fuzzy matcher for finding an item: the terminal UI's Go to and pickers, and
+//! `api::find` for the web UI's.
 //!
 //! Every whitespace-separated word of the query must occur in the text as a subsequence
 //! (case-insensitive); one holding a digit, such as a key, must occur as it is typed, so
-//! that the key of an item that is not there finds no other. Matches score higher when characters are consecutive, start a word,
-//! or the word occurs as a substring.
+//! that the key of an item that is not there finds no other. Matches score higher when
+//! characters are consecutive, start a word, or the word occurs as a substring.
 
 /// Score of `text` for `query`, or `None` when it does not match. An empty query matches
 /// everything with score 0.

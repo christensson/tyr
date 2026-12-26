@@ -44,8 +44,12 @@ The plan is in `docs/plans/web-ui.md`.
 - **One HTTP route per operation:** `POST /api/v1/projects/{project}/ops/{name}` with the
   JSON arguments of the registry. The kind gates writes, status codes come from the error
   kinds. What the web needs beyond today's operations becomes a registry read operation
-  (with a CLI command and an MCP tool), not a private endpoint. One exception: `ops/places`
-  ([ADR 0051](0051-items-under-a-heading.md)).
+  (with a CLI command and an MCP tool), not a private endpoint. Two exceptions answer
+  the question of a picker, which has no use on a command line: `ops/places`
+  ([ADR 0051](0051-items-under-a-heading.md)) and `ops/find`, the items to choose one
+  from in the project and those its model lists. The browser holds the items of one
+  project; reading whole externals into it would cost megabytes and need a second
+  ranking, while the server has them loaded and ranks as the terminal UI does.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
   MCP or disk, and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it

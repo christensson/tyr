@@ -846,6 +846,7 @@ fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
             shown: "—".into(),
             written: None,
             group: None,
+            project: None,
         }];
         choices.extend(crate::words::value_choices(ty, &f.name, &fixed));
         crate::choice::choice_box(

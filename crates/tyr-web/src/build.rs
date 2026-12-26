@@ -169,13 +169,14 @@ pub fn column_problem(model: &Value, columns: &[String]) -> Option<String> {
 
 /// The tags a list or table of the builder's choices is written as, by tyr-core's
 /// `refs::new_block` (as `ref` writes a new one), in the data view (no comment prefix,
-/// `\n`): the items chosen by their ids (`id_of` a key or short id), then the query.
+/// `\n`): the items chosen by their ids (`id_of` one as named: its project, when another,
+/// and its id), then the query.
 /// What is missing or wrong is said instead.
 pub fn block_source(
     kind: Kind,
     s: &Spec,
     model: &Value,
-    id_of: &dyn Fn(&str) -> Option<String>,
+    id_of: &dyn Fn(&str) -> Option<(Option<String>, String)>,
 ) -> Result<String, String> {
     use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
     // The same checks as `ref`'s arguments: items or a query, a limit that is a number.
@@ -187,8 +188,8 @@ pub fn block_source(
     };
     let mut tags = Vec::new();
     for t in &s.to {
-        let id = id_of(t).ok_or_else(|| format!("No item {t} in this project"))?;
-        tags.push(ref_tag(&id, None, show));
+        let (project, id) = id_of(t).ok_or_else(|| format!("No item {t}"))?;
+        tags.push(ref_tag(&id, project.as_deref(), show));
     }
     let q = s.query.trim();
     if !q.is_empty() {
@@ -302,7 +303,6 @@ fn refer_form_built(
         columns: "key, title".into(),
         ..Spec::default()
     });
-    let pick = RwSignal::new(String::new());
     let from_c = from.clone();
     let args = crate::effects::memo(move || {
         spec.with(|sp| ref_args(kind.get(), &from_c, expected.as_deref(), sp))
@@ -312,7 +312,7 @@ fn refer_form_built(
         if !inserting {
             return Err(String::new());
         }
-        let id_of = |name: &str| s.index.with(|i| i.find(name).map(|r| r.id.clone()));
+        let id_of = |name: &str| crate::finder::known(name).map(|i| (i.project, i.id));
         spec.with(|sp| s.model.with(|m| block_source(kind.get(), sp, m, &id_of)))
     });
     // The query's items now: asked 300 ms after the query (or the kind) last changed,
@@ -361,12 +361,8 @@ fn refer_form_built(
         );
     });
     let busy = RwSignal::new(false);
-    let add_pick = move || {
-        let name = pick.get_untracked();
-        let name = name.split(':').next().unwrap_or("").trim().to_string();
-        if name.is_empty() {
-            return;
-        }
+    let add_pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
+        let name = crate::finder::name(&i);
         spec.update(|sp| {
             if kind.get_untracked() == Kind::Reference {
                 sp.to.clear();
@@ -375,8 +371,7 @@ fn refer_form_built(
                 sp.to.push(name);
             }
         });
-        pick.set(String::new());
-    };
+    });
     let tab = move |k: Kind, label: &'static str, hint: &'static str| {
         view! {
             <button type="button" title=hint aria-pressed=move || (kind.get() == k).to_string()
@@ -385,15 +380,6 @@ fn refer_form_built(
                     if k == Kind::Reference { spec.update(|sp| sp.to.truncate(1)); }
                 }>{label}</button>
         }
-    };
-    let options = move || {
-        s.index.with(|i| {
-            i.rows
-                .iter()
-                .filter(|r| !r.obsolete)
-                .map(|r| (r.name(), r.title()))
-                .collect::<Vec<_>>()
-        })
     };
     let field = move |label: &'static str,
                       get: fn(&Spec) -> String,
@@ -442,14 +428,7 @@ fn refer_form_built(
                     let label = format!("Remove {t}");
                     view! { <span class="chip">{t}<button type="button" aria-label=label.clone() title=label on:click=move |_| spec.update(|sp| sp.to.retain(|x| *x != t2))>{icon(Icon::X)}</button></span> }
                 }).collect_view()}
-                <input type="text" list="ref-targets" aria-label="Item"
-                    placeholder=move || if kind.get() == Kind::Reference { "Key of the item to refer to" } else { "Add an item by key (Enter)" }
-                    prop:value=move || pick.get() on:input=move |ev| pick.set(event_target_value(&ev))
-                    on:keydown=move |ev| if ev.key() == "Enter" && !pick.get_untracked().trim().is_empty() { ev.prevent_default(); add_pick(); }/>
-                <button type="button" prop:disabled=move || pick.with(|p| p.trim().is_empty()) on:click=move |_| add_pick()>"Add"</button>
-                <datalist id="ref-targets">
-                    {move || options().into_iter().map(|(n, t)| view! { <option value=n>{t}</option> }).collect_view()}
-                </datalist>
+                {crate::finder::target_box("Item", Signal::stored(Default::default()), Signal::stored(String::new()), add_pick)}
             </div>
             {move || match kind.get() {
                 Kind::Reference => field("Mention", |sp| sp.mention.clone(), |sp, v| sp.mention = v,
@@ -804,8 +783,9 @@ mod tests {
         use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
         let model = json!({"items": [{"name": "req", "fields": [{"name": "asil"}]}]});
         let ids = |k: &str| match k {
-            "SW-1" => Some("1111aaaa".to_string()),
-            "SW-2" => Some("2222bbbb".to_string()),
+            "SW-1" => Some((None, "1111aaaa".to_string())),
+            "SW-2" => Some((None, "2222bbbb".to_string())),
+            "demo/pump:PRD-1" => Some((Some("demo/pump".to_string()), "3333cccc".to_string())),
             _ => None,
         };
         let spec = |to: &[&str], q: &str| Spec {
@@ -830,6 +810,9 @@ mod tests {
             got.starts_with("<tyr-list>\n\n- <tyr-ref target=\"1111aaaa\"/>"),
             "{got}"
         );
+        // An item of another project names it.
+        let got = block_source(Kind::List, &spec(&["demo/pump:PRD-1"], ""), &model, &ids);
+        assert!((got.unwrap()).contains("<tyr-ref target=\"3333cccc\" project=\"demo/pump\"/>"));
         // A list by a query, ordered by key, with a limit, the titles shown.
         let mut q = spec(&[], "type == \"req\"");
         q.by_key = true;
@@ -856,7 +839,7 @@ mod tests {
         assert!(e.contains("column 'size'"), "{e}");
         assert_eq!(
             block_source(Kind::List, &spec(&["SW-9"], ""), &model, &ids),
-            Err("No item SW-9 in this project".into())
+            Err("No item SW-9".into())
         );
         assert_eq!(
             block_source(Kind::List, &spec(&[], ""), &model, &ids),

@@ -33,6 +33,42 @@ pub struct PlacesArgs {
     pub file: String,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/find` takes: the items to choose one from, in
+/// the project and those its model lists. Like `places` a read for the web UI alone, whose
+/// index holds the items of one project: [`find`](super::find::find).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FindArgs {
+    /// Words of the item, or its key, id or `PROJECT:KEY`; none: the items as they stand,
+    /// those with a key first.
+    pub words: String,
+    /// Only items that an item of this type may link to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// With `from`: by a link of this type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The id of an item of the project to leave out: the one the link is written on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without: Option<String>,
+    /// How many to give at most; none: 50.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+/// The answer to [`FindArgs`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindResult {
+    /// Best first; `project` is set for an item of another project.
+    pub items: Vec<super::ItemSummary>,
+    /// How many more match.
+    #[serde(default)]
+    pub more: usize,
+    /// The listed projects that are not available, so not looked in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable: Vec<String>,
+}
+
 /// An operation's error: its kind as JSON names it (`not-found`, `conflict`, …) and message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorBody {

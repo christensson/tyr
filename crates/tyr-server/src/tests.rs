@@ -342,6 +342,44 @@ async fn a_documents_places_are_read() {
     assert!(tyr_core::api::ops::find("places").is_err());
 }
 
+/// <tyr-item id="b87cebad-309e-4f42-baf3-975d0ef71b8c" type="unittest">
+/// The web UI finds an item to link to as an operation, in the project and those its model
+/// lists; words of no item find none, and arguments it does not know are refused. It is in
+/// no registry.
+/// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn items_to_link_to_are_found() {
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let find = move |body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/find",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let r = find(r#"{"from": "sys_req", "link": "satisfies", "words": "CUS-BRK-1"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["revision"], hub.home().revision());
+    let first = &v["result"]["items"][0];
+    assert_eq!(first["key"], "CUS-BRK-1", "{v}");
+    assert_eq!(first["project"], "tyr/brake-customer-reqs", "{v}");
+    let r = find(r#"{"words": "no such words 99"}"#).await;
+    assert!(r.body.contains(r#""items":[]"#), "{}", r.body);
+    assert_eq!(find("").await.status, 200);
+    let r = find(r#"{"word": "x"}"#).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("find").is_err());
+}
+
 /// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">
 /// A write through the hub sends `changed` from the web with the changed item; a rescan
 /// after it sends nothing (no echo of tyr's own write); an edit on disk sends `changed`

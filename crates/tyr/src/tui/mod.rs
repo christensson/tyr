@@ -7,7 +7,6 @@ pub mod check;
 pub mod diff;
 pub mod document;
 pub mod find;
-pub mod fuzzy;
 pub mod impact;
 pub mod log;
 pub mod markdown;

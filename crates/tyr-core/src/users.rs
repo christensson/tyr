@@ -19,6 +19,41 @@ use crate::model::shared::Kind;
 /// is from and the type it is to, as the opened model names them.
 pub type Counts<'c> = &'c dyn Fn(&str, &str, &str) -> bool;
 
+/// The projects the opened model lists itself under `externals`: the only ones whose items
+/// its own may name, and the only ones it may show anything of. A project one of those
+/// lists is loaded too, but is no business of this one.
+#[derive(Debug, Default)]
+pub struct Listed<'a> {
+    /// Those that are loaded, by their place in the world.
+    pub loaded: BTreeSet<usize>,
+    /// The ids of those that are not available.
+    pub unavailable: Vec<&'a str>,
+}
+
+impl<'a> Listed<'a> {
+    pub fn new(w: &World<'a>) -> Listed<'a> {
+        let model = &w.own().project.model;
+        let mut out = Listed::default();
+        for x in &model.externals {
+            if Some(x.id.as_str()) == model.id.as_deref() {
+                continue;
+            }
+            match w.index_of(&x.id).filter(|&k| w.member(k).is_some()) {
+                Some(k) => {
+                    out.loaded.insert(k);
+                }
+                None => out.unavailable.push(&x.id),
+            }
+        }
+        out
+    }
+
+    /// Whether project `k` of the world is the opened one or a listed one.
+    pub fn sees(&self, k: usize) -> bool {
+        k == 0 || self.loaded.contains(&k)
+    }
+}
+
 /// The projects that may use the opened one: those its model lists under `externals`.
 pub struct Users<'w, 'a> {
     w: &'w World<'a>,
@@ -32,25 +67,16 @@ pub struct Users<'w, 'a> {
 
 impl<'w, 'a> Users<'w, 'a> {
     pub fn new(w: &'w World<'a>) -> Users<'w, 'a> {
-        let model = &w.own().project.model;
-        let mut out = Users {
-            w,
-            loaded: BTreeSet::new(),
-            unknown: Vec::new(),
-        };
         // Without an id no other project can name this one.
-        let Some(own) = model.id.as_deref() else {
-            return out;
+        let listed = match w.own().project.model.id {
+            Some(_) => Listed::new(w),
+            None => Listed::default(),
         };
-        for x in model.externals.iter().filter(|x| x.id != own) {
-            match w.index_of(&x.id).filter(|&k| w.member(k).is_some()) {
-                Some(k) => {
-                    out.loaded.insert(k);
-                }
-                None => out.unknown.push(&x.id),
-            }
+        Users {
+            w,
+            loaded: listed.loaded,
+            unknown: listed.unavailable,
         }
-        out
     }
 
     /// The items of other projects whose links meet a rule for item `i` of this project,

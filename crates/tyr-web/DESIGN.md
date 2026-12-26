@@ -432,6 +432,15 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   (the palette's `fuzzy`). One non-generic function taking a `Callback`; native selects
   stay where nothing reads otherwise (item types, link types, comparisons, the
   quantifier). Several values of a field are ticked checkboxes with the faint text.
+- **TargetBox** (`finder.rs`, `target_box`): the same box for choosing an item to link or
+  refer to, in this project or another its model lists. The server finds the items
+  (`ops/find`); the index holds one project's. A row is the key and title, with another
+  project's id faint after them (read out: it tells two keys apart). One request at a
+  time, for what is typed last; the rows before stay until its answer, and Enter waits
+  for it, so that it never takes an item found for other words. Lines under the list
+  (`role=status`), which can't be chosen: "12 more: type more of it", "no item matches",
+  "not available, so not looked in: demo/cust-b". Any other picker uses `finder` with
+  the same three lines.
 
 Rows (tree), cards (Browse lanes), chips (keys that focus their item), status pills
 (`s-approved`, `s-draft`, `s-review`), segment buttons, diffs (lines with the changed words

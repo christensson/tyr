@@ -679,6 +679,7 @@ fn condition_view(ctx: Ctx, path: Path, skel: &Condition, not: bool) -> AnyView 
                     value: f.name.clone(),
                     shown: f.label.clone(),
                     group: Some(s.label()),
+                    project: None,
                 }
             })
         })

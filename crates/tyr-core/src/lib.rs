@@ -21,6 +21,7 @@ pub mod error;
 pub mod events;
 pub mod exceptions;
 pub mod formats;
+pub mod fuzzy;
 pub mod graph;
 pub mod linktext;
 pub mod lock;

@@ -980,13 +980,17 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .choice-opt.active { background: var(--accent-soft); }
 .choice-opt[aria-selected=true] .choice-text { font-weight: 600; }
 .choice-group { padding: 6px var(--s2) 2px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.choice-none { padding: 4px var(--s2); font-size: var(--t-sm); }
+.choice-none { margin: 0; padding: 4px var(--s2); font-size: var(--t-sm); }
+.choice-opt .choice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.choice-notes { max-width: 100%; }
+/* A target may have a long title: the box takes the room there is, no more. */
+.edit-form.inline .choice, .picks .choice, .make-items .row > .choice { flex: 0 1 auto; justify-self: start; }
+.make-items .row > .choice { max-width: calc(100% - 100px); }
 .condition.qb-negated .choice-btn { border-style: dashed; }
 
 /* Builders and prose editing */
 .edit-form label.check { display: flex; gap: 6px; align-items: center; color: var(--text); }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.picks input { flex: 1; min-width: 180px; }
 .chip button { height: auto; border: 0; background: none; color: inherit; padding: 0 0 0 4px; font: inherit; vertical-align: -2px; }
 .chip button svg.i { width: 12px; height: 12px; }
 .chip button:hover { color: var(--err); background: none; }
@@ -1029,7 +1033,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 /* A narrow form: every label above its control. */
 .make-items { container-type: inline-size; }
 .make-items .row > select { max-width: calc(100% - 100px); }
-@container (max-width: 420px) { .make-items .label { flex-basis: 100%; } .make-items .row > select { max-width: 100%; } }
+@container (max-width: 420px) { .make-items .label { flex-basis: 100%; } .make-items .row > :is(select, .choice) { max-width: 100%; } }
 .make-items .wide { flex: 1; min-width: min(240px, 100%); }
 .make-items .row.tall { align-items: start; }
 .make-items[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }

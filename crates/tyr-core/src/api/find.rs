@@ -1,0 +1,222 @@
+//! Finding an item to choose, in the project and in those its model lists: what the web
+//! UI's pickers ask the server, since the browser holds the items of one project only.
+//! The terminal UI's pickers have the workspace itself, and rank with the same
+//! [`fuzzy`](crate::fuzzy).
+
+use std::collections::HashMap;
+
+use super::Workspace;
+pub use super::wire::{FindArgs, FindResult};
+use crate::graph::{ItemRef, key_in};
+use crate::users::Listed;
+
+/// How many items are given when [`FindArgs::limit`] says nothing.
+const LIMIT: usize = 50;
+
+/// The items `args` asks for, best first. The item its words name (a key, an id, or
+/// `PROJECT:KEY`) comes first, then by how well the words match, the project's own first
+/// among equals. Obsolete items and those of a project the model does not list itself are
+/// never given.
+pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let listed = Listed::new(&w);
+    let model = &ws.project().model;
+    // Whether the link may go to a type: asked once per type.
+    let mut allowed: HashMap<(usize, &str), bool> = HashMap::new();
+    let words = args.words.trim();
+    let named = (!words.is_empty())
+        .then(|| ws.resolve_any(words).ok())
+        .flatten();
+    // The rank: the item named, then the score, then the order (keyless items last while
+    // nothing is typed).
+    let mut found: Vec<((bool, i64), ItemRef)> = Vec::new();
+    for k in (0..w.members.len()).filter(|&k| listed.sees(k)) {
+        let Some(m) = w.member(k) else { continue };
+        for (item, it) in m.project.items.iter().enumerate() {
+            let r = ItemRef { project: k, item };
+            if it.obsolete || k == 0 && args.without.as_deref() == Some(it.id.as_str()) {
+                continue;
+            }
+            if let Some(from) = &args.from
+                && !*allowed.entry((k, &it.item_type)).or_insert_with(|| {
+                    let links = model.links_between(from, &w.type_name(r, 0));
+                    (args.link.as_deref()).map_or(!links.is_empty(), |l| links.contains(&l))
+                })
+            {
+                continue;
+            }
+            let key = key_in(&m.project.model, it);
+            let score = if words.is_empty() {
+                Some(i64::from(key.is_some()))
+            } else {
+                let key = key.unwrap_or_default();
+                let mut text = format!(
+                    "{key} {} {} {} {}",
+                    it.title,
+                    it.item_type,
+                    it.short_id(),
+                    it.data
+                );
+                if let Some(id) = w.ids[k].filter(|_| k > 0) {
+                    text.push_str(&format!("  {id}:{key}"));
+                }
+                crate::fuzzy::score(words, &text)
+            };
+            let first = named == Some(r);
+            if let Some(score) = score.or_else(|| first.then_some(0)) {
+                found.push(((first, score), r));
+            }
+        }
+    }
+    // Stable: equal ones stay in the order of the projects and files.
+    found.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    let limit = args.limit.unwrap_or(LIMIT);
+    FindResult {
+        more: found.len().saturating_sub(limit),
+        items: (found.iter().take(limit))
+            .map(|(_, r)| ws.summary_ref(*r))
+            .collect(),
+        unavailable: (listed.unavailable.iter()).map(|p| p.to_string()).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::api::Access;
+
+    const ID: &str = "0000-4000-8000-000000000001";
+
+    /// A product that lists the customers a and b, which list it, and a customer c that is
+    /// not there; each customer has a requirement of its own.
+    fn projects(top: &Path) {
+        let write = |p: &str, text: &str| {
+            let p = top.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let item = |id: &str, ty: &str, key: &str, rest: &str| {
+            format!(
+                "<tyr-item id=\"{id}-{ID}\" type=\"{ty}\">\n{rest}\n<tyr-field name=\"key\">{key}</tyr-field>\n</tyr-item>\n\n"
+            )
+        };
+        let field = "fields: [{name: key, type: string, unique: true}]";
+        let files = "files:\n  - {name: markdown, tags: hidden}\n";
+        write(
+            "pump/tyr-model.yaml",
+            &format!(
+                "id: demo/pump\nexternals:\n  - {{id: demo/a, path: ../a}}\n  - {{id: demo/b, path: ../b}}\n  - {{id: demo/c, path: ../c}}\n{files}items:\n  - {{name: prd, {field}}}\n  - {{name: test, {field}}}\nlinks:\n  - {{name: verifies, from: test, to: prd, direction: up}}\n"
+            ),
+        );
+        let mut text = item("10000001", "prd", "PRD-1", "Deliver the flow");
+        text.push_str(&item("10000002", "prd", "PRD-12", "Stop when dry"));
+        text.push_str(&item("10000003", "test", "T-1", "Flow of PRD-1 again"));
+        text.push_str(&item("10000004", "prd", "PRD-3", "Old flow").replacen(
+            "type=",
+            "obsolete=\"true\" type=",
+            1,
+        ));
+        write("pump/p.md", &text);
+        for (c, id) in [("a", "aaaaaaaa"), ("b", "bbbbbbbb")] {
+            write(
+                &format!("{c}/tyr-model.yaml"),
+                &format!(
+                    "id: demo/{c}\nexternals:\n  - {{id: demo/pump, path: ../pump}}\n{files}items:\n  - {{name: sw, {field}}}\nlinks:\n  - {{name: satisfies, from: sw, to: 'demo/pump:prd', direction: up}}\n  - {{name: refines, from: sw, to: sw, direction: up}}\n"
+                ),
+            );
+            let key = format!("{}-1", c.to_uppercase());
+            let rest = format!(
+                "Flow for {c}\n<tyr-link type=\"satisfies\" project=\"demo/pump\" target=\"10000001-{ID}\"/>"
+            );
+            write(&format!("{c}/r.md"), &item(id, "sw", &key, &rest));
+        }
+    }
+
+    fn names(r: &FindResult) -> Vec<String> {
+        (r.items.iter())
+            .map(|i| match &i.project {
+                Some(p) => format!("{p}:{}", i.key.as_deref().unwrap_or("-")),
+                None => i.key.clone().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    fn asked(words: &str) -> FindArgs {
+        FindArgs {
+            words: words.into(),
+            ..FindArgs::default()
+        }
+    }
+
+    /// <tyr-item id="d10f074e-a1db-4d57-842c-7cc3a365dc7a" type="unittest">
+    /// Items are found in the project and in those its model lists: one named by its key, id
+    /// or `PROJECT:KEY` first, the project's own first among equals, obsolete ones never,
+    /// and no more than asked for, with how many more there are. For a link only the items
+    /// its rules allow are given, and not the item itself. A listed project that is not
+    /// available is named. A customer finds nothing of another customer, whom only the
+    /// product lists, not even by its key.
+    /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_of_listed_projects_are_found() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        projects(&top);
+        let open = |p: &str| Workspace::open(&top.join(p), Access::ReadOnly).unwrap();
+        let pump = open("pump");
+        let all = find(&pump, &asked(""));
+        assert_eq!(
+            names(&all),
+            ["PRD-1", "PRD-12", "T-1", "demo/a:A-1", "demo/b:B-1"]
+        );
+        assert_eq!(all.unavailable, ["demo/c"]);
+        assert_eq!(
+            names(&find(&pump, &asked("prd-1"))),
+            ["PRD-1", "T-1", "PRD-12"]
+        );
+        assert_eq!(names(&find(&pump, &asked("demo/b:B-1"))), ["demo/b:B-1"]);
+        assert_eq!(names(&find(&pump, &asked("bbbbbbbb"))), ["demo/b:B-1"]);
+        // The own first among equals; the old flow never.
+        assert_eq!(
+            names(&find(&pump, &asked("flow"))),
+            ["PRD-1", "T-1", "demo/a:A-1", "demo/b:B-1"]
+        );
+        let one = find(
+            &pump,
+            &FindArgs {
+                limit: Some(1),
+                ..asked("flow")
+            },
+        );
+        assert_eq!((names(&one), one.more), (vec!["PRD-1".to_string()], 3));
+
+        // From a customer: the targets of its link are the product's.
+        let a = open("a");
+        let link = |link: &str| FindArgs {
+            from: Some("sw".into()),
+            link: Some(link.into()),
+            without: Some(format!("aaaaaaaa-{ID}")),
+            ..FindArgs::default()
+        };
+        assert_eq!(
+            names(&find(&a, &link("satisfies"))),
+            ["demo/pump:PRD-1", "demo/pump:PRD-12"]
+        );
+        assert!(find(&a, &link("refines")).items.is_empty());
+        // Nothing of the other customer, which the product's loading brought along.
+        assert!(a.snapshot().world().index_of("demo/b").is_some());
+        for words in ["", "flow", "B-1", "demo/b:B-1", "bbbbbbbb", "demo/b"] {
+            let r = find(&a, &asked(words));
+            assert!(
+                r.items
+                    .iter()
+                    .all(|i| i.project.as_deref() != Some("demo/b")),
+                "{words}"
+            );
+            assert!(r.unavailable.is_empty(), "{:?}", r.unavailable);
+        }
+    }
+}

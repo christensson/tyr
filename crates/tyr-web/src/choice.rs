@@ -4,8 +4,9 @@
 //! the value as written. Native `<select>`s cannot show the faint part, and their type-ahead
 //! matches only the start of the visible text.
 //!
-//! One non-generic entry point, [`choice_box`], whose callers pass a [`Callback`]: each
-//! closure type would copy the whole view into the wasm (AGENTS.md).
+//! One non-generic view, [`combobox`], for fixed choices ([`choice_box`]) and for items
+//! the server finds (`finder::target_box`), whose callers pass a [`Callback`]: each closure
+//! type would copy the whole view into the wasm (AGENTS.md).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -26,6 +27,9 @@ pub struct Choice {
     /// The heading of the section it is in, shown over its first choice while nothing is
     /// typed.
     pub group: Option<&'static str>,
+    /// The project it is in, when another than the one shown: faint after `shown`, and read
+    /// out with it.
+    pub project: Option<String>,
 }
 
 impl Choice {
@@ -37,6 +41,7 @@ impl Choice {
             shown,
             written,
             group: None,
+            project: None,
         }
     }
 }
@@ -71,12 +76,8 @@ pub fn written_view(written: Option<String>) -> Option<AnyView> {
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// A combobox named `label` over `choices`, showing the one whose value is `current`
-/// (`empty`, muted, when none is; the value itself when the choices lack it). Closed, it is
-/// a button named "label: choice": a click, ↓ ↑, Enter or Space opens it, a letter opens
-/// it with the letter typed. Open, a combobox filter over the list: ↑ ↓ Home End move, Enter picks, Esc closes it and gives
-/// the button the keys back (the form or panel around it stays open), Tab or a click
-/// outside closes it unchanged. `data_k` names the button for a panel that gives the keys
-/// back after drawing again (the builder).
+/// (`empty`, muted, when none is; the value itself when the choices lack it), as
+/// [`combobox`] draws it: typing filters the choices.
 pub fn choice_box(
     label: String,
     choices: Vec<Choice>,
@@ -85,16 +86,90 @@ pub fn choice_box(
     data_k: Option<String>,
     on_pick: Callback<String>,
 ) -> AnyView {
+    let choices = StoredValue::new(choices);
+    let needle = RwSignal::new(String::new());
+    let rows = crate::effects::memo(move || {
+        needle.with(|t| {
+            choices.with_value(|c| {
+                (filtered(t, c).into_iter().map(|i| c[i].clone())).collect::<Vec<_>>()
+            })
+        })
+    });
+    let face = crate::effects::memo(move || {
+        let v = current.get();
+        choices.with_value(|c| c.iter().find(|x| x.value == v).cloned())
+    });
+    let notes = crate::effects::memo(move || match rows.with(Vec::is_empty) {
+        true => vec!["Nothing matches".to_string()],
+        false => Vec::new(),
+    });
+    combobox(Combo {
+        label,
+        rows: rows.into(),
+        current,
+        face: face.into(),
+        empty,
+        data_k,
+        needle,
+        open: RwSignal::new(false),
+        notes: notes.into(),
+        waiting: Signal::stored(false),
+        placeholder: "Type to filter",
+        on_pick: Callback::new(move |c: Choice| on_pick.run(c.value)),
+    })
+}
+
+/// What a [`combobox`] shows and does.
+pub struct Combo {
+    pub label: String,
+    /// The choices listed for what is typed, best first.
+    pub rows: Signal<Vec<Choice>>,
+    /// The value chosen, empty for none.
+    pub current: Signal<String>,
+    /// The choice it is, where that is known.
+    pub face: Signal<Option<Choice>>,
+    /// What the closed box shows, muted, when nothing is chosen.
+    pub empty: Option<&'static str>,
+    /// Names the button for a panel that gives the keys back after drawing again (the
+    /// builder).
+    pub data_k: Option<String>,
+    /// What is typed; whether the list is open: both for the one that fills `rows`.
+    pub needle: RwSignal<String>,
+    pub open: RwSignal<bool>,
+    /// Lines under the choices, which can't be chosen: nothing matches, there are more.
+    pub notes: Signal<Vec<String>>,
+    /// `rows` are not yet those of what is typed: Enter waits for them.
+    pub waiting: Signal<bool>,
+    pub placeholder: &'static str,
+    pub on_pick: Callback<Choice>,
+}
+
+/// Closed, a button named "label: choice": a click, ↓ ↑, Enter or Space opens it, a letter
+/// opens it with the letter typed. Open, a combobox filter over the list: ↑ ↓ Home End
+/// move, Enter picks, Esc closes it and gives the button the keys back (the form or panel
+/// around it stays open), Tab or a click outside closes it unchanged.
+pub fn combobox(b: Combo) -> AnyView {
+    let Combo {
+        label,
+        rows,
+        current,
+        face,
+        empty,
+        data_k,
+        needle,
+        open,
+        notes,
+        waiting,
+        placeholder,
+        on_pick,
+    } = b;
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let list_id = format!("cb{n}");
-    let choices = StoredValue::new(choices);
-    let open = RwSignal::new(false);
     // Where the open list is drawn: fixed to the window, so that no pane that scrolls cuts it.
     let pos = RwSignal::new(String::new());
-    let needle = RwSignal::new(String::new());
     let active = RwSignal::new(0usize);
-    let shown =
-        crate::effects::memo(move || needle.with(|t| choices.with_value(|c| filtered(t, c))));
+    // Enter came before the choices of what is typed did: it picks once they are there.
+    let entered = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
     let input = NodeRef::<leptos::html::Input>::new();
     let wrap = NodeRef::<leptos::html::Span>::new();
@@ -104,6 +179,7 @@ pub fn choice_box(
         if open.try_set(false).is_some() {
             return;
         }
+        entered.try_set(false);
         needle.try_set(String::new());
         if focus && let Some(Some(b)) = button.try_get_untracked() {
             let _ = b.focus();
@@ -113,7 +189,7 @@ pub fn choice_box(
         // The current choice active, unless a letter starts a filter.
         let at = match typed.is_empty() {
             true => current.with_untracked(|v| {
-                choices.with_value(|c| c.iter().position(|x| x.value == *v).unwrap_or(0))
+                rows.with_untracked(|c| c.iter().position(|x| x.value == *v).unwrap_or(0))
             }),
             false => 0,
         };
@@ -130,11 +206,20 @@ pub fn choice_box(
         });
     };
     let pick = move |i: usize| {
-        if let Some(v) = choices.with_value(|c| c.get(i).map(|c| c.value.clone())) {
-            on_pick.run(v);
-        }
+        let c = rows.with_untracked(|c| c.get(i).cloned());
         close(true);
+        if let Some(c) = c {
+            on_pick.run(c);
+        }
     };
+    crate::effects::effect(move || {
+        if entered.get() && !waiting.get() {
+            entered.set(false);
+            if open.get_untracked() && rows.with_untracked(|r| !r.is_empty()) {
+                pick(active.get_untracked());
+            }
+        }
+    });
     let label2 = StoredValue::new(label.clone());
     let list_id2 = list_id.clone();
     let lid = StoredValue::new(list_id.clone());
@@ -142,19 +227,17 @@ pub fn choice_box(
     // The text the closed box shows, for its name: "Status: In review".
     let face_text = move || {
         let v = current.get();
-        choices
-            .with_value(|c| c.iter().find(|x| x.value == v).map(|c| c.shown.clone()))
+        face.with(|c| c.as_ref().map(said))
             .or_else(|| empty.filter(|_| v.is_empty()).map(str::to_string))
             .unwrap_or(v)
     };
     let face = move || {
         let v = current.get();
-        let hit = choices.with_value(|c| c.iter().find(|x| x.value == v).cloned());
-        match (hit, empty) {
-            (Some(c), _) => {
-                view! { <span class="choice-text">{c.shown}</span>{written_view(c.written)} }
-                    .into_any()
+        match (face.get(), empty) {
+            (Some(c), _) => view! {
+                <span class="choice-text">{c.shown}</span>{written_view(c.written)}{project_view(c.project)}
             }
+            .into_any(),
             (None, Some(e)) if v.is_empty() => {
                 view! { <span class="choice-text muted">{e}</span> }.into_any()
             }
@@ -201,13 +284,13 @@ pub fn choice_box(
                         <input type="text" class="choice-filter" node_ref=input role="combobox"
                             aria-label=label2.get_value() aria-autocomplete="list" aria-expanded="true"
                             aria-controls=list_id.clone() autocomplete="off" spellcheck="false"
-                            placeholder="Type to filter"
-                            aria-activedescendant=move || shown.with(|s| (!s.is_empty()).then(|| opt_id(s[active.get().min(s.len() - 1)])))
+                            placeholder=placeholder
+                            aria-activedescendant=move || rows.with(|s| (!s.is_empty()).then(|| opt_id(active.get().min(s.len() - 1))))
                             prop:value=move || needle.get()
-                            on:input=move |ev| { needle.set(event_target_value(&ev)); active.set(0); }
+                            on:input=move |ev| { entered.set(false); needle.set(event_target_value(&ev)); active.set(0); }
                             on:keydown=move |ev: web_sys::KeyboardEvent| {
                                 let k = ev.key();
-                                let len = shown.with_untracked(Vec::len);
+                                let len = rows.with_untracked(Vec::len);
                                 let at = active.get_untracked().min(len.saturating_sub(1));
                                 let to = match k.as_str() {
                                     "ArrowDown" => Some((at + 1).min(len.saturating_sub(1))),
@@ -226,8 +309,10 @@ pub fn choice_box(
                                     // Not the form's submit: the choice.
                                     ev.prevent_default();
                                     ev.stop_propagation();
-                                    if let Some(i) = shown.with_untracked(|s| s.get(at).copied()) {
-                                        pick(i);
+                                    if waiting.get_untracked() {
+                                        entered.set(true);
+                                    } else if len > 0 {
+                                        pick(at);
                                     }
                                 } else if k == "Escape" {
                                     ev.prevent_default();
@@ -243,38 +328,57 @@ pub fn choice_box(
                                 let cur = current.get();
                                 let at = active.get();
                                 let mut last: Option<&'static str> = None;
-                                choices.with_value(|cs| shown.with(|s| {
+                                rows.with(|s| {
                                     let mut out = Vec::with_capacity(s.len());
-                                    for (k, &i) in s.iter().enumerate() {
-                                        let c = &cs[i];
+                                    for (k, c) in s.iter().enumerate() {
                                         if headed && c.group.is_some() && c.group != last {
                                             last = c.group;
                                             out.push(view! { <li class="choice-group" role="presentation">{c.group}</li> }.into_any());
                                         }
                                         let sel = c.value == cur;
                                         out.push(view! {
-                                            <li role="option" id=opt_id(i) class="choice-opt" class:active=k == at
-                                                aria-selected=sel.to_string() title=c.written.clone()
+                                            <li role="option" id=opt_id(k) class="choice-opt" class:active=k == at.min(s.len() - 1)
+                                                aria-selected=sel.to_string() title=tip(c)
                                                 on:mousedown=|ev| ev.prevent_default()
-                                                on:click=move |_| pick(i)>
+                                                on:click=move |_| pick(k)>
                                                 <span class="choice-text">{c.shown.clone()}</span>
-                                                {written_view(c.written.clone())}
+                                                {written_view(c.written.clone())}{project_view(c.project.clone())}
                                             </li>
                                         }.into_any());
                                     }
-                                    if out.is_empty() {
-                                        out.push(view! { <li class="choice-none muted" role="presentation">"Nothing matches"</li> }.into_any());
-                                    }
                                     out
-                                }))
+                                })
                             }}
                         </ul>
+                        <div class="choice-notes muted" role="status">
+                            {move || notes.get().into_iter().map(|n| view! { <p class="choice-none">{n}</p> }).collect_view()}
+                        </div>
                     </div>
                 }
             })}
         </span>
     }
     .into_any()
+}
+
+/// The project of an item in another one, after its text.
+fn project_view(project: Option<String>) -> Option<AnyView> {
+    project.map(|p| view! { <span class="written">{p}</span> }.into_any())
+}
+
+/// A choice's tooltip: its text as written, or a whole item where the row cuts it.
+fn tip(c: &Choice) -> Option<String> {
+    c.written
+        .clone()
+        .or_else(|| c.project.is_some().then(|| said(c)))
+}
+
+/// A choice in words: its text, and its project.
+fn said(c: &Choice) -> String {
+    match &c.project {
+        Some(p) => format!("{} ({p})", c.shown),
+        None => c.shown.clone(),
+    }
 }
 
 /// Keeps the active choice in view inside the open list.
@@ -326,10 +430,15 @@ fn place(
         );
         let r = b.get_bounding_client_rect();
         let width = pop.get_bounding_client_rect().width();
-        // The filter and the frame take about 50 px besides the list.
+        // What the filter, the notes and the frame take besides the list.
+        let height = |sel: &str| {
+            (w0.query_selector(sel).ok().flatten())
+                .map_or(0.0, |e| e.get_bounding_client_rect().height())
+        };
+        let around = height(".choice-pop") - height(".choice-list");
         let (below, above) = (vh - r.bottom() - 8.0, r.top() - 8.0);
         let up = below < 200.0 && above > below;
-        let list = ((if up { above } else { below }) - 50.0).clamp(80.0, 260.0);
+        let list = ((if up { above } else { below }) - around).clamp(80.0, 260.0);
         let left = r.left().min(vw - width - 8.0).max(4.0);
         let side = if up {
             format!("bottom: {:.0}px", vh - r.top() + 2.0)

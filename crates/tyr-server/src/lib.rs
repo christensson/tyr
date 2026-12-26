@@ -25,7 +25,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use tyr_core::api::wire::{ErrorBody, Event, Hello, OpAnswer, PlacesArgs, Source};
+use tyr_core::api::wire::{ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source};
 use tyr_core::resolver::Locations;
 
 pub use auth::{Authenticator, LocalSession, Principal};
@@ -224,6 +224,7 @@ impl Server {
                 .route("/api/v1/codes", post(new_code))
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
                 .route("/api/v1/projects/{project}/ops/places", post(places))
+                .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -485,6 +486,28 @@ async fn places(
             .map_err(|e| tyr_core::err!(InvalidInput, "places: {e}"))?;
         let outline = tyr_core::api::place::outline(ws, &args.file)?;
         serde_json::to_value(outline).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/find`: items to choose one from, of the project and those its model lists
+/// ([`FindArgs`]), for the web UI's pickers.
+async fn find(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(serde_json::Value::Null) => serde_json::json!({}),
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: FindArgs =
+            serde_json::from_value(args).map_err(|e| tyr_core::err!(InvalidInput, "find: {e}"))?;
+        serde_json::to_value(tyr_core::api::find::find(ws, &args))
+            .map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

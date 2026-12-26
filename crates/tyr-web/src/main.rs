@@ -11,6 +11,7 @@ mod current;
 mod edit;
 mod effects;
 mod find;
+mod finder;
 mod icons;
 mod itemize;
 mod md;

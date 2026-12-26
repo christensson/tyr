@@ -716,6 +716,21 @@ In Document of a Markdown document some item type may be in, unless served read-
 ```
 
 ```xml tyr
+<tyr-item id="2d463d5b-b358-4fad-a13b-e273b1a51261" type="sw-req" status="implemented">
+```
+
+### Find an item to link to, in other projects too
+
+Where the web UI asks for an item to link or refer to (Add link, a link in the form of a new item, the builder of a reference, list or table), it shall offer the items of the project and of the projects its model lists, found by the server (`POST …/ops/find`, a read in no registry, as the browser holds one project's items): for a link only those its rules allow, never an obsolete one nor the item itself. It shall search as the terminal UI's Go to does (SW-TUI-1), in the key, title, type, short id and data, upper and lower case alike; the item a key, an id or `PROJECT:KEY` names shall come first, and the project's own first among equals; with nothing typed, those with a key first. Each row shall show the key, the title and, for another project, its id. No more than 50 shall be given, and the list shall say how many more there are, that none matches, and which listed projects are not available and so were not looked in. An answer to anything but what is typed last shall not be shown, and Enter shall choose among the items found for what is typed. An item of a project that only another project lists shall never be given: a customer's project finds nothing of another customer's.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-52</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c06c093-bf24-4ec5-9251-86704bf66bc3" type="sw-req" status="implemented">
 ```
 

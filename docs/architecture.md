@@ -111,7 +111,7 @@ gives a small CLI.
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
 | `crates/tyr/src/selftest.rs`, `build.rs` | `tyr self-test`: the validation cases and their index, embedded by `build.rs`, run through this binary as child processes, twice, after a control case; the cases it builds at run time (`selftest/built.rs`) and its report (`selftest/report.rs`), with the known issues of its version (`selftest/known.rs`) ([ADR 0040](adr/0040-a-self-test-in-the-binary.md)). |
 | `crates/tyr/src/mcp.rs`, `mcp/guide.rs`, `webui.rs` | MCP server (rmcp) built from the operations registry; `tyr webui`, `tyr mcp --port`, `tyr point` and the registrations (one file per serving UI) through which a command finds the running servers. `mcp/guide.rs` serves the shipped skill by section. |
 | `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), point requests kept in memory, checked and aged (`point.rs`), the gzip of the embedded assets (`gz.rs`). |
@@ -384,7 +384,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `ops/places` answers likewise with a document's places for an item
-  (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)).
+  (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)), and
+  `ops/find` with the items to choose one from, here and in the listed projects
+  (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
   the name of the principal the request authenticated as, "you" for the browser and
   the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added,
