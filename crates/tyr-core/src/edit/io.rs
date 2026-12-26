@@ -111,7 +111,15 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
     };
     // Said once: an inner part may have put the files back already.
     let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
-    let failed: String = (files.iter())
+    let failed = write_back(files);
+    let end = if failed.is_empty() { NOTHING } else { &failed };
+    crate::Error::new(e.kind, format!("{what}{message}{end}"))
+}
+
+/// Write each of `files` back with its bytes, where it differs now: for each that fails, why,
+/// to end an error with; empty when all are back.
+pub(crate) fn write_back<P: AsRef<Path>, B: AsRef<[u8]>>(files: &[(P, B)]) -> String {
+    (files.iter())
         .filter_map(|(path, before)| {
             let (path, before) = (path.as_ref(), before.as_ref());
             if crate::store::read(path).is_ok_and(|now| now == before) {
@@ -124,9 +132,7 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
                 w.message
             ))
         })
-        .collect();
-    let end = if failed.is_empty() { NOTHING } else { &failed };
-    crate::Error::new(e.kind, format!("{what}{message}{end}"))
+        .collect()
 }
 
 /// Remove a file of the project, recorded as [`write_atomic`] records what it writes:

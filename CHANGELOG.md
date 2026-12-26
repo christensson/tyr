@@ -297,6 +297,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr create --heading` (MCP `tyr_create`) writes nothing when the heading cannot be written: the
+  item stayed in the document without it.
 - A relative `TYR_RUNTIME_DIR` gave each directory tyr was started in a write lock of its own, so
   that two tyrs could write to a project at the same time. Every write refuses it now, saying what
   to set. A relative path in `XDG_RUNTIME_DIR` (`HOME` on macOS, `LOCALAPPDATA` on Windows) is

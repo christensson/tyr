@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::{Result, bail, err};
+use crate::{Context, Result, bail, err};
 use serde::{Deserialize, Serialize};
 
 use super::link::choose_link_type;
@@ -184,8 +184,9 @@ struct UnderList {
     first: bool,
 }
 
-/// [`run`], for an item of a list that goes under a heading too. A new document's title and
-/// introduction are written before the item: when that fails, the file goes again.
+/// [`run`], for an item of a list that goes under a heading too. It may take several writes
+/// (a new document's title, the item, its long fields, its heading): when one fails, the
+/// file is as it was before the first, or gone again with the folders made for it.
 fn run_in_list(
     ws: &Workspace,
     args: &CreateArgs,
@@ -197,20 +198,54 @@ fn run_in_list(
     {
         edit::new_file_inside(&ws.project().model, &p, f)?;
     }
-    let mut made = Vec::new();
-    write_one(ws, args, list, &mut made).inspect_err(|_| {
-        if let Some((file, folders)) = made.split_first() {
-            edit::take_back(file, folders);
-        }
+    let mut before = None;
+    write_one(ws, args, list, &mut before).map_err(|e| match &before {
+        Some(b) => b.restore(e),
+        None => e,
     })
 }
 
-/// [`run_in_list`]; `made` gets the document it starts and the folders that needs.
+/// The file an item is written into, as it was before.
+enum Before {
+    /// Not there: the file, and the folders to make for it, from the innermost.
+    New(PathBuf, Vec<PathBuf>),
+    File(PathBuf, Vec<u8>),
+}
+
+impl Before {
+    fn of(file: &std::path::Path) -> Result<Before> {
+        if crate::store::exists(file) {
+            let bytes = crate::store::read(file)
+                .with_context(|| format!("cannot read {}", file.display()))?;
+            return Ok(Before::File(file.to_path_buf(), bytes));
+        }
+        let folders = (file.ancestors().skip(1))
+            .take_while(|d| !crate::store::exists(d))
+            .map(std::path::Path::to_path_buf);
+        Ok(Before::New(file.to_path_buf(), folders.collect()))
+    }
+
+    /// Put it back after the error `e`, which says so only where that fails.
+    fn restore(&self, e: crate::Error) -> crate::Error {
+        match self {
+            Before::New(file, folders) => {
+                edit::take_back(file, folders);
+                e
+            }
+            Before::File(file, bytes) => {
+                let failed = edit::write_back(&[(file, bytes)]);
+                crate::Error::new(e.kind, format!("{}{failed}", e.message))
+            }
+        }
+    }
+}
+
+/// [`run_in_list`]; `before` gets the file it writes into, just before the first write.
 fn write_one(
     ws: &Workspace,
     args: &CreateArgs,
     list: Option<&UnderList>,
-    made: &mut Vec<std::path::PathBuf>,
+    before: &mut Option<Before>,
 ) -> Result<CreateResult> {
     if args.expected.is_some() {
         bail!(
@@ -281,6 +316,7 @@ fn write_one(
         }
     }
     let placement = p.placement.clone();
+    let path = p.path.clone();
     let assigned = p.assigned.clone();
     // Fields of several lines are set once the item is written, in their place (ADR 0027);
     // an item only printed holds them as nodes.
@@ -304,6 +340,7 @@ fn write_one(
             })
         }
         Some(pl) => {
+            *before = path.as_deref().map(Before::of).transpose()?;
             if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
                 let text: Vec<String> = [
                     args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
@@ -312,10 +349,6 @@ fn write_one(
                 .into_iter()
                 .flatten()
                 .collect();
-                let dirs = p.ancestors().skip(1);
-                let dirs = dirs.take_while(|d| !crate::store::exists(d));
-                let new = std::iter::once(p.as_path()).chain(dirs);
-                let new = new.map(std::path::Path::to_path_buf).collect();
                 edit::edit_prose(
                     model,
                     p,
@@ -323,7 +356,6 @@ fn write_one(
                         text: text.join("\n\n"),
                     },
                 )?;
-                *made = new;
             }
             let (p, line) = edit::insert_item(model, &pl, &item)?;
             for (k, v) in &long_fields {

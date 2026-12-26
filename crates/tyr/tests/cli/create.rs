@@ -1183,3 +1183,41 @@ fn a_list_under_a_heading() {
     assert!(read(p, f).contains("\n#### Sub\n"));
     assert!(read(p, f).contains("\n##### Three\n"));
 }
+
+/// <tyr-item id="72cd2ced-251e-4b1a-8459-b446b4e9201a" type="integrationtest">
+/// When the heading that goes before a new item cannot be written, the item is not either: the
+/// document stays as it was, byte for byte, a new one and the folder made for it are not there,
+/// and in a list the items before it stay.
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_whose_heading_fails_is_not_written() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = "items:\n  - {name: note, files: [markdown]}\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let text = "# D\r\n\r\nText.\r\n";
+    std::fs::write(p.join("d.md"), text).unwrap();
+    let bad = "Of a <tyr-item id=\"x\">";
+    for file in ["d.md", "new/n.md"] {
+        let r = tyr(
+            p,
+            &["create", "note", file, "--title", "N", "--heading", bad],
+        );
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        assert!(
+            r.stderr.contains("prose may not contain tyr tags"),
+            "{}",
+            r.stderr
+        );
+        assert_eq!(read(p, "d.md"), text);
+        assert!(!p.join("new").exists());
+    }
+    let list = serde_json::json!([{"title": "One"}, {"title": "Two", "heading": bad}]);
+    std::fs::write(p.join("list.json"), list.to_string()).unwrap();
+    let r = tyr(p, &["create", "note", "d.md", "--from", "list.json"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(r.stderr.contains("created before it"), "{}", r.stderr);
+    let now = read(p, "d.md");
+    assert!(now.contains("## One") && !now.contains("Two"), "{now}");
+}
