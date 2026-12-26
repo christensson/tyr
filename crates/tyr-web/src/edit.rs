@@ -144,6 +144,9 @@ fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         .or(v["deleted"][0]["key"].as_str())
         .or(v["deleted"][0]["short_id"].as_str())
         .unwrap_or("");
+    // Several items: how many.
+    let many = v["items"].as_u64().filter(|_| v["changed"].is_array());
+    let many = many.map(|n| crate::shell::counted(n as usize, "item", "items"));
     // `review`: the link marked, as `tyr review` names it.
     let link = v["links"].as_array().filter(|l| l.len() == 1).map(|l| {
         let n = |x: &Value| {
@@ -183,11 +186,19 @@ fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         .as_array()
         .map(|a| {
             a.iter()
-                .filter_map(|f| f.as_str().or(f["message"].as_str()).map(str::to_string))
+                .filter_map(|f| {
+                    let m = f.as_str().or(f["message"].as_str())?;
+                    // Counted by code where several items changed.
+                    let n = f["count"].as_u64().unwrap_or(1) as usize;
+                    Some(std::iter::repeat_n(m.to_string(), n))
+                })
+                .flatten()
                 .collect()
         })
         .unwrap_or_default();
-    let mut t = if item.is_empty() {
+    let mut t = if let Some(n) = many {
+        format!("{done} {n}")
+    } else if item.is_empty() {
         match (v["file"].as_str(), v["line"].as_u64()) {
             // `create` in a document says where, as `tyr create` does.
             (Some(f), Some(l)) if v["place"]["text"].is_string() => {
@@ -296,6 +307,8 @@ pub struct FieldSpec {
     /// The values to choose from, for an enum.
     pub values: Vec<String>,
     pub multiple: bool,
+    /// No two items have the same value.
+    pub unique: bool,
     /// The template a derived field is computed by (ADR 0026): never written.
     pub derive: Option<String>,
 }
@@ -330,6 +343,7 @@ pub fn type_fields_in(m: &Value, ty: &str) -> Vec<FieldSpec> {
             .filter_map(|x| x.as_str().map(str::to_string))
             .collect(),
         multiple: f["multiple"].as_bool().unwrap_or(false),
+        unique: f["unique"].as_bool().unwrap_or(false),
         derive: f["derive"].as_str().map(str::to_string),
     })
     .collect()
@@ -1135,7 +1149,7 @@ fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
 /// value (enum, bool) chosen in a [`crate::choice::choice_box`] showing the values so, several
 /// of a multiple enum ticked, text of several lines in a text area, anything else typed.
 /// `sig` holds the value as written.
-fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
+pub fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
     let name = crate::words::name_text(ty, &f.name);
     let fixed: Vec<String> = match f.ty.as_str() {
         "bool" => vec!["true".into(), "false".into()],

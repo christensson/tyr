@@ -30,6 +30,8 @@ pub enum Of {
     Fields(String),
     /// Add link of an item.
     Link(String),
+    /// Change the items chosen in Search.
+    Many,
     /// Text between items: a name of its own ([`name`]), and the document.
     Prose(String, String),
     /// `tyr-model.yaml`.
@@ -47,6 +49,7 @@ impl Of {
             Of::Field(id, f) => format!("{id}:{f}"),
             Of::Fields(id) => format!("fields/{id}"),
             Of::Link(id) => format!("link/{id}"),
+            Of::Many => "many/".into(),
             Of::Prose(n, file) => format!("{PROSE}{n}/{file}"),
             Of::Model => "model/".into(),
             Of::New(n) => format!("{NEW}{n}"),
@@ -274,6 +277,7 @@ mod tests {
             Of::Field(id(), "note".into()),
             Of::Fields(id()),
             Of::Link(id()),
+            Of::Many,
             Of::Prose("7".into(), "d/a.md".into()),
             Of::Model,
             Of::New("7".into()),
@@ -281,7 +285,7 @@ mod tests {
         let keys: Vec<String> = of.iter().map(|o| full_key("demo/pump", o)).collect();
         assert_eq!(keys[0], "tyr-draft:demo/pump:8b8e724f");
         assert_eq!(keys[1], "tyr-draft:demo/pump:8b8e724f:note");
-        assert_eq!(keys[4], "tyr-draft:demo/pump:prose/7/d/a.md");
+        assert_eq!(keys[5], "tyr-draft:demo/pump:prose/7/d/a.md");
         let one: std::collections::BTreeSet<&String> = keys.iter().collect();
         assert_eq!(one.len(), keys.len());
         let d = Draft {

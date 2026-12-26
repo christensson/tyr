@@ -6,6 +6,7 @@ mod api;
 mod asked;
 mod build;
 mod builder;
+mod change;
 mod choice;
 mod current;
 mod drafts;

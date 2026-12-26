@@ -191,6 +191,21 @@ None of or Not all of, four levels deep at most. It shows the query in plain wor
 CEL, and opens on a query typed by hand when it is made of its conditions, `&&`, `||`,
 `!( )` and parentheses, saying when applying would write it otherwise.
 
+#### Change many items at once
+
+With two or more items chosen, **Change 32 items…** (also in Go to) opens a form above the
+matches for a field of all of them: choose the field, what to do (set it, remove the value;
+add to or take from a field of several values) and the value. Before you write, it shows how
+many items change, from which value to which, how many have the value already, how many
+reviewed links turn suspect, and the command. If one item can't take the change, nothing is
+written and the form says which and why. An item somebody changes meanwhile stops the write
+too: the form shows the change anew.
+
+There is no undo: after the write the form lists the old values. It is about the items you
+opened it for, also when you search or choose others then (it says so, and can take those
+instead), and stays open for a next field. Fields that not every chosen item's type has are
+not offered; **Leave these out** goes on without the items that lack one.
+
 A list or table in an item's text whose query fails says why in its place, as Document does.
 
 ### Check
@@ -494,7 +509,7 @@ form open, to copy from.
 ### What you typed and did not save
 
 It is kept in the browser until you save or cancel it: an item's text and fields, a link
-you were adding, the text between items, a [new item](#add-an-item) and the model. A
+you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
 open the same form again, whose button says so (**Edit (unsaved)**, **Add link
 (unfinished)**). What you don't go on with for 30 days is dropped. The browser keeps it per

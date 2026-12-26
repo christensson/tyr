@@ -1295,6 +1295,19 @@ main.main:focus { outline: none; }
 .mode-chip { position: absolute; right: 4px; height: 22px; padding: 0 var(--s2); font-size: var(--t-xs); border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); }
 .mode-chip.cel { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .search-said { flex: 1 0 100%; min-height: 18px; font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The chosen items changed together: above the matches, never taking more than half. */
+.change-form { flex: none; margin: 0 var(--s3); max-height: 50%; overflow: auto; }
+.change-form p { margin: 0; }
+.change-rows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); }
+.change-rows > * { flex: 0 1 220px; min-width: 0; }
+.change-form .of-items p { max-height: 8em; overflow: auto; overflow-wrap: anywhere; }
+.change-form .answer .old { opacity: .5; }
+.change-form .changes { list-style: none; margin: var(--s1) 0; padding: 0; max-height: 12em; overflow: auto; }
+.change-form .changes li { padding: 2px 0; overflow-wrap: anywhere; }
+.change-form .turns { color: var(--warn); }
+.change-form pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
+.change-form[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }
+.change-form .notice.others, .change-form .lacks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .search-split { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: var(--s2) var(--s3) var(--s3); }
 .sgrid { flex: 0 0 var(--share, 35%); min-height: 0; overflow: auto; position: relative; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); }
 .sgrid:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1391,4 +1404,5 @@ button.link:hover { text-decoration: underline; background: none; }
   .qb-row { grid-template-columns: 4px 12px 3.6em minmax(0, 1fr) auto; }
   .search-view { height: auto; }
   .search-split { flex: none; height: 85vh; }
+  .change-form { max-height: none; }
 }

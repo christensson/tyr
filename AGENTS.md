@@ -96,7 +96,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
-  view), `builder.rs` (its query builder), `asked.rs` (what a new item is asked for),
+  view), `builder.rs` (its query builder), `change.rs` (Change N items…: the chosen items
+  together, looked at first; ADR 0052), `asked.rs` (what a new item is asked for),
   `panes.rs` (pane widths, rails, drawers),
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
   combobox of fields and values), `finder.rs` (items the server finds, also in other

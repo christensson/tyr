@@ -388,6 +388,15 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   items are kept by id (`For`), so an open editor outlives other items chosen or let go,
   and while it is open the item's reading is not followed. The tree is closed at first, its choice kept apart
   (`tyr-open-nav-search`).
+- Change N items… (`change.rs`, ADR 0052; Lucide `pencil`, after Pin chosen, from two chosen
+  items on): an `.edit-form` between the search box and the matches, at most half the height,
+  scrolling within; under 760 px as tall as it is. Top down: the items (five names, all in a
+  `details`), a line when others are chosen now, Field / Do / the value in one wrapping row
+  of up to 220 px each, the fields not offered, the preview (`set` with `check`, 200 ms after
+  typing rests; half as strong while a newer one is awaited), the command, the buttons. The
+  main button counts the items that change ("Set 9 items") and is enabled only by a preview
+  of just what is given; after the write the preview's place lists old → new and Cancel reads
+  Close. It keeps its ids apart from Search's choice, for as long as the app is open.
 - The builder (`builder.rs`, ADR 0028): a head (Build a query, ×), notes (written by
   hand: starts over; or "Applying rewrites it as: …" for a query it reads but would write
   otherwise), the root group, the query in plain words ("Finds items where …", parentheses

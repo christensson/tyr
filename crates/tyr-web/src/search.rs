@@ -159,6 +159,8 @@ pub struct SearchState {
     let_go: StoredValue<HashMap<String, String>>,
     /// The search the chosen items were last kept by.
     kept_at: StoredValue<String>,
+    /// The form that changes the chosen items together.
+    pub change: crate::change::Change,
     /// The project the choice belongs to.
     project: StoredValue<String>,
 }
@@ -184,6 +186,7 @@ impl SearchState {
             read_again: RwSignal::new(0),
             let_go: StoredValue::new(HashMap::new()),
             kept_at: StoredValue::new(String::new()),
+            change: crate::change::Change::new(),
             project: StoredValue::new(String::new()),
             show_all: RwSignal::new(false),
             builder: RwSignal::new(false),
@@ -299,6 +302,33 @@ pub fn chosen_in_order() -> Vec<String> {
             out
         })
     })
+}
+
+/// [`chosen_in_order`] for all of them: where a query's matches are not read whole, the
+/// server gives the order of those not listed yet.
+pub fn chosen_whole(then: impl FnOnce(Vec<String>) + 'static) {
+    let st = state();
+    let (query, whole) = st
+        .results
+        .with_untracked(|r| (r.query.clone(), r.complete()));
+    if whole {
+        return then(chosen_in_order());
+    }
+    let (project, seq) = (store().project(), st.seq.get_value());
+    let a = json!({"query": query, "select": ["id"], "sort": sort_json()});
+    spawn_local(async move {
+        let r = api::read(&project, "list", a).await;
+        if store().project() != project {
+            return;
+        }
+        let ids = r.map(|v| ids_of(&v)).unwrap_or_default();
+        let mut out = chosen_in_order();
+        if st.seq.get_value() == seq {
+            let at: HashMap<&String, usize> = ids.iter().enumerate().map(|(k, i)| (i, k)).collect();
+            crate::sort::by_key(&mut out, |i| at.get(i).copied().unwrap_or(usize::MAX));
+        }
+        then(out);
+    });
 }
 
 /// No item chosen, and none let go to come back.
@@ -1064,6 +1094,7 @@ pub fn search() -> AnyView {
                 {move || st.builder.get().then(builder)}
                 {move || st.help.get().then(help_panel)}
             </div>
+            {crate::change::view()}
             <div class="search-split">
                 {grid()}
                 <crate::panes::ShareSplitter which=crate::panes::Share::Search/>
@@ -1209,6 +1240,10 @@ fn search_bar() -> AnyView {
                                     title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
                                 <button class="sm ghost pin-chosen" on:click=|_| crate::pins::pin_all(store().project(), chosen_in_order())
                                     title="Pin the chosen items, in the order of the matches">{icon(Icon::Pin)}"Pin chosen"</button>
+                                {(chosen > 1 && crate::edit::writable()).then(|| view! {
+                                    <button class="sm ghost change-chosen" on:click=|_| crate::change::open_chosen()
+                                        title="Set a field of all the chosen items, those not in view too">{icon(Icon::Pencil)}{format!("Change {chosen} items…")}</button>
+                                })}
                             });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
                             // The sort, also of a column not shown, with the way back.
