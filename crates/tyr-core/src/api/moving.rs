@@ -81,8 +81,75 @@ pub struct MoveResult {
     pub findings: Vec<String>,
 }
 
-pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
-    ws.require_write("move items")?;
+/// Where a call moves which items, its arguments checked.
+struct Asked {
+    /// The items, by index, in the order they go there.
+    set: Vec<usize>,
+    /// How many obsolete ones a query left out.
+    obsolete: usize,
+    to: std::path::PathBuf,
+    /// The item they go next to.
+    anchor_id: Option<String>,
+    at: At,
+}
+
+/// What a move would do ([`look`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveLook {
+    pub items: usize,
+    /// The files they are in now.
+    pub files: Vec<String>,
+    /// They stand there already, in that order.
+    pub unchanged: bool,
+}
+
+/// What a move with `args` would do, to show before it is made; the project stays as it is.
+/// Refused when an item cannot leave its file, or its type may not be where it goes, with
+/// every such item named. What only shows where an item lands, the move itself finds, and
+/// then puts every file back.
+pub fn look(ws: &Workspace, args: &MoveArgs) -> Result<MoveLook> {
+    let asked = asked(ws, args)?;
+    let model = &ws.project().model;
+    let mut refused: Vec<(usize, crate::Error)> = Vec::new();
+    let mut files: Vec<(&std::path::Path, Vec<usize>)> = Vec::new();
+    for &i in &asked.set {
+        let path = ws.item(i).path.as_path();
+        match files.iter_mut().find(|(p, _)| *p == path) {
+            Some((_, of)) => of.push(i),
+            None => files.push((path, vec![i])),
+        }
+    }
+    for (path, of) in &files {
+        let ids: Vec<&str> = of.iter().map(|&i| ws.item(i).id.as_str()).collect();
+        let cannot = crate::edit::not_movable(model, path, &ids)?;
+        refused.extend(cannot.into_iter().map(|(n, e)| (of[n], e)));
+    }
+    if !refused.is_empty() {
+        let named = refused.into_iter();
+        let named = named
+            .map(|(i, e)| (super::chosen::name(ws, i), e))
+            .collect();
+        return Err(super::chosen::in_the_way(asked.set.len(), named));
+    }
+    let ids: Vec<String> = asked.set.iter().map(|&i| ws.item(i).id.clone()).collect();
+    Ok(MoveLook {
+        items: ids.len(),
+        files: files.iter().map(|(p, _)| model.rel_path(p)).collect(),
+        unchanged: stand_there(model, &asked, &ids)?,
+    })
+}
+
+/// Whether the items `ids` stand where they are `asked` to go, in that order.
+fn stand_there(model: &crate::model::Model, asked: &Asked, ids: &[String]) -> Result<bool> {
+    let to = &asked.to;
+    let markdown = (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown);
+    Ok(markdown
+        && crate::store::exists(to)
+        && crate::edit::places::outline(model, to)?.stand_at(ids, &asked.at))
+}
+
+/// The arguments of a move, checked.
+fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
     place::check_args(
         args.under.as_deref(),
         args.first,
@@ -146,13 +213,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             bail!(InvalidInput, "{} cannot be moved next to itself", name());
         }
     }
-    // Of a query's items the answer lists the first, whoever named the items knows them.
-    let listed = match args.query {
-        Some(_) => set.len().min(LISTED),
-        None => set.len(),
-    };
-    let more = set.len() - listed;
-    let model = ws.project().model.clone();
+    let model = &ws.project().model;
     let (to, place_of) = match (&args.to, anchor) {
         (Some(f), a) => {
             let (path, rel) = super::document::rel_file(ws, f)?;
@@ -184,13 +245,11 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             "say where: `before` or `after` an item, `under` a heading, or `to` a file"
         ),
     };
-    let rel = model.rel_path(&to);
     let heading = match &args.under {
         Some(under) => Some(place::heading(ws, &to, under, args.line)?),
         None => None,
     };
-    allowed_in(&model, set.iter().map(|&i| ws.item(i)), &to)?;
-    let ids: Vec<String> = set.iter().map(|&i| ws.item(i).id.clone()).collect();
+    allowed_in(model, set.iter().map(|&i| ws.item(i)), &to)?;
     let anchor_id = place_of.map(|a| ws.item(a).id.clone());
     let at = match (&anchor_id, &heading) {
         (Some(a), _) if args.before.is_some() => At::Before(a.clone()),
@@ -201,11 +260,36 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         },
         (None, None) => At::End,
     };
-    let markdown = (model.file_type_for(&to)).is_some_and(crate::model::FileType::is_markdown);
-    if markdown
-        && crate::store::exists(&to)
-        && crate::edit::places::outline(&model, &to)?.stand_at(&ids, &at)
-    {
+    Ok(Asked {
+        set,
+        obsolete,
+        to,
+        anchor_id,
+        at,
+    })
+}
+
+pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
+    ws.require_write("move items")?;
+    let asked = asked(ws, args)?;
+    let model = ws.project().model.clone();
+    let ids: Vec<String> = asked.set.iter().map(|&i| ws.item(i).id.clone()).collect();
+    let there = stand_there(&model, &asked, &ids)?;
+    let Asked {
+        set,
+        obsolete,
+        to,
+        anchor_id,
+        at,
+    } = asked;
+    let rel = model.rel_path(&to);
+    // Of a query's items the answer lists the first, whoever named the items knows them.
+    let listed = match args.query {
+        Some(_) => set.len().min(LISTED),
+        None => set.len(),
+    };
+    let more = set.len() - listed;
+    if there {
         return Ok(MoveResult {
             moved: moved(ws, &model, &ids, &to, &at, listed)?,
             more,

@@ -414,6 +414,35 @@ fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String, usiz
         .collect()
 }
 
+/// Which of the items `ids` cannot leave the file at `path` ([`move_item`]), by their place
+/// in the list, each with why: one parse for them all.
+pub fn not_movable(model: &Model, path: &Path, ids: &[&str]) -> Result<Vec<(usize, crate::Error)>> {
+    let doc = Doc::load(model, path)?;
+    let why = |id: &str| -> Result<()> {
+        let raw = doc.editable(id)?;
+        terminated(raw, id)?;
+        match doc.layout.markdown && overlaps(&doc, raw) {
+            true => Err(shares_lines(model, &doc, id)),
+            false => Ok(()),
+        }
+    };
+    Ok((ids.iter().enumerate())
+        .filter_map(|(n, id)| Some((n, why(id).err()?)))
+        .collect())
+}
+
+/// Refuse an item without an end of its own.
+fn terminated(raw: &RawItem, id: &str) -> Result<()> {
+    if raw.close.as_ref().is_none_or(|c| c.start == c.end) {
+        bail!(
+            InvalidInput,
+            "item {} is not terminated (or self-closing); fix it first",
+            crate::scan::short_id(id)
+        );
+    }
+    Ok(())
+}
+
 /// Move item `id` from the file at `from` to `to` (the same file, another, or a new one),
 /// next to an item there or at its end. Between Markdown files the item's bytes move as
 /// they are; into or out of a source file it is written again in the destination's
@@ -437,12 +466,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     }
     let raw = src.item(id)?.clone();
     let short = crate::scan::short_id(id);
-    if raw.close.is_none() || raw.close.as_ref().is_some_and(|c| c.start == c.end) {
-        bail!(
-            InvalidInput,
-            "item {short} is not terminated (or self-closing); fix it first"
-        );
-    }
+    terminated(&raw, id)?;
     let to_ft = model.file_type_for(to).ok_or_else(|| {
         err!(
             NotAllowed,

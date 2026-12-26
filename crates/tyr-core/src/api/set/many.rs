@@ -66,7 +66,28 @@ pub struct SetManyResult {
     pub findings: Vec<CodeCount>,
 }
 
-pub(super) fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
+/// What `set` with `args` would change, with `checked` set; the project stays as it is.
+/// For a front end that shows a change of several items before it is made.
+pub fn look(ws: &Workspace, args: &SetArgs) -> Result<SetManyResult> {
+    let (mut out, _) = planned(ws, args)?;
+    out.checked = true;
+    Ok(out)
+}
+
+/// [`super::run`] of the items named, however many, or of a query.
+pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
+    if !args.check {
+        ws.require_write("change fields")?;
+    }
+    let (mut out, files) = planned(ws, args)?;
+    if !args.check && out.items > 0 {
+        out.findings = write_all(ws, files)?;
+    }
+    Ok(out)
+}
+
+/// What a call changes, and the files with the changes made in memory.
+fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, FilesPlan)> {
     if args.title.is_some()
         || args.text.is_some()
         || args.replace.is_some()
@@ -145,7 +166,7 @@ pub(super) fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
     }
     let files: std::collections::HashSet<_> =
         (plans.iter()).map(|(i, _)| &ws.item(*i).path).collect();
-    let mut out = SetManyResult {
+    let out = SetManyResult {
         items: plans.len(),
         files: files.len(),
         unchanged: chosen.items.len() - plans.len(),
@@ -165,10 +186,7 @@ pub(super) fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
         })
         .collect();
     let files = plan_all(ws, changes, total)?;
-    if !args.check && !plans.is_empty() {
-        out.findings = write_all(ws, files)?;
-    }
-    Ok(out)
+    Ok((out, files))
 }
 
 /// The files with the `changes` of each item made in memory; refused when one of the

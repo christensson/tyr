@@ -9,7 +9,7 @@ use super::{LinkOne, Target};
 use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount};
 use crate::api::set::many::{plan_all, write_all};
-use crate::edit::Change;
+use crate::edit::{Change, FilesPlan};
 use crate::{Result, bail, err};
 
 /// How many different links the answer lists, and how many sources each names.
@@ -105,15 +105,17 @@ impl Plan {
         }
     }
 
-    fn write(
+    /// What the plan changes, and the files with it made in memory: refused when one of
+    /// the `total` items cannot take its own.
+    fn made(
         self,
-        ws: &mut Workspace,
+        ws: &Workspace,
         unchanged: usize,
         obsolete: usize,
         total: usize,
-    ) -> Result<LinkManyResult> {
+    ) -> Result<(LinkManyResult, FilesPlan)> {
         let files: HashSet<_> = self.out.iter().map(|(i, _)| &ws.item(*i).path).collect();
-        let mut done = LinkManyResult {
+        let done = LinkManyResult {
             links: self.links,
             items: self.out.len(),
             files: files.len(),
@@ -125,16 +127,29 @@ impl Plan {
             unreviewed: 0,
             findings: Vec::new(),
         };
-        if !self.out.is_empty() {
-            let files = plan_all(ws, self.out, total)?;
-            done.findings = write_all(ws, files)?;
-        }
-        Ok(done)
+        Ok((done, plan_all(ws, self.out, total)?))
     }
 }
 
 pub(super) fn link(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> {
     ws.require_write("add links")?;
+    let made = linked(ws, args)?;
+    write(ws, made)
+}
+
+/// Write the files of a plan, where it changes any.
+fn write(
+    ws: &mut Workspace,
+    (mut done, files): (LinkManyResult, FilesPlan),
+) -> Result<LinkManyResult> {
+    if done.links > 0 {
+        done.findings = write_all(ws, files)?;
+    }
+    Ok(done)
+}
+
+/// The links a call adds, and the files with them made in memory.
+pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, FilesPlan)> {
     let mut to: Vec<Target> = Vec::new();
     for t in args.to {
         let t = super::resolve_target(ws, t)?;
@@ -203,12 +218,13 @@ pub(super) fn link(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> {
     if !refused.is_empty() {
         return Err(chosen::in_the_way(total, refused));
     }
-    let done = plan.write(ws, unchanged, chosen.obsolete, total)?;
-    Ok(LinkManyResult {
+    let (done, files) = plan.made(ws, unchanged, chosen.obsolete, total)?;
+    let done = LinkManyResult {
         reviewed,
         unreviewed,
         ..done
-    })
+    };
+    Ok((done, files))
 }
 
 pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> {
@@ -277,7 +293,8 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     if plan.out.is_empty() {
         return Err(err!(NotFound, "none of the items has such a link"));
     }
-    plan.write(ws, unchanged, 0, total)
+    let made = plan.made(ws, unchanged, 0, total)?;
+    write(ws, made)
 }
 
 /// The one link a call names, when it names one: the answer is then about that link.

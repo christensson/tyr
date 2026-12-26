@@ -153,6 +153,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker_at(f, area, p, &Asked::of(w)),
             Prompt::Input(i) => draw_input_at(f, area, i, &Asked::of(w)),
+            Prompt::Look(l) => draw_look(f, area, l, w.error.as_deref()),
         },
         Mode::Filter(fp) => draw_input(
             f,
@@ -2705,6 +2706,12 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     {
         use super::search::Part;
         let s = &app.search;
+        // Several rows chosen: the actions are for them.
+        let several = s.chosen.len() > 1;
+        let together = match several {
+            true => format!("{} chosen items", s.chosen.len()),
+            false => String::new(),
+        };
         match s.part {
             Part::Input => key_hints(
                 &[
@@ -2726,6 +2733,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             Part::Grid => key_hints(
                 &[
                     ("↑↓", "item"),
+                    ("space", &together),
                     ("m", "choose"),
                     ("shift+↑↓", "choose more"),
                     ("*", "all"),
@@ -2744,7 +2752,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                     ("↑↓", "item"),
                     ("pgup pgdn", "scroll"),
                     ("tab", "search box"),
-                    ("space", "actions"),
+                    ("space", if several { &together } else { "actions" }),
                     ("2", "document"),
                     ("z", "view"),
                     ("q", "quit"),
@@ -3037,14 +3045,27 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
         false => cut_middle(&p.title, room),
     };
     let mut outer = block(format!(" {title} {count} "), true);
-    if let Some(other) = asked.other {
-        let keys = format!(" enter: ok  {other}  esc: cancel ");
-        let faint = Style::new().fg(Color::DarkGray);
-        outer = outer.title_bottom(Line::styled(keys, faint).right_aligned());
-    }
     // The last row may be far down.
-    if p.keep_last {
-        let keys = " enter: move  end: another document  esc: cancel ";
+    let last = (p.keep_last.then(|| p.options.last()).flatten())
+        .map(|o| format!("end: {}", o.label.trim_end_matches('…')));
+    let other = asked.other.map(str::to_string).or(last);
+    if other.is_some() || asked.back {
+        let enter = match !p.places.is_empty() && !asked.many {
+            true => "enter: move",
+            false => "enter: ok",
+        };
+        let keys = |back: bool| -> String {
+            let back = back.then(|| "backspace: back".to_string());
+            let all: Vec<String> = [Some(enter.to_string()), other.clone(), back]
+                .into_iter()
+                .chain([Some("esc: cancel".to_string())])
+                .flatten()
+                .collect();
+            format!(" {} ", all.join("  "))
+        };
+        let whole = keys(asked.back);
+        let fits = whole.chars().count() + 2 <= r.width as usize;
+        let keys = if fits { whole } else { keys(false) };
         let faint = Style::new().fg(Color::DarkGray);
         outer = outer.title_bottom(Line::styled(keys, faint).right_aligned());
     }
@@ -3354,6 +3375,10 @@ struct Asked<'a> {
     error: Option<&'a str>,
     /// The key for the other place under the same heading, where there is one.
     other: Option<&'static str>,
+    /// It is about several items: Enter leads to what would change.
+    many: bool,
+    /// Backspace goes back to the question before.
+    back: bool,
 }
 
 impl<'a> Asked<'a> {
@@ -3366,6 +3391,8 @@ impl<'a> Asked<'a> {
                 At::Under { first: true, .. } => "ctrl+t: first",
                 _ => "ctrl+t: last",
             }),
+            many: w.kind.of_many(),
+            back: w.has_before(),
         }
     }
 }
@@ -3443,6 +3470,7 @@ fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked
     let faint = Style::new().fg(Color::DarkGray);
     let keys = match asked.other {
         Some(other) => format!("enter: ok  {other}  esc: cancel"),
+        None if asked.back => "enter: ok  backspace: back  esc: cancel".to_string(),
         None => "enter: ok  esc: cancel".to_string(),
     };
     let hints = if i.hint.is_empty() {
@@ -3464,6 +3492,45 @@ fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked
     f.render_widget(Clear, r);
     let b = block(format!(" {} ", i.title), true);
     f.render_widget(Paragraph::new(lines).block(b), r);
+}
+
+/// What a change of several items would do, and the keys that write it or go back.
+fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, error: Option<&str>) {
+    use super::app::many::Tone;
+    let width = popup(area, (area.width * 3 / 5).max(60), 3).width;
+    let inner = width.saturating_sub(4).max(1);
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut lines = error_lines(error, inner);
+    for (tone, text) in &l.lines {
+        let (step, style) = match tone {
+            Tone::Main => (0, Style::new().add_modifier(Modifier::BOLD)),
+            Tone::Row => (2, Style::new()),
+            Tone::Faint => (0, Style::new().fg(Color::Gray)),
+            Tone::Warn => (0, Style::new().fg(Color::Yellow)),
+        };
+        let wide = usize::from(inner).saturating_sub(step).max(1);
+        for line in super::document::plain_lines(text, wide, style) {
+            let mut spans = vec![Span::raw(" ".repeat(step))];
+            spans.extend(line.spans.into_iter().map(|s| s.patch_style(line.style)));
+            lines.push(Line::from(spans));
+        }
+    }
+    let r = popup(area, width, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    let max = (lines.len() as u16).saturating_sub(r.height.saturating_sub(2));
+    l.max.set(max);
+    let enter = (l.go.as_ref()).map_or(String::new(), |go| format!("enter: {go}  "));
+    let more = if max > 0 { "↑↓: scroll  " } else { "" };
+    let keys = format!(" {enter}{more}backspace: back  esc: cancel ");
+    let b = block(format!(" {} ", l.title), true)
+        .title_bottom(Line::styled(keys, faint).right_aligned())
+        .padding(ratatui::widgets::Padding::horizontal(1));
+    f.render_widget(
+        Paragraph::new(lines)
+            .scroll((l.scroll.min(max), 0))
+            .block(b),
+        r,
+    );
 }
 
 /// The help's sections: a heading, and its lines. Each line starts with its own indent:
@@ -3644,6 +3711,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  z S           sort the matches by Key, Title or a field; again: the\n",
             "                other way (list --sort)\n",
             "  z a           read every chosen item, not only the first 50\n",
+            "  space         with several rows chosen, for all of them: s set a field,\n",
+            "                a add a link, m move; what would change is shown before it is\n",
+            "                written (backspace: back a question); i the focused item alone\n",
             "  A new search keeps the chosen items that still match, once it runs or\n",
             "  the box is left. A query finds obsolete items when it names obsolete.",
         ),

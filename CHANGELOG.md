@@ -263,6 +263,10 @@ pre-release and builds from source.
 - Web UI: **Change 32 items…** in Search sets, adds to or removes a field of all the chosen
   items together, or links them to one item or moves them, and shows first how many change, from which value, and how many reviewed
   links turn suspect.
+- Terminal UI: with several rows chosen in Search, `space` sets a field of all of them, adds a
+  link to them or moves them. What would change is shown first, with the reviewed links that
+  turn suspect; all of it is written or nothing.
+- Terminal UI: Move can put an item into a new file (**a new file…**, after the other files).
 - `tyr set` says, when a key changes, how many references show the old one, where it stays in
   plain words, queries or the model, and which other projects show it.
 - `tyr link` and `tyr unlink` take several targets, `tyr link -q QUERY` its sources from a query
@@ -319,6 +323,8 @@ pre-release and builds from source.
   (`stale-ref`, `stale-query`, `stale-table`), not `stale`; of two equal headings, the command line
   names `--line`.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
+- The terminal UI closed the question of a field whose value was refused, and what was typed was
+  gone. It stays open with the value and the reason.
 - `tyr create` (MCP `tyr_create`) refuses a new file in a folder that is a link to one outside the
   project: it wrote there, where tyr reads no items.
 - New downstream in the web UI reads the places of a file typed in its **File**: a new document

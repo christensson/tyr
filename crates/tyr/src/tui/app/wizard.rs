@@ -1,4 +1,4 @@
-use super::place::{OTHER_OPT, PLACE_OPT, Spot, Step};
+use super::place::{PLACE_OPT, Spot, Step};
 use super::*;
 use tyr_core::api::place::{self, At, Place};
 
@@ -84,6 +84,10 @@ impl App {
                     }
                 })
             }
+            // Once chosen, until it is asked for again.
+            WizardKind::MoveMany => (w.answers.last())
+                .filter(|a| *a == PLACE_OPT)
+                .and_then(|_| w.place.as_deref().cloned()),
             _ => None,
         }
     }
@@ -154,8 +158,9 @@ impl App {
     }
 
     /// Ask the next question, or run the wizard when all answers are in. A wizard that makes
-    /// items keeps its answers on an error: the question it is about is open with it, and
-    /// the answers after that one are given again once it is answered.
+    /// items, sets a field or changes several items keeps its answers on an error: the
+    /// question it is about is open with it, and the answers after that one are given again
+    /// once it is answered.
     pub(super) fn advance(&mut self, mut w: Wizard) {
         let mut next = self.next_prompt(&w);
         // The question open is then no longer the one last answered.
@@ -164,6 +169,7 @@ impl App {
             w.answers.append(&mut w.later);
             next = self.next_prompt(&w);
         }
+        let writes = matches!(next, Ok(None));
         let e = match next {
             Ok(Some(p)) => {
                 w.prompt = p;
@@ -181,6 +187,7 @@ impl App {
                     wrote = Some(msg.clone());
                     Ok(msg)
                 });
+                self.choose_again(&w.many);
                 match (done, wrote) {
                     (Ok(msg), _) => {
                         self.status = self.after_write(msg);
@@ -195,7 +202,15 @@ impl App {
             }
             Err(e) => e,
         };
-        if w.kind.creates() && !e.is::<Stop>() && self.ask_again(&mut w, &e, given_again) {
+        let asked = match w.kind {
+            _ if e.is::<Stop>() => false,
+            _ if w.kind.of_many() => self.ask_many_again(&mut w, &e),
+            // A file typed that the item may not be in.
+            WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
+            WizardKind::SetField => self.ask_again(&mut w, &e, given_again),
+            _ => w.kind.creates() && self.ask_again(&mut w, &e, given_again),
+        };
+        if asked {
             // Read again: the write may have found the document changed.
             if let Some(s) = &mut w.spot {
                 s.read_again(&self.ws);
@@ -241,6 +256,7 @@ impl App {
             match &mut w.prompt {
                 Prompt::Input(i) => i.value = answer,
                 Prompt::Pick(p) => p.choose(&answer),
+                Prompt::Look(_) => {}
             }
         }
         if let (Prompt::Input(i), Some(Taken { free, .. })) =
@@ -285,7 +301,7 @@ impl App {
         }
     }
 
-    fn next_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
+    pub(super) fn next_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
         let model = &self.ws.project().model;
         let items = &self.ws.project().items;
         let a = &w.answers;
@@ -379,17 +395,10 @@ impl App {
                 let from = self
                     .origin(w)
                     .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                // The last answer says what is next: another document may be asked for again.
-                Ok(match a.last() {
-                    None => Some(Prompt::Pick(self.move_picker(from, None)?)),
-                    Some(a) if a == PLACE_OPT => None,
-                    Some(o) if o == OTHER_OPT => {
-                        // The document chosen before this answer, if one was.
-                        let shown = a.iter().rev().nth(1).map(String::as_str);
-                        Some(Prompt::Pick(self.other_file_picker(from, shown)))
-                    }
-                    Some(file) => Some(Prompt::Pick(self.move_picker(from, Some(file))?)),
-                })
+                match a.last() {
+                    Some(a) if a == PLACE_OPT => Ok(None),
+                    _ => self.move_prompt(w, &[from]).map(Some),
+                }
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 // The example names a type the model has.
@@ -616,6 +625,9 @@ impl App {
                     ))));
                 }
                 Ok(None)
+            }
+            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany => {
+                self.many_prompt(w)
             }
             WizardKind::FromText => self.text_items_prompt(w),
             WizardKind::Under => Ok(match self.under_step(w)? {
@@ -879,6 +891,9 @@ impl App {
                 ));
             }
             WizardKind::Move => return self.make_move(w),
+            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany => {
+                return self.make_many(w);
+            }
             WizardKind::Obsolete => {
                 let undo = self.origin(w).is_some_and(|o| self.ws.item(o).obsolete);
                 let r = obsolete::run(
@@ -996,6 +1011,9 @@ impl App {
                 ))
             }
             WizardKind::SetField
+            | WizardKind::SetMany
+            | WizardKind::LinkMany
+            | WizardKind::MoveMany
             | WizardKind::Unlink
             | WizardKind::Obsolete
             | WizardKind::ImpactBase

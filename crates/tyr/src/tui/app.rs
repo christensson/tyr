@@ -34,6 +34,7 @@ use tyr_core::query::Query;
 mod actions;
 mod fields;
 mod itemize;
+pub(in crate::tui) mod many;
 mod mouse;
 pub(in crate::tui) mod place;
 mod requests;
@@ -449,6 +450,8 @@ pub struct Input {
 pub enum Prompt {
     Pick(Picker),
     Input(Input),
+    /// What would change, before it is written.
+    Look(many::Look),
 }
 
 /// What a multi-step dialog builds.
@@ -484,14 +487,28 @@ pub enum WizardKind {
     RemoveList,
     /// Make items of the text chosen in Document (`V`, then `c`).
     FromText,
+    /// Set or remove a field of the items chosen in Search.
+    SetMany,
+    /// Add a link from each of the items chosen in Search.
+    LinkMany,
+    /// Move the items chosen in Search.
+    MoveMany,
 }
 
 impl WizardKind {
-    /// Whether it makes new items: an error then keeps the answers given.
+    /// Whether it makes new items.
     pub(super) fn creates(&self) -> bool {
         matches!(
             self,
             WizardKind::Child | WizardKind::Sibling | WizardKind::Under | WizardKind::FromText
+        )
+    }
+
+    /// Whether it changes the items chosen in Search together.
+    pub(super) fn of_many(&self) -> bool {
+        matches!(
+            self,
+            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany
         )
     }
 }
@@ -540,6 +557,8 @@ pub struct ActionsMenu {
     pub title: String,
     pub items: Vec<MenuItem>,
     pub selected: usize,
+    /// The actions are for the items chosen in Search together.
+    pub many: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -547,6 +566,8 @@ pub struct Wizard {
     pub kind: WizardKind,
     /// Id of the item the wizard started from.
     pub origin: String,
+    /// The ids of the items chosen in Search that it changes ([`WizardKind::of_many`]).
+    pub many: std::rc::Rc<Vec<String>>,
     pub answers: Vec<String>,
     /// The answers after a question asked again: given again once it is answered.
     pub later: Vec<String>,
@@ -564,6 +585,7 @@ impl Wizard {
         Wizard {
             kind,
             origin,
+            many: std::rc::Rc::default(),
             answers: Vec::new(),
             later: Vec::new(),
             error: None,
@@ -575,6 +597,24 @@ impl Wizard {
                 value: String::new(),
             }),
         }
+    }
+}
+
+impl Wizard {
+    /// Whether Backspace goes back to the question before: of a change of several items,
+    /// where nothing is typed.
+    pub(super) fn goes_back(&self) -> bool {
+        self.has_before()
+            && match &self.prompt {
+                Prompt::Pick(p) => p.input.is_empty(),
+                Prompt::Input(i) => i.value.is_empty(),
+                Prompt::Look(_) => true,
+            }
+    }
+
+    /// Whether there is a question before this one to go back to.
+    pub(in crate::tui) fn has_before(&self) -> bool {
+        self.kind.of_many() && !self.answers.is_empty()
     }
 }
 
@@ -1652,7 +1692,7 @@ impl App {
             Mode::Wizard(mut w) => {
                 match key.code {
                     KeyCode::Esc => {
-                        self.status = match w.kind.creates() {
+                        self.status = match w.kind.creates() || w.kind.of_many() {
                             true => "cancelled: nothing written".into(),
                             false => "cancelled".into(),
                         }
@@ -1661,6 +1701,7 @@ impl App {
                         let answer = match &w.prompt {
                             Prompt::Pick(p) => p.answer(),
                             Prompt::Input(i) => Some(i.value.trim().to_string()),
+                            Prompt::Look(l) => l.answer(),
                         };
                         match answer {
                             Some(a) => {
@@ -1685,6 +1726,9 @@ impl App {
                                         self.status = "choose one first: ↑ ↓ or type".into();
                                     }
                                 }
+                                if let Prompt::Look(_) = &w.prompt {
+                                    self.status = "nothing to write: backspace goes back".into();
+                                }
                                 self.mode = Mode::Wizard(w);
                             }
                         }
@@ -1693,11 +1737,19 @@ impl App {
                         self.other_place(&mut w);
                         self.mode = Mode::Wizard(w);
                     }
+                    KeyCode::Backspace if w.goes_back() => {
+                        self.step_back(&mut w);
+                        self.mode = Mode::Wizard(w);
+                    }
                     _ => {
-                        w.error = None;
+                        // What was refused stays said while its preview is read.
+                        if !matches!(w.prompt, Prompt::Look(_)) {
+                            w.error = None;
+                        }
                         match &mut w.prompt {
                             Prompt::Pick(p) => picker_key(p, key),
                             Prompt::Input(i) => input_key(&mut i.value, key),
+                            Prompt::Look(l) => l.key(key),
                         }
                         self.mode = Mode::Wizard(w);
                     }

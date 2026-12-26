@@ -159,6 +159,7 @@ impl App {
             title: "View".into(),
             items,
             selected: 0,
+            many: false,
         });
     }
 

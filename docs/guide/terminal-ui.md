@@ -178,6 +178,8 @@ as in the web UI, by keys; `f` and `Tab` move between the box, the matches and t
 read, and `Esc` leaves the box (keys typed there go into it). A new search keeps chosen what
 it still finds; the tree is hidden in Search (`t` shows it).
 
+With two or more items chosen, `space` [changes them together](#change-many-items).
+
 ### Check
 
 What `tyr check` finds, grouped: errors, gaps (a link a rule requires or wants and an item
@@ -351,7 +353,7 @@ document in their order, under its headings, and opens on the one the item has:
 `↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words
 of a heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to
 get there faster. The last row (`End`), **another document…**, leads to the other files the
-item may be in, and then to the places of the one you choose. In a source file only the
+item may be in, last **a new file…**, and then to the places of the one you choose. In a source file only the
 comment that holds the item moves, not the code below it. There is no undo: move the item
 back, or use version control.
 
@@ -376,6 +378,44 @@ The actions under `space`:
 - open it in your editor, or copy its key or id.
 
 `e` opens the item in your editor at its line: that is how its text is changed.
+
+A value that is refused stays in its question, with the reason.
+
+### Change many items
+
+In [Search](#search), choose the items (`*` takes every match) and press `space`: `s` sets a
+field of all of them, `a` adds a link, `m` moves them, and `i` opens the actions of the
+focused item alone. The questions are those for one item. Before anything is written you see
+what would change:
+
+```text
+╭ Set Status of 30 items ─────────────────────────────────────────╮
+│ 28 items change in 14 files.                                    │
+│   draft → review  26: SW-PED-1, SW-PED-2, SW-PED-3 and 23 more  │
+│   no value → review  2: SW-PED-7, SW-PED-9                      │
+│ 2 have it already.                                              │
+│ 9 reviewed links turn suspect.                                  │
+╰────────────── enter: set 28 items  backspace: back  esc: cancel ╯
+```
+
+`Enter` writes all of it, `Backspace` goes back to the question before (there too, where
+nothing is typed), and `Esc` writes nothing. The rows stay chosen, also after the write when
+the search no longer finds them, so that you can set the next field; a new search lets those
+go.
+
+It is all or nothing: when an item cannot take the change, tyr names it with the reason and
+nothing is written. Go back to the value, or let that row go with `m`. The same holds when
+someone changed one of the items while you looked: you see what would change now.
+
+- A field shows the values the items have now, each with how many. One that only some of
+  their types have is set for those, and the others are counted as left out. A key, a field
+  of several lines and other fields each item has its own value of are set one item at a time.
+- A field of several values is set, added to or taken from.
+- A link goes to one item that each of them may link to.
+- Moved items go to their new place in the order of the matches.
+
+There is no undo: look first, or use version control. On the command line these are [`tyr set
+-q`, `tyr link -q` and `tyr move -q`](commands.md).
 
 ### Make items of existing text
 
@@ -423,7 +463,7 @@ window manager takes for itself.
 | Key | Action |
 |---|---|
 | `1` … `8` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (these two need `vcs:`), Model |
-| `space` | actions for the focused item, in every perspective |
+| `space` | actions for the focused item, in every perspective; in Search with several rows chosen, for all of them: `s` set a field, `a` add a link, `m` move, `i` the focused item alone |
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
 | `Esc` | back: closes a menu, removes a mark you set in the Log, returns to the document a link of its text left (Document), else to the perspective you came from |
 | `q` / `Ctrl+C` | quit |

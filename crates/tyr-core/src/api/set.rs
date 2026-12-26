@@ -16,7 +16,7 @@ pub(crate) mod many;
 use crate::graph::value_text;
 use crate::{Context, Result, bail};
 mod names;
-pub use many::{SetManyResult, ValueChange};
+pub use many::{SetManyResult, ValueChange, look, run as run_many};
 pub use names::{KeyNames, KeyPlace, KeyProject};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -209,12 +209,7 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetOutput> {
             };
             Ok(SetOutput::One(run_one(ws, &one)?))
         }
-        _ => {
-            if !args.check {
-                ws.require_write("change fields")?;
-            }
-            Ok(SetOutput::Many(many::run(ws, &args)?))
-        }
+        _ => Ok(SetOutput::Many(many::run(ws, &args)?)),
     }
 }
 

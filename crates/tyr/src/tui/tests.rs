@@ -1,6 +1,9 @@
 use super::app::{Mode, Pane, Side, Split};
 use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+mod many;
+
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
 /// A write of the terminal UI waits for the project's write lock, held by another
 /// writer, at most 3 s on its UI thread (shortened here), then refuses in the status
@@ -2615,14 +2618,18 @@ fn actions_menu() {
     answer(&mut app, "latency");
     answer(&mut app, "");
     assert_eq!(app.status, "SW-BRK-1 latency_ms: 12 → (removed)");
-    // A value the model refuses is reported, and nothing is written.
+    // A value the model refuses is reported at its question, which keeps it, and nothing is
+    // written.
     let before = std::fs::read_to_string(&sw).unwrap();
     app.handle_key(key(KeyCode::Char(' ')));
     app.handle_key(key(KeyCode::Char('s')));
     answer(&mut app, "latency");
     answer(&mut app, "-3");
-    assert!(app.status.starts_with("error:"), "{}", app.status);
+    let (_, value, error) = question(&app);
+    assert_eq!(value, "-3");
+    assert!(error.is_some_and(|e| e.contains("-3")));
     assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+    app.handle_key(key(KeyCode::Esc));
 
     // Remove one of its own links, chosen with the arrows and enter.
     app.handle_key(key(KeyCode::Char(' ')));
@@ -5683,7 +5690,9 @@ fn derived_and_long_fields_in_the_terminal() {
     assert!(s.contains("(in your editor)"), "{s}");
     typed(&mut app, "budget");
     app.handle_key(key(KeyCode::Enter));
-    assert!(app.status.contains("is derived"), "{}", app.status);
+    let error = question(&app).2.unwrap_or_default();
+    assert!(error.contains("is derived"), "{error}");
+    app.handle_key(key(KeyCode::Esc));
 
     // One of several lines goes to your editor, and what comes back is written.
     app.handle_key(key(KeyCode::Char(' ')));
@@ -9286,6 +9295,7 @@ fn items_of_a_documents_text() {
                     .collect::<Vec<_>>(),
             ),
             super::app::Prompt::Input(i) => (i.title.clone(), false, vec![i.value.clone()]),
+            super::app::Prompt::Look(_) => panic!("what would change is shown"),
         },
         _ => panic!("no wizard: {}", app.status),
     };
@@ -10407,7 +10417,8 @@ fn move_to_another_document() {
             &format!("▶ {long}"),
             "reqs/plain.md",
             "reqs/system.md",
-            "src/horn.rs"
+            "src/horn.rs",
+            "a new file…"
         ]
     );
     let s = screen(&app, 100, 40);
@@ -10823,6 +10834,7 @@ fn question(app: &App) -> (String, String, Option<String>) {
             p.current().map(|o| o.value.clone()).unwrap_or_default(),
         ),
         app::Prompt::Input(i) => (i.title.clone(), i.value.clone()),
+        app::Prompt::Look(_) => panic!("what would change is shown"),
     };
     (title, value, w.error.clone())
 }

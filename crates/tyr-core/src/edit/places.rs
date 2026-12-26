@@ -440,6 +440,7 @@ impl Outline {
 
     /// The outline without the items `ids`: where items being moved can go.
     pub fn without(&self, ids: &[String]) -> Outline {
+        let ids: std::collections::HashSet<&String> = ids.iter().collect();
         let mut out = self.clone();
         for c in &mut out.chapters {
             c.parts

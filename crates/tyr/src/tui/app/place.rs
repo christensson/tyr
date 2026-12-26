@@ -229,6 +229,9 @@ pub(super) const PLACE_OPT: &str = "\u{1}place";
 /// The answer of the last option of Move's places: another document.
 pub(super) const OTHER_OPT: &str = "\u{1}other";
 
+/// The answer of the last option of Move's documents: a file that is not there yet.
+pub(super) const NEW_OPT: &str = "\u{1}new";
+
 /// An option of a picker that is a place of a document.
 #[derive(Debug, Clone)]
 pub struct PlaceRow {
@@ -503,61 +506,94 @@ impl App {
         Ok(created(&r, read))
     }
 
-    /// Where item `from` can go in `file`, or in its own document: every place in the order
-    /// they have there, under the document's headings, opened on the one it has now. In
-    /// another file nothing is chosen, so that the Enter that chose the file moves nothing.
-    /// The last row leads to the other files.
-    pub(super) fn move_picker(&self, from: usize, file: Option<&str>) -> Result<Picker> {
+    /// Where the items `from` can go in `file`: every place in the order they have there,
+    /// under the document's headings, for one item in its own document opened on the one it
+    /// has now. Else nothing is chosen, so that the Enter that chose the file moves
+    /// nothing. The last row leads to the other files. Of a file not there yet the one place
+    /// is chosen.
+    pub(super) fn move_picker(&self, from: &[usize], file: &str) -> Result<Picker> {
         let p = self.ws.project();
-        let it = &p.items[from];
-        let file = file.unwrap_or(&it.file);
-        let own = file == it.file;
+        let items: Vec<&tyr_core::scan::Item> = from.iter().map(|&i| &p.items[i]).collect();
+        let path =
+            tyr_core::edit::project_path(&p.model, &p.model.root, std::path::Path::new(file))?;
+        let own = matches!(items[..], [one] if one.file == file);
+        if !own {
+            tyr_core::api::moving::allowed_in(&p.model, items.iter().copied(), &path)?;
+        }
+        let rel = p.model.rel_path(&path);
+        let file = rel.as_str();
+        if !path.exists() {
+            let place = Place {
+                text: format!("in {file}, a new file"),
+                ..Default::default()
+            };
+            let row = PlaceRow {
+                option: 0,
+                spot: Spot {
+                    file: rel.clone(),
+                    outline: None,
+                    at: At::End,
+                },
+                place,
+                title: String::new(),
+                here: false,
+            };
+            let options = vec![place_opt(&row), Opt::new("another document…", OTHER_OPT)];
+            return Ok(Picker {
+                places: vec![row],
+                keep_last: true,
+                ..Picker::new(format!("Move {} to: {file}", self.moving(from)), options)
+            });
+        }
         let is_markdown = |path: &std::path::Path| {
             (p.model.file_type_for(path)).is_some_and(|ft| ft.layout().markdown)
         };
         let markdown = is_markdown(&p.model.root.join(file));
         let (rows, headers) = match markdown {
-            true => self.places_down(place::outline(&self.ws, file)?, it),
-            false => (self.places_in_source(file, it), Vec::new()),
+            true => self.places_down(place::outline(&self.ws, file)?, &items),
+            false => (self.places_in_source(file, &items), Vec::new()),
         };
         // `tyr move` takes the comment that holds the item, not what it stands above.
-        let headers = match is_markdown(&it.path) {
+        let headers = match items.iter().all(|it| is_markdown(&it.path)) {
             true => headers,
             false => vec![(0, "the comment moves, the code below it stays".to_string())],
         };
         let mut options: Vec<Opt> = rows.iter().map(place_opt).collect();
-        let others = !self.other_files(from, file).is_empty();
-        if others {
-            options.push(Opt::new("another document…", OTHER_OPT));
-        }
+        options.push(Opt::new("another document…", OTHER_OPT));
         let here = rows.iter().position(|r| r.here);
         Ok(Picker {
             places: rows,
             headers,
-            keep_last: others,
+            keep_last: true,
             unchosen: !own || here.is_none(),
             selected: here.unwrap_or(0),
-            ..Picker::new(format!("Move {} to: {file}", self.name_of(from)), options)
+            ..Picker::new(format!("Move {} to: {file}", self.moving(from)), options)
         })
     }
 
-    /// The places of the document `outline` for item `it`, and its headings before their
+    /// The places of the document `outline` for `items`, and its headings before their
     /// first place, stepped in by level. An obsolete item not shown gives none.
     fn places_down(
         &self,
         outline: Outline,
-        it: &tyr_core::scan::Item,
+        items: &[&tyr_core::scan::Item],
     ) -> (Vec<PlaceRow>, Vec<(usize, String)>) {
-        let own = outline.find(&it.id);
-        let rest = Rc::new(outline.without(std::slice::from_ref(&it.id)));
+        // The place one item has now; several have none together.
+        let one = match items {
+            [it] => Some(it.id.as_str()),
+            _ => None,
+        };
+        let own = one.and_then(|id| outline.find(id));
+        let ids: Vec<String> = items.iter().map(|it| it.id.clone()).collect();
+        let rest = Rc::new(outline.without(&ids));
         let mut places: Vec<((usize, usize), At, Place)> = (rest.places_down().into_iter())
             .filter_map(|(at, place)| Some((rest.index(&at)?, at, place)))
             .collect();
         // Between two texts, which no other item could be told to go to.
-        if let Some(own) = own
+        if let (Some(own), Some(id)) = (own, one)
             && !places.iter().any(|(index, ..)| *index == own)
             && let Some(place) = outline.landed(
-                &it.id,
+                id,
                 &At::Under {
                     line: 0,
                     first: false,
@@ -565,7 +601,7 @@ impl App {
             )
         {
             let k = places.partition_point(|(index, ..)| *index < own);
-            places.insert(k, (own, At::After(it.id.clone()), place));
+            places.insert(k, (own, At::After(id.to_string()), place));
         }
         let top = rest.headings().map(|h| h.level).min().unwrap_or(1);
         let mut rows: Vec<PlaceRow> = Vec::new();
@@ -583,7 +619,7 @@ impl App {
                     _ => None,
                 },
             };
-            let mut beside = (named.filter(|id| *id != it.id))
+            let mut beside = (named.filter(|id| Some(*id) != one))
                 .and_then(|id| self.ws.graph().by_id.get(id))
                 .map(|&i| self.ws.item(i));
             let beside_only = matches!(at, At::Before(_) | At::After(_));
@@ -647,11 +683,16 @@ impl App {
         (item(parts.get(k)?)).filter(|x| !x.obsolete && above.flatten().is_none())
     }
 
-    /// The places of the source file `file` for item `it`: after each item, and at the end.
+    /// The places of the source file `file` for `items`: after each item, and at the end.
     /// Where the first one stands has no name.
-    fn places_in_source(&self, file: &str, it: &tyr_core::scan::Item) -> Vec<PlaceRow> {
+    fn places_in_source(&self, file: &str, items: &[&tyr_core::scan::Item]) -> Vec<PlaceRow> {
         let p = self.ws.project();
-        let above = self.above_in_file(&it.id);
+        let above = match items {
+            [it] => self.above_in_file(&it.id),
+            _ => None,
+        };
+        let moved: std::collections::HashSet<&str> =
+            items.iter().map(|it| it.id.as_str()).collect();
         let mut rows = Vec::new();
         let mut add = |at: At, text: String, title: &str, here: bool| {
             rows.push(PlaceRow {
@@ -672,7 +713,7 @@ impl App {
         for (i, x) in p.items.iter().enumerate().filter(|(_, x)| x.file == file) {
             let here = above == Some(i);
             let shown = here || self.tree.show_obsolete || !x.obsolete;
-            if x.id != it.id && !x.id.is_empty() && shown {
+            if !moved.contains(x.id.as_str()) && !x.id.is_empty() && shown {
                 let text = format!("after {}", self.name_of(i));
                 add(At::After(x.id.clone()), text, &x.title, here);
             }
@@ -689,21 +730,27 @@ impl App {
         (0..i).rev().find(|&k| items[k].file == items[i].file)
     }
 
-    /// The files but `shown` the type of item `from` may be in: Markdown documents, also
+    /// The files but `shown` the types of the items `from` may all be in: Markdown documents, also
     /// those without items, then source files, each by path.
-    fn other_files(&self, from: usize, shown: &str) -> Vec<String> {
+    fn other_files(&self, from: &[usize], shown: &str) -> Vec<String> {
         let p = self.ws.project();
-        let (model, it) = (&p.model, &p.items[from]);
+        let model = &p.model;
+        // One item of each type.
+        let mut its: Vec<&tyr_core::scan::Item> = Vec::new();
+        for it in from.iter().map(|&i| &p.items[i]) {
+            if !its.iter().any(|x| x.item_type == it.item_type) {
+                its.push(it);
+            }
+        }
         let mut files: Vec<(bool, String)> = tyr_core::scan::markdown_files(model)
             .into_iter()
-            .filter(|(_, types)| types.contains(&it.item_type))
+            .filter(|(_, types)| its.iter().all(|it| types.contains(&it.item_type)))
             .map(|(f, _)| (false, f))
             .collect();
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for x in p.items.iter().filter(|x| seen.insert(&x.file)) {
-            let one = std::iter::once(it);
             if !files.iter().any(|(_, f)| *f == x.file)
-                && tyr_core::api::moving::allowed_in(model, one, &x.path).is_ok()
+                && tyr_core::api::moving::allowed_in(model, its.iter().copied(), &x.path).is_ok()
             {
                 let markdown =
                     (model.file_type_for(&x.path)).is_some_and(|ft| ft.layout().markdown);
@@ -715,17 +762,16 @@ impl App {
         files.into_iter().map(|(_, f)| f).collect()
     }
 
-    /// Which file item `from` goes to other than `shown`, the one whose places were listed
-    /// (`None`: its own), each with its number of items.
-    pub(super) fn other_file_picker(&self, from: usize, shown: Option<&str>) -> Picker {
-        let shown = shown.unwrap_or(&self.ws.item(from).file);
+    /// Which file the items `from` go to other than `shown`, the one whose places were
+    /// listed, each with its number of items; last a new one.
+    pub(super) fn other_file_picker(&self, from: &[usize], shown: &str) -> Picker {
         let mut count: HashMap<&str, usize> = HashMap::new();
         for x in &self.ws.project().items {
             if self.tree.show_obsolete || !x.obsolete {
                 *count.entry(&x.file).or_default() += 1;
             }
         }
-        let options = (self.other_files(from, shown).into_iter())
+        let mut options: Vec<Opt> = (self.other_files(from, shown).into_iter())
             .map(|f| Opt {
                 aside: match count.get(f.as_str()) {
                     None => "no items".into(),
@@ -735,10 +781,14 @@ impl App {
                 ..Opt::new(f.clone(), f)
             })
             .collect();
-        Picker::new(
-            format!("Move {}: which document", self.name_of(from)),
-            options,
-        )
+        options.push(Opt::new("a new file…", NEW_OPT));
+        Picker {
+            keep_last: true,
+            ..Picker::new(
+                format!("Move {}: which document", self.moving(from)),
+                options,
+            )
+        }
     }
 
     /// Move the item the wizard started from to the place chosen: `tyr move`.

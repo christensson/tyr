@@ -7,7 +7,7 @@ use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::Model;
 
-mod many;
+pub(super) mod many;
 pub use many::{LinkChange, LinkManyResult};
 
 /// What `link` takes: every item of `from` is linked to every item of `to`.
@@ -274,6 +274,19 @@ fn check_link(ws: &Workspace, f: usize, to: &Target, given: Option<&str>) -> Res
         }
         e
     })
+}
+
+/// The links `args` would add, to show before they are written; the project stays as it is.
+pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
+    let many = many::Many {
+        from: &args.from,
+        query: args.query.as_deref(),
+        link_type: args.link_type.as_deref(),
+        to: &args.to,
+        unreviewed: args.unreviewed,
+        expected: &args.expected,
+    };
+    Ok(many::linked(ws, &many)?.0)
 }
 
 pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {

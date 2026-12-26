@@ -2,8 +2,17 @@ use super::place::NonItem;
 use super::*;
 
 impl App {
-    /// The actions menu for the focused item.
+    /// The actions menu: for the items chosen in Search when there are several, else for the
+    /// focused item.
     pub(super) fn open_actions(&mut self) {
+        match self.chosen_together() {
+            Some(chosen) => self.open_many_actions(chosen.len()),
+            None => self.open_item_actions(),
+        }
+    }
+
+    /// The actions menu for the focused item.
+    fn open_item_actions(&mut self) {
         if let Some((k, path)) = self.tree_doc() {
             return self.open_doc_actions(k, &path);
         }
@@ -222,6 +231,7 @@ impl App {
             title: format!("Actions for {name}"),
             items,
             selected: 0,
+            many: false,
         });
     }
 
@@ -261,6 +271,7 @@ impl App {
             title,
             items,
             selected: 0,
+            many: false,
         });
     }
 
@@ -310,6 +321,7 @@ impl App {
                 },
             ],
             selected: 0,
+            many: false,
         });
     }
 
@@ -337,6 +349,15 @@ impl App {
         if let Some(why) = item.and_then(|i| i.blocked) {
             self.status = why;
             self.mode = Mode::Actions(m);
+            return Action::None;
+        }
+        if m.many {
+            match c {
+                's' => self.start_many(WizardKind::SetMany),
+                'a' => self.start_many(WizardKind::LinkMany),
+                'm' => self.start_many(WizardKind::MoveMany),
+                _ => self.open_item_actions(),
+            }
             return Action::None;
         }
         match c {
