@@ -2124,6 +2124,18 @@ fn readable_at_every_width() {
     assert!(app.tree.visible);
 
     // The help opens on the view it was opened from.
+    for (view, title) in [
+        (super::app::Perspective::Check, "Check (4)"),
+        (super::app::Perspective::Impact, "Impact (needs vcs"),
+    ] {
+        let was = std::mem::replace(&mut app.perspective, view);
+        app.handle_key(key(KeyCode::Char('?')));
+        let s = screen(&app, 140, 60);
+        let first = s.lines().find(|l| l.contains('(') && !l.contains("Help ─"));
+        assert!(first.is_some_and(|l| l.contains(title)), "{s}");
+        app.handle_key(key(KeyCode::Esc));
+        app.perspective = was;
+    }
     assert!(ui::help_text("Browse").starts_with("Browse\n"));
     assert!(ui::help_text("Log").starts_with("Log (needs vcs"));
     app.pane = Pane::Tree;

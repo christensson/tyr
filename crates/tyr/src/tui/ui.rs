@@ -3649,6 +3649,22 @@ pub(super) const HELP: &[(&str, &str)] = &[
         ),
     ),
     (
+        "Check (4)",
+        concat!(
+            "  4             what tyr check finds: left, the problems under a heading for\n",
+            "                each kind; beside them, the item of the selected one\n",
+            "  ↑ ↓  k j      previous / next problem (over the headings), its item focused\n",
+            "  g G           first / last problem\n",
+            "  enter         to the item's links, to fix what is missing\n",
+            "  z c           the coverage of each rule, the items without its link below;\n",
+            "                again the problems\n",
+            "  space         actions for the item, such as set a field or add a link\n",
+            "  tab           next pane: list, the item's links (shift+tab: back)\n",
+            "  t             hide or show the list\n",
+            "  esc           back to the perspective you came from",
+        ),
+    ),
+    (
         "Tree (left pane)",
         concat!(
             "  ← →  h l      fold / unfold; on a folded row ← goes to the parent\n",
@@ -3774,6 +3790,22 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  Without the reviewed version (no vcs, reviewed before it was committed, a\n",
             "  target in another project, or an unreviewed link) the target is shown as it\n",
             "  is now, with a note saying why.",
+        ),
+    ),
+    (
+        "Impact (needs vcs: in the model)",
+        concat!(
+            "  6             left, the items changed since a version, then those a change\n",
+            "                reaches; beside them, the selected item\n",
+            "  ↑ ↓  k j      previous / next item (over the headings), focused\n",
+            "  g G           first / last item\n",
+            "  b             the version to compare with, from a list of commits or typed\n",
+            "                (default: the last commit)\n",
+            "  d             what changed in the item since then, in the Log\n",
+            "  enter         to the item's links\n",
+            "  tab           next pane: list, the item's links (shift+tab: back)\n",
+            "  t             hide or show the list\n",
+            "  esc           back to the perspective you came from",
         ),
     ),
     (
@@ -3919,6 +3951,10 @@ pub(super) fn reader_lines(fields: &[super::app::LongValue], width: usize) -> Ve
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     let first = if app.perspective == Perspective::Search {
         "Search"
+    } else if app.perspective == Perspective::Check {
+        "Check"
+    } else if app.perspective == Perspective::Impact {
+        "Impact"
     } else if app.perspective == Perspective::Log {
         "Log"
     } else if app.perspective == Perspective::Review {

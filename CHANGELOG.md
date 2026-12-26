@@ -297,6 +297,7 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - `tyr create --heading` (MCP `tyr_create`) writes nothing when the heading cannot be written: the
   item stayed in the document without it.
 - A relative `TYR_RUNTIME_DIR` gave each directory tyr was started in a write lock of its own, so
