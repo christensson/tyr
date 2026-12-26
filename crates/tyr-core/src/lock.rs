@@ -32,35 +32,84 @@ use crate::{Context, Result, err};
 
 /// The directory for tyr's per-user runtime files (locks, the registrations of serving
 /// UIs, tokens): `$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS,
-/// `%LOCALAPPDATA%\tyr` on Windows, else `tyr-USER` in the temporary directory;
-/// `$TYR_RUNTIME_DIR` overrides them. Created when missing, readable by its owner only
-/// (on Unix).
+/// `%LOCALAPPDATA%\tyr` on Windows, else one of the account in the temporary directory
+/// ([`shared_name`]); `$TYR_RUNTIME_DIR` overrides them. Created when missing, readable by
+/// its owner only (on Unix).
+///
+/// A relative path is refused: it would name another directory, and so another lock, in
+/// each directory tyr starts in.
 pub fn runtime_dir() -> Result<PathBuf> {
-    let dir = runtime_dir_of(Platform::this(), &|k| std::env::var_os(k)).unwrap_or_else(|| {
-        let user = std::env::var("USER")
-            .or_else(|_| std::env::var("USERNAME"))
-            .unwrap_or_else(|_| "user".into());
-        std::env::temp_dir().join(format!("tyr-{user}"))
-    });
+    let env = |k: &str| std::env::var_os(k);
+    let dir = runtime_dir_of(Platform::this(), &env)?
+        .unwrap_or_else(|| std::env::temp_dir().join(shared_name(&env, account())));
+    // The temporary directory's own variable may name a relative one too.
+    absolute_runtime(Platform::this(), &dir)?;
     private_dir(&dir)?;
     Ok(dir)
 }
 
 /// [`runtime_dir`] for the platform `os`, with the environment variables `env` gives;
-/// `None` for the one in the temporary directory.
+/// `None` for the one in the temporary directory. A relative `TYR_RUNTIME_DIR` is an
+/// error; a relative path in a variable of the platform is ignored, as the XDG base
+/// directory specification says.
 pub(crate) fn runtime_dir_of(
     os: Platform,
     env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>> {
     let get = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if let Some(d) = get("TYR_RUNTIME_DIR") {
-        return Some(d);
+        absolute_runtime(os, &d)?;
+        return Ok(Some(d));
     }
-    match os {
-        Platform::Windows => get("LOCALAPPDATA").map(|d| d.join("tyr")),
-        Platform::Mac => get("HOME").map(|d| d.join("Library").join("Caches").join("tyr")),
-        Platform::Unix => get("XDG_RUNTIME_DIR").map(|d| d.join("tyr")),
+    let abs = |k: &str| get(k).filter(|p| os.absolute(p));
+    Ok(match os {
+        Platform::Windows => abs("LOCALAPPDATA").map(|d| d.join("tyr")),
+        Platform::Mac => abs("HOME").map(|d| d.join("Library").join("Caches").join("tyr")),
+        Platform::Unix => abs("XDG_RUNTIME_DIR").map(|d| d.join("tyr")),
+    })
+}
+
+/// Refuse the runtime directory `dir` when it is a relative path.
+fn absolute_runtime(os: Platform, dir: &Path) -> Result<()> {
+    if os.absolute(dir) {
+        return Ok(());
     }
+    Err(err!(
+        Io,
+        "the runtime directory '{}' is a relative path, another directory wherever tyr starts; \
+         set `TYR_RUNTIME_DIR` to the absolute path of a private directory, the same for every tyr",
+        dir.display()
+    ))
+}
+
+/// The name of the runtime directory in the temporary one, which every account of the
+/// computer may share: `tyr-USER`; without `USER` and `USERNAME`, `tyr-uid-N` with the
+/// account's number `uid`, or `tyr-user` on a system without one.
+fn shared_name(env: &dyn Fn(&str) -> Option<std::ffi::OsString>, uid: Option<u32>) -> String {
+    let named = |k: &str| {
+        env(k)
+            .and_then(|v| v.into_string().ok())
+            .filter(|v| !v.is_empty())
+    };
+    match (named("USER").or_else(|| named("USERNAME")), uid) {
+        (Some(user), _) => format!("tyr-{user}"),
+        (None, Some(uid)) => format!("tyr-uid-{uid}"),
+        (None, None) => "tyr-user".into(),
+    }
+}
+
+/// The number of the account this process runs as; `None` on Windows, which has none.
+fn account() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        // Of the C library the standard library links already; it cannot fail.
+        unsafe extern "C" {
+            safe fn geteuid() -> u32;
+        }
+        Some(geteuid())
+    }
+    #[cfg(not(unix))]
+    None
 }
 
 /// The operating systems whose conventions place tyr's directories.
@@ -85,13 +134,14 @@ impl Platform {
     }
 
     /// Whether `path` is absolute on this platform (`/…`; on Windows `C:\…`, `C:/…` or
-    /// `\\server\…`), judged by its text so that a test can ask about another platform.
+    /// `\\server\…`, also with `/`), judged by its text so that a test can ask about
+    /// another platform.
     fn absolute(self, path: &Path) -> bool {
         let s = path.to_string_lossy();
         match self {
             Platform::Windows => {
                 let b = s.as_bytes();
-                s.starts_with(r"\\")
+                (b.len() >= 2 && b[..2].iter().all(|c| matches!(c, b'\\' | b'/')))
                     || (b.len() >= 3
                         && b[0].is_ascii_alphabetic()
                         && b[1] == b':'
@@ -261,6 +311,24 @@ pub fn root_key(root: &Path) -> String {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The real path of a project root that a write may be about to make (`tyr init` in a
+/// directory that is not there yet): that of the nearest directory that is, with the rest
+/// as written, so that its lock is the one a writer finds once the directory is made.
+fn real_root(root: &Path) -> PathBuf {
+    let path = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+    (path.ancestors())
+        .find_map(|there| {
+            let rest = path.strip_prefix(there).ok()?;
+            let real = there.canonicalize().ok()?;
+            // Joined with nothing, a path would get a separator at its end.
+            Some(match rest.as_os_str().is_empty() {
+                true => real,
+                false => crate::edit::normalize(&real.join(rest)),
+            })
+        })
+        .unwrap_or(path)
 }
 
 /// The writes of this process waiting for each project's lock or holding it, by ticket in
@@ -565,7 +633,7 @@ impl WriteLock {
     /// [`ErrorKind::Busy`](crate::ErrorKind::Busy). Once it holds the lock it writes
     /// itself down, so that the next writer can say whom it waits for.
     pub fn wait(root: &Path, limit: Duration, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
-        let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let root = real_root(root);
         let key = tracing().then(|| root_key(&root));
         if let Some(k) = &key {
             trace("requested", k);
@@ -1139,5 +1207,84 @@ mod tests {
         ));
         drop(lock);
         std::fs::remove_dir(at("holder")).unwrap();
+    }
+
+    /// <tyr-item id="5ec29ede-c3af-41e5-9894-2e4878567b25" type="unittest">
+    /// A relative `TYR_RUNTIME_DIR` is refused on every platform, naming it and what to set;
+    /// a relative path in the platform's own variable is ignored. In the temporary directory the
+    /// runtime directory is `tyr-USER`, and without a user's name one with the account's number, so
+    /// that two accounts never share it.
+    /// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_runtime_directory_is_absolute_and_of_one_account() {
+        let env = |pairs: &'static [(&str, &str)]| {
+            move |k: &str| (pairs.iter().find(|p| p.0 == k)).map(|p| p.1.into())
+        };
+        let (unix, mac, win) = (Platform::Unix, Platform::Mac, Platform::Windows);
+        for (os, rel) in [
+            (unix, "rt"),
+            (unix, "./rt"),
+            (unix, r"C:\rt"),
+            (mac, "~/rt"),
+            (win, r"\rt"),
+            (win, "C:rt"),
+        ] {
+            let vars = |k: &str| (k == "TYR_RUNTIME_DIR").then(|| rel.into());
+            let e = runtime_dir_of(os, &vars).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::Io);
+            assert!(
+                e.message.contains(&format!("'{rel}' is a relative path"))
+                    && e.message
+                        .contains("set `TYR_RUNTIME_DIR` to the absolute path"),
+                "{}",
+                e.message
+            );
+        }
+        for (os, abs) in [
+            (unix, "/rt"),
+            (win, r"C:\rt"),
+            (win, "c:/rt"),
+            (win, r"\\srv\rt"),
+            (win, "//srv/rt"),
+        ] {
+            let vars = |k: &str| (k == "TYR_RUNTIME_DIR").then(|| abs.into());
+            assert_eq!(runtime_dir_of(os, &vars).unwrap(), Some(abs.into()));
+        }
+        let rel = env(&[
+            ("XDG_RUNTIME_DIR", "rel"),
+            ("HOME", "rel"),
+            ("LOCALAPPDATA", "rel"),
+        ]);
+        for os in [unix, mac, win] {
+            assert_eq!(runtime_dir_of(os, &rel).unwrap(), None);
+        }
+
+        let name = |pairs, uid| shared_name(&env(pairs), uid);
+        assert_eq!(name(&[("USER", "ana")], Some(7)), "tyr-ana");
+        assert_eq!(name(&[("USERNAME", "ana")], None), "tyr-ana");
+        assert_eq!(name(&[], Some(7)), "tyr-uid-7");
+        assert_eq!(name(&[("USER", "")], Some(8)), "tyr-uid-8");
+        assert_eq!(name(&[], None), "tyr-user");
+        assert_eq!(account().is_some(), cfg!(unix));
+    }
+
+    /// <tyr-item id="f8b99947-f9a3-496e-aed4-16d0561741f1" type="unittest">
+    /// A project's directory that is not there yet has the lock it has once it is made, also when
+    /// it is named through `..`.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_root_to_be_made_has_its_lock_already() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap();
+        let new = real.join("a").join("b");
+        let odd = dir.path().join("a").join("x").join("..").join("b");
+        assert_eq!(real_root(&new), new);
+        assert_eq!(real_root(&odd), new);
+        let before = root_key(&real_root(&new));
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!(real_root(&dir.path().join("a").join("b")), new);
+        assert_eq!(root_key(&new), before);
     }
 }

@@ -1868,8 +1868,8 @@ fn no_write_without_a_usable_runtime_directory() {
 /// A write with a runtime directory others can write (mode 775) is refused and changes
 /// nothing, naming the `chmod 700` command and `TYR_RUNTIME_DIR`; once it is private the
 /// write goes on. Without any of the variables that place the directory (`env -i`, as in a
-/// container) a write and `tyr init` work, with the lock in `tyr-user` of the temporary
-/// directory.
+/// container) a write and `tyr init` work, with the lock in a directory of the temporary one
+/// that has the account's number in its name.
 /// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
@@ -1925,7 +1925,8 @@ fn a_shared_runtime_directory_is_refused_and_a_bare_environment_writes() {
     assert!(read(p, sw).contains("### Bare"));
     bare(&new, &["init"]);
     assert!(new.join("tyr-model.yaml").is_file());
-    let locks = std::fs::read_dir(tmp.join("tyr-user")).unwrap();
+    let uid = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&tmp).unwrap());
+    let locks = std::fs::read_dir(tmp.join(format!("tyr-uid-{uid}"))).unwrap();
     let locks = locks.flatten().map(|e| e.file_name());
     let locks = locks.filter(|n| n.to_string_lossy().ends_with(".lock"));
     assert_eq!(locks.count(), 2);
@@ -1961,4 +1962,29 @@ fn a_copied_id_names_no_item() {
     let says = "or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)";
     assert!(r.stdout.contains(says), "{}", r.stdout);
     assert!(!r.stdout.contains("duplicate-unique-value"), "{}", r.stdout);
+}
+
+/// <tyr-item id="701e5bbf-d23b-4cb4-883d-de94bcae2b37" type="integrationtest">
+/// With a relative `TYR_RUNTIME_DIR`, which would give each directory tyr starts in a lock of
+/// its own, a write is refused, naming what to set, and makes no such directory; reading works.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_relative_runtime_directory_is_refused() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let before = read(p, sw);
+    let env = [("TYR_RUNTIME_DIR", "rt")];
+    let r = tyr_env(p, &["set", "SW-BRK-1", "--title", "Own lock"], &env);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert_eq!(
+        r.stderr,
+        "error: nothing written, no write lock: the runtime directory 'rt' is a relative path, \
+         another directory wherever tyr starts; set `TYR_RUNTIME_DIR` to the absolute path of a \
+         private directory, the same for every tyr\n"
+    );
+    assert_eq!(read(p, sw), before);
+    assert_eq!(tyr_env(p, &["list"], &env).code, 0);
+    assert!(!p.join("rt").exists());
 }

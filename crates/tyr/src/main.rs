@@ -99,8 +99,8 @@ fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
     })
 }
 
-/// What a write in `dir` that needs no project there (`init`, `projects add --local`)
-/// locks: the project `dir` is part of, else `dir` itself, as an operation over MCP does.
+/// What `projects add --local` in `dir` locks: the project `dir` is part of, else `dir`
+/// itself.
 fn lock_root(dir: &Path) -> PathBuf {
     (Model::find_plain(dir).ok())
         .and_then(|m| m.parent().map(Path::to_path_buf))
@@ -417,7 +417,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
-            let _lock = write_lock(&lock_root(&dir))?;
+            let _lock = write_lock(&api::init::lock_root(&dir))?;
             init(&dir, f, force, id, index)
         }
         Command::Projects(ProjectsCli {
@@ -2544,7 +2544,7 @@ fn init(
     id: Option<String>,
     index: Option<String>,
 ) -> Result<ExitCode> {
-    let r = api::init::run(dir, &api::init::InitArgs { force, id, index })?;
+    let r = api::init::run_locking(dir, &api::init::InitArgs { force, id, index }, &write_lock)?;
     emit(f, &r, |_| r.text(&Styles::PLAIN))?;
     Ok(ExitCode::SUCCESS)
 }

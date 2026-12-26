@@ -386,3 +386,54 @@ fn autolinks_in_the_model_command() {
     );
     assert_eq!(read(p, "tyr-model.yaml"), before);
 }
+
+/// <tyr-item id="68a81fb9-ce1c-4f59-8e88-a87d71ea8992" type="integrationtest">
+/// `init --index PATH` waits for a writer of the project in PATH, whether that directory is
+/// there or not, and at its limit writes nothing, in PATH or here; a PATH that is a link back to
+/// this directory does not make it wait for itself.
+/// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn init_with_an_index_locks_both_projects() {
+    let d = tempfile::tempdir().unwrap();
+    let top = &common::real_path(d.path());
+    let wait = [("TYR_LOCK_WAIT", "0.2")];
+    let args = ["init", "--index", "reqs", "--id", "acme/docs"];
+    let sub = top.join("reqs");
+    for there in [false, true] {
+        if there {
+            std::fs::create_dir(&sub).unwrap();
+        }
+        let held = tyr_core::lock::WriteLock::acquire(&sub).unwrap();
+        let r = tyr_env(top, &args, &wait);
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        assert!(
+            r.stderr.contains("held this project's write lock"),
+            "{}",
+            r.stderr
+        );
+        assert!(!top.join("tyr-index.yaml").exists());
+        assert!(!sub.join("tyr-model.yaml").exists());
+        drop(held);
+    }
+    // A writer in the project below holds its lock only, never waiting for the outer one.
+    let r = tyr_env(top, &args, &wait);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(sub.join("tyr-model.yaml").is_file() && top.join("tyr-index.yaml").is_file());
+
+    // An index that is there opens another project: that one's writers do not matter here.
+    let held = tyr_core::lock::WriteLock::acquire(&sub).unwrap();
+    let other = ["init", "--index", "other", "--id", "acme/other", "--force"];
+    let r = tyr_env(top, &other, &wait);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    drop(held);
+
+    #[cfg(unix)]
+    {
+        let back = top.join("back");
+        std::fs::create_dir(&back).unwrap();
+        std::os::unix::fs::symlink(".", back.join("here")).unwrap();
+        let r = tyr_env(&back, &["init", "--index", "here"], &wait);
+        assert!(!r.stderr.contains("held"), "{}", r.stderr);
+    }
+}

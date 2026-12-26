@@ -297,6 +297,13 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A relative `TYR_RUNTIME_DIR` gave each directory tyr was started in a write lock of its own, so
+  that two tyrs could write to a project at the same time. Every write refuses it now, saying what
+  to set. A relative path in `XDG_RUNTIME_DIR` (`HOME` on macOS, `LOCALAPPDATA` on Windows) is
+  ignored.
+- `tyr init --index DIR` takes the write lock of the project in DIR too, not only this directory's.
+- Accounts without a `USER` variable no longer share one runtime directory in the temporary
+  directory, which only the first of them could write to.
 - `tyr create` (MCP `tyr_create`) refuses a new file in a folder that is a link to one outside the
   project: it wrote there, where tyr reads no items.
 - New downstream in the web UI reads the places of a file typed in its **File**: a new document

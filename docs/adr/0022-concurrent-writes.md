@@ -95,7 +95,16 @@ UI's writes queued behind it.
   `--readonly`. `tyr init` on the command line takes the lock as over MCP, and so do
   `tyr projects add` and `remove` with `--local`; they took none.
   Where no variable places the directory (`env -i`, a container), it is `tyr-USER` in the
-  temporary directory, so that a plain write works there.
+  temporary directory, so that a plain write works there; since 2026-12-26 `tyr-uid-N`
+  without `USER`, with the number of the account, since every such account shared
+  `tyr-user`, which only the first of them could write.
+- **An absolute runtime directory** (2026-12-26). A relative `TYR_RUNTIME_DIR` was taken from
+  the directory tyr started in: two writers of one project started in different directories
+  held different locks. It is refused as a directory that cannot be used is, and a
+  relative path in the platform's own variable is ignored, as the XDG specification says.
+- **Two projects in one write** (2026-12-26). `tyr init --index DIR` writes here and in DIR,
+  and holds both locks, this directory's first. Every write that needs two takes the outer
+  one first, so that no two wait for each other.
 - **Same runtime directory.** The lock is only shared by writers that use the same
   runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
   (or none). Two front ends started with different ones do not see each other's lock.

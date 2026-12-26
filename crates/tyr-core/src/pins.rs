@@ -713,7 +713,9 @@ mod tests {
         ];
         for os in [unix, mac, win] {
             let state = at(os, &vars).unwrap();
-            let run = crate::lock::runtime_dir_of(os, &env(&vars)).unwrap();
+            let run = crate::lock::runtime_dir_of(os, &env(&vars))
+                .unwrap()
+                .unwrap();
             assert!(
                 !state.starts_with(&run) && !run.starts_with(&state),
                 "{os:?}: {} and {}",

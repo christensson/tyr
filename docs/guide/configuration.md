@@ -137,10 +137,12 @@ one: a tyr started with another `TYR_RUNTIME_DIR` (or under another user) takes 
 lock and does not wait for the others. Keep it on a local disk: on a network drive (NFS)
 two writers might write at once ([ADR 0022](../adr/0022-concurrent-writes.md)). Where the
 variable that places it is not set (`XDG_RUNTIME_DIR` on Linux, `HOME` on macOS,
-`LOCALAPPDATA` on Windows), as in many containers and CI jobs, it is `tyr-USER` in the
-temporary directory. So a tyr started without that variable (from cron, or by a program that
+`LOCALAPPDATA` on Windows) or names a relative path, as in many containers and CI jobs, it is
+`tyr-USER` in the temporary directory, or `tyr-uid-N` with the number of your account when
+`USER` is not set either. So a tyr started without that variable (from cron, or by a program that
 passes on few variables) takes another lock than one started with it: set `TYR_RUNTIME_DIR`
-to the same absolute path for both.
+to the same absolute path for both. A relative `TYR_RUNTIME_DIR` is refused by every write:
+it would be another directory, with a lock of its own, wherever tyr starts.
 
 A write is never made without the lock. When the runtime directory cannot be used, every
 write is refused with the reason and nothing is changed: `error: nothing written, no write
@@ -164,7 +166,7 @@ meanwhile.
 |---|---|
 | `TYR_CONFIG` | Your configuration file, instead of the usual place ([Your configuration](#your-configuration-tyr-configyml)). |
 | `TYR_PROJECTS` | Where external projects are, for the session: `ID=PATH` entries ([Several projects](several-projects.md)). |
-| `TYR_RUNTIME_DIR` | The runtime directory: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
+| `TYR_RUNTIME_DIR` | The runtime directory, an absolute path: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
 | `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, instead of the platform's. |
 | `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
 | `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |

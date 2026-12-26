@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lock::WriteLock;
 use crate::model::index::{self, INDEX_NAME};
 use crate::model::{MODEL_NAMES, Model, starter_model};
 use crate::{Result, bail};
@@ -47,11 +48,37 @@ pub struct InitResult {
 }
 
 /// Write the starter model into `dir`; with `index`, the index (and the model below
-/// when there is none).
+/// when there is none). The caller holds the write lock of [`lock_root`] of `dir`.
 pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
-    if let Some(entry) = &args.index {
-        return with_index(dir, entry, args);
+    run_locking(dir, args, &WriteLock::acquire)
+}
+
+/// What `init` in `dir` locks: the nearest directory at or above `dir` that holds a model,
+/// else `dir` itself; never the project that an index opens from there, which may lie
+/// below `dir`.
+pub fn lock_root(dir: &Path) -> PathBuf {
+    let holds_model = |d: &&Path| (MODEL_NAMES.iter()).any(|n| crate::store::is_file(&d.join(n)));
+    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    (dir.ancestors().find(holds_model))
+        .unwrap_or(&dir)
+        .to_path_buf()
+}
+
+/// [`run`], taking the write lock of the project below that `index` names with `lock`: a
+/// front end's own wait and message.
+pub fn run_locking(
+    dir: &Path,
+    args: &InitArgs,
+    lock: &dyn Fn(&Path) -> Result<WriteLock>,
+) -> Result<InitResult> {
+    match &args.index {
+        Some(entry) => with_index(dir, entry, args, lock),
+        None => start(dir, args),
     }
+}
+
+/// `init` without `index`: the starter model in `dir`.
+fn start(dir: &Path, args: &InitArgs) -> Result<InitResult> {
     let beside = dir.join(INDEX_NAME);
     if crate::store::is_file(&beside) {
         let opens = match index::read(&beside) {
@@ -108,7 +135,12 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
 
 /// `init` with `index`: write `dir`'s tyr-index.yaml naming `entry`, after a starter model
 /// there when it has none.
-fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
+fn with_index(
+    dir: &Path,
+    entry: &str,
+    args: &InitArgs,
+    lock: &dyn Fn(&Path) -> Result<WriteLock>,
+) -> Result<InitResult> {
     if let Some(m) = index::model_in(dir)? {
         bail!(
             Conflict,
@@ -139,6 +171,15 @@ fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
             file.display()
         );
     }
+    // The project below has a lock of its own, taken while the caller holds this
+    // directory's: always the outer one first, so that two writers never wait for each
+    // other. A link back to this directory names the lock already held.
+    let below = lock_root(&target);
+    let real = |p: &Path| crate::store::canonical(p).ok();
+    let _lock = match real(&below).is_some_and(|b| Some(b) == real(dir)) {
+        true => None,
+        false => Some(lock(&below)?),
+    };
     let mut out = match index::model_in(&target)? {
         Some(_) => InitResult {
             path: None,
@@ -147,7 +188,7 @@ fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
             vcs: None,
             split_from: None,
         },
-        None => run(
+        None => start(
             &target,
             &InitArgs {
                 force: false,

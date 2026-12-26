@@ -287,10 +287,13 @@ impl Operation {
         let lock = if !writes {
             None
         } else {
-            let root = crate::model::Model::find_plain(dir)
-                .ok()
-                .and_then(|m| m.parent().map(Path::to_path_buf))
-                .unwrap_or_else(|| dir.to_path_buf());
+            let root = match self.name {
+                "init" => super::init::lock_root(dir),
+                _ => crate::model::Model::find_plain(dir)
+                    .ok()
+                    .and_then(|m| m.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| dir.to_path_buf()),
+            };
             Some(crate::lock::WriteLock::acquire(&root)?)
         };
         match self.run {
