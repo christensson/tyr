@@ -196,7 +196,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let mut targets: Vec<(String, Option<String>)> = Vec::new();
     let mut to = Vec::new();
     for t in &args.to {
-        let r = match ws.resolve_any(t) {
+        let r = match ws.resolve_named(t) {
             Ok(r) => r,
             // A target no item has (a dangling reference): taken as written, when a
             // reference in `from` names it so.
@@ -429,7 +429,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let w = snap.world();
     let mut targets: Vec<ItemRef> = Vec::new();
     for t in &args.to {
-        let r = ws.resolve_any(t)?;
+        let r = ws.resolve_named(t)?;
         if !targets.contains(&r) {
             targets.push(r);
         }

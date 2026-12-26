@@ -1008,6 +1008,24 @@ mod tests {
                         json!({"type": "req", "title": "X", "before": name}),
                     ),
                     (
+                        "link",
+                        json!({"from": "S-3", "link_type": "refines", "to": name}),
+                    ),
+                    ("ref", json!({"from": "S-3", "to": [name], "list": true})),
+                    ("pin", json!({"items": [name]})),
+                    (
+                        "create",
+                        json!({"type": "req", "file": "app.md", "items": [
+                            {"title": "X"}, {"title": "Y", "link": [format!("refines={name}")]}
+                        ]}),
+                    ),
+                    (
+                        "create",
+                        json!({"type": "req", "file": "app.md", "items": [
+                            {"title": "X"}, {"title": "Y", "after": name}
+                        ]}),
+                    ),
+                    (
                         "edit_doc",
                         json!({"file": "app.md", "add": "X", "after": name}),
                     ),
@@ -1050,6 +1068,12 @@ mod tests {
             assert!(codes(&ws).is_empty());
             let text = std::fs::read_to_string(d.path().join("app.md")).unwrap();
             assert!(text.starts_with(&first), "{text}");
+            // Items without an id are no copies of each other.
+            let none = "<tyr-item type=\"req\" key=\"S-9\">\nNo id.\n</tyr-item>\n";
+            copy(&format!("{none}\n{none}"));
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let both = codes(&ws);
+            assert_eq!(both, ["missing-id", "missing-id", "duplicate-unique-value"]);
         }
     }
 
@@ -1095,6 +1119,7 @@ mod tests {
         std::fs::write(
             d.path().join("tyr-model.yaml"),
             concat!(
+                "files:\n  - {name: markdown, line_width: 70}\n",
                 "items:\n  - name: req\n    fields:\n",
                 "      - {name: key, type: string, unique: true}\n",
                 "      - {name: note, type: string}\n",
@@ -1148,6 +1173,12 @@ mod tests {
                 json!({"type": "req", "title": "X", "before": "R-2"}),
             ),
             (
+                "create",
+                json!({"type": "req", "file": "a.md", "items": [
+                    {"title": "X"}, {"title": "Y", "after": "R-2"}
+                ]}),
+            ),
+            (
                 "edit_doc",
                 json!({"file": "a.md", "add": "X", "after": "R-2"}),
             ),
@@ -1173,7 +1204,13 @@ mod tests {
         let mut run = |op: &str, args: Value| {
             (find(op).unwrap().run(&mut ws, args)).unwrap_or_else(|e| panic!("{op}: {e}"))
         };
+        // Its long tag is neither wrapped nor reported as one to wrap.
         run("assign_ids", json!({}));
+        let Output::Check(left) = run("check", json!({})) else {
+            panic!("no check")
+        };
+        let long = crate::diagnostic::Code::LongTag;
+        assert!(left.diagnostics.iter().flatten().all(|d| d.code != long));
         run("set", json!({"item": "R-1", "fields": ["note=x"]}));
         run("set", json!({"item": "R-9", "fields": ["note=y"]}));
         run(

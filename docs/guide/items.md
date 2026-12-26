@@ -76,8 +76,8 @@ Tags can also be written without blocks, so that a rendered document hides them,
 several lines: see [How tyr writes tags](#how-tyr-writes-tags).
 
 Keep an item out of a blockquote (`>`): tyr does not read tag blocks there, so the item's title
-and text would be wrong. `tyr check` warns (`item-in-quote`), and tyr does not write to such an
-item or next to it. A quote in an item's text is fine.
+and text would be wrong. `tyr check` warns (`item-in-quote`), and refuses edits of such an item
+or next to it. A quote in an item's text is fine.
 
 ## In source files
 

@@ -8,7 +8,7 @@
         "file": "a.md",
         "item": "R-1",
         "line": 4,
-        "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote",
+        "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and edits of it are refused; take its lines out of the quote",
         "severity": "warning"
       }
     ],
@@ -97,7 +97,7 @@
             "file": "a.md",
             "item": "R-1",
             "line": 4,
-            "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote",
+            "message": "the item is in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and edits of it are refused; take its lines out of the quote",
             "severity": "warning"
           }
         ]

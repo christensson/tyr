@@ -2538,7 +2538,11 @@ impl App {
         let Action::Open(url) = &a else { return a };
         // The document that holds the item, opened on it.
         if let Some(target) = url.strip_prefix("tyr-home:tyr:") {
-            match self.ws.resolve_any(target) {
+            // By an id that two items have: the first, as links do.
+            match self
+                .by_id(target)
+                .map_or_else(|| self.ws.resolve_any(target), Ok)
+            {
                 Ok(r) => {
                     let file = self.ws.item_ref(r).file.clone();
                     if self.open_doc(r.project, &file) {
@@ -2553,7 +2557,11 @@ impl App {
             return Action::None;
         }
         if let Some(target) = url.strip_prefix("tyr:") {
-            match self.ws.resolve_any(target) {
+            // By an id that two items have: the first, as links do.
+            match self
+                .by_id(target)
+                .map_or_else(|| self.ws.resolve_any(target), Ok)
+            {
                 Ok(r) => self.set_focus_ref(r, true),
                 Err(e) => self.status = e.message,
             }

@@ -1377,6 +1377,17 @@ impl Workspace {
             .then(|| model.rel_path(&path))
     }
 
+    /// [`Workspace::resolve_any`] for what a write records by its id (a link's target, a
+    /// reference, a pin): an item whose id another item has too is refused, also by a key
+    /// of its own.
+    pub fn resolve_named(&self, reference: &str) -> Result<crate::graph::ItemRef> {
+        let r = self.resolve_any(reference)?;
+        let w = self.snapshot().world();
+        let shared =
+            (w.member(r.project)).and_then(|m| m.graph.shared_id(&m.project.items, r.item));
+        shared.map_or(Ok(r), Err)
+    }
+
     /// [`Workspace::resolve`] for a write: an item of another project is refused with what to
     /// do, and one found by its key whose id another item has too, since the edit finds the
     /// item by its id.

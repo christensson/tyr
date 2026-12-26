@@ -513,7 +513,7 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 
 ### An id that two items have names neither
 
-An id that more than one item of the project has (a copied item, or a merge that kept an item in two places) shall name none of them: an item given by that id or a prefix of it shall be refused, by reads too, as `'5fe15014' is the id of 2 items: app.md:2, copy.md:2`, and a write shall also refuse an item given by a key of its own when its id is shared, since the edit finds an item by its id. Nothing shall be written then, also not the other items of the call, and `check --fix` shall leave such items. Links to the id shall still reach the first item.
+An id that more than one item of the project has (a copied item, or a merge that kept an item in two places) shall name none of them: an item given by that id or a prefix of it shall be refused, by reads too, as `'5fe15014' is the id of 2 items: app.md:2, copy.md:2`, and a write shall also refuse an item given by a key of its own when its id is shared, since the edit finds an item by its id; so shall `log`, which follows an id, and a write that names such an item as a link's target, a reference or a pin. Nothing shall be written then, also not the other items of the call, and `check --fix` shall leave such items. Links to the id shall still reach the first item.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-21</tyr-field>
@@ -527,7 +527,7 @@ An id that more than one item of the project has (a copied item, or a merge that
 
 ### Items in a blockquote are not written
 
-An item with a tag in a Markdown blockquote (`item-in-quote`, SW-PARSE-6) shall be refused by every write: `set`, `link`, `unlink`, `ref`, `review`, `obsolete`, `delete` and `move`, and as the item that something new or moved goes next to, with what to do (take its lines out of the quote) and before anything of the call is written. The places offered for an item shall leave out those directly before and after it. New items at the end of the file and moving a whole section with the quote in it stay possible, and `check --fix` shall still write ids, link targets and generated text there.
+An item with a tag in a Markdown blockquote (`item-in-quote`, SW-PARSE-6) shall be refused by every write: `set`, `link`, `unlink`, `ref`, `review`, `obsolete`, `delete` and `move`, and as the item that something new or moved goes next to, with what to do (take its lines out of the quote) and before anything of the call is written. The places offered for an item shall leave out those directly before and after it. New items at the end of the file and moving a whole section with the quote in it stay possible, and `check --fix` shall still write ids, link targets and generated text there, but not wrap its tags.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-22</tyr-field>

@@ -1817,11 +1817,11 @@
         "SW-PARSE-6"
       ],
       "found_in": "0.2.0",
-      "hash": "5ccd69567df0787d",
+      "hash": "7a30e1f3db9b014f",
       "id": "c10e07d3-b68d-4622-b956-0cf89496d2ab",
       "key": "KI-11",
       "kind": "limit",
-      "text": "In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; tyr refuses to write to an item in one.",
+      "text": "In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; edits of an item in one are refused.",
       "title": "An item in a blockquote is read with the quote's marks",
       "uses": [
         "U2",

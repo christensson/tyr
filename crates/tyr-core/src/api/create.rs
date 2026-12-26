@@ -887,6 +887,7 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
         })?;
     }
+    check_names(ws, args)?;
     let mut lines = Lines::read(ws, args)?;
     // After `after`, and after the first at `line` or `under` a heading, each item goes
     // after the one before it.
@@ -985,6 +986,41 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         }
     }
     Ok(CreateManyResult { created })
+}
+
+/// Refuse before the first write an item that the call names in vain: one to put another next
+/// to that no edit may touch, or one whose name means several. A name no item has yet may be
+/// that of an item of the call.
+fn check_names(ws: &Workspace, args: &CreateArgs) -> Result<()> {
+    let model = &ws.project().model;
+    let anchor = |r: &str| match ws.resolve_own(r, "insert next to") {
+        Ok(i) => edit::check_anchor(model, &ws.item(i).path, &ws.item(i).id),
+        Err(e) if e.kind == crate::ErrorKind::Ambiguous => Err(e),
+        Err(_) => Ok(()),
+    };
+    let target = |l: &str| {
+        let name = l.split_once('=').map_or(l, |(_, name)| name);
+        match ws.resolve_named(name) {
+            Err(e) if e.kind == crate::ErrorKind::Ambiguous => Err(e),
+            _ => Ok(()),
+        }
+    };
+    let none = |e: crate::Error, at: String| {
+        crate::Error::new(e.kind, format!("{at}{}; none was created", e.message))
+    };
+    for r in args.after.iter().chain(&args.before) {
+        anchor(r).map_err(|e| none(e, String::new()))?;
+    }
+    for (n, it) in args.items.iter().enumerate() {
+        let anchors = it
+            .after
+            .iter()
+            .chain(&it.before)
+            .try_for_each(|r| anchor(r));
+        (anchors.and_then(|()| it.link.iter().try_for_each(|l| target(l))))
+            .map_err(|e| none(e, format!("item {} of {}: ", n + 1, args.items.len())))?;
+    }
+    Ok(())
 }
 
 /// The `line`s of a call for several items. They mean the files as they are before the call:

@@ -340,7 +340,8 @@ fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &st
 /// `required` the required ones missing. `unique_seen` holds where each unique value was
 /// first given (`location`: "by 8b8e724f at file:line" or "at file:line"). `name` is how a
 /// command names the subject (an item's short id, a document's path); `numbered` is the
-/// project whose numbers give the next free value of a duplicate (items only).
+/// project whose numbers give the next free value of a duplicate (items only); `copy` that
+/// the item is reported as a `duplicate-id`.
 #[allow(clippy::too_many_arguments)]
 fn check_fields(
     def: &crate::model::ItemType,
@@ -348,7 +349,7 @@ fn check_fields(
     (line, col): (usize, usize),
     raw_fields: &[crate::scan::RawFieldValue],
     fields: &std::collections::BTreeMap<String, serde_json::Value>,
-    (location, name, numbered): (String, &str, Option<&Project>),
+    (location, name, numbered, copy): (String, &str, Option<&Project>, bool),
     required: bool,
     unique_seen: &mut HashMap<(String, String), String>,
     out: &mut Vec<Diagnostic>,
@@ -364,7 +365,7 @@ fn check_fields(
         message,
     };
     // A copy of an item, id and all, is reported once: as the `duplicate-id` it is.
-    let same_item = |first: &str| first.starts_with(&format!("by {name} at "));
+    let same_item = |first: &str| copy && first.starts_with(&format!("by {name} at "));
     let mut seen_names: HashSet<&str> = HashSet::new();
     for f in raw_fields {
         if !seen_names.insert(&f.name) {
@@ -648,7 +649,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             (doc.line, doc.col),
             &doc.raw_fields,
             &doc.fields,
-            (format!("at {}:{}", doc.key, doc.line), &doc.key, None),
+            (
+                format!("at {}:{}", doc.key, doc.line),
+                &doc.key,
+                None,
+                false,
+            ),
             model.documents.allows_path(&doc.key),
             &mut doc_unique,
             &mut out,
@@ -657,7 +663,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 
     // Item types, placement and fields
     let mut unique_seen: HashMap<(String, String), String> = HashMap::new();
-    for it in items {
+    for (i, it) in items.iter().enumerate() {
         if it.item_type.is_empty() {
             out.push(diag(
                 it,
@@ -725,6 +731,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 format!("by {} at {}", it.short_id(), it.location()),
                 it.short_id(),
                 Some(project),
+                graph.is_copy(i) && uuid::Uuid::parse_str(&it.id).is_ok(),
             ),
             true,
             &mut unique_seen,

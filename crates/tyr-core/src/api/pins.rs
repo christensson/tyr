@@ -412,7 +412,7 @@ fn resolve_in(ws: &Workspace, reference: &str) -> Result<Pin> {
         gone: false,
         unavailable: false,
     };
-    let found = match ws.resolve_any(reference) {
+    let found = match ws.resolve_named(reference) {
         Ok(r) => r,
         Err(e) if e.kind == crate::ErrorKind::NotFound => {
             let w = ws.snapshot().world();

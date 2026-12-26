@@ -882,7 +882,9 @@ pub(crate) fn scan_text_views(
         let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
         let nl = crate::edit::line_ending(text);
         for raw in &parsed.items {
-            if lines.wrap_edit(raw.open.clone(), width, nl).is_some() {
+            // One in a blockquote is not wrapped: it has a finding of its own.
+            let quoted = markdown && raw.in_quote(text);
+            if !quoted && lines.wrap_edit(raw.open.clone(), width, nl).is_some() {
                 let (line, col) = idx.pos(text, raw.open.start);
                 diagnostics.push(Diagnostic {
  item: None,

@@ -113,7 +113,7 @@ impl RawItem {
 }
 
 /// What is said of an item in a blockquote, after its name.
-pub const IN_QUOTE: &str = "in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and tyr does not write to it; take its lines out of the quote";
+pub const IN_QUOTE: &str = "in a blockquote, where tyr does not read tag blocks: its title and text may be wrong, and edits of it are refused; take its lines out of the quote";
 
 /// How one tag is written: in a tag block, as a code span, or plain.
 pub fn span_style(text: &str, views: &Views, r: &Range<usize>) -> WrittenStyle {

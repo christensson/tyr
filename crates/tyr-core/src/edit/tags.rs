@@ -212,6 +212,7 @@ pub fn wrap_long_tags(model: &Model, path: &Path) -> Result<usize> {
         .parsed
         .raw
         .iter()
+        .filter(|raw| !doc.quoted(raw))
         .filter_map(|raw| lines.wrap_edit(raw.open.clone(), width, doc.nl))
         .collect();
     if edits.is_empty() {
@@ -220,12 +221,14 @@ pub fn wrap_long_tags(model: &Model, path: &Path) -> Result<usize> {
     let count = edits.len();
     let out = apply_edits(&doc.text, edits);
     let check = Doc::from_text(model, path, out.clone())?;
-    let still = check.parsed.raw.iter().any(|raw| {
-        check
-            .lines()
-            .wrap_edit(raw.open.clone(), width, check.nl)
-            .is_some()
-    });
+    let still = (check.parsed.raw.iter())
+        .filter(|raw| !check.quoted(raw))
+        .any(|raw| {
+            check
+                .lines()
+                .wrap_edit(raw.open.clone(), width, check.nl)
+                .is_some()
+        });
     if !same_items(&doc.parsed, &check.parsed) || still {
         bail!(
             Internal,

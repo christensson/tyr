@@ -187,7 +187,7 @@ A project is known by its `id` alone, so that checkouts in different places are 
 
 ### An item in a blockquote is read with the quote's marks
 
-In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; tyr refuses to write to an item in one.
+In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item there is found by its tags, with its fields and links, but its title is the quoted fence line and its text holds the `>` marks, so lists, reports and the item's hash show something else than what the document says. Notice it by the `item-in-quote` warning of `tyr check` (a failure with `--strict`). Workaround: take the item's lines out of the quote; edits of an item in one are refused.
 
 ```xml tyr
 <tyr-field name="key">KI-11</tyr-field>

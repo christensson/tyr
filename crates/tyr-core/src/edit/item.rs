@@ -569,6 +569,11 @@ fn attribute_line(line: &str) -> bool {
         || (t.starts_with('[') && t.ends_with(']'))
 }
 
+/// Refuse the item `id` of `path` when nothing may be put next to it.
+pub fn check_anchor(model: &Model, path: &Path, id: &str) -> Result<()> {
+    Doc::load(model, path)?.editable(id).map(drop)
+}
+
 /// Refuse what [`insert_item`] cannot place an item above: Markdown, a line past the end, a
 /// blank line and a line in a comment or a string of the source file `path`.
 pub fn check_code_line(model: &Model, path: &Path, line: usize) -> Result<()> {

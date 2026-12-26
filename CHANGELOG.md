@@ -275,7 +275,7 @@ pre-release and builds from source.
   `create --after` and `delete` split its tag blocks, and a link was written outside the quote.
 - An id that two items have, as after copying one, is refused, with both places, where an
   item is asked for: `set`, `move`, `obsolete`, `delete` and `show` took the first of the two
-  without a word, also when the copy was named by a key of its own.
+  without a word. A write refuses the copy by a key of its own too, also as a link's target.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

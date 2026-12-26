@@ -414,11 +414,16 @@ impl Doc {
         Ok(&self.parsed.raw[idx])
     }
 
+    /// Whether the item is in a Markdown blockquote ([`RawItem::in_quote`]).
+    fn quoted(&self, raw: &RawItem) -> bool {
+        self.layout.markdown && raw.in_quote(&self.text)
+    }
+
     /// Item `id` to be written, or to put something next to. Refused in a blockquote
     /// ([`RawItem::in_quote`]).
     fn editable(&self, id: &str) -> Result<&RawItem> {
         let raw = self.item(id)?;
-        if self.layout.markdown && raw.in_quote(&self.text) {
+        if self.quoted(raw) {
             bail!(
                 NotAllowed,
                 "item {} is {}",

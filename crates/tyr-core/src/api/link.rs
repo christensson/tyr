@@ -162,7 +162,7 @@ pub struct Target {
 }
 
 pub fn resolve_target(ws: &Workspace, reference: &str) -> Result<Target> {
-    let r = ws.resolve_any(reference)?;
+    let r = ws.resolve_named(reference)?;
     let w = ws.snapshot().world();
     let project = (!r.is_local())
         .then(|| w.ids[r.project].map(str::to_string))
@@ -273,7 +273,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     let from = ws.item(f);
     // The target may no longer exist (a dangling link) or its project may be unavailable:
     // accept a raw id then.
-    let (to_id, to_summary) = match ws.resolve_any(&args.to) {
+    let (to_id, to_summary) = match ws.resolve_named(&args.to) {
         Ok(t) => {
             let s = ws.summary_ref(t);
             (s.id.clone(), s)
