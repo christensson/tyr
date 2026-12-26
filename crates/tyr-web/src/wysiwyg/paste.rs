@@ -309,7 +309,7 @@ pub(super) fn as_markdown(html: &str, plain: &str, in_li: bool) -> (String, Vec<
         .iter()
         .any(|s| html.contains(s));
     if !html.trim().is_empty()
-        && !(coloured && !plain.is_empty())
+        && (!coloured || plain.is_empty())
         && let Some((md, said)) = html_as_markdown(html)
         && (!md.is_empty() || plain.is_empty())
     {
