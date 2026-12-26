@@ -329,29 +329,13 @@ fn source_span(
     Ok(span)
 }
 
-/// `span`, a whole comment of the source file `doc`, with the blank line above it where
-/// that only kept it apart: at the file's end, or from the comment of the item it went
-/// after, which stood right above the code.
+/// `span`, a whole comment of the source file `doc`, at the file's end with the blank line
+/// above it. Anywhere else that line stays: it may keep an item above from the code below.
 fn with_blank_above(doc: &Doc, span: Range<usize>) -> Range<usize> {
-    let text = &doc.text;
-    let above = &text[..span.start];
-    let Some(rest) = above.strip_suffix(doc.nl).filter(|r| r.ends_with('\n')) else {
-        return span;
-    };
-    let after_item = || {
-        let closes = doc.parsed.raw.iter().filter_map(|r| r.close.as_ref());
-        let last = closes.map(|c| c.end).filter(|&end| end <= rest.len()).max();
-        last.is_some_and(|end| matches!(rest[end..].trim(), "" | "*/"))
-            && !text[span.end..]
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .is_empty()
-    };
-    match span.end == text.len() || after_item() {
-        true => rest.len()..span.end,
-        false => span,
+    let above = &doc.text[..span.start];
+    match above.strip_suffix(doc.nl).filter(|r| r.ends_with('\n')) {
+        Some(rest) if span.end == doc.text.len() => rest.len()..span.end,
+        _ => span,
     }
 }
 

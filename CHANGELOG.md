@@ -513,11 +513,12 @@ pre-release and builds from source.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the
   text below the item it takes out (the two could become one underlined heading), and a
   byte order mark at the start of the file.
-- `tyr move` there and back leaves a file as it was: out of a source file no empty comment
-  line, empty comment or blank line at the end stays behind, and in a Markdown document no
-  blank line is added or lost after an item in a list's entry or right above text, at the end
-  of the file or at its top. Of several blank lines above a heading, an item created or moved
-  under the one before now keeps all but the first below it.
+- `tyr move` there and back leaves a file laid out as tyr does as it was: out of a source file
+  no empty comment line, empty comment or blank line at the end stays behind, and in a Markdown
+  document no blank line is added or lost after an item in a list's entry or right above text,
+  at the end of the file or at its top. Of several blank lines above a heading, an item created
+  or moved under the one before now keeps all but the first below it. An item put after one
+  whose comment stands above a function no longer takes the function from it.
 - Terminal UI: Move no longer says that an item alone above its function stands after the item
   of the function before; that is a place of its own.
 - Web UI: Move and the form of a new item name the title of the item a place is beside, not

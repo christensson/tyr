@@ -3,7 +3,8 @@
 //! Markdown document's, a [`Chapter`] being the code its items stand above.
 
 use super::super::item::{
-    attribute_line, code_after, code_name, code_top, comment_line, line_at, line_starts,
+    after_attributes, attribute_line, code_after, code_name, code_top, comment_line, line_at,
+    line_starts,
 };
 use super::*;
 
@@ -59,9 +60,11 @@ fn is_test(t: &str, above: &[&str]) -> bool {
         let last = a.rsplit([':', '.']).next().unwrap_or_default();
         last == "Fact" || last == "Theory" || last.to_lowercase().contains("test")
     };
-    let t = t.trim();
+    let whole = t.trim();
+    let t = after_attributes(whole);
+    let own = &whole[..whole.len() - t.len()];
     let class = t.split_whitespace().any(|w| w == "class");
-    if !class && above.iter().any(attribute) {
+    if !class && (above.iter().any(attribute) || (!own.is_empty() && attribute(&own))) {
         return true;
     }
     let Some((head, _)) = t.split_once('(') else {
@@ -284,7 +287,7 @@ mod tests {
 
     /// <tyr-item id="227b7caa-ec20-4e45-9002-711c185dec5a" type="unittest">
     /// An item moved from any place of a source file to any other and back leaves every byte
-    /// as it was: no empty comment line, comment or blank line stays behind, in line and block
+    /// of a file laid out as tyr does as it was: no empty comment line, comment or blank line stays behind, in line and block
     /// comments, above attributes, indented, with LF and with CRLF.
     /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
     /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
@@ -344,5 +347,111 @@ mod tests {
             }
         }
         assert_eq!(moves, 3 * 2 * (3 + 4));
+    }
+
+    /// <tyr-item id="82a08003-597e-4e8e-90a5-19a87ee6ef5b" type="unittest">
+    /// An item moved away leaves the others with the code they are about: the blank line that
+    /// keeps a loose item from the function below stays, in line and block comments, and an
+    /// item put after the one above a function takes it from none, though it gets a comment
+    /// of its own.
+    /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_others_stay_with_their_code() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let about = |path: &Path, id: &str| crate::edit::code_below(&m, path, id).unwrap();
+        // All but C at the end, which is written as tyr lays it out.
+        let back = |path: &Path, text: &str| {
+            let rest = &text[..text.rfind("<tyr-item").unwrap() - 4];
+            std::fs::read_to_string(path).unwrap().starts_with(rest)
+        };
+        for (open, close) in [("// ", ""), ("/** ", " */")] {
+            let path = m.root.join("a.rs");
+            let tag = |id: &str| {
+                format!("{open}<tyr-item id=\"{id}\" type=\"test\">One</tyr-item>{close}\n")
+            };
+            let code = "#[test]\nfn b() {}\n\nfn c() {}\n";
+            let text = format!("{}\n{}{code}", tag(A), tag(B));
+            for to in [MoveTo::Line(7), MoveTo::After(A.into()), MoveTo::End] {
+                std::fs::write(&path, &text).unwrap();
+                move_item(&m, &path, B, &path, &to).unwrap();
+                assert_eq!(about(&path, A), None, "{to:?}");
+            }
+            // And of one that comes and goes.
+            let text = format!("{}\n{code}\n{}", tag(A), tag(C));
+            std::fs::write(&path, &text).unwrap();
+            for to in [MoveTo::Line(4), MoveTo::End] {
+                move_item(&m, &path, C, &path, &to).unwrap();
+                assert_eq!(about(&path, A), None, "{to:?}");
+            }
+            assert!(back(&path, &text));
+
+            let text = format!("{}{code}\n{}", tag(A), tag(C));
+            std::fs::write(&path, &text).unwrap();
+            move_item(&m, &path, C, &path, &MoveTo::After(A.into())).unwrap();
+            for id in [A, C] {
+                assert_eq!(about(&path, id).as_deref(), Some("fn b"), "{open}");
+            }
+            move_item(&m, &path, C, &path, &MoveTo::End).unwrap();
+            assert!(back(&path, &text));
+        }
+    }
+
+    /// <tyr-item id="3e6648f5-e103-4cec-8e38-265a69e5a63e" type="unittest">
+    /// A test with its attribute on its own line is a place by its name, and an item goes
+    /// above that one, not above those before it; so does one above a C++ template.
+    /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
+    /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn attributes_on_the_line_of_the_code() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let cases = [
+            (
+                "a.rs",
+                "//",
+                "#[test] fn a() {}\n#[test] fn b() {}\n#[test]\nfn c() {}\n",
+                vec![(1, "fn a"), (2, "fn b"), (4, "fn c")],
+            ),
+            (
+                "A.java",
+                "//",
+                "@Test void a() {}\n@Test(timeout = 1) void b() {}\n@A(x = \")\") // why\n@Test\nvoid c() {}\n",
+                vec![(1, "void a"), (2, "void b"), (5, "void c")],
+            ),
+            (
+                "a.cpp",
+                "//",
+                "int x;\ntemplate <typename T>\nvoid test_a(T t) {}\n",
+                vec![(3, "void test_a")],
+            ),
+        ];
+        for (file, c, code, want) in cases {
+            let path = m.root.join(file);
+            let item = format!("\n{c} <tyr-item id=\"{A}\" type=\"test\">One</tyr-item>\n");
+            let text = format!("{code}{item}");
+            std::fs::write(&path, &text).unwrap();
+            let o = outline(&m, &path).unwrap();
+            let codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
+            let codes: Vec<_> = codes.map(|c| (c.line, c.name.as_str())).collect();
+            assert_eq!(codes, want, "{file}");
+            for (line, name) in want {
+                std::fs::write(&path, &text).unwrap();
+                move_item(&m, &path, A, &path, &MoveTo::Line(line)).unwrap();
+                let below = crate::edit::code_below(&m, &path, A).unwrap();
+                assert_eq!(below.as_deref(), Some(name), "{file}");
+            }
+        }
+        for line in [
+            "#[a(b[0])]",
+            "@x.mark(",
+            "@a.b[0](1)",
+            "[Fact]",
+            "#[a] #[b] // c",
+        ] {
+            assert!(attribute_line(line), "{line}");
+        }
     }
 }

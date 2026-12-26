@@ -427,7 +427,16 @@ pub fn insert_item(
                 Some(CommentStyle::Block { .. }) => prefix.clone(),
                 None => prefix.clone(),
             };
-            let blank = join_lines(&[String::new()], &blank_prefix, nl);
+            // Right above the code the anchor is about, an empty line outside a comment would
+            // take the anchor from it.
+            let blank = match &style {
+                Some(CommentStyle::Block { .. })
+                    if code_after(&doc, &doc.comments().0, &close).is_some() =>
+                {
+                    String::new()
+                }
+                _ => join_lines(&[String::new()], &blank_prefix, nl),
+            };
             let (at, lead) = if le < doc.text.len() {
                 (le + 1, blank)
             } else {
@@ -561,13 +570,66 @@ pub(super) fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> 
 }
 
 /// Is `line` an attribute or a decorator that belongs to the code below it: `#[…]` (Rust),
-/// `@name` (Python, Java, TypeScript), `[Name]` (C#)?
+/// `@name` (Python, Java, TypeScript), `[Name]` (C#), `template <…>` (C++)? Not one with its
+/// code on the same line.
 pub(super) fn attribute_line(line: &str) -> bool {
     let t = line.trim();
-    t.starts_with("#[")
-        || t.starts_with("#![")
-        || (t.starts_with('@') && t.len() > 1)
-        || (t.starts_with('[') && t.ends_with(']'))
+    if t.starts_with('[') && t.ends_with(']') {
+        return true;
+    }
+    if t.starts_with("template") && t[8..].trim_start().starts_with('<') && t.ends_with('>') {
+        return true;
+    }
+    let rest = after_attributes(t);
+    rest.len() < t.len()
+        && (rest.is_empty() || ["//", "/*", "#"].iter().any(|c| rest.starts_with(c)))
+}
+
+/// `t` (trimmed) without the attributes and decorators it starts with: `fn a() {}` of
+/// `#[test] fn a() {}`. Nothing is left of one that goes on below its line.
+pub(super) fn after_attributes(mut t: &str) -> &str {
+    loop {
+        let decorator = t.starts_with('@') && t.len() > 1;
+        if !decorator && !t.starts_with("#[") && !t.starts_with("#![") {
+            return t;
+        }
+        let (mut depth, mut quote, mut escaped) = (0usize, None, false);
+        let mut end = t.len();
+        for (i, c) in t.char_indices() {
+            if let Some(q) = quote {
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    _ if c == q => quote = None,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' => quote = Some(c),
+                '\'' if decorator => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 && !decorator {
+                        end = i + 1;
+                        break;
+                    }
+                }
+                // `@Test (…)` too.
+                c if decorator
+                    && depth == 0
+                    && c.is_whitespace()
+                    && !t[i..].trim_start().starts_with('(') =>
+                {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        t = t[end..].trim_start();
+    }
 }
 
 /// The first line (0-based) of the code on line `k` of `text`: that of the attributes and
@@ -919,7 +981,9 @@ pub(super) fn code_after(
 
 /// The code on `line` in a few words: [`name_of_code`], shortened.
 pub(super) fn code_name(line: &str) -> String {
-    let cut = name_of_code(line.trim().trim_start_matches('\u{feff}'));
+    let line = line.trim_start_matches('\u{feff}').trim();
+    let code = Some(after_attributes(line)).filter(|c| !c.is_empty());
+    let cut = name_of_code(code.unwrap_or(line));
     let mut name: String = cut.chars().take(60).collect();
     if cut.chars().count() > 60 {
         name.push('…');
