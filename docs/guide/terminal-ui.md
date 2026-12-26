@@ -38,7 +38,9 @@ Upstream and downstream follow each link type's `direction`. Every row shows the
 and title, with its status at the right edge. In the two link lists a row reads from the
 focused item, as in `tyr show`: it starts with the link type and an arrow telling which item
 the link is written in, so `refines → SYS-BRK-1` means the focused item refines SYS-BRK-1,
-and `verifies ← Measures the time …` that the test verifies the focused item.
+and `verifies ← Measures the time …` that the test verifies the focused item. A link the
+focused item writes to an obsolete item is listed too, faint and `(obsolete)`; one that an
+obsolete item writes to it only with `z o`.
 
 The left pane shows one of eight **perspectives**; the focused item, its links and every key
 stay the same in each, except in the Review, the Log and the Model, which have panes and
@@ -327,7 +329,8 @@ written.
 
 Where a question asks for an item, type its key, or words of its title or text. A word with
 a digit is found only as you typed it, and the key of an item that is not offered says why
-(`N-7 is obsolete`) instead of choosing another. Setting a field opens on the value it has.
+(`N-7 is obsolete`) instead of choosing another. When what you type is in the title of
+obsolete items that are not shown, the last line says how many. Setting a field opens on the value it has.
 
 ### Move an item
 

@@ -334,6 +334,12 @@ pre-release and builds from source.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - The terminal UI closed the question of a field whose value was refused, and what was typed was
   gone. It stays open with the value and the reason.
+- Terminal UI: a link that an item writes to an obsolete item was missing from its links while
+  obsolete items are hidden. It is listed, faint and `(obsolete)`, and the pickers say so too.
+- Terminal UI: Go to and the other pickers of items say how many obsolete items that are not
+  shown match, instead of only finding nothing.
+- Terminal UI: a missing link that the model requires has the same mark (`✗`) in the panes as in
+  the tree; it was `!` there.
 - `tyr create` (MCP `tyr_create`) refuses a new file in a folder that is a link to one outside the
   project: it wrote there, where tyr reads no items.
 - New downstream in the web UI reads the places of a file typed in its **File**: a new document

@@ -258,6 +258,10 @@ pub struct Typed {
     pub left_out: Vec<([String; 2], String)>,
     /// Why nothing is offered: what is typed names an item left out.
     pub why_none: Option<String>,
+    /// The key and title of each item left out only because it is obsolete and not shown.
+    pub obsolete: Vec<String>,
+    /// How many of those hold what is typed: the last line says so.
+    pub hidden: usize,
     /// What was chosen before anything was typed, for when it is deleted again.
     untyped: Option<(usize, bool)>,
 }
@@ -380,6 +384,12 @@ impl Picker {
         self.filtered.extend(n..self.options.len());
         self.selected = 0;
         self.typed.why_none = None;
+        self.typed.hidden = match typed {
+            true => (self.typed.obsolete.iter())
+                .filter(|name| tyr_core::fuzzy::as_typed(&self.input, name))
+                .count(),
+            false => 0,
+        };
         if !self.typed.left_out.is_empty() || self.typed.by_name {
             let name = self.input.trim().to_lowercase();
             let offered = self.filtered.iter().any(|&i| self.options[i].named(&name));
@@ -1121,10 +1131,12 @@ impl App {
         Ok(app)
     }
 
+    /// The links of item `i` in one direction. Those it writes itself are listed also when
+    /// they go to an obsolete item that is not shown: they are in its file, and to be mended.
     fn neighbours(&self, i: ItemRef, dir: Direction) -> Vec<Entry> {
         let mut v = neighbours(&self.ws, i, dir);
         if !self.tree.show_obsolete {
-            v.retain(|e| !self.ws.item_ref(e.item).obsolete);
+            v.retain(|e| e.outgoing || !self.ws.item_ref(e.item).obsolete);
         }
         v
     }
@@ -3056,7 +3068,7 @@ impl App {
         Opt {
             aside: String::new(),
             label: format!(
-                "{}{}  {}  {}{project}",
+                "{}{}  {}  {}{project}{}",
                 if key.is_empty() {
                     String::new()
                 } else {
@@ -3064,7 +3076,8 @@ impl App {
                 },
                 it.short_id(),
                 it.item_type,
-                it.title
+                it.title,
+                obsolete_mark(it),
             ),
             search: format!(
                 "{key} {} {} {} {}{project}",
@@ -3168,6 +3181,14 @@ impl App {
             let out = |s: &HashSet<usize>| r.is_local() && !s.contains(&r.item);
             within.as_ref().is_some_and(out).then(|| why(r.item))
         };
+        picker.typed.obsolete = (only.unwrap_or(&all).iter().map(|&i| ItemRef::local(i)))
+            .chain(external.iter().copied())
+            .filter(|r| !shown(r) && !self.ws.item_ref(*r).id.is_empty())
+            .map(|r| {
+                let s = self.ws.summary_ref(r);
+                format!("{} {}", s.key.unwrap_or_default(), s.title)
+            })
+            .collect();
         picker.typed.left_out = (all.iter().map(|&i| ItemRef::local(i)))
             .chain(external.iter().copied())
             .filter_map(|r| {
@@ -3197,6 +3218,14 @@ impl App {
         let s = self.ws.summary_ref(r);
         let name = s.key.unwrap_or(s.short_id);
         format!("{name} is obsolete (z o shows obsolete items)")
+    }
+}
+
+/// ` (obsolete)` after the title of an obsolete item, as every list says it.
+pub(super) fn obsolete_mark(it: &tyr_core::scan::Item) -> &'static str {
+    match it.obsolete {
+        true => " (obsolete)",
+        false => "",
     }
 }
 

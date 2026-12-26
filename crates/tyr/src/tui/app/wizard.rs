@@ -582,7 +582,8 @@ impl App {
                             let target = match self.ws.resolve_any(&reference) {
                                 Ok(r) => {
                                     let s = self.ws.summary_ref(r);
-                                    format!("{} {}", s.key.unwrap_or(s.short_id), s.title)
+                                    let gone = obsolete_mark(self.ws.item_ref(r));
+                                    format!("{} {}{gone}", s.key.unwrap_or(s.short_id), s.title)
                                 }
                                 Err(_) => format!("{} (not found)", l.target),
                             };

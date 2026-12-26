@@ -79,6 +79,8 @@ pub struct Missing {
     pub what: String,
     /// The linked item would be upstream of this one.
     pub upstream: bool,
+    /// An error, as the tree marks its item: the model requires the link, not only wants it.
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -170,6 +172,7 @@ impl Check {
                 check.missing.entry(i).or_default().push(Missing {
                     what: what.clone(),
                     upstream,
+                    required: options.strict || c.severity == Severity::Error,
                 });
             }
         }

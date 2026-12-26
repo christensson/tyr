@@ -450,6 +450,14 @@ fn mark_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
     }
 }
 
+/// The mark of a problem listed for the focused item, as [`mark_span`] marks the item.
+fn problem_mark(error: bool) -> (&'static str, Color) {
+    match error {
+        true => ("✗", Color::Red),
+        false => ("!", Color::Yellow),
+    }
+}
+
 /// What an item is called in a row: its key and title, else its title, else its short id.
 fn name_spans(
     key: Option<String>,
@@ -537,8 +545,10 @@ fn entry_line(app: &App, e: &Entry, pad: usize, width: usize) -> Line<'static> {
         };
         Span::styled(format!("({r})"), style)
     });
+    // Of an obsolete item `(obsolete)` says enough, and needs the room.
     let status = world
         .member(e.item.project)
+        .filter(|_| !it.obsolete)
         .and_then(|m| status_of(m.project, it, app.rendered));
     // In a narrow pane the status gives way first, so that the review word stays.
     let mut right = Vec::new();
@@ -613,9 +623,10 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
             app.check
                 .missing(r.item, side == Side::Up)
                 .map(|m| {
+                    let (mark, color) = problem_mark(m.required);
                     Line::styled(
-                        format!("  ! missing: {}", m.what),
-                        Style::new().fg(Color::Yellow),
+                        format!("  {mark} missing: {}", m.what),
+                        Style::new().fg(color),
                     )
                 })
                 .collect()
@@ -1455,12 +1466,10 @@ fn item_lines(
     // What check finds in it, where it is looked at.
     if i.is_local() {
         for p in app.check.of(i.item) {
-            let (mark, color) = match p.kind {
-                check::Kind::Error => ("✗ ", Color::Red),
-                _ => ("! ", Color::Yellow),
-            };
+            let error = p.diagnostic.severity == tyr_core::diagnostic::Severity::Error;
+            let (mark, color) = problem_mark(error);
             lines.push(Line::styled(
-                format!("{mark}{}", p.diagnostic.message),
+                format!("{mark} {}", p.diagnostic.message),
                 Style::new().fg(color),
             ));
         }
@@ -3093,6 +3102,21 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
         let why = Paragraph::new(why.as_str()).style(faint);
         f.render_widget(why.wrap(Wrap { trim: true }), list);
         return;
+    }
+    // Below the matches: what is typed is also in items that are not offered.
+    let hidden = p.typed.hidden;
+    let [list, below] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(u16::from(hidden > 0)),
+    ])
+    .areas(list);
+    if hidden > 0 {
+        let said = match hidden {
+            1 => "1 obsolete item matches (z o shows obsolete items)".to_string(),
+            n => format!("{n} obsolete items match (z o shows obsolete items)"),
+        };
+        let faint = Style::new().fg(Color::DarkGray);
+        f.render_widget(Paragraph::new(format!("  {said}")).style(faint), below);
     }
     // Section headers, while nothing is typed (the options are then in their order).
     let headed = p.input.is_empty() && !p.headers.is_empty();

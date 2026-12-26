@@ -3,6 +3,7 @@ use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod many;
+mod shown;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
 /// A write of the terminal UI waits for the project's write lock, held by another
@@ -3355,7 +3356,7 @@ fn check_perspective() {
     assert_eq!(app.check_sel, 3);
     assert_eq!(focused_key(&app), "SW-BRK-2");
     let s = screen(&app, 160, 30);
-    assert!(s.contains("! missing: verifies from test"), "{s}");
+    assert!(s.contains("✗ missing: verifies from test"), "{s}");
     assert!(line(&s, "Downstream (0)").contains("Downstream"), "{s}");
     app.handle_key(key(KeyCode::Down));
     assert_eq!(app.check_sel, 3, "the last problem");
