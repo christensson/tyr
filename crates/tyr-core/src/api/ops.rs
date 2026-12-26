@@ -1077,6 +1077,133 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="7c0e5b92-1d38-4fa6-9e47-b3a8d6120f5c" type="unittest">
+    /// No write goes around an unresolved merge conflict: each is refused, naming the first,
+    /// with every file as it was, also a move into such a file and out of it; one that takes
+    /// a conflict away is done, and `check --fix` repairs the other files and leaves this one.
+    /// <tyr-link type="verifies" target="48f7b1d0-a075-4faf-b5dd-9597f56a869d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_only_takes_a_conflict_away() {
+        let item = |n: u32, text: &str| {
+            format!(
+                "<tyr-item id=\"7aa15014-0a1b-4c2d-8e3f-00000000000{n}\" type=\"req\" key=\"R-{n}\">\n{text}\n</tyr-item>\n"
+            )
+        };
+        let conflict = "<<<<<<< HEAD\nOurs.\n=======\nTheirs.\n>>>>>>> light\n";
+        for nl in ["\n", "\r\n"] {
+            let d = tempfile::tempdir().unwrap();
+            let write =
+                |f: &str, t: String| std::fs::write(d.path().join(f), t.replace('\n', nl)).unwrap();
+            write(
+                "tyr-model.yaml",
+                concat!(
+                    "files:\n  - {name: markdown, tags: hidden}\n",
+                    "items:\n  - name: req\n    fields:\n",
+                    "      - {name: key, type: string, unique: true}\n",
+                    "      - {name: note, type: string}\n",
+                    "links:\n  - {name: refines, from: req, to: req}\n",
+                )
+                .to_string(),
+            );
+            // One conflict in the prose, one in the text of R-2; R-4 has no id.
+            let no_id = "<tyr-item type=\"req\" key=\"R-4\">\nD.\n</tyr-item>\n";
+            let prose = format!(
+                "# A\n\n{conflict}\n{}\n{}\n{no_id}",
+                item(1, "A."),
+                item(2, conflict.trim_end())
+            );
+            write("a.md", prose);
+            write(
+                "b.md",
+                format!("{}\n{}", item(3, "C."), no_id.replace("R-4", "R-5")),
+            );
+            let before = contents(d.path());
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let run = |ws: &mut Workspace, op: &str, args: Value| {
+                ws.refresh().unwrap();
+                let r = find(op).unwrap().run(ws, args);
+                let _ = ws.refresh();
+                r
+            };
+            for (op, args) in [
+                ("set", json!({"item": "R-1", "fields": ["note=x"]})),
+                ("set", json!({"item": "R-1", "text": "New."})),
+                (
+                    "link",
+                    json!({"from": "R-1", "link_type": "refines", "to": "R-3"}),
+                ),
+                ("obsolete", json!({"item": "R-1"})),
+                ("delete", json!({"items": ["R-3", "R-1"]})),
+                ("move", json!({"items": ["R-3"], "to": "a.md"})),
+                ("move", json!({"items": ["R-1"], "to": "b.md"})),
+                ("move", json!({"items": ["R-2"], "to": "b.md"})),
+                (
+                    "create",
+                    json!({"type": "req", "file": "a.md", "title": "X"}),
+                ),
+                (
+                    "create",
+                    json!({"type": "req", "after": "R-1", "title": "X"}),
+                ),
+                ("edit_doc", json!({"file": "a.md", "add": "X"})),
+            ] {
+                let e = run(&mut ws, op, args.clone()).err();
+                let e = e.unwrap_or_else(|| panic!("{op} {args} was not refused"));
+                assert_eq!(
+                    e.kind,
+                    crate::ErrorKind::Conflict,
+                    "{op} {args}: {}",
+                    e.message
+                );
+                assert!(
+                    e.message
+                        .contains("holds an unresolved merge conflict; resolve it first"),
+                    "{op} {args}: {}",
+                    e.message
+                );
+                assert_eq!(contents(d.path()), before, "{op} {args}");
+            }
+            let e = run(&mut ws, "obsolete", json!({"item": "R-1"}))
+                .err()
+                .unwrap();
+            assert!(e.message.starts_with("a.md:3 holds"), "{}", e.message);
+            // The other file is repaired, this one left; both conflicts are still errors.
+            run(&mut ws, "assign_ids", json!({})).unwrap();
+            let now = contents(d.path());
+            let differ: Vec<_> = (now.iter().zip(&before))
+                .filter(|(a, b)| a != b)
+                .map(|(a, _)| a.0.clone())
+                .collect();
+            assert_eq!(
+                format!("{differ:?}").matches("b.md").count(),
+                1,
+                "{differ:?}"
+            );
+            assert_eq!(differ.len(), 1);
+            let conflicts = |ws: &Workspace| {
+                (ws.project().diagnostics.iter())
+                    .filter(|d| d.code == crate::diagnostic::Code::ConflictMarker)
+                    .count()
+            };
+            assert_eq!(conflicts(&ws), 2);
+            // Written over: one conflict less. Then the item with the other cannot be edited
+            // but deleted, once the prose is resolved in the file.
+            run(&mut ws, "set", json!({"item": "R-2", "text": "Both."})).unwrap();
+            assert_eq!(conflicts(&ws), 1);
+            let left = std::fs::read_to_string(d.path().join("a.md")).unwrap();
+            std::fs::write(
+                d.path().join("a.md"),
+                left.replace(&conflict.replace('\n', nl), "")
+                    .replace("Both.", conflict.replace('\n', nl).trim_end()),
+            )
+            .unwrap();
+            run(&mut ws, "delete", json!({"items": ["R-2"]})).unwrap();
+            assert_eq!(conflicts(&ws), 0);
+            run(&mut ws, "set", json!({"item": "R-1", "fields": ["note=x"]})).unwrap();
+        }
+    }
+
     /// <tyr-item id="e92b7c04-6d1f-4a83-b5e7-48f0a3c916db" type="unittest">
     /// An item in a blockquote is not written: every operation on it or next to it is
     /// refused, a call for several items too before the first is changed, and no byte

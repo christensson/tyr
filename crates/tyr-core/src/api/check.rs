@@ -423,10 +423,28 @@ pub fn add_unscanned(scope: &Scope, found: &[Diagnostic], diagnostics: &mut Vec<
     }
 }
 
+/// The files with an unresolved merge conflict.
+fn in_conflict(p: &crate::scan::Project) -> std::collections::HashSet<String> {
+    (p.diagnostics.iter())
+        .filter(|d| d.code == crate::diagnostic::Code::ConflictMarker)
+        .map(|d| d.file.clone())
+        .collect()
+}
+
+/// What a fix `done` to a file made; nothing where the edit was refused because of a merge
+/// conflict in it, which the check still reports.
+fn unless_in_conflict<T: Default>(done: Result<T>, conflicts: bool) -> Result<T> {
+    match done {
+        Err(e) if conflicts && e.kind == crate::ErrorKind::Conflict => Ok(T::default()),
+        done => done,
+    }
+}
+
 /// The items that the fixes written by an item's id leave: another item has the id, or it
-/// is in a blockquote, where edits are refused.
+/// is in a blockquote or its file has a merge conflict, where edits are refused.
 fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
     let p = ws.project();
+    let conflicts = in_conflict(p);
     let quoted: std::collections::HashSet<(&str, usize)> = (p.diagnostics.iter())
         .filter(|d| d.code == crate::diagnostic::Code::ItemInQuote)
         .map(|d| (d.file.as_str(), d.line))
@@ -435,7 +453,9 @@ fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
     let ids: std::collections::HashSet<&str> = copies.map(|&i| p.items[i].id.as_str()).collect();
     (p.items.iter().enumerate())
         .filter(|(_, it)| {
-            ids.contains(it.id.as_str()) || quoted.contains(&(it.file.as_str(), it.line))
+            ids.contains(it.id.as_str())
+                || quoted.contains(&(it.file.as_str(), it.line))
+                || conflicts.contains(&it.file)
         })
         .map(|(i, _)| i)
         .collect()
@@ -515,6 +535,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let mut fixed = Vec::new();
     if args.fix {
         ws.require_write("assign ids")?;
+        let conflicts = in_conflict(ws.project());
+        let held = |rel: &str| conflicts.contains(rel);
         let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
         for i in crate::check::items_without_id(ws.project()) {
             let it = ws.item(i);
@@ -523,7 +545,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         for (rel, path) in files {
-            let ids = crate::edit::assign_ids(&ws.project().model, &path)?;
+            let ids = unless_in_conflict(
+                crate::edit::assign_ids(&ws.project().model, &path),
+                held(&rel),
+            )?;
             if !ids.is_empty() {
                 fixed.push(Fixed {
                     file: rel,
@@ -576,7 +601,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 for (id, name) in &list {
                     let done = match id {
                         Some(id) => crate::edit::set_field(model, &path, id, name, None, false)?,
-                        None => crate::edit::set_doc_field(model, &path, name, None)?,
+                        None => unless_in_conflict(
+                            crate::edit::set_doc_field(model, &path, name, None),
+                            held(&rel),
+                        )?,
                     };
                     n += usize::from(done);
                 }
@@ -607,7 +635,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         for (rel, path) in restyle {
-            let r = crate::edit::convert_tags(&ws.project().model, &path)?;
+            let r = unless_in_conflict(
+                crate::edit::convert_tags(&ws.project().model, &path),
+                held(&rel),
+            )?;
             if r.items == 0 && !r.doc {
                 continue;
             }
@@ -638,7 +669,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         let mut rewrapped_any = false;
         for rel in long {
             let path = ws.project().model.root.join(&rel);
-            let n = crate::edit::wrap_long_tags(&ws.project().model, &path)?;
+            let n = unless_in_conflict(
+                crate::edit::wrap_long_tags(&ws.project().model, &path),
+                held(&rel),
+            )?;
             if n == 0 {
                 continue;
             }
@@ -665,7 +699,11 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let path = ws.project().model.root.join(&rel);
             let targets = list.iter().filter(|f| f.target.is_some()).count();
             let texts = list.iter().filter(|f| f.text.is_some()).count();
-            if crate::edit::update_links(&ws.project().model, &path, &list)? == 0 {
+            if unless_in_conflict(
+                crate::edit::update_links(&ws.project().model, &path, &list),
+                held(&rel),
+            )? == 0
+            {
                 continue;
             }
             rewrote = true;
@@ -703,7 +741,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let mut wrote = false;
             for rel in files {
                 let path = ws.project().model.root.join(&rel);
-                let found = crate::edit::fix_plain_keys(&ws.project().model, &path, &keys)?;
+                let found = unless_in_conflict(
+                    crate::edit::fix_plain_keys(&ws.project().model, &path, &keys),
+                    held(&rel),
+                )?;
                 let n = found.len();
                 if n == 0 {
                     continue;
@@ -731,7 +772,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = crate::edit::update_refs(&ws.project().model, &path, &list)?;
+            let n = unless_in_conflict(
+                crate::edit::update_refs(&ws.project().model, &path, &list),
+                held(&rel),
+            )?;
             if n == 0 {
                 continue;
             }
@@ -768,7 +812,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = crate::edit::update_queries(&ws.project().model, &path, &list)?;
+            let n = unless_in_conflict(
+                crate::edit::update_queries(&ws.project().model, &path, &list),
+                held(&rel),
+            )?;
             if n == 0 {
                 continue;
             }
@@ -792,7 +839,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = crate::edit::update_tables(&ws.project().model, &path, &list)?;
+            let n = unless_in_conflict(
+                crate::edit::update_tables(&ws.project().model, &path, &list),
+                held(&rel),
+            )?;
             if n == 0 {
                 continue;
             }
@@ -852,7 +902,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         let mut paired_any = false;
         for rel in unpaired {
             let path = ws.project().model.root.join(&rel);
-            let n = crate::edit::pair_tags(&ws.project().model, &path)?;
+            let n = unless_in_conflict(
+                crate::edit::pair_tags(&ws.project().model, &path),
+                held(&rel),
+            )?;
             if n == 0 {
                 continue;
             }

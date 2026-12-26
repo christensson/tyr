@@ -553,11 +553,28 @@ impl Doc {
 
     /// Write `new_text`, with the tags tyr wrote self-closing in documentation comments
     /// written paired (see [`paired_in_doc_comments`]).
-    fn save(&self, new_text: &str) -> Result<()> {
+    fn save(&self, new_text: &str, model: &Model) -> Result<()> {
         let (out, _) =
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
+        self.resolves(&out, model)?;
         write_atomic(&self.path, &out)
+    }
+
+    /// Refuse to write `new_text` around a merge conflict ([`crate::scan::conflicts`]): a
+    /// write takes one away, or the file holds none after it.
+    fn resolves(&self, new_text: &str, model: &Model) -> Result<()> {
+        let held = |text: &str| crate::scan::conflicts(text, None, &*self.format);
+        let after = held(new_text);
+        let (Some(first), true) = (after.first(), after.len() >= held(&self.text).len()) else {
+            return Ok(());
+        };
+        bail!(
+            Conflict,
+            "{}:{} holds an unresolved merge conflict; resolve it first",
+            model.rel_path(&self.path),
+            new_text[..first.start].matches('\n').count() + 1
+        )
     }
 
     /// [`Doc::save`] of `new_text`, which `check` was read from with `model`: its parse
@@ -566,6 +583,7 @@ impl Doc {
         let (out, _) =
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
+        self.resolves(&out, model)?;
         write_checked(model, &self.path, &out, check)
     }
 }
@@ -873,6 +891,7 @@ pub fn pair_tags(model: &Model, path: &Path) -> Result<usize> {
     let (out, n) = paired_in_doc_comments(&*doc.format, &doc.styles, None, &doc.text)
         .ok_or_else(|| unpaired(path))?;
     if n > 0 {
+        doc.resolves(&out, model)?;
         write_atomic(path, &out)?;
     }
     Ok(n)

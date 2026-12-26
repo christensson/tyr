@@ -17,7 +17,7 @@ pub fn assign_ids(model: &Model, path: &Path) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let (out, ids) = with_ids(&doc.text, &mut opens);
-    doc.save(&out)?;
+    doc.save(&out, model)?;
     Ok(ids)
 }
 

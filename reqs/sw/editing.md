@@ -534,3 +534,17 @@ An item with a tag in a Markdown blockquote (`item-in-quote`, SW-PARSE-6) shall 
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="48f7b1d0-a075-4faf-b5dd-9597f56a869d" type="sw-req" status="implemented">
+```
+
+### No write around an unresolved merge conflict
+
+A write to a file with an unresolved merge conflict (`conflict-marker`) shall be refused as a conflict that names the first one, `a.md:5 holds an unresolved merge conflict; resolve it first`, before anything of the call is written, unless the file has fewer of them after the write: `set --text` over the marked text, deleting the item that holds it, `check --fix` of a generated table. `check --fix` shall leave such a file as it is otherwise, repair the other files, and still report the conflict.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-23</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```

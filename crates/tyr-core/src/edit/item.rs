@@ -331,14 +331,13 @@ pub fn insert_item(
             })?;
             let nl = line_ending(&text);
             // The style of the file's last item, when the model does not set one.
-            let mut problems = 0;
-            let style = if text.is_empty() {
-                ft.comment.clone().or(ft.layout().comment)
-            } else {
-                let doc = Doc::from_text(model, path, text.clone())?;
-                problems = parse_problems(&doc);
-                let last = doc.parsed.raw.last().map(|it| it.open.start);
-                doc.new_style(last)
+            let was = (!text.is_empty())
+                .then(|| Doc::from_text(model, path, text.clone()))
+                .transpose()?;
+            let problems = was.as_ref().map_or(0, parse_problems);
+            let style = match &was {
+                None => ft.comment.clone().or(ft.layout().comment),
+                Some(doc) => doc.new_style(doc.parsed.raw.last().map(|it| it.open.start)),
             };
             let mut out = text.clone();
             if !out.is_empty() {
@@ -361,12 +360,13 @@ pub fn insert_item(
                 nl,
             );
             out.push_str(&block);
-            crate::store::create_parent(path)?;
             // Verify the result parses back to the new item before writing.
             let check = Doc::from_text(model, path, out.clone())?;
             let line = open_line(&out, written(model, &check, item, problems)?);
             let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
                 .ok_or_else(|| unpaired(path))?;
+            was.as_ref().unwrap_or(&check).resolves(&out, model)?;
+            crate::store::create_parent(path)?;
             write_checked(model, path, &out, check)?;
             Ok((path.clone(), line))
         }

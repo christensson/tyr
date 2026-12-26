@@ -503,6 +503,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             );
         }
         if from != to {
+            dest.resolves(&out, model)?;
             write_source(&src, &rest, model, left)?;
             crate::store::create_parent(to)?;
             write_checked(model, to, &out, check)?;
@@ -533,6 +534,10 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             "into a source file, an item goes after another (`after`) or at the end (`to` alone)"
         ),
     };
+    if from != to && crate::store::exists(to) {
+        let dest = Doc::load(model, to)?;
+        dest.resolves(&dest.text, model)?;
+    }
     write_source(&src, &rest, model, Some(left))?;
     insert_item(model, &placement, &item)?;
     Ok(())
@@ -724,6 +729,7 @@ pub fn move_section(
         );
     }
     if from != to {
+        dest.resolves(&out, model)?;
         write_source(&src, &rest, model, Some(left))?;
         crate::store::create_parent(to)?;
         write_checked(model, to, &out, check)?;
@@ -741,6 +747,6 @@ fn write_source(src: &Doc, rest: &str, model: &Model, left: Option<Doc>) -> Resu
     }
     match left {
         Some(left) => src.save_checked(rest, model, left),
-        None => src.save(rest),
+        None => src.save(rest, model),
     }
 }

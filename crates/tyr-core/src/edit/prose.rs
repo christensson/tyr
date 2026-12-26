@@ -56,6 +56,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 );
             }
             out = format!("{}\n", text.trim_end());
+            Doc::from_text(model, path, out.clone())?.resolves(&out, model)?;
             crate::store::create_parent(path)?;
             write_atomic(path, &out)?;
             return Ok(true);
