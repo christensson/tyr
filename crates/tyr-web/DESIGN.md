@@ -231,7 +231,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   separator: the stacked navigator takes up to 70 % of the window's height (480 px at least), the tree keeping
   six rows and its head whole.
 - Current (`current.rs`), under the pinned items and above the tree's head: the focused
-  item's trace. A 28 px header as the pins' (a chevron, "Current", the traced item's name in
+  item's trace, read in the opened project and again when it or the project shown changes. A 28 px header as the pins' (a chevron, "Current", the traced item's name in
   mono; a Lucide `crosshair` button "Trace from SW-7 (.)" while the focus is elsewhere)
   folds it (kept in `tyr-open-current`). Unfolded, it takes a share of the navigator's
   height whatever its rows (`height: var(--current-share)`, `Share::Current`: 10–40 %, 25 %

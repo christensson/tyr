@@ -286,6 +286,8 @@ pre-release and builds from source.
   `delete` names another project's item as `PROJECT:KEY`.
 - The web UI offers a project the model gains while the server runs, and one that becomes
   available; it took a new start.
+- Current in the web UI shows a link made in another project at once: it kept the trace from
+  before until something else changed.
 - The web UI's Add link, the links in the form of a new item and the builder of references,
   lists and tables offer the items of other projects the model lists. Add link offered none
   for a link into another project and cut off a `PROJECT:KEY` typed in full, and the form

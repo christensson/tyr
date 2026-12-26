@@ -20,6 +20,7 @@ use tyr_core::api::current::{
     step,
 };
 use tyr_core::api::list::TraceResult;
+use tyr_core::api::wire::{Hello, ServedProject};
 use wasm_bindgen::JsCast;
 
 use crate::icons::{Icon, icon};
@@ -38,11 +39,15 @@ pub struct Root {
     pub item: String,
 }
 
-/// What the section shows: the trace read for `root` at revision `rev`, or why not.
+/// What a trace is read at: the revision of the project shown, and of the opened one when
+/// that is another ([`at`]).
+type At = (u64, u64);
+
+/// What the section shows: the trace read for `root` at `rev`, or why not.
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
     root: Root,
-    rev: u64,
+    rev: At,
     read: Result<Arc<Read>, String>,
 }
 
@@ -98,6 +103,24 @@ fn home() -> Option<String> {
     })
 }
 
+/// The state the traces are of. They are read in the opened project ([`read_trace`]): a
+/// link written in another project shown is in them only once the opened one has read the
+/// file too, a moment later, as a revision of its own.
+fn at() -> At {
+    let s = store();
+    let shown = s.route.with(|r| r.project.clone());
+    let served = |h: &Option<Hello>| h.as_ref().map_or(0, |h| opened_rev(&shown, &h.projects));
+    (s.rev.get(), s.hello.with(served))
+}
+
+/// The revision of the opened project while another one, `shown`, is: 0 when it is shown
+/// itself, whose own revision counts then, so that nothing is read twice.
+fn opened_rev(shown: &str, projects: &[ServedProject]) -> u64 {
+    (projects.iter().find(|p| p.home))
+        .filter(|p| p.id != shown)
+        .map_or(0, |p| p.revision)
+}
+
 /// Fold or unfold the section (the palette).
 pub fn toggle_open() {
     if let Some(st) = STATE.with(std::cell::Cell::get) {
@@ -110,7 +133,7 @@ pub fn toggle_open() {
 /// once.
 async fn read_trace(root: &Root) -> Result<Read, String> {
     // Read in the opened project, which knows its links to its externals' items: an
-    // external project does not know what links to it.
+    // external project knows them only when it lists this one.
     let (project, item) = match home() {
         Some(h) if h != root.project => (h, format!("{}:{}", root.project, root.item)),
         _ => (root.project.clone(), root.item.clone()),
@@ -144,14 +167,15 @@ pub fn CurrentSection() -> impl IntoView {
     // once rather than after its own delay.
     let slow = RwSignal::new(false);
     let folds = RwSignal::new(Folds::default());
-    let grafts: RwSignal<HashMap<String, (u64, Vec<Node>)>> = RwSignal::new(HashMap::new());
+    let grafts: RwSignal<HashMap<String, (At, Vec<Node>)>> = RwSignal::new(HashMap::new());
     let asked = StoredValue::new(HashSet::<String>::new());
-    let cache = StoredValue::new(Vec::<(Root, u64, Arc<Read>)>::new());
+    let cache = StoredValue::new(Vec::<(Root, At, Arc<Read>)>::new());
     let busy = StoredValue::new(false);
     // The keyboard's row, by its place: kept on its row when a change moves the rows.
     let cursor = RwSignal::new(None::<String>);
     let list: NodeRef<leptos::html::Div> = NodeRef::new();
     let scroll = RwSignal::new((0usize, 0usize));
+    let now = crate::effects::memo(at);
     let visible = crate::effects::memo(move || {
         open.get() && (crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav))
     });
@@ -196,9 +220,10 @@ pub fn CurrentSection() -> impl IntoView {
     fn pump(
         root: RwSignal<Option<Root>>,
         shown: RwSignal<Option<Shown>>,
-        cache: StoredValue<Vec<(Root, u64, Arc<Read>)>>,
+        cache: StoredValue<Vec<(Root, At, Arc<Read>)>>,
         busy: StoredValue<bool>,
         visible: Memo<bool>,
+        now: Memo<At>,
     ) {
         let s = store();
         if visible.try_get_untracked() != Some(true) {
@@ -208,7 +233,9 @@ pub fn CurrentSection() -> impl IntoView {
             shown.set(None);
             return;
         };
-        let rev = s.rev.get_untracked();
+        let Some(rev) = now.try_get_untracked() else {
+            return;
+        };
         if shown.with_untracked(|x| x.as_ref().is_some_and(|x| x.root == want && x.rev == rev)) {
             return;
         }
@@ -253,12 +280,12 @@ pub fn CurrentSection() -> impl IntoView {
                     read,
                 }));
             }
-            pump(root, shown, cache, busy, visible);
+            pump(root, shown, cache, busy, visible, now);
         });
     }
     crate::effects::effect(move || {
-        let _ = (root.track(), s.rev.track(), visible.get());
-        pump(root, shown, cache, busy, visible);
+        let _ = (root.track(), now.track(), visible.get());
+        pump(root, shown, cache, busy, visible, now);
     });
     // The rows, of the trace shown (another root's for 200 ms after a move).
     let built: Memo<Built> = crate::effects::memo(move || {
@@ -268,7 +295,7 @@ pub fn CurrentSection() -> impl IntoView {
                 return Built::default();
             };
             // Only this revision's: an older one is read again (`wanted`).
-            let rev = s.rev.get();
+            let rev = now.get();
             let served = s.served_ids();
             let g: HashMap<String, Vec<Node>> = grafts.with(|g| {
                 (g.iter())
@@ -305,7 +332,7 @@ pub fn CurrentSection() -> impl IntoView {
     // Groups unfolded below what was read: read them, a revision's each once.
     crate::effects::effect(move || {
         let wanted = built.with(|b| b.wanted.clone());
-        let rev = s.rev.get();
+        let rev = now.get();
         // The project the trace was read in: the items wanted are named as it names them.
         let Some(project) = shown.with_untracked(|x| {
             x.as_ref()
@@ -804,6 +831,36 @@ mod tests {
         assert_eq!(Share::Current.spec(), ("tyr-h-current", 25, 10, 40));
         assert!(!Share::Current.across());
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Current/>"));
+    }
+
+    /// <tyr-item id="df24156a-c3dc-43b4-aa65-2ba3ae9e648b" type="unittest">
+    /// Current reads its trace again when the opened project, in which it is read, moves on
+    /// while another one is shown: a link made in that one is known there a moment later.
+    /// With the opened project shown its own revision alone counts.
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_trace_is_of_both_projects_states() {
+        let served = |id: &str, home: bool, revision: u64| -> ServedProject {
+            serde_json::from_value(json!({
+                "id": id, "name": id, "home": home, "readonly": false,
+                "revision": revision, "vcs": false, "review": false
+            }))
+            .unwrap()
+        };
+        let at = |opened| {
+            [
+                served("demo/pump", true, opened),
+                served("demo/cust-a", false, 7),
+            ]
+        };
+        assert_eq!(opened_rev("demo/cust-a", &at(3)), 3);
+        assert_eq!(opened_rev("demo/cust-a", &at(4)), 4);
+        assert_eq!(opened_rev("demo/pump", &at(4)), 0);
+        assert_eq!(opened_rev("demo/pump", &[]), 0);
+        let code = include_str!("current.rs");
+        let code = &code[..code.find("mod tests").unwrap()];
+        assert!(!code.contains("rev = s.rev"), "every read at `at`");
     }
 
     /// <tyr-item id="65b8926f-65c5-40be-b7cd-068492ac6723" type="unittest">
