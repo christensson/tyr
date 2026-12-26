@@ -524,9 +524,9 @@ A write that changes several items (`tyr review`, `tyr check --fix` where it wri
 <tyr-item id="3d8d5060-6c23-475e-a107-c51976bd432f" type="sw-req" status="implemented">
 ```
 
-### Say what names a key that changes
+### Change a key where it shows
 
-When `tyr set` changes the key of an item, or of many, the answer, with `--check` too, shall say where the old key is named, counted before the write: how many references, lists, tables and link texts show it, and in which files (`tyr check --fix` writes the new key there); the places that keep it, each with file and line, at most 20, those that then lead nowhere first, and the number of the others: plain words in an item's text or a document's prose (as SW-TREF-22 reads them), a `<tyr-query>`, the model, and links or references written by key, which then lead nowhere; and each project the model lists that shows it, with the number and the command that writes the new key there. tyr shall change none of these itself. Links stay, since they name the id.
+When `tyr set` changes the key of an item, or of many, it shall write the new key in the same write where tyr writes keys: the references, lists, tables and link texts that the change puts out of date, as `tyr check --fix` writes them, and the item's id where a link or reference names it by the old key. Text that was out of date before, or that another part of the same call puts out of date, shall stay as it is. The key and all of these shall be written, each file once, or nothing: also when a file cannot be written, and when one of the files has an unresolved merge conflict, which refuses the change by name of the file. The answer, with `--check` too, where nothing is written, shall say how many places are rewritten and in which files; the places that keep the old key, each with file and line, at most 20, those that then lead nowhere first, and the number of the others: plain words in an item's text or a document's prose (as SW-TREF-22 reads them), a `<tyr-query>`, the model, a reference out of date before, and a link by key that the model does not allow; and each project the model lists that shows it, with the number and the command that writes the new key there. tyr shall change none of these itself. Links stay, since they name the id.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-27</tyr-field>

@@ -2,10 +2,11 @@
 //! file is written, each file is written once, and it is all or nothing. With `check` it
 //! says what it would do and writes nothing.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde::Serialize;
 
+use super::keys::{Changed, Place};
 use super::names::KeyNames;
 use super::{Batch, Planned, SetArgs, plan_fields};
 use crate::api::Workspace;
@@ -69,25 +70,85 @@ pub struct SetManyResult {
 /// What `set` with `args` would change, with `checked` set; the project stays as it is.
 /// For a front end that shows a change of several items before it is made.
 pub fn look(ws: &Workspace, args: &SetArgs) -> Result<SetManyResult> {
-    let (mut out, _) = planned(ws, args)?;
+    let (mut out, change) = planned(ws, args)?;
     out.checked = true;
+    if !change.rekeyed.is_empty() {
+        let rewritten = ws.tried(|ws| change.write_keys(ws))?;
+        out.names = Some(super::names::of(ws, &change.rekeyed).after(&rewritten));
+    }
     Ok(out)
 }
 
 /// [`super::run`] of the items named, however many, or of a query.
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
-    if !args.check {
-        ws.require_write("change fields")?;
+    if args.check {
+        return look(ws, args);
     }
-    let (mut out, files) = planned(ws, args)?;
-    if !args.check && out.items > 0 {
-        out.findings = write_all(ws, files)?;
+    ws.require_write("change fields")?;
+    let (mut out, change) = planned(ws, args)?;
+    if out.items == 0 {
+        return Ok(out);
     }
+    if change.rekeyed.is_empty() {
+        out.findings = write_all(ws, change.files)?;
+        return Ok(out);
+    }
+    let before = Findings::now(ws)?;
+    let names = super::names::of(ws, &change.rekeyed);
+    let (rewritten, now) = ws.all_or_nothing(|ws| {
+        let done = change.write_keys(ws).and_then(|rewritten| {
+            change.write_rest(ws)?;
+            Ok((rewritten, Findings::now(ws)?))
+        });
+        done.map_err(|e| crate::edit::nothing_changed("", e))
+    })?;
+    out.names = Some(names.after(&rewritten));
+    out.findings = now.new_since(&before);
     Ok(out)
 }
 
+/// The changes a call makes.
+struct Change {
+    /// The files with all of them made, in memory.
+    files: FilesPlan,
+    plans: Vec<(usize, Vec<Planned>)>,
+    /// The items whose key changes.
+    rekeyed: Vec<Changed>,
+}
+
+impl Change {
+    /// Write the keys, and with them what shows them.
+    fn write_keys(&self, ws: &mut Workspace) -> Result<BTreeSet<Place>> {
+        super::keys::write(ws, &self.rekeyed, |ws| self.write_fields(ws, true))
+    }
+
+    /// Write what [`Change::write_keys`] left.
+    fn write_rest(&self, ws: &mut Workspace) -> Result<()> {
+        self.write_fields(ws, false)?;
+        ws.refresh_written()
+    }
+
+    /// Write the fields that make the keys, or the others.
+    fn write_fields(&self, ws: &Workspace, keys: bool) -> Result<()> {
+        let fields: HashMap<usize, &Vec<usize>> =
+            (self.rekeyed.iter()).map(|c| (c.item, &c.fields)).collect();
+        let of_key = |i: &usize, n: usize| fields.get(i).is_some_and(|f| f.contains(&n));
+        let changes = (self.plans.iter())
+            .map(|(i, plan)| {
+                let these = (plan.iter().enumerate())
+                    .filter(|(n, p)| p.changes() && of_key(i, *n) == keys)
+                    .map(|(_, p)| p.edit());
+                (*i, these.collect::<Vec<_>>())
+            })
+            .filter(|(_, c)| !c.is_empty())
+            .collect();
+        plan_all(ws, changes, self.plans.len())?.write(&ws.project().model)?;
+        Ok(())
+    }
+}
+
 /// What a call changes, and the files with the changes made in memory.
-fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, FilesPlan)> {
+fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, Change)> {
     if args.title.is_some()
         || args.text.is_some()
         || args.replace.is_some()
@@ -175,7 +236,7 @@ fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, FilesPlan)>
         changed,
         more,
         suspect: plans.iter().map(|(i, p)| turning_suspect(ws, *i, p)).sum(),
-        names: super::names::of(ws, plans.iter().map(|(i, p)| (*i, p.as_slice()))),
+        names: None,
         findings: Vec::new(),
     };
     // Tried in memory, for `check` too: it refuses what the write would.
@@ -186,7 +247,13 @@ fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, FilesPlan)>
         })
         .collect();
     let files = plan_all(ws, changes, total)?;
-    Ok((out, files))
+    let rekeyed = super::keys::changed(ws, plans.iter().map(|(i, p)| (*i, p.as_slice())));
+    let change = Change {
+        files,
+        plans,
+        rekeyed,
+    };
+    Ok((out, change))
 }
 
 /// The files with the `changes` of each item made in memory; refused when one of the

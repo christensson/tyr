@@ -40,7 +40,7 @@ fn record(path: &Path) {
 const JOURNAL_LEN: usize = 4096;
 
 /// The files tyr wrote or removed on a thread, the newest last: the `JOURNAL_LEN` last.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Journal {
     /// The number of the first path kept: how many were dropped before it.
     first: u64,
@@ -91,6 +91,39 @@ pub fn written_since(mark: Mark) -> Option<Vec<std::path::PathBuf>> {
     })
 }
 
+/// Run `f` with what it writes kept in memory ([`crate::store::in_memory`]): what it gave,
+/// and the files to write with [`write_changes`]. They do not count as written on this
+/// thread.
+pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<crate::store::Change>) {
+    let before = JOURNAL.with(|j| j.borrow().clone());
+    let ((out, _), files) = crate::store::in_memory(|| recording_writes(f));
+    drop_handed();
+    JOURNAL.with(|j| *j.borrow_mut() = before);
+    (out, files)
+}
+
+/// Write `files`, all or nothing: where one cannot be written, or was changed by another
+/// program since it was read, those before it are put back.
+pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Result<()> {
+    let back = |n: usize, e| {
+        let files: Vec<_> = files[..n].iter().map(|(p, was, _)| (p, was)).collect();
+        put_back(&files, "", e)
+    };
+    for (n, (path, was, now)) in files.iter().enumerate() {
+        match crate::store::read(path) {
+            Ok(b) if b == *was => {}
+            Ok(_) => {
+                let e = err!(Conflict, "{} changed meanwhile", model.rel_path(path));
+                return Err(back(n, e));
+            }
+            Err(e) => return Err(back(n, e.into())),
+        }
+        // This one too: its write may have failed after it was made.
+        write_atomic(path, now).map_err(|e| back(n + 1, e))?;
+    }
+    Ok(())
+}
+
 /// The end of the error of an operation of several writes that put its files back.
 const NOTHING: &str = "; nothing was changed";
 
@@ -114,6 +147,12 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
     let failed = write_back(files);
     let end = if failed.is_empty() { NOTHING } else { &failed };
     crate::Error::new(e.kind, format!("{what}{message}{end}"))
+}
+
+/// The error `e` of a part (`what`, prefixed when not empty) of an operation that wrote
+/// nothing yet, or only in memory.
+pub(crate) fn nothing_changed(what: &str, e: crate::Error) -> crate::Error {
+    put_back::<PathBuf, Vec<u8>>(&[], what, e)
 }
 
 /// Write each of `files` back with its bytes, where it differs now: for each that fails, why,

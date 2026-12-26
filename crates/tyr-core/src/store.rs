@@ -20,7 +20,7 @@ use crate::model::{MODEL_NAMES, Model};
 /// The bytes of `path`, as they are.
 #[inline]
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    std::fs::read(path)
+    held(path, || std::fs::read(path))
 }
 
 /// The text of `path`; fails with `InvalidData` when it is not UTF-8.
@@ -31,8 +31,95 @@ pub fn read_string(path: &Path) -> io::Result<String> {
 
 /// The text of `path`; `Ok(None)` when it is not UTF-8.
 pub fn read_utf8(path: &Path) -> io::Result<Option<String>> {
-    let bytes = std::fs::read(path)?;
-    Ok(String::from_utf8(bytes).ok())
+    Ok(String::from_utf8(read(path)?).ok())
+}
+
+/// A file an operation in memory read or wrote ([`in_memory`]).
+struct Held {
+    /// As it is on disk.
+    was: Vec<u8>,
+    /// As written in memory.
+    now: Option<Vec<u8>>,
+}
+
+thread_local! {
+    static HELD: std::cell::RefCell<Option<std::collections::BTreeMap<PathBuf, Held>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The bytes of `path` as an operation in memory on this thread has them, `disk` read once.
+fn held(path: &Path, disk: impl FnOnce() -> io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
+    let has = |h: &Held| h.now.as_ref().unwrap_or(&h.was).clone();
+    let (on, there) = HELD.with(|h| {
+        let h = h.borrow();
+        (h.is_some(), h.as_ref().and_then(|h| h.get(path)).map(has))
+    });
+    if let Some(bytes) = there {
+        return Ok(bytes);
+    }
+    let was = disk()?;
+    if on {
+        let (path, was) = (path.to_path_buf(), was.clone());
+        HELD.with(|h| {
+            h.borrow_mut()
+                .as_mut()
+                .map(|h| h.insert(path, Held { was, now: None }))
+        });
+    }
+    Ok(was)
+}
+
+/// A file that changes: its path, its bytes on disk and those to write.
+pub(crate) type Change = (PathBuf, Vec<u8>, Vec<u8>);
+
+/// Run `f` with what it writes on this thread kept in memory, where its own reads, and the
+/// scans it starts, find it: nothing on disk changes. Returns what it gave and the files
+/// that differ from the disk. Not for an operation that removes files.
+pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<Change>) {
+    /// Also where `f` panics: a server's thread goes on.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            HELD.with(|h| h.borrow_mut().take());
+        }
+    }
+    let end = End;
+    HELD.with(|h| {
+        let outer = h.borrow_mut().replace(Default::default());
+        assert!(outer.is_none(), "an operation in memory inside another");
+    });
+    let out = f();
+    let files = HELD.with(|h| h.borrow_mut().take()).unwrap_or_default();
+    drop(end);
+    let changed = (files.into_iter())
+        .filter_map(|(path, h)| Some((path, h.was, h.now?)))
+        .filter(|(_, was, now)| was != now)
+        .collect();
+    (out, changed)
+}
+
+/// The files written by the operation in memory on this thread, for a scan to read on
+/// others.
+pub(crate) fn written_in_memory() -> std::collections::HashMap<PathBuf, Vec<u8>> {
+    HELD.with(|h| {
+        (h.borrow().iter().flatten())
+            .filter_map(|(p, h)| Some((p.clone(), h.now.clone()?)))
+            .collect()
+    })
+}
+
+/// Keep `text` for `path` when an operation in memory writes it; whether one does.
+fn keep(path: &Path, text: &[u8]) -> Result<bool> {
+    if HELD.with(|h| h.borrow().is_none()) {
+        return Ok(false);
+    }
+    read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    HELD.with(|h| {
+        if let Some(h) = h.borrow_mut().as_mut().and_then(|h| h.get_mut(path)) {
+            h.now = Some(text.to_vec());
+        }
+    });
+    Ok(true)
 }
 
 /// Read a file as UTF-8 (its bytes, when it is not), with its time and length taken from
@@ -122,6 +209,9 @@ impl Drop for Scratch {
 /// which the project is read whole. A project file is written with
 /// [`crate::edit::write_atomic`], which records it.
 pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
+    if keep(path, text)? {
+        return Ok(());
+    }
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

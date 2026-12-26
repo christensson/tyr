@@ -222,7 +222,9 @@ The tool descriptions are short; what they leave out is here.
   `#` (`key: SW-BRK-#`) takes the next free number; a required key with a fixed prefix
   may be left out. An empty value removes a field (not a required one). `id`, `type` and `obsolete` are not
   fields. `tyr_set {item: PATH, fields}` sets a document's own fields (`documents:` in the
-  model). Values are checked before anything is written.
+  model). Values are checked before anything is written. A new key is written in every
+  `<tyr-ref>`, list and table that shows the old one; `names` in the answer lists what is
+  left to you (plain words, queries, the model, other projects).
 - **Text**: `tyr_set {replace, with}` needs a piece that occurs once in the item; in a
   source comment a line break needs no comment marker. `text` replaces the whole text, a
   Markdown heading kept unless the new text starts with one.

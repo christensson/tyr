@@ -57,5 +57,6 @@ current.
 
 - People who edit files can write a link by key and run `tyr check --fix`.
 - With `link_text: true`, raw files and diffs show what each link points to; a key change
-  makes the texts stale in the files that link to the item, and one `--fix` rewrites them.
+  makes the texts stale in the files that link to the item, and one `--fix` rewrites them
+  (`set` does it with the key; ADR 0015, amended 2026-12).
 - Tag blocks grow by the key per link; opening tags are not affected.

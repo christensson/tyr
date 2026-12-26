@@ -36,7 +36,8 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
 - **Links that are there already are counted, not refused**, when linking many: "all of
   these shall refine X" is then true whichever had the link.
 - **One pass per file** (`edit/many.rs`): a file is parsed once however many of its items
-  change, and written once, with the bytes the changes one by one would write.
+  change, and written once, with the bytes the changes one by one would write. When keys
+  change, the references that show them are in the same write (ADR 0015).
 
 ## Alternatives considered
 

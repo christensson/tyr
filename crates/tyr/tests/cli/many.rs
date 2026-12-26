@@ -387,11 +387,11 @@ fn check_refuses_what_set_refuses() {
 }
 
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a05" type="integrationtest">
-/// When a key changes, `tyr set` and its `--check` say what names the old one: the
-/// references, lists, tables and link texts that `tyr check --fix` then writes, which are
-/// exactly those the check reports out of date after; plain words, queries, the model and
-/// targets written by key, which stay, each with its place; and the listed projects that
-/// show it, with the command for each. A change of another field says none of this.
+/// When a key changes, `tyr set` writes the new one in the references, lists, tables and
+/// link texts that show the old one, as `tyr check --fix` would, and says how many in which
+/// files; `--check` says the same first and writes nothing. Plain words, queries and the
+/// model stay, each named with its place, and the listed projects that show the old key,
+/// with the command for each. A change of another field says none of this.
 /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -481,7 +481,7 @@ fn a_changed_key_and_what_names_it() {
     );
     let did = tyr(p, &["set", "LAMP-1", "key=L-#"]);
     for part in [
-        "  4 references in 1 file show the old key (`tyr check --fix` writes the new one)\n",
+        "  4 references rewritten in 1 file: b.md\n",
         "  the old key stays in plain words: b.md:3, b.md:",
         "  the old key stays in queries: b.md:",
         "  the old key stays in the model: tyr-model.yaml:14\n",
@@ -494,10 +494,16 @@ fn a_changed_key_and_what_names_it() {
             did.stderr
         );
     }
-    // What it counted is what the check finds, and what the fix writes.
-    let check = tyr(p, &["check"]).stdout;
-    let stale = check.lines().filter(|l| l.contains("[stale-")).count();
-    assert_eq!(stale, 4, "{check}");
+    let r = tyr(p, &["check"]).stdout;
+    assert!(!r.contains("[stale-"), "{r}");
+    let t = read(p, "b.md");
+    // Left: the plain words, the query, and a title that says it.
+    for shown in ["[LAMP-1]", ">LAMP-1<"] {
+        assert!(!t.contains(shown), "{t}");
+    }
+    assert_eq!(t.matches("[L-1](").count(), 2, "{t}");
+    assert!(t.contains(">L-1</tyr-link>"), "{t}");
+    assert!(read(other, "c.md").contains("[LAMP-1]("));
     let r = tyr(p, &["--project", "demo/app", "check", "--fix"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert!(
@@ -511,18 +517,19 @@ fn a_changed_key_and_what_names_it() {
 }
 
 /// <tyr-item id="5b0f3a86-3c0c-4d38-8a4e-5f2d9a3e7c15" type="integrationtest">
-/// Of the places that name a key about to change, a reference written by key, which then
-/// leads nowhere, comes before the plain words: it is not among those left out.
+/// A link or reference that names an item by a key about to change gets its id with the
+/// change, so that it still leads there; a link the model does not allow is left as it is
+/// and named before the plain words, not among the places left out.
 /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
 /// </tyr-item>
 #[test]
-fn a_reference_by_key_is_named_first() {
+fn a_reference_by_key_gets_the_id() {
     let top = tempfile::tempdir().unwrap();
     let p = top.path();
     let write = |name: &str, text: &str| std::fs::write(p.join(name), text).unwrap();
     write(
         "tyr-model.yaml",
-        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n  - name: test\n    fields:\n      - {name: key, type: string, unique: true}\nlinks:\n  - {name: verifies, from: test, to: req}\n",
     );
     let words = "LAMP-1 here.\n\n".repeat(25);
     let lamp = concat!(
@@ -530,7 +537,16 @@ fn a_reference_by_key_is_named_first() {
         "# Lamp\n\n</tyr-item>\n"
     );
     write("a.md", &format!("{words}{lamp}"));
-    write("z.md", "<tyr-ref target=\"LAMP-1\"/>\n");
+    write(
+        "z.md",
+        concat!(
+            "<tyr-ref target=\"LAMP-1\"/>\n\n",
+            "<tyr-item id=\"00000002-0000-4000-8000-0000000000aa\" type=\"test\">\n\n# Test\n\n",
+            "<tyr-link type=\"verifies\" target=\"LAMP-1\"/>\n\n</tyr-item>\n\n",
+            "<tyr-item id=\"00000003-0000-4000-8000-0000000000aa\" type=\"req\">\n\n# Req\n\n",
+            "<tyr-link type=\"verifies\" target=\"LAMP-1\"/>\n\n</tyr-item>\n",
+        ),
+    );
     let names = tyr(
         p,
         &["set", "LAMP-1", "key=LAMP-9", "--check", "--format", "json"],
@@ -539,8 +555,122 @@ fn a_reference_by_key_is_named_first() {
         .clone();
     assert_eq!(names["places"][0]["file"], "z.md", "{names}");
     assert_eq!(names["places"][0]["kind"], "target", "{names}");
+    assert_eq!(names["places"][0]["line"], 15, "{names}");
+    assert_eq!(names["shown"], 2, "{names}");
     assert_eq!(names["places"].as_array().unwrap().len(), 20);
     assert_eq!(names["more"], 6);
+    let did = tyr(p, &["set", "LAMP-1", "key=LAMP-9"]);
+    assert_eq!(did.code, 0, "{}", did.stderr);
+    let z = read(p, "z.md");
+    let id = "target=\"00000001-0000-4000-8000-0000000000aa\"";
+    assert_eq!(z.matches(id).count(), 2, "{z}");
+    assert!(z.starts_with(&format!("<tyr-ref {id}>[LAMP-9](")), "{z}");
+    assert_eq!(z.matches("LAMP-1").count(), 1, "{z}");
+}
+
+/// Two items and a document that shows the first's key: in a reference, in one whose text
+/// was out of date before, and in a query's rows in another file.
+fn shown_key() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(d.path().join(name), text).unwrap();
+    write(
+        "tyr-model.yaml",
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: note, type: string}\n",
+    );
+    let item = |n: u32| {
+        format!(
+            "<tyr-item id=\"0000000{n}-0000-4000-8000-0000000000aa\" type=\"req\" key=\"SW-{n}\">\n\n# Title {n}\n\n</tyr-item>\n\n"
+        )
+    };
+    write("a.md", &format!("{}{}", item(1), item(2)));
+    let to = "<tyr-ref target=\"00000001-0000-4000-8000-0000000000aa\"";
+    write(
+        "b.md",
+        &format!("See {to}/>.\n\nOld: {to} show=\"key-title\"/>.\n"),
+    );
+    write(
+        "c.md",
+        "<tyr-list>\n<tyr-query q=\"type == 'req'\" sort=\"key\"/>\n</tyr-list>\n",
+    );
+    assert_eq!(tyr(d.path(), &["check", "--fix"]).code, 0);
+    let b = read(d.path(), "b.md").replace("Title 1", "Another title");
+    write("b.md", &b);
+    d
+}
+
+/// <tyr-item id="3e0c2f0b-6d0e-4b43-9a44-0d6c1c1f5a21" type="integrationtest">
+/// With a new key only what is out of date because of it is rewritten: a reference whose
+/// text was out of date before keeps it, is named, and is still reported. A field changed
+/// in the same call, a title and several items at once with their keys do the same, each
+/// file once; keys may count up over the items.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn only_what_the_key_puts_out_of_date_is_rewritten() {
+    let d = shown_key();
+    let p = d.path();
+    let r = tyr(p, &["set", "SW-1", "key=SW-9", "note=x", "--title", "New"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for part in [
+        "  2 references rewritten in 2 files: b.md, c.md\n",
+        "  the old key stays in references out of date before (`tyr check --fix` writes them): b.md:3\n",
+    ] {
+        assert!(r.stdout.contains(part), "{part}: {}", r.stdout);
+    }
+    let b = read(p, "b.md");
+    assert!(b.contains("[SW-9]("), "{b}");
+    assert!(b.contains("[SW-1: Another title]("), "{b}");
+    assert!(read(p, "a.md").contains("note=\"x\""));
+    assert!(tyr(p, &["check"]).stdout.contains("b.md:3"));
+    // The rows follow the order of the keys, and so they move.
+    let c = read(p, "c.md");
+    assert!(c.find("SW-2").unwrap() < c.find("SW-9").unwrap(), "{c}");
+
+    let d = shown_key();
+    let p = d.path();
+    let args = ["set", "SW-1", "SW-2", "key=N-#", "note=y"];
+    let looked = tyr(p, &[&args[..], &["--check"]].concat()).stdout;
+    let line = "2 references would be rewritten in 2 files: b.md, c.md\n";
+    assert!(looked.contains(line), "{looked}");
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let line = "2 references rewritten in 2 files: b.md, c.md\n";
+    assert!(r.stdout.contains(line), "{}", r.stdout);
+    let c = read(p, "c.md");
+    assert!(c.contains("[N-1: ") && c.contains("[N-2: "), "{c}");
+    assert_eq!(read(p, "a.md").matches("note=\"y\"").count(), 2);
+    assert!(read(p, "b.md").contains("[N-1]("));
+}
+
+/// <tyr-item id="c8d5a1f4-2b7e-4c96-8e0b-7a3f1d9e6b52" type="integrationtest">
+/// A key is changed with every reference that shows it or not at all: a file with an
+/// unresolved merge conflict refuses it, with `--check` too, naming the file, and every
+/// file is as it was.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_reference_in_a_merge_conflict_refuses_the_key() {
+    let d = shown_key();
+    let p = d.path();
+    let c = read(p, "c.md");
+    let marks = "\n<<<<<<< ours\nA\n=======\nB\n>>>>>>> theirs\n";
+    std::fs::write(p.join("c.md"), format!("{c}{marks}")).unwrap();
+    let was = files(p);
+    for args in [
+        &["set", "SW-1", "key=SW-9"][..],
+        &["set", "SW-1", "key=SW-9", "--check"],
+        &["set", "SW-1", "SW-2", "key=N-#"],
+    ] {
+        let r = tyr(p, args);
+        assert_ne!(r.code, 0, "{}", r.stdout);
+        for part in [
+            "the references in c.md cannot get the new key",
+            "unresolved merge conflict",
+        ] {
+            assert!(r.stderr.contains(part), "{}", r.stderr);
+        }
+        assert_eq!(files(p), was);
+    }
 }
 
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a06" type="integrationtest">
@@ -806,4 +936,106 @@ fn a_value_the_model_dropped() {
         "{}",
         r.stderr
     );
+}
+
+/// <tyr-item id="32ea25a4-2313-49ef-895d-2f1154c3ab81" type="integrationtest">
+/// A key changed with `tyr set` leaves every file of the example as changing it by hand and
+/// running `tyr check --fix` does, and the check has nothing to report of the references.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_key_writes_what_the_fix_writes() {
+    let (set, hand) = (example(), example());
+    for d in [&set, &hand] {
+        assert_eq!(tyr(d.path(), &["check", "--fix"]).code, 0);
+    }
+    let r = tyr(set.path(), &["set", "SW-BRK-1", "key=SW-BRK-77"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains(" rewritten in "), "{}", r.stdout);
+    let file = "requirements/software/brake-sw.md";
+    let text = read(hand.path(), file);
+    let by_hand = (text.replacen("key=\"SW-BRK-1\"", "key=\"SW-BRK-77\"", 1)).replacen(
+        ">SW-BRK-1</tyr-field>",
+        ">SW-BRK-77</tyr-field>",
+        1,
+    );
+    assert_ne!(text, by_hand);
+    std::fs::write(hand.path().join(file), by_hand).unwrap();
+    assert_eq!(tyr(hand.path(), &["check", "--fix"]).code, 0);
+    let of = |d: &Path| -> Vec<(String, Vec<u8>)> {
+        (files(d).into_iter())
+            .map(|(p, b)| (p.replace(&d.display().to_string(), ""), b))
+            .collect()
+    };
+    for (a, b) in of(set.path()).iter().zip(&of(hand.path())) {
+        assert_eq!(a.0, b.0);
+        assert_eq!(
+            String::from_utf8_lossy(&a.1),
+            String::from_utf8_lossy(&b.1),
+            "{}",
+            a.0
+        );
+    }
+}
+
+/// <tyr-item id="413891bd-4785-4896-a46d-5980b1abbdeb" type="integrationtest" runs_on="linux, macos">
+/// When one of the files that show a key cannot be written, the key and the references in
+/// the others are as they were, and the error says that nothing was changed; a key computed
+/// of the field that is set, and a first key, are written in the references too.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_key_with_a_reference_that_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = shown_key();
+    let p = d.path();
+    std::fs::create_dir(p.join("z")).unwrap();
+    let model = read(p, "tyr-model.yaml").replace(
+        "      - {name: note, type: string}\n",
+        "      - {name: note, type: string}\n  - name: part\n    fields:\n      - {name: no, type: int}\n      - {name: ref, derive: 'P-{no}', unique: true}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let part = "<tyr-item id=\"0000000a-0000-4000-8000-0000000000aa\" type=\"part\" no=\"1\">\n\n# Part\n\n</tyr-item>\n\n";
+    let bare = "<tyr-item id=\"0000000b-0000-4000-8000-0000000000aa\" type=\"req\">\n\n# Bare\n\n</tyr-item>\n";
+    std::fs::write(p.join("p.md"), format!("{part}{bare}")).unwrap();
+    std::fs::write(
+        p.join("z/z.md"),
+        concat!(
+            "<tyr-ref target=\"00000001-0000-4000-8000-0000000000aa\"/>\n\n",
+            "<tyr-ref target=\"0000000a-0000-4000-8000-0000000000aa\"/>\n\n",
+            "<tyr-ref target=\"0000000b-0000-4000-8000-0000000000aa\"/>\n",
+        ),
+    )
+    .unwrap();
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    let z = read(p, "z/z.md");
+    assert!(z.contains("[P-1](") && z.contains("[0000000b]("), "{z}");
+
+    let may = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(p.join("z"), mode).unwrap();
+    };
+    may(0o500);
+    // Root writes there all the same.
+    if std::fs::write(p.join("z/probe"), "").is_err() {
+        let was = files(p);
+        for args in [
+            &["set", "SW-1", "key=SW-9"][..],
+            &["set", "SW-1", "SW-2", "key=N-#"],
+        ] {
+            let r = tyr(p, args);
+            assert_ne!(r.code, 0, "{}", r.stdout);
+            assert!(r.stderr.contains("nothing was changed"), "{}", r.stderr);
+            assert_eq!(files(p), was);
+        }
+    }
+    may(0o700);
+    for (item, field) in [("P-1", "no=7"), ("0000000b", "key=SW-5")] {
+        let r = tyr(p, &["set", item, field]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(r.stdout.contains(" rewritten in "), "{}", r.stdout);
+    }
+    let z = read(p, "z/z.md");
+    assert!(z.contains("[P-7](") && z.contains("[SW-5]("), "{z}");
 }

@@ -15,6 +15,7 @@ use super::{ItemSummary, Workspace, split_field_op};
 pub(crate) mod many;
 use crate::graph::value_text;
 use crate::{Context, Result, bail};
+mod keys;
 mod names;
 pub use many::{SetManyResult, ValueChange, look, run as run_many};
 pub use names::{KeyNames, KeyPlace, KeyProject};
@@ -244,6 +245,17 @@ pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if args.check {
         return apply(ws, args);
     }
+    // A plan refused is refused below, after what is refused before it.
+    let plan = plan_fields(ws, i, &args.fields, &mut Batch::default()).unwrap_or_default();
+    if keys::changed(ws, std::iter::once((i, plan.as_slice()))).is_empty() {
+        return write_one(ws, args, i);
+    }
+    // With the references that show the key: every file or none.
+    ws.all_or_nothing(|ws| write_one(ws, args, i))
+}
+
+/// [`run_one`] of item `i`, writing it.
+fn write_one(ws: &mut Workspace, args: &SetOne, i: usize) -> Result<SetResult> {
     let id = ws.item(i).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
     let mut r = match (&args.title, &args.text) {
@@ -659,7 +671,7 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         bail!(InvalidInput, "a title is one line");
     }
     let i = ws.resolve_own(&args.item, "change")?;
-    let it = ws.item(i).clone();
+    let mut it = ws.item(i).clone();
     if it.id.is_empty() {
         bail!(
             InvalidInput,
@@ -669,7 +681,16 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     // Check every value before writing any.
     let plan = plan_fields(ws, i, &args.fields, &mut Batch::default())?;
     let suspect = many::turning_suspect(ws, i, &plan);
-    let named = names::of(ws, std::iter::once((i, plan.as_slice())));
+    let rekeyed = keys::changed(ws, std::iter::once((i, plan.as_slice())));
+    // The key first, with what shows it, so that the rest is written as any other set.
+    let write_key = |ws: &mut Workspace| {
+        keys::write(ws, &rekeyed, |ws| {
+            for &n in rekeyed.iter().flat_map(|c| &c.fields) {
+                write_field(ws, &it, &plan[n])?;
+            }
+            Ok(())
+        })
+    };
     if args.check {
         for p in &plan {
             try_field(ws, &it, p).map_err(|e| {
@@ -680,6 +701,10 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
                 }
             })?;
         }
+        let named = match rekeyed.is_empty() {
+            true => None,
+            false => Some(names::of(ws, &rekeyed).after(&ws.tried(write_key)?)),
+        };
         return Ok(SetResult {
             item: ws.summary(i),
             changed: (plan.into_iter())
@@ -694,25 +719,18 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             findings: Vec::new(),
         });
     }
-    let model = &ws.project().model;
-    let def = (model.item_type(&it.item_type)).expect("planned by it");
-
-    // The title: from a field, it is that field's to change.
-    if args.title.is_some() {
-        let ft = model.file_type_for(&it.path);
-        if let Some(crate::model::TitleSource::Field(f)) =
-            def.title.as_ref().or(ft.and_then(|ft| ft.title.as_ref()))
-        {
-            bail!(
-                InvalidInput,
-                "the title of {} items is the field '{f}'; change it with {f}=…",
-                it.item_type
-            );
-        }
-        if it.title.is_empty() {
-            bail!(InvalidInput, "the item has no title to replace");
-        }
+    title_can_change(ws, &it, args)?;
+    let mut named = None;
+    let mut written = Vec::new();
+    if !rekeyed.is_empty() {
+        let names = names::of(ws, &rekeyed);
+        let rewritten = write_key(ws).map_err(|e| crate::edit::nothing_changed("", e))?;
+        named = Some(names.after(&rewritten));
+        written = rekeyed.into_iter().flat_map(|c| c.fields).collect();
+        // Its own text may have shown the key.
+        it = ws.item(ws.resolve(&it.id)?).clone();
     }
+    let model = &ws.project().model;
 
     let path = it.path.clone();
     // The text edits in order: `replace`, then `edits`; or the whole text.
@@ -779,27 +797,13 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             }
         }
     }
-    for p in plan {
-        let written = match p.long {
-            Some(markdown) => crate::edit::set_long_field(
-                &ws.project().model,
-                &path,
-                &it.id,
-                &p.name,
-                p.value.as_deref(),
-                markdown,
-            ),
-            None => crate::edit::set_field(
-                &ws.project().model,
-                &path,
-                &it.id,
-                &p.name,
-                p.value.as_deref(),
-                p.show,
-            ),
-        };
+    for (n, p) in plan.into_iter().enumerate() {
+        if written.contains(&n) {
+            changed.push(p.change());
+            continue;
+        }
         // Named by the field, unless its message names it.
-        let done = written.map_err(|e| {
+        let done = write_field(ws, &it, &p).map_err(|e| {
             let what = format!("field '{}'", p.name);
             let what = if e.message.contains(&what) { "" } else { &what };
             put_back(&path, &before, what, e)
@@ -848,6 +852,41 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         lines,
         findings: Vec::new(),
     })
+}
+
+/// Refuse a title in `args` that item `it` has nowhere to put.
+fn title_can_change(ws: &Workspace, it: &crate::scan::Item, args: &SetOne) -> Result<()> {
+    if args.title.is_none() {
+        return Ok(());
+    }
+    let model = &ws.project().model;
+    let ft = model.file_type_for(&it.path);
+    let def = model.item_type(&it.item_type);
+    // From a field, it is that field's to change.
+    if let Some(crate::model::TitleSource::Field(f)) =
+        (def.and_then(|d| d.title.as_ref())).or(ft.and_then(|ft| ft.title.as_ref()))
+    {
+        bail!(
+            InvalidInput,
+            "the title of {} items is the field '{f}'; change it with {f}=…",
+            it.item_type
+        );
+    }
+    if it.title.is_empty() {
+        bail!(InvalidInput, "the item has no title to replace");
+    }
+    Ok(())
+}
+
+/// Write `p` to item `it`; whether its file changed.
+fn write_field(ws: &Workspace, it: &crate::scan::Item, p: &Planned) -> Result<bool> {
+    let (model, value) = (&ws.project().model, p.value.as_deref());
+    match p.long {
+        Some(markdown) => {
+            crate::edit::set_long_field(model, &it.path, &it.id, &p.name, value, markdown)
+        }
+        None => crate::edit::set_field(model, &it.path, &it.id, &p.name, value, p.show),
+    }
 }
 
 /// A field's change, checked and not yet written.

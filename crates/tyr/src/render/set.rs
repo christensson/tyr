@@ -51,7 +51,7 @@ impl Text for SetResult {
             out.push_str(&suspect_text(s, self.suspect, true));
         }
         if let Some(n) = &self.names {
-            out.push_str(&n.text(s));
+            out.push_str(&names_text(n, s, self.checked));
         }
         if self.checked {
             out.push_str("  nothing written\n");
@@ -108,56 +108,65 @@ impl Text for SetManyResult {
         }
         out.push_str(&suspect_text(s, self.suspect, self.checked));
         if let Some(n) = &self.names {
-            out.push_str(&n.text(s));
+            out.push_str(&names_text(n, s, self.checked));
         }
         out.push_str(&counts_text(s, &self.findings));
         out
     }
 }
 
-/// Where the old keys are named, a line each for what tyr writes, what stays and what is
-/// another project's; nothing when nothing names them.
-impl Text for KeyNames {
-    fn text(&self, s: &Styles) -> String {
-        let mut out = String::new();
-        if self.shown > 0 {
-            let show = if self.shown == 1 { "shows" } else { "show" };
-            out.push_str(&s.cmd(&format!(
-                "  {} in {} {show} the old key (`tyr check --fix` writes the new one)\n",
-                count_of(self.shown, "reference"),
-                count_of(self.files.len(), "file")
-            )));
-        }
-        for (kind, stays) in [
-            ("text", "stays in plain words"),
-            ("query", "stays in queries"),
-            ("model", "stays in the model"),
-            (
-                "target",
-                "is the target of links or references written by key, which then lead nowhere",
-            ),
-        ] {
-            let at: Vec<String> = (self.places.iter())
-                .filter(|p| p.kind == kind)
-                .map(|p| format!("{}:{}", p.file, p.line))
-                .collect();
-            if !at.is_empty() {
-                out.push_str(&format!("  the old key {stays}: {}\n", at.join(", ")));
-            }
-        }
-        if self.more > 0 {
-            out.push_str(&format!("  and {}\n", count_of(self.more, "more place")));
-        }
-        for p in &self.projects {
-            out.push_str(&s.cmd(&format!(
-                "  project {} shows the old key in {} (`{}` there)\n",
-                p.project,
-                count_of(p.shown, "reference"),
-                p.command
-            )));
-        }
-        out
+/// What was rewritten with the new keys (with `checked`, what would be), where the old ones
+/// stay and what is another project's, a line each; nothing when nothing names them.
+fn names_text(n: &KeyNames, s: &Styles, checked: bool) -> String {
+    let mut out = String::new();
+    if n.shown > 0 {
+        let done = match checked {
+            true => "would be rewritten",
+            false => "rewritten",
+        };
+        let files = match n.files.len() {
+            0..=5 => n.files.join(", "),
+            more => format!("{} and {} more", n.files[..4].join(", "), more - 4),
+        };
+        out.push_str(&format!(
+            "  {} {done} in {}: {files}\n",
+            count_of(n.shown, "reference"),
+            count_of(n.files.len(), "file"),
+        ));
     }
+    for (kind, stays) in [
+        ("text", "stays in plain words"),
+        ("query", "stays in queries"),
+        ("model", "stays in the model"),
+        (
+            "stale",
+            "stays in references out of date before (`tyr check --fix` writes them)",
+        ),
+        (
+            "target",
+            "is the target of links the model does not allow, which then lead nowhere",
+        ),
+    ] {
+        let at: Vec<String> = (n.places.iter())
+            .filter(|p| p.kind == kind)
+            .map(|p| format!("{}:{}", p.file, p.line))
+            .collect();
+        if !at.is_empty() {
+            out.push_str(&s.cmd(&format!("  the old key {stays}: {}\n", at.join(", "))));
+        }
+    }
+    if n.more > 0 {
+        out.push_str(&format!("  and {}\n", count_of(n.more, "more place")));
+    }
+    for p in &n.projects {
+        out.push_str(&s.cmd(&format!(
+            "  project {} shows the old key in {} (`{}` there)\n",
+            p.project,
+            count_of(p.shown, "reference"),
+            p.command
+        )));
+    }
+    out
 }
 
 impl Text for SetOutput {

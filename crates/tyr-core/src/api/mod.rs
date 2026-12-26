@@ -786,6 +786,40 @@ impl Workspace {
         Some(ws)
     }
 
+    /// Run `f` with what it writes kept in memory, then write every file it changed, each
+    /// once: all of them or, on any error, none. For a write of several files whose later
+    /// parts read what the earlier ones wrote.
+    pub(crate) fn all_or_nothing<T>(
+        &mut self,
+        f: impl FnOnce(&mut Workspace) -> Result<T>,
+    ) -> Result<T> {
+        let (snapshot, wrote) = (self.snapshot.clone(), self.wrote);
+        let (done, files) = crate::edit::in_memory(|| f(self));
+        // It follows the disk, again.
+        self.snapshot = snapshot;
+        self.wrote = wrote;
+        crate::edit::offer_again(self.kept_parses());
+        let done = done?;
+        let wrote = crate::edit::write_changes(&self.project().model, &files).and_then(|()| {
+            self.refresh_written().map_err(|e| {
+                let files: Vec<_> = files.iter().map(|(p, was, _)| (p, was)).collect();
+                crate::edit::put_back(&files, "", e)
+            })
+        });
+        if wrote.is_err() {
+            let _ = self.refresh_written();
+        }
+        wrote.map(|()| done)
+    }
+
+    /// What [`Workspace::all_or_nothing`] of `f` gives, or refuses, with nothing written.
+    pub(crate) fn tried<T>(&self, f: impl FnOnce(&mut Workspace) -> Result<T>) -> Result<T> {
+        let mut ws = self.clone();
+        let (done, _) = crate::edit::in_memory(|| f(&mut ws));
+        crate::edit::offer_again(self.kept_parses());
+        done
+    }
+
     /// The summary of this project's item `id`.
     pub(crate) fn summary_of(&self, id: &str) -> Option<ItemSummary> {
         let i = self.project().items.iter().position(|it| it.id == id)?;

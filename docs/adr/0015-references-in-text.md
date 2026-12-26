@@ -76,6 +76,25 @@ written apart from the text.
   Elsewhere in a text, a list or table is written as its tags with `set` or `edit_doc`,
   and `tyr check --fix` writes its content (the web editor does so at the caret; amended
   2026-12).
+- **`set` writes a new key where the old one shows** (amended 2026-12; it left this to
+  `tyr check --fix` before, and the web UI ran both). The references, lists, tables and link
+  texts (ADR 0016) that the new key puts out of date are written in the same write, by the
+  core, for every front end: exactly what `tyr check --fix` would write because of the key.
+  Worked out by doing it, in memory: what is out of date after the key's change and was not
+  before.
+  - Text out of date before for another reason stays, is named in the answer and is still
+    reported. So is what the rest of the same `set` puts out of date, such as a new title.
+  - A link or reference that names the item by the old key gets its id: it would lead nowhere.
+    A link the model does not allow is left and named, as `tyr check --fix` leaves it.
+  - The old key in plain words, in a query's own text and in the model may mean something
+    else: listed, never written. So are the other projects, whatever their `readonly` says:
+    only their own `tyr check --fix` writes in them.
+  - All files or none. A file with an unresolved merge conflict that shows the key refuses
+    the change, with `--check` too: tyr writes in such a file only to remove the markers, and
+    a key changed in some places only is what this ends. A file that cannot be written puts
+    the others back. A reference in a blockquote is written, as `tyr check --fix` does.
+  - A key derived of a field (ADR 0026) counts when `set` changes an item's field; not when
+    it is made of a document's field, whose change can give every item there a new key.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 
@@ -89,8 +108,9 @@ Rejected alternatives:
 
 ## Consequences
 
-- Renaming a target or editing above it in a source file makes references stale until
-  `tyr check --fix` runs; `--strict` CI then fails on the warning.
+- Changing a target's title, its key by hand in an editor, or lines above it in a source
+  file makes references stale until `tyr check --fix` runs; `--strict` CI then fails on the
+  warning. A key changed with `set` does not (amended 2026-12).
 - Content written by hand inside a reference is replaced; wording of one's own goes
   outside the tag.
 - With stored query results, a change to any item can make a query in another file stale:

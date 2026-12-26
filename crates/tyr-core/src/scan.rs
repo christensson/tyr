@@ -1251,6 +1251,8 @@ struct Found {
     /// The parses the last scan kept, by project-relative path: a file reading as the
     /// text of one kept whole is not parsed again ([`Parsed::for_edit`]).
     before: std::sync::Arc<Parses>,
+    /// Files as an operation in memory wrote them ([`crate::store::in_memory`]).
+    in_memory: std::collections::HashMap<PathBuf, Vec<u8>>,
 }
 
 impl Found {
@@ -1260,6 +1262,7 @@ impl Found {
             keep,
             // Only a parse kept for its stamp is reused by it.
             started: (keep == Keep::Stamped).then(std::time::SystemTime::now),
+            in_memory: crate::store::written_in_memory(),
             ..Found::default()
         }
     }
@@ -1321,7 +1324,14 @@ impl Found {
             code,
             message,
         };
-        let diagnostic = match read_stamped(path) {
+        let read = match self.in_memory.get(path) {
+            Some(b) => Ok((
+                String::from_utf8(b.clone()).map_err(|e| e.into_bytes()),
+                None,
+            )),
+            None => read_stamped(path),
+        };
+        let diagnostic = match read {
             Ok((Ok(text), stamp)) => {
                 self.count.fetch_add(1, Relaxed);
                 self.bytes.fetch_add(text.len() as u64, Relaxed);

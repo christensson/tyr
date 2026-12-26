@@ -197,7 +197,7 @@ pre-release and builds from source.
 - **More fields** in the web UI's form of a new item: every field the type does not require, to
   fill in at once instead of after **Create**.
 - An item's key can be changed in the web UI, with its other fields: **Next free**, what the
-  new key affects before it is saved, and the references written with it. A field's value
+  new key affects before it is saved. A field's value
   that is refused is said at the field.
 - **Move…** in the web UI, at the item in Document, in the item pane and in Go to: an item under
   another heading, beside another item or into another file, from three lists.
@@ -311,6 +311,10 @@ pre-release and builds from source.
   with every finding of the project: the full check comes from `tyr_check`. `tyr check --fix` is
   as before. File mode's instructions name an item's `line` and `end_line` in the data beside
   `file:line-end` in the text.
+- A changed key is written where it shows in the same write: `tyr set ITEM key=…` (also of many
+  items, over MCP and in both UIs) rewrites the references, lists, tables and link texts that
+  showed the old one, all files or none, and `--check` says how many in which files. This took
+  a `tyr check --fix` before; a key changed by hand in an editor still does.
 - Refusals name what was meant: a key in the wrong case or a letter off (`did you mean
   'SW-BRK-1'?`, also one of another project), an item given where paths are taken (`tyr show`,
   and for `tyr impact` `tyr trace ITEM --down`), words given to `tyr list` as a path or a

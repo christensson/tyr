@@ -727,7 +727,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all), or fields of many `items` or all a `query` finds, all or nothing: look with `check` first. Values are checked before writing. Retire with `obsolete`, not a field.",
+            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all), or fields of many `items` or all a `query` finds, all or nothing: look with `check` first. Values are checked; references show a new key. Retire with `obsolete`.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetOutput>,

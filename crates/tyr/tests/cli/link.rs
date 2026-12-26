@@ -216,7 +216,8 @@ fn links_written_by_key() {
 /// <tyr-item id="5b7e2d64-0c3a-4f0e-8d7b-6a1e9c2f4b83" type="integrationtest">
 /// With `link_text: true`, links without their target's key as text are `stale-link-text`
 /// warnings, `check --fix` writes the keys (in Markdown and in comments) without making any
-/// link suspect, `link` writes the text, and a renamed key makes the text stale again.
+/// link suspect, `link` writes the text, and so does `set` with a new key; a key changed by
+/// hand makes the text stale again.
 /// <tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -286,16 +287,22 @@ fn link_text() {
         2
     );
 
-    assert_eq!(tyr(p, &["set", "SW-BRK-1", "-f", "key=SW-BRK-10"]).code, 0);
+    // A key changed by hand waits for the fix; `set` writes the texts with it.
+    let text = read(p, "requirements/software/brake-sw.md");
+    let by_hand = text.replacen(">SW-BRK-1</tyr-field>", ">SW-BRK-9</tyr-field>", 1);
+    std::fs::write(&sw, by_hand).unwrap();
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(
-            "'relates' link to SW-BRK-10 has the text 'SW-BRK-1', but its target's key is SW-BRK-10"
+            "'relates' link to SW-BRK-9 has the text 'SW-BRK-1', but its target's key is SW-BRK-9"
         ),
         "{}",
         r.stdout
     );
     tyr(p, &["check", "--fix"]);
+    assert_eq!(tyr(p, &["set", "SW-BRK-9", "-f", "key=SW-BRK-10"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("[stale-"), "{}", r.stdout);
     let text = std::fs::read_to_string(&sw).unwrap();
     assert_eq!(text.matches(">SW-BRK-10</tyr-link>").count(), 2, "{text}");
 }

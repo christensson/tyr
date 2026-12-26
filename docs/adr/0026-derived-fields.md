@@ -64,6 +64,7 @@ Rejected alternatives:
 ## Consequences
 
 - A derived key changes whenever what it is made of changes. Links and references hold
-  ids, so they keep their targets. A key written in prose as plain text is not rewritten.
+  ids, so they keep their targets, and `set` of an item's field writes the new key where
+  they show it (ADR 0015). A key written in prose as plain text is not rewritten.
 - `diff` and `log` show changes to written fields only: a derived value changes with its
   inputs, which they show.

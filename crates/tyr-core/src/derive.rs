@@ -617,6 +617,43 @@ fn doc_object(doc: &Document) -> Value {
     Value::Object(m)
 }
 
+/// Compute the derived fields of one item of type `def` anew; the fields that fail, each
+/// with why.
+fn derive_item(
+    def: &ItemType,
+    it: &mut Item,
+    doc: Option<&Document>,
+    object: Option<&Value>,
+) -> Vec<(String, String)> {
+    let mut errors = Vec::new();
+    for &i in &def.derived {
+        it.fields.remove(&def.fields[i].name);
+    }
+    for &i in &def.derived {
+        let f = &def.fields[i];
+        let Some(dv) = &f.derive else { continue };
+        match dv.eval(f, &ItemSource { it, doc, object }) {
+            Ok(Some(v)) => {
+                it.fields.insert(f.name.clone(), v);
+            }
+            Ok(None) => {}
+            Err(message) => errors.push((f.name.clone(), message)),
+        }
+    }
+    errors
+}
+
+/// The derived fields of `it`, an item of `project` with other values than it has there.
+pub(crate) fn again(project: &Project, it: &mut Item) {
+    let Some(def) = project.model.item_type(&it.item_type) else {
+        return;
+    };
+    if !def.derived.is_empty() {
+        let doc = project.docs.get(it.doc);
+        derive_item(def, it, doc, doc.map(doc_object).as_ref());
+    }
+}
+
 /// Compute every derived field of the project's documents and items, after a scan. A
 /// value written in a file under a derived field's name is replaced (`check` reports it).
 pub fn run(project: &mut Project) -> Vec<DeriveError> {
@@ -675,24 +712,13 @@ pub fn run(project: &mut Project) -> Vec<DeriveError> {
         };
         let doc = docs.get(it.doc);
         let object = objects.get(it.doc).and_then(Option::as_ref);
-        for &i in &def.derived {
-            it.fields.remove(&def.fields[i].name);
-        }
-        for &i in &def.derived {
-            let f = &def.fields[i];
-            let Some(dv) = &f.derive else { continue };
-            match dv.eval(f, &ItemSource { it, doc, object }) {
-                Ok(Some(v)) => {
-                    it.fields.insert(f.name.clone(), v);
-                }
-                Ok(None) => {}
-                Err(message) => errors.push(DeriveError {
-                    item: Some(n),
-                    doc: it.doc,
-                    field: f.name.clone(),
-                    message,
-                }),
-            }
+        for (field, message) in derive_item(def, it, doc, object) {
+            errors.push(DeriveError {
+                item: Some(n),
+                doc: it.doc,
+                field,
+                message,
+            });
         }
     };
     // Items are independent: a large project shares them out over the cores.

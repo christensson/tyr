@@ -37,6 +37,7 @@ is in `docs/architecture.md` and `docs/adr/`.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
   ref, `moving.rs` move; `create/key.rs` the key a new item is offered, for every front end;
+  `set/keys.rs` what a new key rewrites (ADR 0015);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `find.rs` the items a
@@ -53,7 +54,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
-  `store.rs` (project file I/O: reads, writes, looks, walks; ADR 0035),
+  `store.rs` (project file I/O: reads, writes, looks, walks; `in_memory`, for
+  `Workspace::all_or_nothing`; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
   link's file and anchor between documents), `scan.rs` `parse.rs` (files → items;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse

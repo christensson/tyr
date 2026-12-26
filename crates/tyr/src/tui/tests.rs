@@ -2575,6 +2575,36 @@ fn move_from_the_actions_menu() {
     assert_eq!(now, format!("// One.\n// Two.\n{text}"));
 }
 
+/// <tyr-item id="b118bd64-1b6b-4b90-b49d-ede8b172ab63" type="unittest">
+/// A key set in the actions menu is written in the references that show it; the status
+/// line says how many, and where the old key stays.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_key_from_the_actions_menu() {
+    let (d, mut app) = example();
+    let overview = d.path().join("requirements/overview.md");
+    let was = std::fs::read_to_string(&overview).unwrap();
+    std::fs::write(&overview, format!("{was}\nAs SW-BRK-1 says.\n")).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('s'));
+    answer(&mut app, "key");
+    answer(&mut app, "SW-BRK-77");
+    let at = was.lines().count() + 2;
+    let said = "SW-BRK-77 key: SW-BRK-1 → SW-BRK-77; 1 reference rewritten; the old key stays \
+                at requirements/overview.md:";
+    assert!(
+        app.status.starts_with(&format!("{said}{at}")),
+        "{}",
+        app.status
+    );
+    assert!(!app.status.contains("stale"), "{}", app.status);
+    let now = std::fs::read_to_string(&overview).unwrap();
+    assert!(now.contains("[SW-BRK-77: "), "{now}");
+}
+
 /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">
 /// The actions menu: opened with space, from the tree too; each action by its key or
 /// by the arrows; setting a field from its allowed values, from an input, and removing

@@ -35,6 +35,11 @@ silently not be read back.
   `--force` overwrite is never left half written, a model or index that is a symbolic
   link is replaced by a file rather than written through, and a failed write names the
   temporary file beside it.
+- **An operation can run in memory** (`store::in_memory`; amended 2026-12): what it writes
+  on its thread is kept, and read back by its own reads and scans, until
+  `Workspace::all_or_nothing` writes each file once, or none, or `Workspace::tried` drops
+  it. For a write whose later parts read what the earlier ones wrote (a key and the
+  references that show it, ADR 0015).
 - **`disk.rs` keeps its logic** (the racy rule, `look`, `changes`, `after_write`): it
   compares stamps and paths, and calls the store for its stamps, listing and real paths.
 - **`lock.rs` and `pins.rs` keep `std::fs`**: their files are the user's, not the

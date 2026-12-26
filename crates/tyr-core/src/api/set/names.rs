@@ -1,12 +1,12 @@
-//! What names an item by a key that changes (its id, and so its links, stay): what tyr
-//! writes from the key, where it stands as plain words or in a query, and what other
-//! projects hold. Only counted and listed; `tyr check --fix` writes the first.
+//! What names an item by a key that changes (its id, and so its links, stay): what is
+//! rewritten with it ([`super::keys`]), where it stays, as plain words or in a query, and
+//! what other projects hold, which are only listed.
 
 use std::collections::{BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use super::Planned;
+use super::keys::{Changed, Place};
 use crate::api::Workspace;
 use crate::graph::ItemRef;
 
@@ -16,8 +16,7 @@ const PLACES: usize = 20;
 /// Where a key that changes is named. Links and references name the id, and stay.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct KeyNames {
-    /// How many references, lists, tables and link texts show the old key: `tyr check
-    /// --fix` writes the new one.
+    /// How many references, lists, tables and link texts are rewritten with the new key.
     pub shown: usize,
     /// The files they are in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -40,8 +39,9 @@ pub struct KeyPlace {
     pub line: usize,
     /// The old key.
     pub key: String,
-    /// `text` (plain words), `query` (a `<tyr-query>`), `model`, or `target` (a link or
-    /// reference written by key, which then leads nowhere: `tyr check --fix` first).
+    /// `text` (plain words), `query` (a `<tyr-query>`), `model`, `stale` (a reference, list
+    /// or table out of date before: `tyr check --fix`), or `target` (a link written by key
+    /// that the model does not allow, which then leads nowhere).
     pub kind: String,
 }
 
@@ -70,62 +70,81 @@ fn held<'k>(keys: &Keys<'k>, text: &str) -> Option<&'k str> {
     words(text).find_map(|w| keys.get_key_value(w).map(|(k, _)| *k))
 }
 
-/// What of project `k` shows one of `keys`, each by its file: references to the items,
-/// queries' rows and tables that hold a key, and with `link_text: true` the links.
-fn shown(ws: &Workspace, k: usize, keys: &Keys) -> Vec<String> {
+/// Counts the places of one kind, file by file: the number of each in its file.
+fn counter<'f>() -> impl FnMut(&'f str) -> usize {
+    let mut next: HashMap<&str, usize> = HashMap::new();
+    move |file| {
+        let n = next.entry(file).or_default();
+        *n += 1;
+        *n - 1
+    }
+}
+
+/// What of project `k` shows one of `keys`, each with its line and the key: references to
+/// the items, queries' rows and tables that hold a key, and with `link_text: true` the links.
+fn shown<'k>(ws: &Workspace, k: usize, keys: &Keys<'k>) -> Vec<(Place, usize, &'k str)> {
     let w = ws.snapshot().world();
     let Some(p) = w.member(k).map(|m| m.project) else {
         return Vec::new();
     };
     let ours: BTreeSet<usize> = keys.values().copied().collect();
     let is = |r: ItemRef| r.is_local() && ours.contains(&r.item);
-    let mut out: Vec<String> = Vec::new();
-    let mut tables: BTreeSet<usize> = BTreeSet::new();
+    let mut out = Vec::new();
+    let mut tables: HashMap<usize, &str> = HashMap::new();
+    let mut nth = counter();
     for r in &p.refs {
+        let n = nth(&r.file);
         // A table's rows are written together, below.
         if crate::refs::in_table(p, r) {
             continue;
         }
         let found = crate::refs::target_in(&w, k, &r.target, r.project.as_deref());
         if matches!(found, crate::refs::Target::Found { item, .. } if is(item))
-            && (r.content.as_deref()).is_some_and(|c| held(keys, c).is_some())
+            && let Some(key) = (r.content.as_deref()).and_then(|c| held(keys, c))
         {
-            out.push(r.file.clone());
+            out.push((Place::Ref(r.file.clone(), n), r.line, key));
         }
     }
+    let mut nth = counter();
     // A key alone is no proof in rows: another project may have the same.
-    for q in p.queries.iter().filter(|q| q.valid) {
-        let Some(rows) = q.content.as_ref() else {
+    for q in &p.queries {
+        let n = nth(&q.file);
+        let rows = q.content.iter().flatten();
+        let Some(key) = rows.filter(|_| q.valid).find_map(|l| held(keys, l)) else {
             continue;
         };
-        if rows.iter().any(|l| held(keys, l).is_some())
-            && crate::refs::rows_of(&w, k, q).is_ok_and(|r| r.into_iter().any(is))
-        {
+        if crate::refs::rows_of(&w, k, q).is_ok_and(|r| r.into_iter().any(is)) {
             if p.lists[q.list].columns.is_none() {
-                out.push(q.file.clone());
+                out.push((Place::Query(q.file.clone(), n), q.line, key));
             } else {
-                tables.insert(q.list);
+                tables.insert(q.list, key);
             }
         }
     }
+    let mut nth = counter();
     for (li, l) in p.lists.iter().enumerate() {
-        if l.columns.is_some()
-            && (tables.contains(&li)
-                || l.content.iter().any(|c| held(keys, c).is_some())
-                    && crate::refs::table_rows(&w, k, li)
-                        .iter()
-                        .any(|r| matches!(r, crate::refs::Row::Item(t) if is(*t))))
-        {
-            out.push(l.file.clone());
+        let n = nth(&l.file);
+        if l.columns.is_none() {
+            continue;
+        }
+        let key = tables.get(&li).copied().or_else(|| {
+            let key = l.content.iter().find_map(|c| held(keys, c))?;
+            (crate::refs::table_rows(&w, k, li).iter())
+                .any(|r| matches!(r, crate::refs::Row::Item(t) if is(*t)))
+                .then_some(key)
+        });
+        if let Some(key) = key {
+            out.push((Place::Table(l.file.clone(), n), l.line, key));
         }
     }
     if p.model.link_text {
         for it in &p.items {
             for l in &it.links {
                 if crate::linktext::by_id(&w, k, l).is_some_and(is)
-                    && (l.text.as_deref()).is_some_and(|t| held(keys, t).is_some())
+                    && let Some(key) = (l.text.as_deref()).and_then(|t| held(keys, t))
                 {
-                    out.push(it.file.clone());
+                    let place = Place::Link(it.file.clone(), it.id.clone(), l.nth);
+                    out.push((place, l.line, key));
                 }
             }
         }
@@ -133,55 +152,63 @@ fn shown(ws: &Workspace, k: usize, keys: &Keys) -> Vec<String> {
     out
 }
 
-/// Where the keys that `plans` change are named, `None` when no item's key changes. Read
-/// before the write.
-pub(super) fn of<'a>(
-    ws: &Workspace,
-    plans: impl Iterator<Item = (usize, &'a [Planned])>,
-) -> Option<KeyNames> {
-    let project = ws.project();
-    let mut keys = Keys::new();
-    for (i, plan) in plans {
-        let it = ws.item(i);
-        let key = crate::graph::item_key(project, it);
-        let unique = |n: &str| {
-            (project.model.item_type(&it.item_type))
-                .and_then(|t| t.field(n))
-                .is_some_and(|f| f.unique || n == "key")
-        };
-        for p in plan {
-            if p.old.is_some()
-                && p.old == key
-                && p.value != p.old
-                && unique(&p.name)
-                // Written in the file, so that it lives as long as the workspace.
-                && let Some(raw) = it.raw_fields.iter().find(|f| f.name == p.name)
-            {
-                keys.insert(raw.value.trim(), i);
-            }
+/// Where keys about to change are named, read before the write.
+pub(super) struct Named {
+    /// Each place, with what a rewrite calls it when it can be one.
+    places: Vec<(Option<Place>, KeyPlace)>,
+    projects: Vec<KeyProject>,
+}
+
+impl Named {
+    /// What became of the places, given those `rewritten`.
+    pub fn after(self, rewritten: &BTreeSet<Place>) -> KeyNames {
+        let files: BTreeSet<&str> = rewritten.iter().map(Place::file).collect();
+        let kept = |p: &Option<Place>| p.as_ref().is_none_or(|p| !rewritten.contains(p));
+        let places: BTreeSet<KeyPlace> = (self.places.into_iter())
+            .filter(|(p, _)| kept(p))
+            .map(|(_, at)| at)
+            .collect();
+        let more = places.len().saturating_sub(PLACES);
+        // What would lead nowhere first: never among those left out for the others.
+        let (broken, rest): (Vec<_>, Vec<_>) = places.into_iter().partition(|p| p.kind == "target");
+        KeyNames {
+            shown: rewritten.len(),
+            files: files.into_iter().map(str::to_string).collect(),
+            places: broken.into_iter().chain(rest).take(PLACES).collect(),
+            more,
+            projects: self.projects,
         }
     }
-    if keys.is_empty() {
-        return None;
-    }
-    let mut out = KeyNames::default();
-    let mine = shown(ws, 0, &keys);
-    out.shown = mine.len();
-    out.files = mine
-        .into_iter()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+}
 
-    let mut places: BTreeSet<KeyPlace> = BTreeSet::new();
-    let mut place = |file: &str, line: usize, key: &str, kind: &str| {
-        places.insert(KeyPlace {
+/// Where the old keys of `changed` are named.
+pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
+    let project = ws.project();
+    let keys: Keys = (changed.iter())
+        .filter_map(|c| Some((c.old.as_deref()?.trim(), c.item)))
+        .collect();
+    let mut out = Named {
+        places: Vec::new(),
+        projects: Vec::new(),
+    };
+    // They had none: nothing names the items but their ids.
+    if keys.is_empty() {
+        return out;
+    }
+
+    let mut place = |at: Option<Place>, file: &str, line: usize, key: &str, kind: &str| {
+        let place = KeyPlace {
             file: file.to_string(),
             line,
             key: key.to_string(),
             kind: kind.to_string(),
-        });
+        };
+        out.places.push((at, place));
     };
+    for (at, line, key) in shown(ws, 0, &keys) {
+        let file = at.file().to_string();
+        place(Some(at), &file, line, key, "stale");
+    }
     // No item is left out: a key in its own item's text is a word like any other.
     let plain: HashMap<&str, &str> = keys.keys().map(|k| (*k, "")).collect();
     for file in project.documents() {
@@ -192,22 +219,24 @@ pub(super) fn of<'a>(
         };
         // A file that cannot be read now is reported by the scan.
         for p in found.unwrap_or_default() {
-            place(file, p.line, &p.key, "text");
+            place(None, file, p.line, &p.key, "text");
         }
     }
     let w = ws.snapshot().world();
     let ours = |r: ItemRef| r.is_local() && keys.values().any(|&i| i == r.item);
     for q in &project.queries {
         if let Some(k) = held(&keys, &q.spec.q) {
-            place(&q.file, q.line, k, "query");
+            place(None, &q.file, q.line, k, "query");
         }
     }
+    let mut nth = counter();
     for r in &project.refs {
+        let at = Place::Ref(r.file.clone(), nth(&r.file));
         if let crate::refs::Target::Found { item, by_key: true } = crate::refs::target(&w, r)
             && ours(item)
             && let Some(k) = held(&keys, &r.target)
         {
-            place(&r.file, r.line, k, "target");
+            place(Some(at), &r.file, r.line, k, "target");
         }
     }
     for it in &project.items {
@@ -216,7 +245,8 @@ pub(super) fn of<'a>(
                 && crate::linktext::by_id(&w, 0, l).is_none()
                 && crate::linktext::by_key(&w, 0, l).is_some_and(ours)
             {
-                place(&it.file, l.line, k, "target");
+                let at = Place::Link(it.file.clone(), it.id.clone(), l.nth);
+                place(Some(at), &it.file, l.line, k, "target");
             }
         }
     }
@@ -224,15 +254,11 @@ pub(super) fn of<'a>(
     if let Ok(Some(text)) = crate::scan::read_text(&model.model_path) {
         for (n, line) in text.lines().enumerate() {
             if let Some(k) = held(&keys, line) {
-                place(&model.rel_path(&model.model_path), n + 1, k, "model");
+                let file = model.rel_path(&model.model_path);
+                place(None, &file, n + 1, k, "model");
             }
         }
     }
-    out.more = places.len().saturating_sub(PLACES);
-    // What would lead nowhere first: never among those left out for the others.
-    let (broken, kept): (Vec<_>, Vec<_>) = places.into_iter().partition(|p| p.kind == "target");
-    out.places = broken.into_iter().chain(kept).take(PLACES).collect();
-
     for &k in &crate::users::Listed::new(&w).loaded {
         let n = shown(ws, k, &keys).len();
         if let (true, Some(id)) = (n > 0, w.ids[k]) {
@@ -243,5 +269,5 @@ pub(super) fn of<'a>(
             });
         }
     }
-    Some(out)
+    out
 }

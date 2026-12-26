@@ -3,6 +3,30 @@ use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, title_hint};
 use super::*;
 use tyr_core::api::place::{self, At, Place};
 
+/// After a change of a key: how many references have the new one, and where the old one
+/// stays.
+fn key_named(n: &set::KeyNames) -> String {
+    let mut out = String::new();
+    if n.shown > 0 {
+        let s = if n.shown == 1 { "" } else { "s" };
+        out.push_str(&format!("; {} reference{s} rewritten", n.shown));
+    }
+    let places = n.places.len() + n.more;
+    if places > 0 {
+        let at: Vec<String> = (n.places.iter().take(3))
+            .map(|p| format!("{}:{}", p.file, p.line))
+            .collect();
+        out.push_str(&format!("; the old key stays at {}", at.join(", ")));
+        if places > at.len() {
+            out.push_str(&format!(" and {} more", places - at.len()));
+        }
+    }
+    for p in &n.projects {
+        out.push_str(&format!("; {} shows it: `{}`", p.project, p.command));
+    }
+    out
+}
+
 impl App {
     // -----------------------------------------------------------------------------------------
     // Wizards
@@ -923,11 +947,12 @@ impl App {
                     None => format!("{} unchanged", a[0]),
                     Some(c) => with_findings(
                         format!(
-                            "{} {}: {} → {}",
+                            "{} {}: {} → {}{}",
                             r.item.key.as_deref().unwrap_or(&r.item.short_id),
                             c.name,
                             c.old.as_deref().unwrap_or("(not set)"),
-                            c.new.as_deref().unwrap_or("(removed)")
+                            c.new.as_deref().unwrap_or("(removed)"),
+                            r.names.as_ref().map(key_named).unwrap_or_default()
                         ),
                         &r.findings,
                     ),
