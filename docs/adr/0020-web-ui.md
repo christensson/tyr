@@ -50,7 +50,9 @@ The plan is in `docs/plans/web-ui.md`.
   MCP or disk, and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it
   already), `vcs`, `waiting` when a write waits for another writer's lock (ADR
-  0022), `point` (a request to point the user at places, ADR 0023) and `pins` (the
+  0022), `projects` (the served projects again, when one can't be read any more, or can
+  again: `broken` holds the error and since when, and the last snapshot is served on),
+  `point` (a request to point the user at places, ADR 0023) and `pins` (the
   user's pinned items, ADR 0032). `changed` and every response carry the project's
   revision; the client drops anything older than what it has. A project's revisions start
   at the time the server started (milliseconds), so that a window left open over a

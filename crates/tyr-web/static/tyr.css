@@ -143,7 +143,7 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .fatal { max-width: 560px; margin: 15vh auto; padding: 0 var(--s5); }
 
 /* Frame */
-.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px auto 1fr; height: 100vh; }
 .top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
 .top > * { flex: none; }
 .brand { display: inline-flex; align-items: center; gap: 6px; font: 700 19px/1 var(--mono); color: var(--text); letter-spacing: -.03em; padding: 0 var(--s1); }
@@ -178,6 +178,14 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .feed-btn .i { color: var(--ok); }
 .feed-btn.offline .i { color: var(--muted); }
 .badge { background: var(--accent); color: var(--on-accent); border-radius: 9px; font: 600 var(--t-xs)/18px var(--sans); min-width: 18px; padding: 0 5px; text-align: center; }
+
+/* The model can't be read: what is shown is old. In the frame, over every perspective. */
+.broken { display: flex; align-items: flex-start; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); background: var(--err-soft); border-bottom: 1px solid var(--err); }
+.broken > .i { color: var(--err); margin-top: 3px; }
+.broken-text { flex: 1 1 auto; min-width: 0; max-height: 7.5em; overflow: auto; }
+.broken-text p { margin: 0; overflow-wrap: anywhere; }
+.broken-why { font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; }
+.broken > button { flex: none; }
 
 .body { display: grid; grid-template-columns: var(--nav-w, 280px) minmax(0, 1fr) var(--insp-w, 340px); min-height: 0; position: relative; }
 .nav, .inspector { background: var(--panel); min-height: 0; overflow: auto; }
@@ -887,7 +895,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }
 .top.compact-tabs .select-wrap select { width: 100%; min-width: 0; }
 @media (max-width: 759.98px) {
-  .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
+  .app { height: auto; min-height: 100vh; grid-template-rows: auto auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
   .top > .search { margin-left: 0; }

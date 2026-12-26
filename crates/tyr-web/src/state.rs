@@ -373,6 +373,12 @@ impl Store {
         })
     }
 
+    /// Why the project shown can't be read any more, when it can't: what the views show is
+    /// from before (tracked: wrap it in a memo, it reads the route and `hello`).
+    pub fn broken(&self) -> Option<tyr_core::api::wire::Broken> {
+        self.served().and_then(|p| p.broken)
+    }
+
     pub fn toast(&self, text: impl Into<String>, error: bool) {
         self.notice(text.into(), error, false);
     }
@@ -1205,6 +1211,13 @@ impl Store {
                     self.read_others();
                 }
             }
+            // A project can't be read any more, or can again: said in the frame. What
+            // changed with it comes as `changed`.
+            Event::Projects { projects } => self.hello.update(|h| {
+                if let Some(h) = h {
+                    h.projects = projects;
+                }
+            }),
             // Another project's history may be in this one's log (an external project of
             // this one, in its own repository): any history read again.
             Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),

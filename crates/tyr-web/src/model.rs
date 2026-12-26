@@ -124,16 +124,19 @@ pub fn model() -> AnyView {
     let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
     let source =
         crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some("source")));
+    // A model that can't be read any more, or can again, moves no revision: the file is read
+    // again all the same.
+    let broken = crate::effects::memo(move || s.broken().map(|b| b.message));
     let structured = crate::effects::resource(move || {
         let p = project.get();
-        let _ = s.rev.get();
+        let _ = (s.rev.get(), broken.get());
         async move { api::read(&p, "model", json!({})).await }
     });
     // The coverage counts the Summary shows beside each rule.
     // Read while the Summary is shown, not for the Source.
     let info = crate::effects::resource(move || {
         let p = project.get();
-        let _ = s.rev.get();
+        let _ = (s.rev.get(), broken.get());
         let shown = !source.get();
         async move {
             if shown {
@@ -143,12 +146,12 @@ pub fn model() -> AnyView {
             }
         }
     });
-    // `again` reads the file again on demand: a model left broken on disk publishes no
-    // change of the project.
+    // `again` reads the file again on demand: a model broken otherwise than before
+    // publishes no change of the project.
     let again = RwSignal::new(0u32);
     let raw = crate::effects::resource(move || {
         let p = project.get();
-        let _ = (s.rev.get(), again.get());
+        let _ = (s.rev.get(), broken.get(), again.get());
         async move { api::read(&p, "model", json!({"raw": true})).await }
     });
     // The text being edited, the hash of the file it started from, and the last check.

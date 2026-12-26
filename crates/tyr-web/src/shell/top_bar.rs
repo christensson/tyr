@@ -29,6 +29,65 @@ pub fn project_title(
     }
 }
 
+/// When something was seen, `seconds` since 1970, on the user's clock: the time, with the
+/// date when it was not `now`'s day. Both as `YYYY-MM-DD` and `HH:MM` ([`local`]).
+pub fn seen_at(at: (&str, &str), today: &str) -> String {
+    match at.0 == today {
+        true => at.1.to_string(),
+        false => format!("{} {}", at.0, at.1),
+    }
+}
+
+/// The user's date and time at `ms` since 1970.
+fn local(ms: f64) -> (String, String) {
+    let d = js_sys::Date::new(&ms.into());
+    (
+        format!(
+            "{:04}-{:02}-{:02}",
+            d.get_full_year(),
+            d.get_month() + 1,
+            d.get_date()
+        ),
+        format!("{:02}:{:02}", d.get_hours(), d.get_minutes()),
+    )
+}
+
+/// The time since when a project can't be read, for the banner and the check chip.
+fn since(b: &tyr_core::api::wire::Broken) -> String {
+    let (day, time) = local(b.since as f64 * 1000.0);
+    seen_at((&day, &time), &local(js_sys::Date::now()).0)
+}
+
+/// Over every perspective, while the model of the project shown can't be read: that what is
+/// shown is old, why, and the way to the file. The frame's `role="alert"` is always there,
+/// so that a screen reader says what comes into it.
+#[component]
+pub(super) fn BrokenBar() -> impl IntoView {
+    let s = store();
+    let broken = crate::effects::memo(move || s.broken());
+    let in_source = crate::effects::memo(move || {
+        s.route
+            .with(|r| r.persp == Persp::Model && r.view.as_deref() == Some("source"))
+    });
+    view! {
+        <div class="broken-bar" role="alert">
+            {move || broken.get().map(|b| view! {
+                <div class="broken">
+                    {icon(Icon::Error)}
+                    <div class="broken-text">
+                        <p><strong>"The model can't be read."</strong>{format!(" What you see is from before {}.", since(&b))}</p>
+                        <p class="broken-why">{said(&b.message)}</p>
+                    </div>
+                    {move || (!in_source.get()).then(|| view! {
+                        <button class="sm" on:click=move |_| crate::model::show_view(true)
+                            title="tyr-model.yaml as it is on disk, to repair it">"Open the model"</button>
+                    })}
+                </div>
+            })}
+        </div>
+    }
+}
+
 /// The brand's turn (`.yaw.busy`): one cycle of the mark and the name, the part of it
 /// that turns (the last letter ends at 66.265 %), and the delay before it shows, in ms
 /// (`--spin-name`, `tyr-yaw-3`, `--spin-delay` in tyr.css).
@@ -108,6 +167,14 @@ pub(super) fn TopBar() -> impl IntoView {
     let s = store();
     // Not the route: focusing an item does not draw the chip again.
     let wait = crate::effects::memo(move || s.check_wait());
+    let broken = crate::effects::memo(move || s.broken());
+    let chip_title = move || match broken.get() {
+        Some(b) => format!(
+            "The check is from before {}: the model can't be read",
+            since(&b)
+        ),
+        None => check_chip_title(&wait.get(), s.counts.get()),
+    };
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
     let turning = brand_turning();
@@ -180,7 +247,11 @@ pub(super) fn TopBar() -> impl IntoView {
                             // Read-only by the opened project's model; with `--readonly`
                             // every one is, which the tooltip says.
                             if p.maintained_in.is_some() { " · read-only" } else { "" },
-                            if p.unavailable.is_some() { " · unavailable" } else { "" },
+                            match (&p.unavailable, &p.broken) {
+                                (Some(_), _) => " · unavailable",
+                                (None, Some(_)) => " · can't be read",
+                                _ => "",
+                            },
                         );
                         view! { <option value=p.id.clone() selected=p.id == cur>{label}</option> }
                     }).collect_view()
@@ -194,9 +265,12 @@ pub(super) fn TopBar() -> impl IntoView {
             </button>
             <div class="top-end">
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
-                title=move || { check_chip_title(&wait.get(), s.counts.get()) }
-                aria-label=move || { check_chip_title(&wait.get(), s.counts.get()) }>
+                title=chip_title
+                aria-label=chip_title>
                 {move || {
+                    if broken.with(Option::is_some) {
+                        return view! { <span class="warn">{icon(Icon::Warning)}<span class="chip-label">"Check is old"</span></span> }.into_any();
+                    }
                     match wait.get() {
                         Wait::Reading => return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any(),
                         Wait::Failed(_) => return view! { <span class="err">{icon(Icon::Error)}<span class="chip-label">"Not checked"</span></span> }.into_any(),

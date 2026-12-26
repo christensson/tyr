@@ -5,6 +5,7 @@ pub(super) fn check() -> AnyView {
     // Not the route: a row chosen does not draw the list again.
     let wait = crate::effects::memo(move || s.check_wait());
     let tab = RwSignal::new(false);
+    let broken = crate::effects::memo(move || s.broken().is_some());
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
     let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
     crate::effects::effect(move || {
@@ -70,6 +71,9 @@ pub(super) fn check() -> AnyView {
                     if d.is_empty() {
                         return empty_state(Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")).into_any();
                     }
+                }
+                if d.is_empty() && broken.get() {
+                    return empty_state(Icon::Warning, "Not checked as it is now", "No problems were found before the model could not be read any more.").into_any();
                 }
                 if d.is_empty() {
                     return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();

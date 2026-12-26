@@ -258,6 +258,8 @@ pre-release and builds from source.
   question, the other answers kept.
 - A form open in the web UI's item pane is no longer closed, with what was typed in it, by a
   write elsewhere in the project.
+- The web UI says when the model can't be read any more (left invalid on disk), in every
+  perspective and with the error: it showed the old items as live and checked.
 - A web UI page left open while `tyr webui` was started again shows the project as it is: it
   kept the old content, also through later changes, while its notices reported them.
 - The web UI's keys work after an entry of a list the browser offers under an input is taken

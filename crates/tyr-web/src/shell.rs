@@ -465,6 +465,7 @@ pub fn App() -> impl IntoView {
                         }
                     }>"Skip to the perspective"</a>
                     <TopBar/>
+                    <BrokenBar/>
                     <div class="body" style=crate::panes::style(&[Pane::Nav, Pane::Inspector])>
                         <Navigator/>
                         <Splitter pane=Pane::Nav/>
@@ -868,6 +869,7 @@ mod tests {
             vcs: false,
             review: false,
             unavailable: None,
+            broken: None,
         };
         assert_eq!(
             project_title(&p(true, None), "Home", false),
@@ -894,6 +896,36 @@ mod tests {
         let top = crate::shell::SOURCE;
         let top = &top[top.find("<select class=\"project\"").unwrap()..];
         assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
+    }
+
+    /// <tyr-item id="cf9da6ef-839a-409f-b14e-2ecf07fc3503" type="unittest">
+    /// While the model can't be read, the frame says so over every perspective, with the
+    /// time (and the date, when it was another day); the check chip and Check don't call
+    /// the old check a check, and Model reads the file again.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_model_that_cannot_be_read_is_said() {
+        assert_eq!(seen_at(("2026-12-24", "10:42"), "2026-12-24"), "10:42");
+        assert_eq!(
+            seen_at(("2026-12-23", "22:05"), "2026-12-24"),
+            "2026-12-23 22:05"
+        );
+        let shell = crate::shell::SOURCE;
+        let bar = shell.find("<BrokenBar/>").unwrap();
+        assert!(bar < shell[bar..].find("{views::perspective}").unwrap() + bar);
+        // The alert is there before what it says.
+        assert!(shell.contains(concat!(
+            r#"<div class="broken-bar" role="alert">"#,
+            "\n            {move || broken.get().map("
+        )));
+        let chip = &shell[shell.find("class=\"chip-btn check-chip\"").unwrap()..];
+        assert!(chip.find("Check is old").unwrap() < chip.find("\"Checked\"").unwrap());
+        let check = crate::views::SOURCE;
+        assert!(check.contains("if d.is_empty() && broken.get()"));
+        let model = include_str!("model.rs");
+        assert!(model.contains("let _ = (s.rev.get(), broken.get(), again.get());"));
+        assert!(model.contains("let _ = (s.rev.get(), broken.get());"));
     }
 
     /// <tyr-item id="a2fb4a67-7882-4fe5-8a45-97b469c59323" type="unittest">

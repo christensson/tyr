@@ -24,6 +24,10 @@ with who made them. While the page reads or writes for more than a moment, tyr's
 name in the top bar turn, and the place that waits says what it reads. With `--mcp` an
 assistant works in the same server ([MCP server](mcp-server.md)).
 
+When `tyr-model.yaml` is left invalid, a banner says so with the error: what you see is then
+from before, until the model is repaired. **Open the model** goes to the file as it is, where
+**Edit** repairs it.
+
 ## Find your way
 
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),

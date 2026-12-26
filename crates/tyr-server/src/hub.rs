@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use tokio::sync::broadcast;
 use tyr_core::api::delta::Delta;
 use tyr_core::api::ops::Output;
-use tyr_core::api::wire::{CheckCounts, Event, ServedProject, Source};
+use tyr_core::api::wire::{Broken, CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
@@ -63,6 +63,8 @@ struct State {
     ws: Option<Workspace>,
     /// Why the project could not be loaded, when it could not.
     unavailable: Option<String>,
+    /// Why its files can't be read since the workspace was published, when they can't.
+    broken: Option<Broken>,
     revision: u64,
     /// The file times the published workspace was read at.
     disk: Arc<DiskState>,
@@ -106,6 +108,7 @@ impl Project {
                 .as_ref()
                 .is_some_and(|m| m.links.iter().any(|l| m.reviewed_type(&l.name))),
             unavailable: s.unavailable.clone(),
+            broken: s.broken.clone(),
         }
     }
 }
@@ -499,11 +502,20 @@ impl Hub {
                     message: h.waiting(),
                 });
             };
-            let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
+            let (out, mut disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
+            // `edit_model` works on a model that can't be read, and one it refused left the
+            // files unread: the next look is to find them changed.
+            if out.is_err() && op.name == "edit_model" {
+                disk = (*before).clone();
+            }
             let rev = {
                 let _span = tyr_core::lock::span("publish");
                 hub.publish(&p, ws, disk, source, &actor)
             };
+            // Written, so read: the model saved is a valid one.
+            if out.is_ok() {
+                hub.tell_broken(&p, None);
+            }
             drop(gate);
             (out.map(then), rev)
         })
@@ -776,13 +788,14 @@ impl Hub {
         scan: &Scan,
         read: &dyn Fn(),
     ) {
-        let (ws, disk, vcs_disk, unavailable) = {
+        let (ws, disk, vcs_disk, unavailable, broken) = {
             let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             (
                 s.ws.clone(),
                 s.disk.clone(),
                 s.vcs_disk.clone(),
                 s.unavailable.is_some(),
+                s.broken.is_some(),
             )
         };
         let Some(mut ws) = ws else {
@@ -829,7 +842,7 @@ impl Hub {
             Scan::Walk => disk_state(&ws),
             Scan::Look(named) => {
                 // A file named that the state lacks: the walk finds it.
-                if unknown(named, &disk) {
+                if broken || unknown(named, &disk) {
                     disk_state(&ws)
                 } else {
                     let Some(now) = disk.look(&|f| named.contains(f)) else {
@@ -844,16 +857,43 @@ impl Hub {
                 }
             }
         };
-        if now.same(&disk) {
+        if now.same(&disk) && !broken {
             return;
         }
-        // Only the files that changed are read, the others' parses reused (ADR 0030).
-        if ws.refresh_files(&now, &disk.changes(&now)).is_err() {
-            // A model being edited may be invalid for a moment: keep the last snapshot.
+        // Only the files that changed are read, the others' parses reused (ADR 0030). Of a
+        // project that could not be read, everything: files put back as they were are no
+        // change, and it can be read again.
+        let done = match broken {
+            true => ws.refresh(),
+            false => ws.refresh_files(&now, &disk.changes(&now)),
+        };
+        if let Err(e) = done {
+            // A model left invalid: the last snapshot stays, and the windows say so.
+            self.tell_broken(p, Some(e.message));
             return;
         }
         read();
         self.publish(p, ws, now, source, actor);
+        self.tell_broken(p, None);
+    }
+
+    /// Record why the files of `p` can't be read (`None`: they can), and tell every window
+    /// when that is news. Called with the gate held, after what was read is published.
+    fn tell_broken(&self, p: &Project, why: Option<String>) {
+        {
+            let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+            if s.broken.as_ref().map(|b| &b.message) == why.as_ref() {
+                return;
+            }
+            let since = s.broken.as_ref().map(|b| b.since);
+            s.broken = why.map(|message| Broken {
+                message,
+                since: since.unwrap_or_else(|| now_ms() / 1000),
+            });
+        }
+        self.emit(Event::Projects {
+            projects: self.projects.iter().map(|p| p.served()).collect(),
+        });
     }
 
     /// Record the files and version-control state of every project as they are now, so
@@ -936,6 +976,7 @@ impl Project {
             state: Mutex::new(State {
                 ws,
                 unavailable,
+                broken: None,
                 revision: first_revision(),
                 disk: Default::default(),
                 vcs_disk: Vec::new(),
@@ -949,7 +990,12 @@ impl Project {
 /// everything the new one says as newer, and nothing it kept by revision stands for another
 /// state of the project.
 fn first_revision() -> u64 {
-    (SystemTime::now().duration_since(std::time::UNIX_EPOCH)).map_or(1, |d| d.as_millis() as u64)
+    now_ms().max(1)
+}
+
+/// Milliseconds since 1970.
+fn now_ms() -> u64 {
+    (SystemTime::now().duration_since(std::time::UNIX_EPOCH)).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Whether two states list the same paths, whatever their times.

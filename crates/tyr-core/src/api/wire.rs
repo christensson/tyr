@@ -62,6 +62,18 @@ pub struct ServedProject {
     /// Why it could not be loaded, when it could not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
+    /// Its files can't be read now (a model left invalid): what is served is from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken: Option<Broken>,
+}
+
+/// Why a project that was loaded can't be read any more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Broken {
+    /// The error, as `tyr check` would give it.
+    pub message: String,
+    /// When the server first found it so, in seconds since 1970.
+    pub since: u64,
 }
 
 /// `GET /api/v1/hello`, and the first event on the WebSocket.
@@ -143,6 +155,11 @@ pub enum Event {
         files: Vec<String>,
         items: Delta,
         check: CheckCounts,
+    },
+    /// What is served changed in itself: a project can't be read any more, or can again
+    /// ([`ServedProject::broken`]). All of them, as in [`Hello`].
+    Projects {
+        projects: Vec<ServedProject>,
     },
     /// The version control's state changed (a commit, a checkout): history views are out
     /// of date.

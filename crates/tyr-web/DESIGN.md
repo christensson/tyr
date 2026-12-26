@@ -749,6 +749,13 @@ shows its error and a link to the Source.
   so it never opens again on its own), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
+- **Old content is never shown as current.** While the project can't be read any more (a model
+  left invalid: `ServedProject::broken`), a bar in the frame, under the header and over
+  every perspective (`BrokenBar`, `--err-soft` with an `--err` edge), says that what is shown
+  is from before HH:MM, with the error (scrolling past about five lines) and **Open the
+  model**; the check chip says "Check is old" in `--warn`. A window that was away, or whose
+  server was started again, reads everything again (`Store::read_anew`), and the same model
+  read again draws nothing again.
 - **A change read does not move the view.** Document scrolls to the focused item when
   another file or item is shown (`views::should_scroll` on the `DocPlace` scrolled to
   last), never when the same document is read again after a change on disk, by an agent or

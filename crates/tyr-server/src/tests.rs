@@ -455,6 +455,110 @@ async fn a_restarted_server_counts_on() {
     }
 }
 
+/// <tyr-item id="186271e0-95a9-4567-9684-db9d5e3c88e4" type="unittest">
+/// A model left invalid on disk is told to every window once, with the error and since
+/// when, and in `hello`, while what was read before is still served; another error in it
+/// is told with the time kept, and a write refused meanwhile hides nothing. The model as it
+/// was, its bytes and time put back, is told as readable with no change; one repaired with
+/// `edit_model` as a change first. An external project's model is told as the external's.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_cannot_be_read_is_told() {
+    let (d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, true, Locations::default()).unwrap()).await,
+    );
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let mut rx = hub.subscribe(&Principal::local());
+    let home = hub.home().id.clone();
+    // The events sent now: `changed PROJECT`, or `broken` with the projects that are.
+    let mut sent = || {
+        let mut out = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            out.push(match e {
+                Event::Changed { project, .. } => format!("changed {project}"),
+                Event::Projects { projects } => {
+                    let of: Vec<_> = (projects.iter())
+                        .filter(|p| p.broken.is_some())
+                        .map(|p| p.id.clone())
+                        .collect();
+                    format!("broken [{}]", of.join(" "))
+                }
+                other => panic!("{other:?}"),
+            });
+        }
+        out
+    };
+    let is_broken = [format!("broken [{home}]")];
+    let look = || hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()));
+    let run = |args: serde_json::Value| {
+        let (hub, home) = (hub.clone(), home.clone());
+        async move {
+            let who = Principal::local();
+            let (out, _) = hub.run(&home, "edit_model", args, Source::Web, &who).await;
+            out
+        }
+    };
+    let file = root.join("tyr-model.yaml");
+    let good = std::fs::read_to_string(&file).unwrap();
+    let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+
+    std::fs::write(&file, format!("{good}\nitems: [\n")).unwrap();
+    look().await;
+    assert_eq!(sent(), is_broken);
+    let first = hub.home().served().broken.unwrap();
+    assert!(!first.message.is_empty() && first.since > 1_700_000_000);
+    assert!(hub.home().workspace().is_ok(), "what was read is served");
+    look().await;
+    hub.rescan(Source::Disk).await;
+    assert!(sent().is_empty(), "told once");
+
+    // Refused: the file is as broken as before, and a look says nothing else.
+    let bad = serde_json::json!({"content": "items: 1\n"});
+    assert!(run(bad).await.is_err());
+    look().await;
+    assert!(sent().is_empty());
+    assert!(hub.home().served().broken.is_some());
+
+    std::fs::write(&file, "nonsense: true\n").unwrap();
+    look().await;
+    assert_eq!(sent(), is_broken);
+    let other = hub.home().served().broken.unwrap();
+    assert_ne!(other.message, first.message);
+    assert_eq!(other.since, first.since);
+
+    // As it was, to the byte and the time.
+    std::fs::write(&file, &good).unwrap();
+    let f = std::fs::File::options().write(true).open(&file).unwrap();
+    f.set_modified(time).unwrap();
+    drop(f);
+    look().await;
+    assert_eq!(sent(), ["broken []"]);
+
+    std::fs::write(&file, "nonsense: true\n").unwrap();
+    look().await;
+    assert_eq!(sent(), is_broken);
+    run(serde_json::json!({"content": format!("{good}\n# Mended\n")}))
+        .await
+        .unwrap();
+    assert_eq!(sent(), [format!("changed {home}"), "broken []".to_string()]);
+    look().await;
+    assert!(sent().is_empty());
+
+    let ext = d.path().join("brake-customer-reqs/tyr-model.yaml");
+    std::fs::write(&ext, "nonsense: true\n").unwrap();
+    look().await;
+    let said = sent();
+    assert!(
+        said.contains(&"broken [tyr/brake-customer-reqs]".to_string()),
+        "{said:?}"
+    );
+    assert!(hub.home().served().broken.is_none());
+}
+
 /// <tyr-item id="d4638d04-63e0-4d7b-a33d-271907c8b3a4" type="unittest">
 /// A write through MCP that the hub could not run, found by the rescan after it, is
 /// published as the agent's, by the name it is given; a rescan of a change on disk names
