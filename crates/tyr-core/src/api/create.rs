@@ -808,7 +808,7 @@ fn title_and_text(
 }
 
 /// Either form is an object; clients that want an object at the root (MCP) get one.
-fn object_root(s: &mut schemars::Schema) {
+pub(crate) fn object_root(s: &mut schemars::Schema) {
     s.insert("type".into(), "object".into());
 }
 

@@ -832,9 +832,9 @@ impl App {
         let a = &w.answers;
         match w.kind {
             WizardKind::SetField => {
-                let r = set::run(
+                let r = set::run_one(
                     &mut self.ws,
-                    &set::SetArgs {
+                    &set::SetOne {
                         item: w.origin.clone(),
                         fields: vec![format!("{}={}", a[0], a[1])],
                         ..Default::default()

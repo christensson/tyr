@@ -158,7 +158,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
   ("clause number to verify"), never invent precision.
 - Title: a few words naming the need, not the solution.
 - Change text with `tyr_set {item, replace, with}` (a word or a sentence), or
-  `{title}`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
+  `{title}`. The same fields for many items: `tyr_set {items: [...]}` or `{query}` with
+  `fields`, all or nothing; call it with `check: true` first, tell the user what would
+  change and how many links would turn suspect, then without. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
   nothing else links to, several in one call. Two items with one id (`duplicate-id`): delete
   one by its place, `FILE:LINE`, after asking which when the two differ.
 - Reorganize with `tyr_move {items, before|after|under|to}` (items keep ids, links and review

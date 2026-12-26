@@ -49,7 +49,7 @@ the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--under HEADING [--first]] [--line N] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, at the end of FILE (created if missing) or [where you say](items.md#where-a-new-item-goes). `--prose` makes it of text that stands there already ([more](#tyr-create)). |
-| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; ITEM may also be a document's path ([more](#tyr-set)). |
+| `tyr set ITEM…\|-q QUERY [NAME=VALUE…] [--check] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of items: NAME=VALUE, and one's title or text. An empty value removes the field; ITEM may also be a document's path; several items, or all that `-q` finds, change together, and `--check` shows first what would change ([more](#tyr-set)). |
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
@@ -331,6 +331,20 @@ list may not hold is refused.
 - `--text TEXT|-` replaces the text. In Markdown a title written as a heading stays unless
   TEXT starts with a heading; with `--title`, it is the text below the new title.
 - With a document's path as ITEM, it sets the [document's fields](model.md#documents).
+- Several ITEMs, or all that `-q QUERY` finds (as `tyr list -q`, in this project), take the
+  same fields in one go:
+
+  ```sh
+  tyr set -q 'type == "sw_req" && status == "review"' status=approved --check   # look first
+  tyr set -q 'type == "sw_req" && status == "review"' status=approved
+  ```
+
+  If one of the items cannot take the change nothing is written, and each one in the way is
+  named. Obsolete items a query finds are left out and counted, unless it uses `obsolete`.
+  `key=PREFIX-#` counts up from item to item. Titles, texts and fields of several lines are
+  changed one item at a time.
+- `--check` writes nothing and says what would change, in how many files, and how many
+  reviewed links would turn suspect. There is no undo, so look before a change of many.
 
 The changed lines are shown. All or nothing: when a later part fails, the file is put back as
 it was.

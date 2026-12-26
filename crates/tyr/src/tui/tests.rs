@@ -5509,9 +5509,9 @@ fn autolinks_in_the_terminal() {
         );
     std::fs::write(&model, m).unwrap();
     let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
-    tyr_core::api::set::run(
+    tyr_core::api::set::run_one(
         &mut ws,
-        &tyr_core::api::set::SetArgs {
+        &tyr_core::api::set::SetOne {
             item: "SW-BRK-1".into(),
             replace: Some("within 10 ms".into()),
             with: Some("within 10 ms (BUG-42)".into()),
@@ -5552,9 +5552,9 @@ fn autolinks_in_the_terminal() {
     assert_eq!(linked(&draw(&app), "BUG-42"), Some(false), "plain text");
     app.handle_key(key(KeyCode::Char('v')));
 
-    tyr_core::api::set::run(
+    tyr_core::api::set::run_one(
         &mut app.ws,
-        &tyr_core::api::set::SetArgs {
+        &tyr_core::api::set::SetOne {
             item: "SW-BRK-1".into(),
             fields: vec![
                 "rationale=Because of **BUG-43**.".into(),
@@ -5634,9 +5634,9 @@ fn derived_and_long_fields_in_the_terminal() {
     std::fs::write(&model, m).unwrap();
     let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
     let value = "Why **this**:\n\n- one\n- two\n- three\n- four\n- five";
-    tyr_core::api::set::run(
+    tyr_core::api::set::run_one(
         &mut ws,
-        &tyr_core::api::set::SetArgs {
+        &tyr_core::api::set::SetOne {
             item: "SW-BRK-1".into(),
             fields: vec![format!("rationale={value}")],
             ..Default::default()
@@ -5719,9 +5719,9 @@ fn wrapped_lines_keep_their_indent() {
     std::fs::write(&model, m).unwrap();
     let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
     let words: Vec<String> = (1..=40).map(|n| format!("w{n:02}")).collect();
-    tyr_core::api::set::run(
+    tyr_core::api::set::run_one(
         &mut ws,
-        &tyr_core::api::set::SetArgs {
+        &tyr_core::api::set::SetOne {
             item: "SW-BRK-1".into(),
             fields: vec![format!("rationale=First.\n{}", words.join(" "))],
             ..Default::default()

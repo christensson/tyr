@@ -59,7 +59,7 @@ fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
             (&a.prose, &a.from, a.field.iter().collect())
         }
         Command::Create(a) => (&a.text, &a.from, a.field.iter().collect()),
-        Command::Set(a) => (&a.text, &a.from, a.fields.iter().chain(&a.field).collect()),
+        Command::Set(a) => (&a.text, &a.from, a.args.iter().chain(&a.field).collect()),
         Command::Doc(d) => (&None, &d.from, Vec::new()),
         _ => return Ok(()),
     };
@@ -192,6 +192,24 @@ fn long_values(ws: &Workspace, fields: Vec<String>) -> Result<Vec<String>> {
             Ok(format!("{name}={text}"))
         })
         .collect()
+}
+
+/// The words of `tyr set`: the items, then the fields. The first word is an item whatever
+/// it holds (a document's path may have a `=`), and so are those up to the first
+/// `NAME=VALUE`; with a query there are none.
+fn items_then_fields(mut args: Vec<String>, query: bool) -> Result<(Vec<String>, Vec<String>)> {
+    let first = usize::from(!query);
+    let at = (args.iter().skip(first))
+        .position(|a| a.contains('='))
+        .map_or(args.len(), |n| n + first);
+    let fields = args.split_off(at.min(args.len()));
+    if query && let Some(item) = args.first() {
+        bail!(tyr_core::err!(
+            InvalidInput,
+            "give the items or --query, not both: '{item}' is no NAME=VALUE"
+        ));
+    }
+    Ok((args, fields))
 }
 
 /// A batch for `--from`: a JSON list, from a file or `-` for standard input.
@@ -989,7 +1007,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Link(_) => ("link", none),
         Command::Ref(_) => ("ref", none),
         Command::Unlink(_) => ("unlink", none),
-        Command::Set(_) => ("set", none),
+        Command::Set(s) => ("set", serde_json::json!({"check": s.check})),
         Command::Delete(_) => ("delete", none),
         Command::Move(_) => ("move", none),
         Command::Obsolete(_) => ("obsolete", none),
@@ -2011,8 +2029,9 @@ fn run_project(
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Set(SetCli {
-            item,
-            mut fields,
+            args,
+            query,
+            check,
             field,
             title,
             replace,
@@ -2021,13 +2040,16 @@ fn run_project(
             from,
             expected,
         }) => {
+            let (items, mut fields) = items_then_fields(args, query.is_some())?;
             fields.extend(field);
             let fields = long_values(ws, fields)?;
             let r = set::run(
                 ws,
                 &set::SetArgs {
-                    item,
+                    items,
+                    query,
                     fields,
+                    check,
                     title,
                     replace,
                     with,
@@ -2657,7 +2679,7 @@ mod tests {
             (
                 "set",
                 "fields",
-                "positionals NAME=VALUE… after ITEM: set's main argument",
+                "positionals NAME=VALUE… after the items: set's main argument",
             ),
         ];
         let cmd = crate::cli::Cli::command();
@@ -2896,7 +2918,7 @@ mod tests {
     /// <tyr-item id="2ba2dd64-f0be-4d77-a92d-7f80a13eaa60" type="unittest">
     /// Every command runs the registry operation a table names, every operation of the
     /// registry among them, and takes the write lock exactly when the registry says its
-    /// call writes: `review` with `--list` or without items, `model --check` and the reading
+    /// call writes: `review` with `--list` or without items, `set --check`, `model --check` and the reading
     /// commands do not; `tyr edit` and `projects add` and `remove` are no operation and
     /// take none.
     /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
@@ -2916,6 +2938,8 @@ mod tests {
             ("ref SW-1 SW-2", "ref", true),
             ("unlink SW-1 SYS-1", "unlink", true),
             ("set SW-1 --title T", "set", true),
+            ("set SW-1 SW-2 status=draft", "set", true),
+            ("set -q true status=draft --check", "set", false),
             ("delete SW-1", "delete", true),
             ("move SW-1 --after SW-2", "move", true),
             ("obsolete SW-1", "obsolete", true),

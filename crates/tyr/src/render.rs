@@ -5,6 +5,7 @@
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
+use tyr_core::api::chosen::CodeCount;
 use tyr_core::api::coverage::{CoverageResult, RuleCoverage};
 use tyr_core::api::create::{CreateManyResult, CreateOutput, CreateResult};
 use tyr_core::api::delete::DeleteResult;
@@ -20,7 +21,7 @@ use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::reference::RefResult;
 use tyr_core::api::review::ReviewResult;
-use tyr_core::api::set::SetResult;
+use tyr_core::api::set::{SetManyResult, SetOutput, SetResult};
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
 use tyr_core::vcs::Commit;
@@ -108,6 +109,36 @@ fn findings_text(s: &Styles, findings: &[String]) -> String {
         .iter()
         .map(|m| format!("  {}\n", s.warn(&s.cmd(m))))
         .collect()
+}
+
+/// What a change of many items made the check report, a line per code.
+fn counts_text(s: &Styles, findings: &[CodeCount]) -> String {
+    (findings.iter())
+        .map(|c| {
+            let line = match c.count {
+                1 => format!("{}[{}]: {}", c.severity, c.code, c.message),
+                n => format!(
+                    "{}[{}]: {n} now, such as: {}",
+                    c.severity, c.code, c.message
+                ),
+            };
+            format!("  {}\n", s.warn(&s.cmd(&line)))
+        })
+        .collect()
+}
+
+/// `9 reviewed links turn suspect`, or nothing for none.
+fn suspect_text(s: &Styles, n: usize, checked: bool) -> String {
+    if n == 0 {
+        return String::new();
+    }
+    let turn = match (checked, n) {
+        (true, _) => "would turn",
+        (false, 1) => "turns",
+        (false, _) => "turn",
+    };
+    let links = count_of(n, "reviewed link");
+    format!("  {}\n", s.warn(&format!("{links} {turn} suspect")))
 }
 
 /// A value of several lines as its first line and how many there are (ADR 0027); a

@@ -163,20 +163,52 @@ pub fn fields_any(current: &OsStr) -> Vec<CompletionCandidate> {
     complete_field(current, &defs, "")
 }
 
-/// NAME=VALUE for `set`: the fields of the ITEM typed so far; `NAME-=` offers the values it
-/// has.
-pub fn fields_for_set(current: &OsStr) -> Vec<CompletionCandidate> {
+/// ITEM… NAME=VALUE… for `set`: an item first, then more items and the first one's fields;
+/// with a query, any field of the model.
+pub fn set_args(current: &OsStr) -> Vec<CompletionCandidate> {
+    let words = typed_words();
+    let queried = (words.iter()).any(|w| w == "-q" || w == "--query" || w.starts_with("--query="));
+    if queried {
+        return fields_any(current);
+    }
+    let pos = positionals_after(&words, "set", &set_opts());
+    if pos.is_empty() {
+        return items(current);
+    }
+    let mut out = fields_for_set(current);
+    let field = |w: &str| w.contains('=');
+    if !field(&current.to_string_lossy()) && !pos[1..].iter().any(|w| field(w)) {
+        out.extend(items(current));
+    }
+    out
+}
+
+/// The options of `set` that take a value.
+fn set_opts() -> Vec<&'static str> {
+    [
+        &GLOBAL_OPTS[..],
+        &[
+            "--title",
+            "--replace",
+            "--with",
+            "--text",
+            "--from",
+            "-f",
+            "--field",
+            "-q",
+            "--query",
+            "--expected",
+        ],
+    ]
+    .concat()
+}
+
+/// NAME=VALUE for `set`: the fields of the first ITEM typed so far; `NAME-=` offers the
+/// values it has.
+fn fields_for_set(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(s) = ws() else { return Vec::new() };
     let words = typed_words();
-    let pos = positionals_after(
-        &words,
-        "set",
-        &[
-            &GLOBAL_OPTS[..],
-            &["--title", "--replace", "--with", "--text", "--from"],
-        ]
-        .concat(),
-    );
+    let pos = positionals_after(&words, "set", &set_opts());
     let Some(i) = pos.first().and_then(|r| s.resolve(r).ok()) else {
         return Vec::new();
     };

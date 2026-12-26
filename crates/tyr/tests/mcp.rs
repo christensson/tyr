@@ -2092,6 +2092,38 @@ fn tool_list_kept_small() {
     }
 }
 
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a04" type="integrationtest">
+/// Over MCP, `tyr_set` takes `items` or a `query`: looked at with `check` it writes nothing
+/// and answers what the write then does.
+/// <tyr-link type="verifies" target="d8527060-e25a-4d8c-b460-9d4bbff04cd7"></tyr-link>
+/// <tyr-link type="verifies" target="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn set_many_over_mcp() {
+    let d = example();
+    let file = "requirements/software/brake-sw.md";
+    let was = read(d.path(), file);
+    let mut c = Client::start(d.path(), false);
+    let all = json!({"query": "type == \"sw_req\"", "fields": {"status": "review"}});
+    let mut look = all.clone();
+    look["check"] = json!(true);
+    let r = c.call("tyr_set", look);
+    let looked = r["structuredContent"].clone();
+    assert_eq!(looked["checked"], true, "{r}");
+    assert_eq!(read(d.path(), file), was);
+    let r = c.call("tyr_set", all);
+    assert_eq!(r["structuredContent"]["items"], looked["items"], "{r}");
+    assert_eq!(r["structuredContent"]["changed"], looked["changed"], "{r}");
+    assert_ne!(read(d.path(), file), was);
+    let r = c.call(
+        "tyr_set",
+        json!({"items": ["SW-BRK-1", "SW-BRK-2"], "fields": {"status": "nope"}}),
+    );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(text.contains("2 of 2 items cannot be"), "{r}");
+}
+
 /// <tyr-item id="2712a3a8-0ccc-4c66-9d02-27a75bacfa37" type="integrationtest">
 /// `tyr_report` gives what `tyr report --format json` gives, and its text is the Markdown
 /// report; `summary` keeps the answer small.

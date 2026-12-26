@@ -497,9 +497,11 @@ pub enum Command {
     /// Without LINKTYPE, links of every type are removed. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Unlink(UnlinkCli),
 
-    /// Change fields of an item: NAME=VALUE, and its title or text.
+    /// Change fields of items: NAME=VALUE, and one's title or text.
     ///
-    /// An empty value removes the field; a field of several lines (`text`, `markdown`) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`). Values are checked against the model before anything is written; the field keeps
+    /// Several items, or all that --query finds, take the same fields, all or nothing: when
+    /// one cannot take them, nothing is written and each item in the way is named. --check
+    /// shows what would change first; there is no undo. An empty value removes the field; a field of several lines (`text`, `markdown`) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`). Values are checked against the model before anything is written; the field keeps
     /// the way it is written, and the rest of the file stays as it is. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     #[command(after_help = SET_HELP)]
     Set(SetCli),
@@ -1206,18 +1208,29 @@ pub struct UnlinkCli {
 
 #[derive(Args, Debug)]
 pub struct SetCli {
-    /// Item id, unique id prefix, or unique field value; or a document's path, to set its
-    /// own fields (those `documents:` declares, written in its `<tyr-doc>` tag).
-    #[arg(add = ArgValueCompleter::new(complete::items))]
-    pub item: String,
-    /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. In a unique
-    /// field a value ending in `#` takes the next free number (`key=SW-ARCH-#`). A multiple
-    /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
-    /// remove them.
-    #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from", "field"])]
-    pub fields: Vec<String>,
+    /// The items, then NAME=VALUE.
+    ///
+    /// ITEM is an id, unique id prefix, or unique field value; or a document's path alone, to
+    /// set its own fields (those `documents:` declares, written in its `<tyr-doc>` tag). The
+    /// first word is an item, unless --query gives them, and so are those after it up to the
+    /// first NAME=VALUE.
+    ///
+    /// NAME=VALUE (repeatable in one call): an empty VALUE removes the field. In a unique
+    /// field a value ending in `#` takes the next free number (`key=SW-ARCH-#`), for several
+    /// items one after the other. A multiple field takes NAME=A,B for all its values,
+    /// NAME+=C to add values and NAME-=A to remove them.
+    #[arg(value_name = "ITEM|NAME=VALUE", required_unless_present = "query", add = ArgValueCompleter::new(complete::set_args))]
+    pub args: Vec<String>,
+    /// Instead of ITEM: every item this CEL query finds, as `tyr list -q` does. Obsolete
+    /// ones are left out and counted, unless the query uses `obsolete`.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
+    /// Write nothing: say which fields would change, in how many files, and how many
+    /// reviewed links would turn suspect.
+    #[arg(long, conflicts_with_all = ["title", "replace", "text", "from"])]
+    pub check: bool,
     /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.
-    #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set))]
+    #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::set_args))]
     pub field: Vec<String>,
     /// A new title, written where the current one is (the heading, first line or first
     /// sentence).
@@ -1239,10 +1252,10 @@ pub struct SetCli {
     /// argument).
     #[arg(long, value_name = "FILE")]
     pub from: Option<String>,
-    /// The item's hash as last read (`tyr show --format json`): refuse the change if
-    /// the item changed since.
-    #[arg(long, value_name = "HASH")]
-    pub expected: Option<String>,
+    /// The items' hashes as last read (`tyr show --format json`), one per ITEM in order:
+    /// refuse the change if any changed since.
+    #[arg(long, value_name = "HASH", value_delimiter = ',')]
+    pub expected: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -1772,6 +1785,8 @@ Examples:
   tyr set REQ-BRK-10 market+=us           add a value; market-=eu removes one
   tyr set REQ-BRK-10 --title 'Brake on pedal press'
   tyr set REQ-BRK-10 --replace 'within 100 ms' --with 'within 80 ms'
+  tyr set REQ-BRK-10 REQ-BRK-11 status=approved      several items
+  tyr set -q 'status == \"review\"' status=approved --check    look first
 
 `id`, `type` and `obsolete` are not fields; retire an item with `tyr obsolete`.";
 

@@ -150,9 +150,9 @@ mod tests {
         assert!(Delta::between(&before, ws.snapshot()).is_empty());
 
         let first = ws.project().items[0].clone();
-        crate::api::set::run(
+        crate::api::set::run_one(
             &mut ws,
-            &crate::api::set::SetArgs {
+            &crate::api::set::SetOne {
                 item: first.id.clone(),
                 replace: Some(first.title.clone()),
                 with: Some(format!("{} again", first.title)),

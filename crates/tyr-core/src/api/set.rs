@@ -6,23 +6,36 @@
 //! is not sent again. The rest of the file stays byte for byte (see
 //! [`crate::edit::set_field`] and [`crate::edit::replace_text`]).
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace, split_field_op};
+
+pub(crate) mod many;
 use crate::graph::value_text;
 use crate::{Context, Result, bail};
+pub use many::{SetManyResult, ValueChange};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetArgs {
-    /// The item, or a document's path for its own fields.
-    pub item: String,
+    /// The items, one or a list, or a document's path for its own fields.
+    #[serde(default, alias = "item", deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub items: Vec<String>,
+    /// Instead of `items`: all this CEL query finds (as `list`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     /// `name=value` or `{name: value}`; empty removes; `name+=v` / `name-=v` for a multiple
     /// field; `key: PREFIX-#` takes the next free number.
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// A new title, replaced where it stands.
+    /// Write nothing; say which fields would change.
+    #[serde(default)]
+    pub check: bool,
+    /// One item's new title, replaced where it stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// A piece of the item's text occurring once, replaced by `with`.
@@ -37,8 +50,27 @@ pub struct SetArgs {
     /// The whole new text (a heading kept unless given). Not with `replace`/`edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The item's `hash` (`show`): refused if it changed since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The items' `hash`es (`show`), in order: refused if one changed since.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "super::one_or_many"
+    )]
+    #[schemars(with = "Vec<String>")]
+    pub expected: Vec<String>,
+}
+
+/// [`SetArgs`] of one item, or of a document.
+#[derive(Debug, Clone, Default)]
+pub struct SetOne {
+    pub item: String,
+    pub fields: Vec<String>,
+    pub check: bool,
+    pub title: Option<String>,
+    pub replace: Option<String>,
+    pub with: Option<String>,
+    pub edits: Vec<TextEdit>,
+    pub text: Option<String>,
     pub expected: Option<String>,
 }
 
@@ -80,6 +112,12 @@ pub struct SetResult {
     /// compatibility, as `changed` lists `text` then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_changed: bool,
+    /// Only looked at, as `check` asked: nothing was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
+    /// How many reviewed links to the item turn suspect by the fields changed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub suspect: usize,
     /// The lines of the text that changed: `- ` before a removed line, `+ ` before an added
     /// one, so that the change can be seen without reading the item again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -88,6 +126,20 @@ pub struct SetResult {
     /// to it that are suspect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+}
+
+pub(crate) fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// What `set` returns: of one item named, or of several (`items` with more than one, or a
+/// query, also when it finds one).
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[schemars(transform = super::create::object_root)]
+pub enum SetOutput {
+    One(SetResult),
+    Many(SetManyResult),
 }
 
 /// A `replace` that found nothing in the text of `it`: named by key, and when the words
@@ -135,8 +187,47 @@ const NOT_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
-pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
-    ws.require_write("change fields")?;
+pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetOutput> {
+    let args = args.clone();
+    match (args.items.as_slice(), &args.query, args.expected.len()) {
+        ([item], None, 0 | 1) => {
+            let one = SetOne {
+                item: item.clone(),
+                fields: args.fields,
+                check: args.check,
+                title: args.title,
+                replace: args.replace,
+                with: args.with,
+                edits: args.edits,
+                text: args.text,
+                expected: args.expected.into_iter().next(),
+            };
+            Ok(SetOutput::One(run_one(ws, &one)?))
+        }
+        _ => {
+            if !args.check {
+                ws.require_write("change fields")?;
+            }
+            Ok(SetOutput::Many(many::run(ws, &args)?))
+        }
+    }
+}
+
+/// [`run`] of one item, or of a document.
+pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
+    if !args.check {
+        ws.require_write("change fields")?;
+    } else if args.title.is_some()
+        || args.text.is_some()
+        || args.replace.is_some()
+        || args.with.is_some()
+        || !args.edits.is_empty()
+    {
+        bail!(
+            InvalidInput,
+            "`check` says which fields would change; a title or text is not looked at first"
+        );
+    }
     // A document, by its path or the id its `<tyr-doc>` gives, where no item matches.
     if ws.resolve(&args.item).is_err() {
         if let Some(d) = ws.doc_index(&args.item) {
@@ -150,6 +241,9 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     }
     let i = ws.resolve_own(&args.item, "change")?;
     ws.check_expected(i, args.expected.as_deref())?;
+    if args.check {
+        return apply(ws, args);
+    }
     let id = ws.item(i).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
     let mut r = match (&args.title, &args.text) {
@@ -207,7 +301,7 @@ fn starts_with_heading(text: &str) -> bool {
 /// above it; with `title`, the title first written where and as it is (`title` alone).
 fn title_then_text(
     ws: &mut Workspace,
-    args: &SetArgs,
+    args: &SetOne,
     id: &str,
     title: Option<&str>,
     text: &str,
@@ -237,7 +331,7 @@ fn title_then_text(
         Some(title) => Some(
             apply(
                 ws,
-                &SetArgs {
+                &SetOne {
                     item: id.to_string(),
                     title: Some(title.to_string()),
                     ..Default::default()
@@ -260,7 +354,7 @@ fn title_then_text(
     let body = text.trim_matches(['\n', '\r']).trim_end();
     let second = apply(
         ws,
-        &SetArgs {
+        &SetOne {
             title: None,
             text: Some(format!("{head}\n\n{body}")),
             ..args.clone()
@@ -286,6 +380,8 @@ fn title_then_text(
         item: second.item,
         changed,
         text_changed: first.text_changed || second.text_changed,
+        checked: false,
+        suspect: second.suspect,
         lines,
         findings: Vec::new(),
     })
@@ -293,7 +389,7 @@ fn title_then_text(
 
 /// `set` of a document's own fields (written in its `<tyr-doc>` tag); a document has no
 /// title or text of its own to change.
-fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResult> {
+fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResult> {
     if args.title.is_some()
         || args.text.is_some()
         || args.replace.is_some()
@@ -395,6 +491,41 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
         }
         plan.push((name, Some(value)));
     }
+    if args.check {
+        let changed = (plan.into_iter())
+            .map(|(name, new)| {
+                let old = (raw_fields.iter())
+                    .find(|f| f.name == name)
+                    .map(|f| f.value.trim().to_string());
+                (name, old, new)
+            })
+            .filter(|(_, old, new)| old != new)
+            .map(|(name, old, new)| FieldChange {
+                name,
+                old,
+                new,
+                added: Vec::new(),
+                removed: Vec::new(),
+            })
+            .collect();
+        // Not a document yet: what its tag will make of it.
+        let d = ws.doc_index(key).ok_or_else(|| {
+            crate::err!(
+                InvalidInput,
+                "{key} is no document yet, and `check` writes nothing; set its fields without it"
+            )
+        })?;
+        let w = ws.snapshot().world();
+        return Ok(SetResult {
+            item: super::list::doc_summary(&w, 0, &ws.project().docs[d]),
+            changed,
+            text_changed: false,
+            checked: true,
+            suspect: 0,
+            lines: Vec::new(),
+            findings: Vec::new(),
+        });
+    }
     let path = model.root.join(key);
     let saved = crate::store::read(&path)?;
     let mut changed = Vec::new();
@@ -435,6 +566,8 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
         item: super::list::doc_summary(&w, 0, &ws.project().docs[d]),
         changed,
         text_changed: false,
+        checked: false,
+        suspect: 0,
         lines: Vec::new(),
         findings,
     })
@@ -468,7 +601,7 @@ fn put_back(path: &std::path::Path, before: &[u8], what: &str, e: crate::Error) 
     crate::edit::put_back(&[(path, before)], what, e)
 }
 
-fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
+fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if args.fields.is_empty()
         && args.title.is_none()
         && args.replace.is_none()
@@ -506,104 +639,25 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             "the item has no id; run `tyr check --fix` first"
         );
     }
-    let project = ws.project();
-    let model = &project.model;
-    let Some(def) = model.item_type(&it.item_type) else {
-        bail!(
-            InvalidInput,
-            "the model has no item type '{}'",
-            it.item_type
-        );
-    };
-
     // Check every value before writing any.
-    let mut plan: Vec<(String, Option<String>, bool)> = Vec::new();
-    for pair in &args.fields {
-        let (name, op, mut value) = split_field_op(def, pair)?;
-        if plan.iter().any(|(n, _, _)| *n == name) {
-            bail!(
-                InvalidInput,
-                "field '{name}' is given twice; say it once (a multiple field takes {name}=a,b)"
-            );
-        }
-        if let Some((_, why)) = NOT_FIELDS.iter().find(|(n, _)| *n == name) {
-            bail!(InvalidInput, "'{name}' is not a field: {why}");
-        }
-        let Some(fd) = def.field(&name) else {
-            let names: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
-            bail!(
-                InvalidInput,
-                "{} has no field '{name}'; its fields: {}",
-                it.item_type,
-                names.join(", ")
-            );
-        };
-        crate::derive::refuse_write(fd)?;
-        // `PREFIX#`: the next free number after PREFIX, as `create` gives it. Only in a
-        // unique field: elsewhere a value may end in `#` (`language=C#`).
-        if fd.unique
-            && let Some(prefix) = value.trim().strip_suffix('#')
-        {
-            value = super::create::next_free(project, &name, prefix);
-        }
-        let current = it
-            .raw_fields
-            .iter()
-            .find(|f| f.name == name)
-            .map(|f| f.value.trim().to_string());
-        let value = fd
-            .apply(op, current.as_deref(), &value)
-            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
-        let Some(value) = value else {
-            if fd.required {
-                let what = if fd.multiple {
-                    "is required and needs at least one value"
-                } else {
-                    "is required and cannot be removed"
-                };
-                bail!(InvalidInput, "field '{name}' {what}: give {name}=VALUE");
-            }
-            plan.push((name, None, fd.show));
-            continue;
-        };
-        // The same values in another order or spacing: nothing to change.
-        if fd.multiple
-            && current
-                .as_deref()
-                .is_some_and(|c| fd.values(c).ok() == fd.values(&value).ok())
-        {
-            continue;
-        }
-        // Checked with the others, before anything is written.
-        if fd.kind.is_long()
-            && let Some(m) = crate::edit::long_value_problem(
-                &crate::model::long_value(&value),
-                matches!(fd.kind, crate::model::FieldKind::Markdown),
-            )
-        {
-            crate::bail!(InvalidInput, "field '{name}': {m}");
-        }
-        let typed = fd
-            .parse(&value)
-            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
-        if fd.unique {
-            let text = value_text(&typed);
-            if let Some(other) = project.items.iter().find(|o| {
-                o.id != it.id && o.fields.get(&name).map(value_text).as_deref() == Some(&text)
-            }) {
-                let next = super::create::key::free_instead(project, &name, &text, &[])
-                    .map(|n| format!("; the next free is {n}"))
-                    .unwrap_or_default();
-                bail!(
-                    InvalidInput,
-                    "field '{name}' must be unique, but '{text}' is used by {} at {}{next}",
-                    other.short_id(),
-                    other.location()
-                );
-            }
-        }
-        plan.push((name, Some(value), fd.show));
+    let plan = plan_fields(ws, i, &args.fields, &mut Batch::default())?;
+    let suspect = many::turning_suspect(ws, i, &plan);
+    if args.check {
+        return Ok(SetResult {
+            item: ws.summary(i),
+            changed: (plan.into_iter())
+                .filter(Planned::changes)
+                .map(Planned::change)
+                .collect(),
+            text_changed: false,
+            checked: true,
+            suspect,
+            lines: Vec::new(),
+            findings: Vec::new(),
+        });
     }
+    let model = &ws.project().model;
+    let def = (model.item_type(&it.item_type)).expect("planned by it");
 
     // The title: from a field, it is that field's to change.
     if args.title.is_some() {
@@ -687,53 +741,33 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             }
         }
     }
-    for (name, value, show) in plan {
-        let old = it
-            .raw_fields
-            .iter()
-            .find(|f| f.name == name)
-            .map(|f| f.value.trim().to_string());
-        let long = def.field(&name).map(|f| &f.kind).filter(|k| k.is_long());
-        let written = match long {
-            Some(k) => crate::edit::set_long_field(
+    for p in plan {
+        let written = match p.long {
+            Some(markdown) => crate::edit::set_long_field(
                 &ws.project().model,
                 &path,
                 &it.id,
-                &name,
-                value.as_deref(),
-                matches!(k, crate::model::FieldKind::Markdown),
+                &p.name,
+                p.value.as_deref(),
+                markdown,
             ),
             None => crate::edit::set_field(
                 &ws.project().model,
                 &path,
                 &it.id,
-                &name,
-                value.as_deref(),
-                show,
+                &p.name,
+                p.value.as_deref(),
+                p.show,
             ),
         };
         // Named by the field, unless its message names it.
         let done = written.map_err(|e| {
-            let what = format!("field '{name}'");
+            let what = format!("field '{}'", p.name);
             let what = if e.message.contains(&what) { "" } else { &what };
             put_back(&path, &before, what, e)
         })?;
         if done {
-            let (mut added, mut removed) = (Vec::new(), Vec::new());
-            if let Some(fd) = def.field(&name).filter(|f| f.multiple) {
-                let list =
-                    |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
-                let (was, now) = (list(&old), list(&value));
-                added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
-                removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
-            }
-            changed.push(FieldChange {
-                name,
-                old,
-                new: value,
-                added,
-                removed,
-            });
+            changed.push(p.change());
         }
     }
     if text_changed {
@@ -770,7 +804,244 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         item: ws.summary(i),
         changed,
         text_changed,
+        checked: false,
+        suspect,
         lines,
         findings: Vec::new(),
     })
+}
+
+/// A field's change, checked and not yet written.
+pub(super) struct Planned {
+    pub name: String,
+    /// Its value now, trimmed.
+    pub old: Option<String>,
+    /// Its new value; `None` removes the field.
+    pub value: Option<String>,
+    /// The new value as the scan will read it.
+    pub typed: Option<serde_json::Value>,
+    /// The model's `show`: a new field is a node.
+    pub show: bool,
+    /// A field of several lines, and whether it is Markdown.
+    pub long: Option<bool>,
+    /// Whether it is written as `old` says, without blanks around it.
+    exact: bool,
+    /// The definition of a multiple field.
+    several: Option<crate::model::FieldDef>,
+}
+
+impl Planned {
+    /// Whether writing it changes the file.
+    pub fn changes(&self) -> bool {
+        let one = |v: &Option<String>| match self.long {
+            Some(_) => (v.as_deref().map(crate::model::long_value)).filter(|v| !v.is_empty()),
+            None => v.clone(),
+        };
+        one(&self.old) != one(&self.value) || !self.exact && self.long.is_none()
+    }
+
+    /// The change as an answer lists it.
+    fn change(self) -> FieldChange {
+        let (mut added, mut removed) = (Vec::new(), Vec::new());
+        if let Some(fd) = &self.several {
+            let list =
+                |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+            let (was, now) = (list(&self.old), list(&self.value));
+            added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
+            removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
+        }
+        FieldChange {
+            name: self.name,
+            old: self.old,
+            new: self.value,
+            added,
+            removed,
+        }
+    }
+}
+
+/// What the items of one call share while their fields are planned: the values of unique
+/// fields, read once, and those given to the items before.
+#[derive(Default)]
+pub(super) struct Batch {
+    /// By field and value, the items that hold it.
+    held: HashMap<String, HashMap<String, Vec<usize>>>,
+    /// The last number given after a prefix, by field.
+    last: HashMap<(String, String), String>,
+    given: std::collections::HashSet<(String, String)>,
+}
+
+impl Batch {
+    /// The next free value after `prefix`, the ones given before counted.
+    fn next_free(&mut self, project: &crate::scan::Project, field: &str, prefix: &str) -> String {
+        let at = (field.to_string(), prefix.to_string());
+        let next = match self.last.get(&at) {
+            Some(last) => super::create::key::free_after(std::iter::once(last.as_str()), prefix),
+            None => super::create::next_free(project, field, prefix),
+        };
+        self.last.insert(at, next.clone());
+        next
+    }
+
+    /// The item other than `id` that holds `value` in `field`.
+    fn holder<'p>(
+        &mut self,
+        project: &'p crate::scan::Project,
+        field: &str,
+        value: &str,
+        id: &str,
+    ) -> Option<&'p crate::scan::Item> {
+        let held = self.held.entry(field.to_string()).or_insert_with(|| {
+            let mut held: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, it) in project.items.iter().enumerate() {
+                if let Some(v) = it.fields.get(field) {
+                    held.entry(value_text(v)).or_default().push(i);
+                }
+            }
+            held
+        });
+        (held.get(value)?.iter())
+            .map(|&i| &project.items[i])
+            .find(|o| o.id != id)
+    }
+}
+
+/// The changes `fields` make to item `i`, every value checked against the model; a field
+/// that has its values already, in another order or spacing, is left out.
+pub(super) fn plan_fields(
+    ws: &Workspace,
+    i: usize,
+    fields: &[String],
+    batch: &mut Batch,
+) -> Result<Vec<Planned>> {
+    let it = ws.item(i);
+    if it.id.is_empty() {
+        bail!(
+            InvalidInput,
+            "the item has no id; run `tyr check --fix` first"
+        );
+    }
+    let project = ws.project();
+    let model = &project.model;
+    let Some(def) = model.item_type(&it.item_type) else {
+        bail!(
+            InvalidInput,
+            "the model has no item type '{}'",
+            it.item_type
+        );
+    };
+
+    let mut plan: Vec<Planned> = Vec::new();
+    for pair in fields {
+        let (name, op, mut value) = split_field_op(def, pair)?;
+        if plan.iter().any(|p| p.name == name) {
+            bail!(
+                InvalidInput,
+                "field '{name}' is given twice; say it once (a multiple field takes {name}=a,b)"
+            );
+        }
+        if let Some((_, why)) = NOT_FIELDS.iter().find(|(n, _)| *n == name) {
+            bail!(InvalidInput, "'{name}' is not a field: {why}");
+        }
+        let Some(fd) = def.field(&name) else {
+            let names: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+            let have = match names.is_empty() {
+                true => "it has none".to_string(),
+                false => format!("its fields: {}", names.join(", ")),
+            };
+            bail!(
+                InvalidInput,
+                "{} has no field '{name}'; {have}",
+                it.item_type
+            );
+        };
+        crate::derive::refuse_write(fd)?;
+        // `PREFIX#`: the next free number after PREFIX, as `create` gives it. Only in a
+        // unique field: elsewhere a value may end in `#` (`language=C#`).
+        if fd.unique
+            && let Some(prefix) = value.trim().strip_suffix('#')
+        {
+            value = batch.next_free(project, &name, prefix);
+        }
+        let written = it.raw_fields.iter().find(|f| f.name == name);
+        let current = written.map(|f| f.value.trim().to_string());
+        // An attribute's value counts with the blanks around it, as the edit compares it.
+        let exact = written.is_none_or(|f| f.node || f.value.trim() == f.value);
+        let long =
+            (fd.kind.is_long()).then_some(matches!(fd.kind, crate::model::FieldKind::Markdown));
+        let mut planned = Planned {
+            name: name.clone(),
+            old: current.clone(),
+            value: None,
+            typed: None,
+            show: fd.show,
+            long,
+            exact,
+            several: fd.multiple.then(|| fd.clone()),
+        };
+        let value = fd
+            .apply(op, current.as_deref(), &value)
+            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
+        let Some(value) = value else {
+            if fd.required {
+                let what = if fd.multiple {
+                    "is required and needs at least one value"
+                } else {
+                    "is required and cannot be removed"
+                };
+                bail!(InvalidInput, "field '{name}' {what}: give {name}=VALUE");
+            }
+            plan.push(planned);
+            continue;
+        };
+        // The same values in another order or spacing: nothing to change.
+        if fd.multiple
+            && current
+                .as_deref()
+                .is_some_and(|c| fd.values(c).ok() == fd.values(&value).ok())
+        {
+            continue;
+        }
+        // Checked with the others, before anything is written.
+        if fd.kind.is_long()
+            && let Some(m) = crate::edit::long_value_problem(
+                &crate::model::long_value(&value),
+                matches!(fd.kind, crate::model::FieldKind::Markdown),
+            )
+        {
+            crate::bail!(InvalidInput, "field '{name}': {m}");
+        }
+        let typed = fd
+            .parse(&value)
+            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
+        if fd.unique {
+            let text = value_text(&typed);
+            let next = |batch: &mut Batch| {
+                super::create::key::number_prefix(&text)
+                    .map(|p| format!("; the next free is {}", batch.next_free(project, &name, p)))
+                    .unwrap_or_default()
+            };
+            if let Some(other) = batch.holder(project, &name, &text, &it.id) {
+                bail!(
+                    InvalidInput,
+                    "field '{name}' must be unique, but '{text}' is used by {} at {}{}",
+                    other.short_id(),
+                    other.location(),
+                    next(batch)
+                );
+            }
+            if !batch.given.insert((name.clone(), text.clone())) {
+                bail!(
+                    InvalidInput,
+                    "field '{name}' must be unique, and '{text}' is given to several items; a \
+                     value ending in `#`, such as {name}={}#, counts up",
+                    super::create::key::number_prefix(&text).unwrap_or("PREFIX-")
+                );
+            }
+        }
+        planned.value = Some(value);
+        planned.typed = Some(typed);
+        plan.push(planned);
+    }
+    Ok(plan)
 }

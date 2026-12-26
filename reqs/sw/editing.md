@@ -283,7 +283,7 @@ When a file type sets `line_width` (a model-wide `line_width` sets it for every 
 
 ### Change fields
 
-The `set` operation, `tyr set ITEM NAME=VALUE…` (also `-f NAME=VALUE`, as `create` takes it) and the MCP tool `tyr_set` shall change fields of an item; an empty value shall remove the field. Every value shall be checked against the model before anything is written: the field must belong to the item's type, its value must suit the field's type, a unique field's value must not be used by another item (the refusal names the next free one when it ends in a number; a value ending in `#` takes it), and a required field cannot be removed. `id`, `type` and `obsolete` shall be refused with what to do instead. A field written as an attribute shall stay an attribute and one written as a `<tyr-field>` node shall stay a node; a new field shall be written as a node when the model's `show` says so (after the other field nodes, else before the links, else above the close tag), otherwise as an attribute. A value holding `<` or `&` shall be written so that it reads back. The rest of the file shall stay byte for byte, line endings included, and removing a field that was added shall give back the file as it was. When a field cannot be written after the title, the text or another field of the same call was, the file shall be put back as it was, byte for byte, and the error say that nothing was changed. The result shall list each field that changed with its old and new value.
+The `set` operation, `tyr set ITEM… NAME=VALUE…` (also `-f NAME=VALUE`, as `create` takes it) and the MCP tool `tyr_set` shall change fields of an item, or of many (SW-EDIT-25); an empty value shall remove the field. Every value shall be checked against the model before anything is written: the field must belong to the item's type, its value must suit the field's type, a unique field's value must not be used by another item (the refusal names the next free one when it ends in a number; a value ending in `#` takes it), and a required field cannot be removed. `id`, `type` and `obsolete` shall be refused with what to do instead. A field written as an attribute shall stay an attribute and one written as a `<tyr-field>` node shall stay a node; a new field shall be written as a node when the model's `show` says so (after the other field nodes, else before the links, else above the close tag), otherwise as an attribute. A value holding `<` or `&` shall be written so that it reads back. The rest of the file shall stay byte for byte, line endings included, and removing a field that was added shall give back the file as it was. When a field cannot be written after the title, the text or another field of the same call was, the file shall be put back as it was, byte for byte, and the error say that nothing was changed. The result shall list each field that changed with its old and new value.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-5</tyr-field>
@@ -461,6 +461,34 @@ A write that changes several items (`tyr review`, `tyr check --fix` where it wri
 ```xml tyr
 <tyr-field name="key">SW-EDIT-24</tyr-field>
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d8527060-e25a-4d8c-b460-9d4bbff04cd7" type="sw-req" status="implemented">
+```
+
+### Change many items at once
+
+`tyr set` shall take several items, or `-q QUERY` (MCP `items`, `query`) for all that `tyr list -q` finds in this project, and give them the same fields in one call; `tyr link`, `tyr unlink` and `tyr move` likewise (SW-LINK-3, SW-EDIT-13). A query's obsolete items shall be left out and counted unless the query uses `obsolete`, a query that finds nothing shall be refused, and so shall a query together with items. Everything shall be checked for every item before a file is written: when one item cannot take the change nothing shall be written, and the refusal shall name the items in the way, at most ten and then their number, those with the same reason together. A value ending in `#` shall count up in the order of the items; a plain value for a unique field, a field of several lines, a title and a text shall be refused for several items. The answer shall give the number of items, files, items that had the values already and obsolete ones left out, the changes grouped by field, old and new value (at most 50, each with its number and the first 20 items), the number of reviewed links that turn suspect, and what the change added to `check`'s report, counted by code, with an example of each. An answer about one item named shall be as before.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-25</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7" type="sw-req" status="implemented">
+```
+
+### Look at a change of many items first
+
+`tyr set`, `tyr link` and `tyr unlink` with `--check` (MCP `check`) shall write nothing, take no write lock, run on a read-only project, and answer what the same call without it would do: the items, files and changes, and how many reviewed links would turn suspect, those of other loaded projects included. The call shall refuse what the write would refuse. For `set` of one item it shall also say the number that a value ending in `#` takes.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-26</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
 

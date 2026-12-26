@@ -331,43 +331,22 @@ fn groups_of(
     (groups, overlap)
 }
 
-pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
+/// The items of this project [`list`] finds with `args`, by their places in it, in its
+/// order; without pages.
+pub(crate) fn found(ws: &Workspace, args: &ListArgs) -> Result<Vec<usize>> {
     let w = ws.snapshot().world();
-    // The project listed: this one, or an external one (read-only, to find link targets).
-    let k = match args.project.as_deref() {
-        None => 0,
-        Some(name) => match ws.project_index(name)? {
-            Some(k) => k,
-            None => bail!(
-                NotFound,
-                "no project '{name}' (this project knows: {})",
-                w.ids
-                    .iter()
-                    .flatten()
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        },
-    };
-    let Some(member) = w.member(k) else {
-        bail!(
-            NotFound,
-            "project '{}' is not available: {} (see `tyr projects`)",
-            w.ids[k].unwrap_or_default(),
-            w.problems[k].unwrap_or("not loaded")
-        );
-    };
-    let p = member.project;
-    if k != 0 && !args.paths.is_empty() {
-        bail!(
-            InvalidInput,
-            "paths select files of this project; leave them out with a project"
-        );
-    }
-    if args.types.iter().any(|t| t == DOC_TYPE) {
-        return list_documents(ws, &w, k, args);
-    }
+    matching(ws, &w, 0, &Scope::resolve(ws, &args.paths)?, args)
+}
+
+/// The items of project `k` that `args` finds: by type, field, link, words and query.
+fn matching(
+    ws: &Workspace,
+    w: &World,
+    k: usize,
+    scope: &Scope,
+    args: &ListArgs,
+) -> Result<Vec<usize>> {
+    let p = w.member(k).expect("a loaded project").project;
     for t in &args.types {
         if p.model.item_type(t).is_none() {
             bail!(
@@ -383,14 +362,13 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         }
     }
     let fields = field_args(args);
-    refuse_fields(&w, k, false, &fields)?;
+    refuse_fields(w, k, false, &fields)?;
     let linked = match &args.linked_to {
         Some(r) => Some(ws.resolve_any(r)?),
         None => None,
     };
-    let scope = Scope::resolve(ws, &args.paths)?;
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
-    let compiled = query.map(|q| possible(&w, k, false, q)).transpose()?;
+    let compiled = query.map(|q| possible(w, k, false, q)).transpose()?;
     let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let at = |i: usize| ItemRef {
@@ -432,8 +410,54 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             0 => &snap.graph,
             k => &snap.externals[k - 1].loaded().expect("checked above").graph,
         };
-        candidates = q.filter(&w, k, graph, &candidates)?;
+        candidates = q.filter(w, k, graph, &candidates)?;
     }
+    Ok(candidates)
+}
+
+pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
+    let w = ws.snapshot().world();
+    // The project listed: this one, or an external one (read-only, to find link targets).
+    let k = match args.project.as_deref() {
+        None => 0,
+        Some(name) => match ws.project_index(name)? {
+            Some(k) => k,
+            None => bail!(
+                NotFound,
+                "no project '{name}' (this project knows: {})",
+                w.ids
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        },
+    };
+    let Some(member) = w.member(k) else {
+        bail!(
+            NotFound,
+            "project '{}' is not available: {} (see `tyr projects`)",
+            w.ids[k].unwrap_or_default(),
+            w.problems[k].unwrap_or("not loaded")
+        );
+    };
+    let p = member.project;
+    if k != 0 && !args.paths.is_empty() {
+        bail!(
+            InvalidInput,
+            "paths select files of this project; leave them out with a project"
+        );
+    }
+    if args.types.iter().any(|t| t == DOC_TYPE) {
+        return list_documents(ws, &w, k, args);
+    }
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let mut candidates = matching(ws, &w, k, &scope, args)?;
+    let at = |i: usize| ItemRef {
+        project: k,
+        item: i,
+    };
     let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
     let field_names: Vec<&str> = p
         .model

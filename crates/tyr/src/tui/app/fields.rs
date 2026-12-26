@@ -101,9 +101,9 @@ impl App {
     /// file the edited text is in, named when the write is refused (it is kept then).
     pub fn write_field(&mut self, e: &FieldEdit, value: &str, kept: Option<&Path>) -> String {
         let done = self.locked(|app| {
-            let r = set::run(
+            let r = set::run_one(
                 &mut app.ws,
-                &set::SetArgs {
+                &set::SetOne {
                     item: e.item.clone(),
                     fields: vec![format!("{}={value}", e.field)],
                     expected: Some(e.hash.clone()),

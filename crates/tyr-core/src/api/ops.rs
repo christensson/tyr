@@ -26,7 +26,7 @@ use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::projects::{ProjectsArgs, ProjectsResult};
 use super::reference::{RefArgs, RefResult};
 use super::review::{ReviewArgs, ReviewResult};
-use super::set::{SetArgs, SetResult};
+use super::set::{SetArgs, SetOutput};
 use super::{API_VERSION, Access, Workspace};
 use crate::disk::DiskState;
 use crate::resolver::Locations;
@@ -333,7 +333,8 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`review` with `list`, or without `items`; `edit_model` with `check`), or
+    /// only read (`review` with `list`, or without `items`; `edit_model` and `set` with
+    /// `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
     /// front end decides by this rule (the command line through its registry operation):
@@ -350,7 +351,7 @@ impl Operation {
                     .get("items")
                     .and_then(Value::as_array)
                     .is_none_or(Vec::is_empty));
-        let checks = self.name == "edit_model" && flag("check");
+        let checks = matches!(self.name, "edit_model" | "set") && flag("check");
         self.kind != Kind::Read && !lists && !checks
     }
 
@@ -388,7 +389,7 @@ pub enum Output {
     Report(Box<super::report::ReportResult>),
     Log(LogResult),
     Diff(DiffResult),
-    Set(SetResult),
+    Set(SetOutput),
     Create(CreateOutput),
     Link(LinkResult),
     Unlink(LinkResult),
@@ -713,10 +714,10 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all); values are checked before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
+            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all), or fields of many `items` or all a `query` finds, all or nothing: look with `check` first. Values are checked before writing. Retire with `obsolete`, not a field.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
-            result_schema: schema::<SetResult>,
+            result_schema: schema::<SetOutput>,
             run: Runner::Project(|ws, a| Ok(Output::Set(super::set::run(ws, &args(a)?)?))),
         },
         Operation {
@@ -1500,7 +1501,7 @@ mod tests {
     }
 
     /// <tyr-item id="72cead10-16d1-4ab5-8d42-5725a0012579" type="unittest">
-    /// The calls that only read, `review` with `list` and `edit_model` with `check`, run on a
+    /// The calls that only read, `review` with `list`, `edit_model` and `set` with `check`, run on a
     /// read-only project, opened `--readonly` or marked `readonly: true` by the project that
     /// opened it, in every way the registry runs a call, and return at once while another
     /// writer holds the project's write lock; `set` there is refused as read-only.
@@ -1515,6 +1516,10 @@ mod tests {
             ("review", json!({"list": true})),
             ("review", json!({"items": ["SW-BRK-1"], "list": true})),
             ("edit_model", json!({"check": true})),
+            (
+                "set",
+                json!({"check": true, "query": "type == \"sw_req\"", "fields": {"status": "review"}}),
+            ),
             (
                 "edit_model",
                 json!({"check": true, "replace": "name: Brake controller", "with": "name: X"}),
@@ -1868,13 +1873,13 @@ mod tests {
         (std::fs::File::options().write(true).open(&path).unwrap())
             .set_modified(was.modified().unwrap())
             .unwrap();
-        let args = crate::api::set::SetArgs {
+        let args = crate::api::set::SetOne {
             item: "SW-BRK-2".into(),
             title: Some("Mine".into()),
             expected: Some(hash.clone()),
             ..Default::default()
         };
-        let e = crate::api::set::run(&mut ws, &args).unwrap_err();
+        let e = crate::api::set::run_one(&mut ws, &args).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Conflict, "{}", e.message);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
     }
@@ -1957,12 +1962,12 @@ mod tests {
         }
         let set = |n: u8, title: &str| {
             let mut ws = Workspace::open(root, Access::ReadWrite).unwrap().at_root();
-            let args = crate::api::set::SetArgs {
+            let args = crate::api::set::SetOne {
                 item: id(n),
                 title: Some(title.into()),
                 ..Default::default()
             };
-            crate::api::set::run(&mut ws, &args)
+            crate::api::set::run_one(&mut ws, &args)
         };
         let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
         let mut n = 0;
@@ -2386,12 +2391,12 @@ mod tests {
         assert_eq!(other.len(), text.len());
         std::fs::write(&file, &other).unwrap();
         crate::disk::tests::open(&file).set_modified(time).unwrap();
-        let args = super::super::set::SetArgs {
+        let args = super::super::set::SetOne {
             item: "SW-BRK-1".into(),
             fields: vec!["status=review".into()],
             ..Default::default()
         };
-        super::super::set::run(&mut ws, &args).unwrap();
+        super::super::set::run_one(&mut ws, &args).unwrap();
         let now = std::fs::read_to_string(&file).unwrap();
         assert!(
             now.contains("5-sample median") && now.contains("status=\"review\""),

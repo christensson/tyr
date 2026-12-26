@@ -669,9 +669,9 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Refer to items by key (such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
-- Change an item's wording with tyr_set {item, replace, with} or {title}; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
-- Retire released items with tyr_obsolete; tyr_delete removes unlinked items (several at once); tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
-- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item. Avoid `full` on more than a few items.
+- Change an item's wording with tyr_set {item, replace, with} or {title}, many items with {query, fields}, after a look with check; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
+- Retire released items with tyr_obsolete; tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
+- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
 - Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
 - tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";

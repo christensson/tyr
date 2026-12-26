@@ -252,6 +252,10 @@ pre-release and builds from source.
   (`tyr-evidence-VERSION.md` and `.json`); CI gates on them (ADR 0045).
 - `tyr log` and the Log of both UIs list the commits that changed a definition the
   model takes from another project, in this repository or its own (SW-MODEL-26).
+- `tyr set` changes many items at once: several ITEMs, or all that `-q QUERY` finds (MCP
+  `items`, `query`), all or nothing. `--check` says first what would change and how many
+  reviewed links would turn suspect, and writes nothing (ADR 0052). An answer about one item
+  is as before.
 
 ### Changed
 

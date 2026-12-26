@@ -9,6 +9,7 @@
 
 pub mod activity;
 pub mod check;
+pub mod chosen;
 pub mod coverage;
 pub mod create;
 pub mod current;

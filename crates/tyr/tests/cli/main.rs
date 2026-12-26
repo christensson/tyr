@@ -16,6 +16,7 @@ mod history;
 mod info;
 mod link;
 mod list;
+mod many;
 mod merges;
 mod model;
 mod pins;
