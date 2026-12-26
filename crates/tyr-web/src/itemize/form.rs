@@ -385,13 +385,13 @@ pub fn form_body() -> AnyView {
             look(t, false)
         }
     }
-    // A link's target deleted meanwhile: to be chosen again.
+    // A link's target deleted or made obsolete meanwhile: to be chosen again.
     let lost = crate::effects::memo(move || {
         s.index.with(|i| {
             links.with(|l| {
                 // Those of other projects are not in the index.
                 (l.iter()
-                    .filter(|(_, t)| !t.contains(':') && i.find(t).is_none()))
+                    .filter(|(_, t)| !t.contains(':') && i.find(t).is_none_or(|r| r.obsolete)))
                 .cloned()
                 .collect::<Vec<_>>()
             })
@@ -407,7 +407,7 @@ pub fn form_body() -> AnyView {
         redraw.update(|n| *n += 1);
         let names: Vec<String> = gone.into_iter().map(|(n, _)| n).collect();
         st().said.set(format!(
-            "The item chosen for {} was deleted meanwhile: choose another",
+            "The item chosen for {} is deleted or obsolete now: choose another",
             names.join(", ")
         ));
     });
@@ -1322,7 +1322,7 @@ fn link_choices_in(
             };
         }
         let mut targets: Vec<(String, String)> = (idx.rows.iter())
-            .filter(|r| to.is_empty() || to.contains(&r.ty))
+            .filter(|r| !r.obsolete && (to.is_empty() || to.contains(&r.ty)))
             .map(|r| {
                 let title = r.title.clone().unwrap_or_default();
                 (r.id.clone(), format!("{} {title}", r.name()))
@@ -1845,7 +1845,7 @@ mod tests {
     /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">
     /// A required link starts on the target the nearest item of the type in the document has
     /// for it; without such an item, or none with that link, on nothing chosen, never on an
-    /// unrelated item. One with nothing to link to says so instead of asking.
+    /// unrelated item, nor an obsolete one. One with nothing to link to says so instead of asking.
     /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
@@ -1878,6 +1878,10 @@ mod tests {
             row("r1", "req", Some("s1")),
             row("r2", "req", Some("s2")),
             row("r3", "req", None),
+            Row {
+                obsolete: true,
+                ..row("s3", "sys", None)
+            },
         ];
         let idx = Index::new(rows, Default::default(), 1);
         let m = json!({"links": [

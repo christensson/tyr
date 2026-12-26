@@ -362,11 +362,12 @@ leave it empty for the template's. **Create** (`Ctrl+Enter`) runs the command sh
 selects the item.
 
 What you type stays when the file changes meanwhile (the document waits, the places follow;
-were the heading or the item to go, the form asks for the place again), when the write is
-refused, and on the first `Escape` or **Cancel**, which asks once more. When you leave the
-form for another item, document or perspective, or reload the page, a line over Browse and
-Document says "New item under Vents: not finished, what you typed is kept.": **Continue**
-goes on with it, **Drop it** drops it. **New item** at the same place goes on with it too.
+were the heading or the item to go, the form asks for the place again and offers every
+heading), when the write is refused, and on the first `Escape` or **Cancel**, which asks
+once more. When you leave the form for another item, document or perspective, or reload the
+page, a line over Browse and Document says "New item under Vents: not finished, what you
+typed is kept.": **Continue** goes on with it, **Drop it** drops it. **New item** at the
+same place goes on with it too.
 
 ### Move an item
 

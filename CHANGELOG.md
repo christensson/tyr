@@ -350,6 +350,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI's form of a new item no longer offers obsolete items to link to, and, when the heading
+  or item it was opened at is gone, offers every heading as the place, not the document's end alone.
 - A tyr tag typed as text in the web UI's rich text stays text: `<tyr-ref …/>` became a live
   reference after a stray backslash, `<tyr-item>` was refused. `&lt;` reads as `<` in both UIs.
 - `tyr set` and `tyr doc` take a text that names a tyr tag as code, between backticks; such a text

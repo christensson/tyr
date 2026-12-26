@@ -1670,8 +1670,10 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     if ACTED.with(|a| js_sys::Date::now() < a.get()) {
         focus_if_nowhere(RETIRE);
     }
-    let no_way = (crate::itemize::ways(&ty).is_empty())
-        .then_some("No link type in the model reaches this item's type from another");
+    let no_way = match crate::itemize::ways(&ty).is_empty() {
+        true => Some("No link type in the model reaches this item's type from another"),
+        false => obsolete.then_some("This item is obsolete: bring it back to link to it"),
+    };
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
     let back = crate::itemize::turn_back_blocked(v);
     let id3 = id.clone();

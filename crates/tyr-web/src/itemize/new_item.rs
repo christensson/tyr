@@ -202,10 +202,22 @@ impl New {
 
     /// The places offered, with their words: under the heading, first under it above its
     /// text, before its first item; after the item, before it, and under the heading around
-    /// it; the file's end where no other was asked for, or what was asked for is gone.
+    /// it; the file's end where no other was asked for; under every heading once what
+    /// was asked for is gone.
     pub fn offered(&self) -> Vec<(Spot, String)> {
         let outline = self.file.outline.as_ref();
         match (&self.ask, outline) {
+            (_, Some(o)) if self.gone.is_some() => {
+                // The last of them is the file's end.
+                let under: Vec<_> = (o.places().into_iter())
+                    .filter(|(at, _)| matches!(at, Spot::Under { first: false, .. }))
+                    .map(|(at, p)| (at, p.text))
+                    .collect();
+                match under.is_empty() {
+                    true => vec![self.end()],
+                    false => under,
+                }
+            }
             _ if self.gone.is_some() => vec![self.end()],
             (Ask::Under(h), Some(o)) => {
                 let mut before = false;
@@ -289,7 +301,7 @@ impl New {
         let first = new.at.take();
         new.at = match (&self.at, &new.ask) {
             (Some(Spot::Under { first, .. }), Ask::Under(h)) => Some(under_line(h.line, *first)),
-            (Some(Spot::Under { line, first }), Ask::After { .. }) if same_file => {
+            (Some(Spot::Under { line, first }), _) if same_file => {
                 let h = (self.file.outline.as_ref())
                     .and_then(|o| Some((o, o.headings().find(|h| h.line == *line)?)));
                 let h = h.zip(new.file.outline.as_ref());
@@ -1695,7 +1707,8 @@ mod tests {
     /// A form open while the file changes stays with its heading wherever that went, also
     /// one of equal headings and after the file was missing for a while, and with the
     /// place chosen while it is offered; once the
-    /// heading is gone, no place is chosen and the document's end is offered.
+    /// heading is gone, no place is chosen and every heading is offered, or the document's end
+    /// where it has none; one of them chosen goes on with its heading.
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1768,23 +1781,32 @@ mod tests {
         assert_eq!((lost.line(), lost.at.clone()), (None, None));
         assert_eq!(lost.gone.as_deref(), Some("The heading Tests (in Other)"));
         assert_eq!(lost.args(), json!({}));
-        assert_eq!(words(&lost), ["at the end of a.md, under Tests"]);
-        // Still said, and nothing chosen for the user, at the next change; the end once
-        // chosen stays.
+        assert_eq!(words(&lost), ["under Tests"]);
+        // Still said, and nothing chosen for the user, at the next change; the end of
+        // a document without headings.
         let next = follow(&lost, was.clone());
         assert!(next.gone.is_some() && next.at.is_none());
-        let end = New {
-            at: Some(Spot::End),
-            ..lost
+        let bare = follow(&lost, outline(&[]));
+        assert_eq!(words(&bare), ["at the end of a.md"]);
+        // Another heading chosen: that one, wherever it goes; none once it is gone too.
+        let other = New {
+            at: Some(under_line(24, false)),
+            ..follow(&lost, was)
         };
-        assert_eq!(follow(&end, was).at, Some(Spot::End));
+        let moved = follow(
+            &other,
+            outline(&[(2, "New", 3, &[]), (2, "Other", 30, &[])]),
+        );
+        assert_eq!(moved.at, Some(under_line(30, false)));
+        assert_eq!(moved.args()["under"], "Other");
+        assert_eq!(follow(&moved, outline(&[(2, "New", 3, &[])])).at, None);
     }
 
     /// <tyr-item id="db88ccd0-2a61-404e-a314-b54b5e3798c0" type="unittest">
     /// New after offers, in the core's words, after the item, before it, and the end of the
     /// text under its heading where that is elsewhere; it stays with the item and the place
     /// chosen while the file changes, also into another file, and once the item is gone the
-    /// end is offered and nothing chosen. A source file has the place after the item only.
+    /// headings are offered and nothing chosen. A source file has the place after the item only.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1831,7 +1853,7 @@ mod tests {
         assert_eq!(follow(&n, moved).at, n.at);
         let gone = follow(&n, outline(&[(2, "Limits", 5, &["R-2"])]));
         assert_eq!((gone.gone.as_deref(), &gone.at), (Some("R-1"), &None));
-        assert_eq!(words(&gone).len(), 1);
+        assert_eq!(words(&gone), ["under Limits, after R-2"]);
         assert_eq!(gone.args(), json!({}));
         // Another key: the form names it so.
         let renamed = n.follow(file(o.clone()), Some("R-9"));
