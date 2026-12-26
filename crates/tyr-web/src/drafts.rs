@@ -18,6 +18,8 @@ const PREFIX: &str = "tyr-draft:";
 /// What the keys of a document's text and of new items start with, in a project.
 pub const PROSE: &str = "prose/";
 pub const NEW: &str = "new/";
+/// Of the chapters being moved.
+pub const CHAPTER: &str = "chapter/";
 
 /// What a draft is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub enum Of {
     Model,
     /// A new item: a name of its own ([`name`]).
     New(String),
+    /// A chapter being moved: a name of its own ([`name`]).
+    Chapter(String),
 }
 
 impl Of {
@@ -53,6 +57,7 @@ impl Of {
             Of::Prose(n, file) => format!("{PROSE}{n}/{file}"),
             Of::Model => "model/".into(),
             Of::New(n) => format!("{NEW}{n}"),
+            Of::Chapter(n) => format!("{CHAPTER}{n}"),
         }
     }
 }
@@ -198,7 +203,7 @@ pub fn discard(project: &str, of: &Of) {
     moved();
 }
 
-/// The drafts of `project` whose keys start with `kind` ([`PROSE`], [`NEW`]), in the order
+/// The drafts of `project` whose keys start with `kind` ([`PROSE`], [`NEW`], [`CHAPTER`]), in the order
 /// they were begun: the rest of the key, and the draft.
 pub fn all(project: &str, kind: &str) -> Vec<(String, Draft)> {
     let start = format!("{PREFIX}{project}:{kind}");

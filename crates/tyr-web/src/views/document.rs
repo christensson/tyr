@@ -151,7 +151,10 @@ pub(super) fn document() -> AnyView {
             if mine { x.take().map(|(_, a)| a) } else { None }
         });
         if let Some(a) = anchor {
-            after_draw(move || scroll_to_anchor(&a));
+            after_draw(move || match line_of_hash(&a) {
+                Some(line) => scroll_near(line),
+                None => scroll_to_anchor(&a),
+            });
             return;
         }
         if hash_pending() {
@@ -295,6 +298,39 @@ pub fn follow_doc_link(file: String, anchor: String) {
     let to = Some((file.clone(), anchor)).filter(|(_, a)| !a.is_empty());
     ANCHOR.with(|x| *x.borrow_mut() = to);
     s.open_file(file);
+}
+
+/// Show `line` of the document `file` of this project.
+pub fn open_at(file: String, line: usize) {
+    let s = store();
+    let here = |r: &crate::state::Route| {
+        r.persp == Persp::Document && r.file.as_deref() == Some(file.as_str())
+    };
+    if s.route.with_untracked(here) {
+        return scroll_near(line);
+    }
+    // No heading's anchor has a `#`.
+    ANCHOR.set(Some((file.clone(), format!("#l{line}"))));
+    s.open_file(file);
+}
+
+/// Scroll to what is drawn of `line`: the heading, item or text that starts there or last
+/// before it.
+fn scroll_near(line: usize) {
+    use wasm_bindgen::JsCast;
+    let list = (web_sys::window().and_then(|w| w.document()))
+        .and_then(|d| d.query_selector_all(".doc [id^=l]").ok());
+    let Some(list) = list else { return };
+    let e = (0..list.length())
+        .filter_map(|k| list.item(k)?.dyn_into::<web_sys::Element>().ok())
+        .filter_map(|e| Some((line_of_hash(&format!("#{}", e.id()))?, e)))
+        .filter(|(l, _)| *l <= line)
+        .max_by_key(|(l, _)| *l);
+    if let Some((_, e)) = e {
+        let o = web_sys::ScrollIntoViewOptions::new();
+        o.set_block(web_sys::ScrollLogicalPosition::Start);
+        e.scroll_into_view_with_scroll_into_view_options(&o);
+    }
 }
 
 /// Run `f` after the next draw.
@@ -462,6 +498,7 @@ impl DocEdit {
         self.editing.with(Option::is_some)
             || self.referring.get()
             || crate::itemize::open()
+            || crate::chapters::is_open()
             || doc_form_open()
             || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
@@ -1017,6 +1054,7 @@ fn doc_body(
         request_animation_frame(move || {
             measure();
             crate::itemize::settle();
+            crate::chapters::settle();
         });
     });
     // Nothing to read in it: said, with a button where an item may go in it.
@@ -1079,6 +1117,7 @@ fn doc_body(
             }}
             {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
+            {editable.then(crate::chapters::bar)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
@@ -1110,6 +1149,7 @@ fn doc_body(
                 <Splitter pane=Pane::Outline/>
                 <div class="doc" on:click=move |ev| { if !crate::itemize::click(&ev) { follow_refs(ev) } }
                     on:mouseup=move |_| { if editable { crate::itemize::selected() } }>
+                    {editable.then(crate::chapters::menu)}
                     {empty.then(|| view! {
                         <p class="nothing"><span class="muted">"Nothing here yet."</span>
                             {can_new.then(|| view! {

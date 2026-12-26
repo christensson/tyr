@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub use crate::edit::places::{
     At, Chapter, ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Code, Heading,
-    Outline, Part, Place, PlaceArgs, Stays, told_apart,
+    Outline, Part, Place, PlaceArgs, Stays, is_title, told_apart,
 };
 
 use super::Workspace;

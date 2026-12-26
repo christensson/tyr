@@ -7,25 +7,27 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use tyr_core::api::ItemSummary;
 pub(crate) use tyr_core::api::place::At as Spot;
-use tyr_core::api::place::{Heading, Outline, Part as Held, told_apart};
+use tyr_core::api::place::{Heading, Outline, Part as Held, is_title, told_apart};
 use tyr_core::api::wire::PlacesArgs;
 
 /// A heading of the document drawn, of any level.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct DrawnHead {
+pub(crate) struct DrawnHead {
     /// The part of the document it is in, and the block of it.
-    part: usize,
-    block: usize,
+    pub part: usize,
+    pub block: usize,
     pub line: usize,
-    text: String,
+    pub text: String,
     /// With what tells it from its equals: `Tests (in Limits)`.
-    label: String,
+    pub label: String,
+    /// It is the document's title.
+    pub title: bool,
     /// No item stands in its own text.
     empty: bool,
 }
 
 /// The headings of a Markdown document's `parts`, as `doc` gives them.
-pub(super) fn drawn_heads(parts: &[Value]) -> Vec<DrawnHead> {
+pub(crate) fn drawn_heads(parts: &[Value]) -> Vec<DrawnHead> {
     let mut out: Vec<DrawnHead> = Vec::new();
     let mut levels = Vec::new();
     for (k, p) in parts.iter().enumerate() {
@@ -51,6 +53,7 @@ pub(super) fn drawn_heads(parts: &[Value]) -> Vec<DrawnHead> {
                 line: first + at,
                 label: text.clone(),
                 text,
+                title: false,
                 empty: true,
             });
         }
@@ -59,6 +62,9 @@ pub(super) fn drawn_heads(parts: &[Value]) -> Vec<DrawnHead> {
         .map(|(l, h)| (*l, h.text.as_str(), h.line))
         .collect();
     let apart = told_apart(&all);
+    for (h, level) in out.iter_mut().zip(&levels) {
+        h.title = is_title(*level, &levels);
+    }
     for (h, a) in out.iter_mut().zip(apart) {
         if let Some(a) = a {
             h.label = format!("{} ({a})", h.text);
@@ -541,6 +547,9 @@ pub(super) fn heading_alone(part_line: u64, blocks: &[Block]) -> Option<usize> {
 /// Whether a form with typed answers is open: it says so and is shown again, so that another
 /// one does not take its place. An untouched one is closed.
 pub fn in_the_way() -> bool {
+    if crate::chapters::in_the_way() {
+        return true;
+    }
     if !opened_now() {
         return false;
     }
@@ -1066,7 +1075,15 @@ pub fn to_next_line() {
     crate::shell::focus_in(None, ".left-form button, .tree");
 }
 
-/// The lines over Browse and Document that name the new items not finished, each with
+/// What is not finished: a new item's draft, a chapter's move, or items of chosen text.
+#[derive(Clone, PartialEq)]
+enum Left {
+    New(String),
+    Chapter(String),
+    Aside,
+}
+
+/// The lines over Browse and Document that name the new items and moves not finished, each with
 /// **Continue** and **Drop it**, but not of the form that is shown.
 pub fn unfinished() -> AnyView {
     let s = store();
@@ -1091,45 +1108,50 @@ pub fn unfinished() -> AnyView {
             }
         };
         let shown = shown.then(|| state.draft.get());
-        let mut out: Vec<(Option<String>, String)> = (untrack(kept).into_iter())
+        let mut out: Vec<(Left, String)> = (untrack(kept).into_iter())
             .filter(|(n, _)| Some(n) != shown.as_ref())
             .map(|(n, k)| {
                 let title = match k.new.ask {
                     Ask::End => format!("New item at the end of {}", k.new.file.file),
                     _ => k.new.title(),
                 };
-                (Some(n), title)
+                (Left::New(n), title)
             })
             .collect();
+        let chapters = crate::chapters::unfinished().into_iter();
+        out.extend(chapters.map(|(n, title)| (Left::Chapter(n), title)));
         if let Some((c, _)) = state.aside.get().filter(|_| at_home()) {
-            out.push((None, format!("Items of chosen text in {}", c.file)));
+            out.push((Left::Aside, format!("Items of chosen text in {}", c.file)));
         }
         out
     });
     let lines = move || {
         (left.get().into_iter())
-            .map(|(name, title)| {
-                let name = StoredValue::new(name);
+            .map(|(left, title)| {
+                let kept = if matches!(left, Left::Chapter(_)) { "chose" } else { "typed" };
+                let left = StoredValue::new(left);
                 let sure = RwSignal::new(false);
                 view! {
-                    <p class="notice left-form">{format!("{title}: not finished, what you typed is kept.")}
-                        <button class="sm" on:click=move |_| match name.get_value() {
-                            Some(n) => go_on(n),
-                            None => reveal(),
+                    <p class="notice left-form">{format!("{title}: not finished, what you {kept} is kept.")}
+                        <button class="sm" on:click=move |_| match left.get_value() {
+                            Left::New(n) => go_on(n),
+                            Left::Chapter(n) => crate::chapters::go_on(n),
+                            Left::Aside => reveal(),
                         }>"Continue"</button>
                         <button class="sm ghost" on:click=move |_| {
                             if !sure.get_untracked() {
                                 return sure.set(true);
                             }
-                            match name.get_value() {
-                                Some(n) => {
+                            match left.get_value() {
+                                Left::Chapter(n) => crate::chapters::drop_draft(&n),
+                                Left::New(n) => {
                                     drafts::discard(&store().project(), &Of::New(n.clone()));
                                     // In memory too, on the page of an item left meanwhile.
                                     if st().draft.get_untracked() == n && opened_now() {
                                         let_go();
                                     }
                                 }
-                                None => let_go(),
+                                Left::Aside => let_go(),
                             }
                             to_next_line();
                         }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
@@ -1656,9 +1678,9 @@ mod tests {
         assert!(wide < narrow);
         // Reached by the keyboard, it shows; without a pointer that hovers, always.
         assert!(css.contains(".new-item:focus-visible { opacity: 1; }"));
-        assert!(
-            css.contains("@media (hover: none) { .md[data-part] > .new-item { opacity: 1; } }")
-        );
+        assert!(css.contains(
+            "@media (hover: none) { .md[data-part] > :is(.new-item, .chapter-more) { opacity: 1; } }"
+        ));
     }
 
     /// <tyr-item id="094d6a72-f5b5-44de-bbaf-ff20c74ec480" type="unittest">

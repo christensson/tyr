@@ -379,6 +379,30 @@ item, above each test function without one, and its end. **a new file…**, last
 the first list, asks for the path of one to make. **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
+### Move a chapter
+
+**⋯** beside a heading, after its **New item**, has **Move…**: it moves the chapter, which is
+the heading with everything below it up to the next heading of its level or a higher one. So do `m` on a heading
+chosen with `V`, and Go to (`Ctrl+K`, "move a chapter"), which also asks for the
+**Chapter**. The document's title has no such menu.
+
+The form asks for the **File**, one that the model lets the chapter's items be in or **a new
+file…**, and for the **Place**: before or after another chapter, or under one. The chapter
+and its subheadings take the level of the place; the items stay as they are. A place
+that would put items under another heading or make a heading too deep is not offered, and a
+line below the list says why.
+
+Before you move it, the form says what goes along, what stays behind, the new level, which
+fields taken from the document change, and the links to its headings that would break. Those
+are listed, not changed. **Move** (`Ctrl+Enter`) runs the `tyr doc --move` shown, and the
+page goes to the chapter in its new place. The line on top says where it was, and lists the
+links to change, each a way to its place, until you press **Close**.
+
+In a new file the chapter's heading becomes the title. A chapter that somebody changed since
+the form looked at it is not moved: the form looks again and says so. What you chose
+stays, as in the form of a new item, also after a reload: "Move the chapter Limits: not
+finished, what you chose is kept."
+
 ### Change a key
 
 The key is the first field of **Edit** beside Fields. **Next free** fills in the next free
@@ -581,7 +605,7 @@ and an answer in either counts in both.
 | `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first. In Model, the summary or the source |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `L` | Show the selected item again in Document: scrolled back into view, a third down, when you read elsewhere |
-| `V` | Choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, `c` or Enter make items (on a heading alone: a new item under it, as its New item button), Esc let go |
+| `V` | Choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, `c` or Enter make items (on a heading alone: a new item under it, as its New item button), `m` moves a heading's chapter (as its ⋯ menu), Esc let go |
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](configuration.md#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |

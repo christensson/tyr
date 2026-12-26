@@ -572,7 +572,7 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
 
 /// Whether a menu opens upward: only when it needs more room than there is below its
 /// button and fits above it (pixels of the builder's visible part).
-fn menu_up(below: f64, above: f64, need: f64) -> bool {
+pub(crate) fn menu_up(below: f64, above: f64, need: f64) -> bool {
     need > below && need <= above
 }
 

@@ -773,6 +773,20 @@ Unless served read-only, the web UI shall move an item (SW-EDIT-20) with **Move�
 ```
 
 ```xml tyr
+<tyr-item id="75fa8140-a639-4ff0-b881-65e784e99631" type="sw-req" status="implemented">
+```
+
+### Move a chapter
+
+Unless served read-only, the web UI shall move a chapter of a Markdown document with its items (SW-EDIT-14, SW-EDIT-29). Beside each heading of Document but the document's title a **⋯** button, named after the heading, equal ones told apart, and shown as its **New item** is, shall open a menu with **Move…**, usable with the keyboard alone; `m` on a heading chosen as text and a command of Go to shall open the same form, the latter with a list of the document's chapters. The form shall stand below the heading and ask with lists for the file (the Markdown files the model lets every item of the chapter be in, or a new one, named in a box) and the place, in the core's words, down the page and stepped in by level, starting on where the chapter is. Places that do not work shall not be offered, and the core's reason said. It shall say before the write what the core says of it (SW-EDIT-30): the place and level, what goes along, what stays behind, the fields that change, a file made or removed, the links that break, and show the command; again when the project changes. **Move** (Ctrl+Enter) shall be of what was shown: a chapter changed since shall not be moved, but be looked at again, and that be said. While the form is open the document shall wait with changes, no other form open there, and the form follow the files, the chapter and the place by their headings; a place that is gone is chosen again. What is chosen shall be kept as SW-WEB-6 has it, over a reload and a restart of the server, until the chapter is moved or the form cancelled, and the line that says so shall go on with it. After the move the chapter shall be shown where it is now, with the keyboard on its ⋯, and a bar say where it went and was, with the links to change, each leading to its place, until it is closed.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-56</tyr-field>
+<tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="12954266-19b4-4c7a-9fa6-4eebe2567ff7" type="sw-req" status="implemented">
 ```
 

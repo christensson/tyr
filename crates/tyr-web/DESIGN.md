@@ -649,6 +649,23 @@ shows its error and a link to the Source.
   button and closes that drawer. Its state is kept outside the pane,
   which every change draws again. After the move the item is shown where it is now, with the
   keyboard (`land`).
+- **A chapter's menu and Move…** (`chapters.rs`, ADR 0053). Every heading of a document that
+  can be edited but its title has a ⋯ (`.chapter-more`, `icon sm ghost`, "More for the
+  chapter Limits") after New item, shown as that is on hover and focus, always under `hover:
+  none`, and while its menu is open. It is HTML in the part's string, one handler for all
+  (`itemize::click`). The one menu of the page (`.chapter-menu`, a `role="menu"`, the
+  look of the query builder's) lies over the text from where the ⋯ stands, to the left or
+  upwards where there is no room; it takes the keyboard, Escape gives it back.
+  The form (`.move-chapter`) stands below the heading as New item's does, one form open at a
+  time, in the look of an item's Move… with its File and new path: Place in one select,
+  stepped in by level, "(here now)" at its own, the core's sentence on the places left out below
+  it; then what the move does as `ops/chapter` says it (`.does`), the links it breaks in a
+  `details` (open up to five), and the command. **Move** is `aria-disabled` until what is shown is a
+  look at what is chosen in the project as it is now, and sends that look's `expected`.
+  Cancel and Escape close at once, as an item's Move… does; left in another way, what was
+  chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
+  the keyboard, its heading on top, and a bar (`.choose-bar`) says what was done, with the links
+  to change as buttons (`open_at`); without links it goes with the next document.
 
 ## Behaviour
 

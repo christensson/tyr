@@ -11,7 +11,7 @@ mod chapters;
 mod source;
 
 pub(crate) use chapters::Beside;
-pub use chapters::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays};
+pub use chapters::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays, is_title};
 pub use source::Code;
 
 /// Where an item is or would go: in words, and as data.
@@ -149,7 +149,7 @@ pub struct Chapter {
 }
 
 /// A Markdown document or a source file as the places an item can go to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outline {
     /// Its path in the project.
     pub file: String,

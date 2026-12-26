@@ -146,8 +146,10 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     // Several items: how many.
     let many = v["items"].as_u64().filter(|_| v["changed"].is_array());
     let many = many.map(|n| crate::shell::counted(n as usize, "item", "items"));
-    // `review`: the link marked, as `tyr review` names it.
-    let link = v["links"].as_array().filter(|l| l.len() == 1).map(|l| {
+    // `review`: the link marked, as `tyr review` names it. A chapter's are those it breaks.
+    let chapter = v["moved"]["heading"].as_str();
+    let links = v["links"].as_array().filter(|_| chapter.is_none());
+    let link = links.filter(|l| l.len() == 1).map(|l| {
         let n = |x: &Value| {
             x["key"]
                 .as_str()
@@ -206,10 +208,12 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     } else if let Some(n) = many {
         format!("{done} {n}")
     } else if item.is_empty() {
-        match (v["file"].as_str(), v["line"].as_u64()) {
+        // A chapter goes to the last of the files written.
+        let to = chapter.and_then(|_| v["files"].as_array()?.last()?.as_str());
+        match (to.or(v["file"].as_str()), v["line"].as_u64()) {
             // `create` in a document says where, as `tyr create` does.
             (Some(f), Some(l)) if v["place"]["text"].is_string() => {
-                let name = v["key"].as_str().or(v["short_id"].as_str());
+                let name = chapter.or(v["key"].as_str()).or(v["short_id"].as_str());
                 let name = name.or(v["id"].as_str()).unwrap_or("");
                 let place = v["place"]["text"].as_str().unwrap_or("");
                 let note = v["place"]["note"].as_str();

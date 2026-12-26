@@ -204,6 +204,11 @@ pub fn let_go() {
     put_aside();
 }
 
+/// The text chosen, without a form, is no longer: another form is about its chapter.
+pub(crate) fn unchoose() {
+    st().choice.set(None);
+}
+
 /// The form goes from the page; a new item's draft stays.
 fn put_aside() {
     let s = st();
@@ -373,6 +378,7 @@ pub fn drawing(file: &str, parts: &[Value]) {
         made.set(now);
     }
     DRAWN.with(|x| *x.borrow_mut() = d);
+    crate::chapters::drawn();
 }
 
 /// The items just made, as a drawing of `file` with the items `drawn` leaves them: none
@@ -433,42 +439,51 @@ fn prose_blocks(
 
 /// The `k`-th part, prose that text may be chosen in: its blocks, and the form right after
 /// the last block chosen, or where a new item goes, while it is open there, the blocks after
-/// that one below the form. `can_new`: its headings get New item.
+/// that one below the form. `can_new`: its headings get New item; all but the title the menu of their chapter.
 pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
     let button = |at: usize| {
         DRAWN.with(|d| {
             let d = d.borrow();
-            let h = d.heads.iter().find(|h| can_new && h.line == at)?;
-            Some(new_item::button(h))
+            let h = d.heads.iter().find(|h| h.line == at)?;
+            let new = can_new.then(|| new_item::button(h)).unwrap_or_default();
+            Some(new + &crate::chapters::button(h).unwrap_or_default()).filter(|b| !b.is_empty())
         })
     };
     let read = |t: &str| markdown_read(t, false, Read::Prose);
     let blocks = prose_blocks(line, text, &read, &button);
     let (state, choice) = (st(), st().choice);
-    // The block the form follows: changes only as the form opens, closes or moves.
+    // The block the form follows, and whether that is a chapter's: changes only as a form
+    // opens, closes or moves.
     let after = crate::effects::memo(move || {
+        if let Some(b) = crate::chapters::stands_in(k) {
+            return Some((b, true));
+        }
         if let Some((at, Some(b))) = state.stand.get()
             && at == k
         {
-            return Some(b);
+            return Some((b, false));
         }
         let open = state.form.get();
         state.choice.with(|c| match c {
-            Some(c) if open && c.line == line => Some(*c.range().end()),
+            Some(c) if open && c.line == line => Some((*c.range().end(), false)),
             _ => None,
         })
     });
     view! {
         {move || {
             let n = blocks.len();
-            let cut = after.get().map_or(n, |e| (e + 1).min(n));
+            let after = after.get();
+            let cut = after.map_or(n, |(b, _)| (b + 1).min(n));
             // New nodes: the chosen blocks are marked again, when this part holds them.
             if choice.with_untracked(|c| c.as_ref().is_some_and(|c| c.line == line)) {
                 request_animation_frame(show_chosen);
             }
             let md = |html: String| view! { <div class="md" data-part=line.to_string() inner_html=html></div> };
             let rest = (cut < n).then(|| md(blocks[cut..].concat()));
-            let form = after.get().is_some().then(form_body);
+            let form = after.map(|(_, chapter)| match chapter {
+                true => crate::chapters::form(),
+                false => form_body(),
+            });
             view! { {md(blocks[..cut].concat())} {form} {rest} }
         }}
     }
@@ -539,7 +554,7 @@ fn block_elements() -> Vec<(u64, usize, web_sys::Element)> {
 }
 
 /// Why text cannot be chosen in the document shown, if it cannot.
-fn blocked() -> Option<String> {
+pub(crate) fn blocked() -> Option<String> {
     if !crate::edit::writable() {
         return Some(
             crate::edit::read_only_why(None).unwrap_or_else(|| "This project is read-only".into()),
@@ -605,7 +620,7 @@ pub fn show_chosen() {
             {
                 cur = Some(b);
             }
-            if e.class_list().contains("new-item") {
+            if e.tag_name() == "BUTTON" {
                 continue;
             }
             let on = match (&c, cur) {
@@ -627,8 +642,12 @@ pub fn show_chosen() {
 }
 
 /// A click in the document: a handle chooses its block (Shift: the range up to it). True
-/// when it was one. A heading's New item opens its form.
+/// when it was one. A heading's New item opens its form, its ⋯ its menu.
 pub fn click(ev: &web_sys::MouseEvent) -> bool {
+    if let Some(l) = target_with(ev, "data-chapter-menu").and_then(|l| l.parse().ok()) {
+        crate::chapters::press(l);
+        return true;
+    }
     if let Some(l) = target_with(ev, "data-line") {
         open_new(l.parse().ok());
         return true;
@@ -704,7 +723,8 @@ pub fn selected() {
 }
 
 /// Keys in Document: `V` chooses the block at the top of the view; while text is chosen,
-/// ↑ ↓ (j k) the block before or after alone, Shift the range, `c` or Enter the form, Esc
+/// ↑ ↓ (j k) the block before or after alone, Shift the range, `c` or Enter the form, `m` a
+/// heading's chapter to another place, Esc
 /// lets go. True when the key was one of them.
 pub fn key(e: &web_sys::KeyboardEvent) -> bool {
     let k = e.key();
@@ -754,6 +774,10 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
             Some(line) => open_new(Some(line)),
             None => open_form(),
         },
+        "m" => match untrack(chapter_chosen) {
+            Some(line) => crate::chapters::open(line, false),
+            None => store().toast_warn("Choose a heading alone to move its chapter"),
+        },
         "ArrowDown" | "ArrowUp" | "j" | "k" | "J" | "K" => {
             let down = matches!(k.as_str(), "ArrowDown" | "j" | "J");
             let extend = shift || k == "J" || k == "K";
@@ -791,11 +815,54 @@ fn chosen_part() -> Option<(Choice, Part, Vec<Block>)> {
     Some((c, part, blocks))
 }
 
-/// The line of the heading chosen, when nothing else is and an item may go under it.
+/// The line of the heading chosen, when nothing else is.
+pub(crate) fn heading_alone_chosen() -> Option<usize> {
+    let (_, part, blocks) = chosen_part()?;
+    new_item::heading_alone(part.line, &blocks)
+}
+
+/// That line, where an item may go under the heading.
 fn heading_chosen() -> Option<usize> {
-    let (c, part, blocks) = chosen_part()?;
-    let line = new_item::heading_alone(part.line, &blocks)?;
-    can_new(&c.file).then_some(line)
+    let line = heading_alone_chosen()?;
+    can_new(&choice()?.file).then_some(line)
+}
+
+/// That line, where its chapter can be moved: not the document's title.
+fn chapter_chosen() -> Option<usize> {
+    let line = heading_alone_chosen()?;
+    DRAWN
+        .with(|d| {
+            let d = d.borrow();
+            d.heads.iter().any(|h| h.line == line && !h.title)
+        })
+        .then_some(line)
+}
+
+/// The project and the file of the document drawn last.
+pub(crate) fn document_drawn() -> (String, String) {
+    DRAWN.with(|d| {
+        let d = d.borrow();
+        (d.project.clone(), d.file.clone())
+    })
+}
+
+/// Its headings.
+pub(crate) fn heads_drawn() -> Vec<new_item::DrawnHead> {
+    DRAWN.with(|d| d.borrow().heads.clone())
+}
+
+/// The element of its heading on `line`.
+pub(crate) fn heading_drawn(line: usize) -> Option<web_sys::Element> {
+    let (part, block) = DRAWN.with(|d| {
+        (d.borrow().parts.iter()).find_map(|p| {
+            let at = |b: &Block| p.line as usize + b.lines.start == line;
+            Some((p.line, p.blocks.iter().position(at)?))
+        })
+    })?;
+    let all = block_elements().into_iter();
+    all.into_iter()
+        .find(|(l, b, _)| (*l, *b) == (part, block))
+        .map(|(_, _, e)| e)
 }
 
 /// Whether a new item may be written into `file`, a Markdown document: some type may be
@@ -819,6 +886,9 @@ pub fn bar() -> AnyView {
                             Some(line) => view! { <button class="sm primary" aria-keyshortcuts="c" title="New item under this heading (tyr create --under)" on:click=move |_| open_new(Some(line))>{icon(Icon::Plus)}"New item"</button> }.into_any(),
                             None => view! { <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| open_form()>{icon(Icon::SquarePlus)}"Make items…"</button> }.into_any(),
                         }}
+                        {chapter_chosen().map(|line| view! {
+                            <button class="sm" aria-keyshortcuts="m" title="Move the chapter with its items (tyr doc FILE --move)" on:click=move |_| crate::chapters::open(line, false)>{icon(Icon::Move)}"Move…"</button>
+                        })}
                         <button class="sm ghost" aria-keyshortcuts="Escape" on:click=move |_| let_go()>"Let go"</button>
                         <span class="muted">"↑ ↓ the next block, Shift+↑ ↓ more, Shift+click a handle"</span>
                     </div>
@@ -915,7 +985,7 @@ fn glob(pat: &str, path: &str) -> bool {
     go(pat.as_bytes(), path.as_bytes())
 }
 
-fn is_markdown(file: &str) -> bool {
+pub(crate) fn is_markdown(file: &str) -> bool {
     let end = file.rsplit_once('.').map_or("", |(_, e)| e);
     ["md", "markdown"]
         .iter()

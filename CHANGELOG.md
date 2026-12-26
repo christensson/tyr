@@ -206,6 +206,10 @@ pre-release and builds from source.
   that is refused is said at the field.
 - **Move…** in the web UI, at the item in Document, in the item pane and in Go to: an item under
   another heading, beside another item or into another file, from three lists.
+- **Move…** for a chapter in the web UI, in the ⋯ menu beside its heading, with `m` on a
+  chosen heading and in Go to: to another place of the document, another file or a new one.
+  The form offers only places that work and says why others do not, what the move changes and
+  which links it breaks, before it is made.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where.
   `e` on a heading opens its line.

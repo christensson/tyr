@@ -8,6 +8,7 @@ mod build;
 mod builder;
 mod change;
 mod change_key;
+mod chapters;
 mod choice;
 mod current;
 mod drafts;

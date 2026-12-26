@@ -1034,7 +1034,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 @media (max-width: 759.98px) { .md[data-part] { padding-left: 24px; } }
 .choose-bar { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: 6px var(--s5); border-bottom: 1px solid var(--border); background: var(--accent-soft); position: sticky; top: var(--doc-bar-h); z-index: 2; }
 .choose-bar .muted { font-size: var(--t-sm); }
-.make-items, .move-item, .make-items .asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.make-items, .move-item, .move-chapter, .make-items .asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .make-items { margin: var(--s2) 0 var(--s4); max-width: 760px; }
 .make-items .row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .make-items select, .make-items input { max-width: 100%; min-width: 0; }
@@ -1067,23 +1067,42 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .make-items .notice, .make-items .error-text { white-space: normal; }
 .make-items { scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
 /* Move…, in the item pane: the labels above the lists, which are as wide as the pane. */
-.move-item .row { display: grid; gap: 2px; }
-:is(.make-items, .move-item) .asked:empty { display: none; }
-.move-item select { width: 100%; min-width: 0; color: var(--text); }
-.move-item select.unchosen { border-color: var(--warn); color: var(--muted); }
-.move-item .error-text { margin: 0; white-space: normal; }
-.move-item .form-actions { flex-wrap: wrap; }
+:is(.move-item, .move-chapter) .row { display: grid; gap: 2px; }
+:is(.make-items, .move-item, .move-chapter) .asked:empty { display: none; }
+:is(.move-item, .move-chapter) select { width: 100%; min-width: 0; color: var(--text); }
+:is(.move-item, .move-chapter) select.unchosen { border-color: var(--warn); color: var(--muted); }
+:is(.move-item, .move-chapter) .error-text { margin: 0; white-space: normal; }
+:is(.move-item, .move-chapter) .form-actions { flex-wrap: wrap; }
 /* New item (ADR 0051): beside a heading's words, below a long one; clear of the text's own
    Edit in the corner. Always shown where no item stands under the heading. */
 .md[data-part] > .md-h.beside { display: inline-block; max-width: 100%; margin-right: var(--s2); }
 .md[data-part] > .new-item { margin-right: 80px; font-family: var(--sans); opacity: 0; }
 .md[data-part] > .new-item.always, .md[data-part] > .beside:hover + .new-item, .md[data-part] > .new-item:hover, .md[data-part] > .new-item:focus-visible { opacity: 1; }
-@media (hover: none) { .md[data-part] > .new-item { opacity: 1; } }
+@media (hover: none) { .md[data-part] > :is(.new-item, .chapter-more) { opacity: 1; } }
+/* The chapter's ⋯ after it (ADR 0053), shown as it is, and while its menu is open. */
+.md[data-part] > .chapter-more { margin-right: 56px; opacity: 0; }
+.md[data-part] > .new-item:has(+ .chapter-more) { margin-right: 2px; }
+.md[data-part] > :is(.beside:hover, .beside:hover + .new-item, .new-item:hover, .new-item:focus-visible) + .chapter-more, .md[data-part] > .chapter-more:is(:hover, :focus-visible, [aria-expanded="true"]), .md[data-part] > .new-item:has(+ .chapter-more:is(:hover, :focus-visible, [aria-expanded="true"])) { opacity: 1; }
+.doc { position: relative; }
+.chapter-menu { position: absolute; z-index: 5; }
+.chapter-menu .qb-menu { position: absolute; left: 0; right: auto; }
+.chapter-menu.end .qb-menu { left: auto; right: 0; }
+/* A chapter's Move…: the form of an item's, in the text. */
+.move-chapter { margin: var(--s2) 0 var(--s4); max-width: 560px; font: var(--t-md)/1.5 var(--sans); scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
+.move-chapter :is(h4, p) { margin: 0; }
+.move-chapter .row, .move-chapter .row:hover { padding: 0; background: none; cursor: default; }
+.move-chapter .label { color: var(--muted); font-size: var(--t-sm); }
+.move-chapter .does:empty { display: none; }
+.move-chapter .does > ul { margin: 0; padding-left: 1.2em; }
+.lost-links { flex-basis: 100%; overflow-wrap: anywhere; }
+.lost-links summary { cursor: pointer; }
+.lost-links ul { margin: 0; padding-left: 1.2em; max-height: 12em; overflow: auto; }
+.lost-links button { text-align: left; white-space: normal; }
 .nothing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s2) 0; }
 .nothing > * { margin: 0; }
 /* Items only chosen while the form stands within a text: the form stays. */
-.prose.hidden:has(.make-items) { display: block !important; }
-.prose.hidden:has(.make-items) > :not(.make-items) { display: none; }
+.prose.hidden:has(.make-items, .move-chapter) { display: block !important; }
+.prose.hidden:has(.make-items, .move-chapter) > :not(.make-items, .move-chapter) { display: none; }
 .make-items select.unchosen { border-color: var(--warn); color: var(--muted); }
 .items-preview { border-collapse: collapse; font-size: var(--t-sm); width: 100%; }
 .items-preview th, .items-preview td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -1092,7 +1111,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .items-preview td.t { width: 35%; }
 .items-preview .t-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mark-warn { color: var(--warn); display: block; }
-.make-items pre.cmd, .move-item pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
+.make-items pre.cmd, .move-item pre.cmd, .move-chapter pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
 /* An item's text edited in place in the document; its Edit shows on hover and focus. */
 .margin .edit-item { opacity: 0; margin-top: 2px; }
 .margin > .margin-tools { display: flex; overflow: visible; }

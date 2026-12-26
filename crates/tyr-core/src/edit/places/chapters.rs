@@ -46,6 +46,11 @@ pub struct Stays {
     pub items: usize,
 }
 
+/// Whether a heading of `level` is the document's title: the only one of level 1 of `all`.
+pub fn is_title(level: usize, all: &[usize]) -> bool {
+    level == 1 && all.iter().filter(|l| **l == 1).count() == 1
+}
+
 /// A place a chapter can go to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChapterPlace {
@@ -395,12 +400,13 @@ impl Outline {
             return None;
         };
         let end = end_of(&all, k);
+        let levels: Vec<usize> = self.headings().map(|h| h.level).collect();
         let mut out = ChapterOf {
             heading: heading.clone(),
             items: Vec::new(),
             chapters: Vec::new(),
             stays: None,
-            title: heading.level == 1 && self.headings().filter(|h| h.level == 1).count() == 1,
+            title: is_title(heading.level, &levels),
         };
         for e in &all[k + 1..end] {
             match e.kind {
