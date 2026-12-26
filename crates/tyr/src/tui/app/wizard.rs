@@ -185,7 +185,7 @@ impl App {
                 w.prompt = p;
                 w.error = None;
                 w.place = self.wizard_place(&w).map(Box::new);
-                self.mode = Mode::Wizard(w);
+                self.mode = Mode::Wizard(Box::new(w));
                 return;
             }
             Ok(None) => {
@@ -223,6 +223,8 @@ impl App {
             }
             // A file typed that the item may not be in.
             WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
+            // The title shown is read again too.
+            WizardKind::Title => self.ask_again(&mut w, &e, true),
             _ => self.ask_again(&mut w, &e, given_again),
         };
         if asked {
@@ -231,7 +233,7 @@ impl App {
                 s.read_again(&self.ws);
             }
             w.place = self.wizard_place(&w).map(Box::new);
-            self.mode = Mode::Wizard(w);
+            self.mode = Mode::Wizard(Box::new(w));
             self.status = self.said.take().unwrap_or_default();
         } else {
             self.status = self.after_write(format!("error: {e:#}"));
@@ -994,6 +996,8 @@ impl App {
                     _ => (Vec::new(), a.as_slice()),
                 };
                 let limit = limit_of(&a[2])?;
+                let all =
+                    tyr_core::api::reference::query_finds(&self.ws, self.origin(w), a[0].trim());
                 let r = tyr_core::api::reference::run(
                     &mut self.ws,
                     &tyr_core::api::reference::RefArgs {
@@ -1008,7 +1012,11 @@ impl App {
                 )?;
                 self.reload_written()?;
                 let found = r.query.map_or(0, |q| q.found);
-                let first = if limit == Some(found) { "first " } else { "" };
+                let first = if all.is_ok_and(|n| n > found) {
+                    "first "
+                } else {
+                    ""
+                };
                 // A table is always new; a list may be one the item already has.
                 return Ok(with_findings(
                     format!(

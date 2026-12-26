@@ -657,7 +657,7 @@ pub struct FilterPrompt {
 pub enum Mode {
     Browse,
     Search(Picker),
-    Wizard(Wizard),
+    Wizard(Box<Wizard>),
     Filter(FilterPrompt),
     /// The actions menu for the focused item.
     Actions(ActionsMenu),
@@ -908,6 +908,8 @@ pub struct App {
 struct Kept {
     id: String,
     name: String,
+    /// The file of an item without an id, and which of those without one in it it is.
+    without_id: Option<(String, usize)>,
     /// The other items of its file, those after it first, then those before it, the nearest
     /// first: one of them is focused when it is gone.
     near: Vec<String>,
@@ -1524,9 +1526,18 @@ impl App {
         let it = self.ws.item_ref(f);
         let snap = self.ws.snapshot();
         let items = &snap.world().member(f.project)?.project.items;
-        let id = |i: usize| (items[i].file == it.file).then(|| items[i].id.clone());
+        let id = |i: usize| {
+            (items[i].file == it.file && !items[i].id.is_empty()).then(|| items[i].id.clone())
+        };
+        let before = |i: &&tyr_core::scan::Item| i.id.is_empty() && i.file == it.file;
         Some(Kept {
             id: it.id.clone(),
+            without_id: (it.id.is_empty() && f.is_local()).then(|| {
+                (
+                    it.file.clone(),
+                    items[..f.item].iter().filter(before).count(),
+                )
+            }),
             name: self.ws.summary_ref(f).name(),
             near: (f.item + 1..items.len())
                 .filter_map(id)
@@ -1550,15 +1561,29 @@ impl App {
             self.set_focus_ref(r, false);
             return None;
         }
+        if let Some((file, n)) = keep.as_ref().and_then(|k| k.without_id.as_ref())
+            && let Some((i, _)) = (self.ws.project().items.iter().enumerate())
+                .filter(|(_, i)| i.id.is_empty() && i.file == *file)
+                .nth(*n)
+        {
+            self.set_focus_ref(ItemRef::local(i), false);
+            return None;
+        }
         self.up.clear();
         self.down.clear();
         let first = (!self.ws.project().items.is_empty()).then_some(ItemRef::local(0));
-        let near = (keep.iter().flat_map(|k| &k.near)).find_map(|id| self.by_id(id));
+        let near: Vec<ItemRef> = (keep.iter().flat_map(|k| &k.near))
+            .filter_map(|id| self.by_id(id))
+            .collect();
+        // One the tree shows before an obsolete one it hides.
+        let shown = |r: &&ItemRef| self.tree.show_obsolete || !self.ws.item_ref(**r).obsolete;
+        let near = near.iter().find(shown).or(near.first()).copied();
         let instead = near.or(first);
         if let Some(r) = instead {
             self.set_focus_ref(r, false);
         }
-        let keep = keep?;
+        // One without an id cannot be known again, nor named.
+        let keep = keep.filter(|k| !k.id.is_empty())?;
         // Gone with the one that stood in its place: still the first is waited for.
         let (id, name) = match self.lost.take() {
             Some(l) if l.instead == keep.id => (l.id, l.name),
@@ -1802,7 +1827,7 @@ impl App {
                                 if let Some(e) = self.long_field_edit(&w) {
                                     return Action::EditField(e);
                                 }
-                                self.advance(w);
+                                self.advance(*w);
                                 if let Some(typed) = typed
                                     && let Mode::Wizard(w) = &mut self.mode
                                     && let Prompt::Input(i) = &mut w.prompt

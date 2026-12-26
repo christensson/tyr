@@ -3,6 +3,15 @@ use super::*;
 impl App {
     /// The Log of this item or of all items (`z a`).
     pub(super) fn switch_log_subject(&mut self) -> Action {
+        // The log of an item that is gone cannot be read again.
+        let gone = self.hist.as_ref().is_some_and(|h| {
+            h.log.subject == Subject::Project
+                && h.log.item.as_ref().is_some_and(|i| self.by_id(i).is_none())
+        });
+        if gone {
+            self.status = "the item of this log is gone: this is the log of all items".into();
+            return Action::None;
+        }
         let Some(h) = self.hist.as_mut() else {
             return Action::None;
         };

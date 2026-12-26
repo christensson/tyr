@@ -40,6 +40,8 @@ pub struct Look {
     pub go: Option<String>,
     /// The items' hashes as looked at: one changed meanwhile refuses the write.
     expected: Vec<String>,
+    /// Where the item to delete was named, as shown.
+    named: Vec<String>,
     /// The hash of the item they get a link to, which counts as reviewed as it was shown.
     target: Option<String>,
     pub scroll: u16,
@@ -48,9 +50,17 @@ pub struct Look {
 }
 
 impl Look {
-    /// The hashes of the items as they were looked at.
-    pub(super) fn of(self, expected: Vec<String>) -> Look {
-        Look { expected, ..self }
+    /// The hashes of the items as they were looked at, and where they were named.
+    pub(super) fn of(self, expected: Vec<String>, named: Vec<String>) -> Look {
+        Look {
+            expected,
+            named,
+            ..self
+        }
+    }
+
+    pub(super) fn named(&self) -> &[String] {
+        &self.named
     }
 
     pub(super) fn expected(&self) -> &[String] {
@@ -63,6 +73,7 @@ impl Look {
             lines,
             go,
             expected: Vec::new(),
+            named: Vec::new(),
             target: None,
             scroll: 0,
             max: Rc::default(),

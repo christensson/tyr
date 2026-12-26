@@ -260,6 +260,21 @@ fn the_title_is_changed_from_the_actions_menu() {
     act(&mut app, 'T');
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.status, "title unchanged");
+    // Changed by another program while the question is open: not written over unseen.
+    act(&mut app, 'T');
+    let other = text.replace("### Brake lamp output", "### Stop lamp output");
+    write_later(&d.path().join(SW), &other);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        question(&app).2.as_deref(),
+        Some("its title was changed meanwhile: nothing written")
+    );
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("now: Stop lamp output"), "{s}");
+    assert_eq!(std::fs::read_to_string(d.path().join(SW)).unwrap(), other);
+    press(&mut app, KeyCode::Enter);
+    let said = "SW-BRK-2 title: Stop lamp output → Brake lamp output";
+    assert!(app.status.starts_with(said), "{}", app.status);
 }
 
 /// <tyr-item id="9b1e8037-b927-490c-8965-afff7a9f685d" type="unittest">
@@ -323,6 +338,15 @@ fn an_item_is_deleted_from_the_actions_menu() {
     assert!(s.contains(named) && s.contains("is named at"), "{s}");
     let s = screen(&app, 70, 40);
     assert!(s.contains("then dangle"), "{s}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+    // Another one is shown too before the item is deleted.
+    write_later(&d.path().join("requirements/other.md"), &text);
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&app, 160, 40);
+    assert!(
+        s.contains("requirements/other.md:3") && s.contains("those references"),
+        "{s}"
+    );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
     press(&mut app, KeyCode::Enter);
     let done = format!("deleted SW-BRK-7 from {SW}");

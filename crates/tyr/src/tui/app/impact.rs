@@ -138,7 +138,7 @@ impl App {
             }),
             ..Wizard::new(WizardKind::ImpactBase, String::new())
         };
-        self.mode = Mode::Wizard(w);
+        self.mode = Mode::Wizard(Box::new(w));
     }
 
     /// Compare the Impact with `base` (the last commit when `None`). On failure the

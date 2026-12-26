@@ -32,13 +32,20 @@ impl App {
         Ok(w.answers.is_empty().then(|| {
             Prompt::Input(Input {
                 title: format!("Title of {}", w.name),
-                hint: String::new(),
+                hint: title_now(&self.ws.item(i).title),
                 value: self.ws.item(i).title.clone(),
             })
         }))
     }
 
     pub(super) fn set_title(&mut self, w: &Wizard) -> Result<String> {
+        let i = self
+            .origin(w)
+            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+        // Another program's title is not written over unseen: asked again, with it shown.
+        if matches!(&w.prompt, Prompt::Input(p) if p.hint != title_now(&self.ws.item(i).title)) {
+            anyhow::bail!("its title was changed meanwhile: nothing written");
+        }
         let r = set::run_one(
             &mut self.ws,
             &set::SetOne {
@@ -157,7 +164,7 @@ impl App {
         }
         let title = format!("Delete {}?", w.name);
         let look = Look::new(title, lines, Some("delete".into()));
-        Ok(Some(Prompt::Look(look.of(vec![it.hash()]))))
+        Ok(Some(Prompt::Look(look.of(vec![it.hash()], named))))
     }
 
     /// `tyr delete`, with `--force` when what dangles then was shown.
@@ -168,28 +175,38 @@ impl App {
         let Prompt::Look(look) = &w.prompt else {
             anyhow::bail!("nothing was shown to delete");
         };
-        // Named somewhere else since it was shown: the core refuses, and it is shown anew.
-        let force = look.lines.iter().any(|(tone, _)| *tone == Tone::Warn);
+        // Named somewhere else since it was shown: shown anew.
+        let (named, _) = self.named_at(i);
+        if let Some(new) = named.iter().find(|p| !look.named().contains(p)) {
+            anyhow::bail!("{} is named at {new} by now: nothing deleted", w.name);
+        }
         let file = self.ws.item(i).file.clone();
         let r = delete::run(
             &mut self.ws,
             &DeleteArgs {
                 items: vec![w.origin.clone()],
                 expected: look.expected().to_vec(),
-                force,
+                force: !named.is_empty(),
                 keep_text: false,
             },
         )?;
-        self.reload_written()?;
+        let read = self.reload_written();
         // Not waited for to come back, as one gone from the disk is.
         self.lost = None;
         let from = match r.files_removed.is_empty() {
             true => format!("from {file}"),
             false => format!("and {file}, which held nothing else"),
         };
-        Ok(with_findings(
-            format!("deleted {} {from}", w.name),
-            &r.findings,
-        ))
+        let said = with_findings(format!("deleted {} {from}", w.name), &r.findings);
+        // It is deleted all the same.
+        Ok(match read {
+            Ok(()) => said,
+            Err(e) => format!("{said} · error: {e:#}"),
+        })
     }
+}
+
+/// The title as it is, shown under the question for a new one.
+fn title_now(title: &str) -> String {
+    format!("now: {title}")
 }

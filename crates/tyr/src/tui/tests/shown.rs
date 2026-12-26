@@ -58,7 +58,7 @@ fn links_to_obsolete_items_stay_listed() {
 /// </tyr-item>
 #[test]
 fn go_to_counts_the_obsolete_items_it_leaves_out() {
-    let (_d, mut app) = example();
+    let (d, mut app) = example();
     app.focus_key_for_test("SYS-BRK-2");
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Char('o'));
@@ -80,6 +80,17 @@ fn go_to_counts_the_obsolete_items_it_leaves_out() {
     let s = screen(&app, 160, 40);
     assert!(!s.contains(said), "{s}");
     assert!(s.contains("Brake light (obsolete)"), "{s}");
+    press(&mut app, KeyCode::Esc);
+    // No other item matches.
+    app.toggle_obsolete();
+    let file = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    write_later(&file, &text.replace("### Brake light\n", "### Zebra\n"));
+    assert!(app.files_changed());
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "zebra");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Go to (0/") && s.contains(said), "{s}");
 }
 
 /// `text` without the item whose key is `key`, its fences included.
@@ -206,9 +217,15 @@ fn the_log_of_an_item_that_is_gone_stays() {
         "{}",
         app.status
     );
+    // The log of all items, from which the one of the item cannot be read.
+    view(&mut app, 'a');
+    view(&mut app, 'a');
+    assert_eq!(app.perspective, app::Perspective::Log);
+    let said = "the item of this log is gone: this is the log of all items";
+    assert_eq!(app.status, said);
     write_later(&file, &whole);
     assert!(app.files_changed());
-    assert!(app.pending());
+    view(&mut app, 'a');
     app.load();
     assert_eq!(app.history().unwrap().log.rows.len(), read);
 }
@@ -251,4 +268,58 @@ fn finding_in_the_help() {
     assert!(app.help_scroll > 0);
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.mode, Mode::Browse));
+}
+
+/// <tyr-item id="c0483acf-8b78-44f2-b9fb-cd79413d71b5" type="unittest">
+/// An item without an id stays in focus when its text changes on disk, and nothing is said
+/// to be gone; when an item is gone, the next one that is shown is in focus, not an obsolete
+/// one the tree hides.
+/// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_focus_stays_on_an_item_the_tree_shows() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/hold.md");
+    let item = |key: &str, more: &str| {
+        let id = format!("{:0>8}-0000-4000-8000-000000000000", key.len());
+        format!(
+            "```xml tyr\n<tyr-item id=\"{id}\" type=\"note\"{more}>\n```\n\n\
+             ### Hold {key}\n\nText.\n\n```xml tyr\n</tyr-item>\n```\n\n"
+        )
+    };
+    let bare = concat!(
+        "```xml tyr\n<tyr-item type=\"note\">\n```\n\n### Loose\n\nWords.\n\n",
+        "```xml tyr\n</tyr-item>\n```\n\n"
+    );
+    let rest = item("bb", " obsolete=\"true\"") + &item("ccc", "");
+    write_later(&file, &format!("# Hold\n\n{bare}{}{rest}", item("a", "")));
+    app.rescan().unwrap();
+    let title = |app: &App| app.ws.item_ref(app.focus.unwrap()).title.clone();
+    let at = (app
+        .ws
+        .project()
+        .items
+        .iter()
+        .position(|i| i.title == "Loose"))
+    .unwrap();
+    app.set_focus_ref(tyr_core::graph::ItemRef::local(at), false);
+    let changed = bare.replace("Words", "Other words");
+    write_later(
+        &file,
+        &format!("# Hold\n\n{changed}{}{rest}", item("a", "")),
+    );
+    assert!(app.files_changed());
+    assert_eq!(title(&app), "Loose");
+    assert!(!app.status.contains("gone"), "{}", app.status);
+    let at = (app
+        .ws
+        .project()
+        .items
+        .iter()
+        .position(|i| i.title == "Hold a"))
+    .unwrap();
+    app.set_focus_ref(tyr_core::graph::ItemRef::local(at), false);
+    write_later(&file, &format!("# Hold\n\n{changed}{rest}"));
+    assert!(app.files_changed());
+    assert_eq!(title(&app), "Hold ccc", "{}", app.status);
 }
