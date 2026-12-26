@@ -226,7 +226,8 @@ without it, as `tyr coverage` does.
 
 ### Review
 
-Review lists the links to review; beside the list, the chosen link's item and the linked
+Review lists the links to review under the item that changed (**R-1 changed (suspect)**), the
+unreviewed ones last; beside the list, the chosen link's item and the linked
 item that changed are shown one above the other, as in the terminal UI: the item as Browse
 shows it, and the change since the link was reviewed, word by word, with **Mark reviewed**
 (`R`). The list and each card scroll on their own; drag the border between the cards (or

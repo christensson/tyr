@@ -164,7 +164,7 @@ pub fn perspective() -> AnyView {
     .into_any()
 }
 
-fn name_of(v: &Value) -> String {
+pub(crate) fn name_of(v: &Value) -> String {
     v["key"]
         .as_str()
         .or(v["short_id"].as_str())
@@ -386,6 +386,34 @@ pub(crate) const SOURCE: &str = concat!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="7348f009-ef98-4ded-8c2e-44380dd20ac9" type="unittest">
+    /// Review draws its links in groups, and steps through them in the order drawn: the suspect
+    /// ones under their target, the unreviewed last.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_is_drawn_in_groups() {
+        let l = |item: &str, target: &str, state: &str| {
+            json!({"item": {"id": item}, "type": "refines", "state": state,
+                "target": {"id": target, "key": target, "file": "a.md", "line": 3}})
+        };
+        let v = json!({"links": [
+            l("a", "R-1", "unreviewed"), l("b", "R-2", "suspect"),
+            l("c", "R-1", "suspect"), l("d", "R-2", "suspect")
+        ]});
+        let (links, heads) = grouped(&v);
+        let ids: Vec<_> = links.iter().map(|l| l["item"]["id"].clone()).collect();
+        assert_eq!(ids, ["b", "d", "c", "a"]);
+        assert_eq!(
+            heads,
+            [
+                ("R-2 changed (suspect)".to_string(), 2),
+                ("R-1 changed (suspect)".to_string(), 1),
+                ("Unreviewed".to_string(), 1)
+            ]
+        );
+    }
 
     /// <tyr-item id="83779edb-2159-4742-adf9-95a027e1a404" type="unittest">
     /// Check lays out only the problems near the view (`content-visibility: auto`, each

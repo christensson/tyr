@@ -204,6 +204,47 @@ pub fn waiting(n: usize, name: &str) -> String {
     }
 }
 
+/// A listed link as the UIs' lists group it ([`groups`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed<'a> {
+    pub suspect: bool,
+    /// The target's id and name (its key, else its short id).
+    pub target: &'a str,
+    pub name: &'a str,
+    /// The target's project (none: this one), file and line.
+    pub place: (Option<&'a str>, &'a str, u64),
+}
+
+/// The groups of a list of links to review, in both UIs: one for each target with suspect
+/// links, in the order of the targets in the project (so that a group stays where it is
+/// while its links are reviewed), then the unreviewed links. Each with its heading and its
+/// links, as places in `links`.
+pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
+    let mut targets: Vec<&Listed> = Vec::new();
+    for l in links.iter().filter(|l| l.suspect) {
+        if !targets.iter().any(|t| t.target == l.target) {
+            targets.push(l);
+        }
+    }
+    targets.sort_by_key(|t| t.place);
+    let these = |f: &dyn Fn(&Listed) -> bool| -> Vec<usize> {
+        (0..links.len()).filter(|&i| f(&links[i])).collect()
+    };
+    let mut out: Vec<(String, Vec<usize>)> = (targets.iter())
+        .map(|t| {
+            (
+                format!("{} changed (suspect)", t.name),
+                these(&|l| l.suspect && l.target == t.target),
+            )
+        })
+        .collect();
+    let never = these(&|l| !l.suspect);
+    if !never.is_empty() {
+        out.push(("Unreviewed".to_string(), never));
+    }
+    out
+}
+
 /// The hint for a model without a reviewed link type.
 pub const OPT_IN: &str =
     "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml";
@@ -1344,5 +1385,38 @@ mod tests {
         assert_eq!(r.note.as_deref(), Some(OPT_IN));
         let e = run(&mut ws, &all).unwrap_err();
         assert_eq!(e.message, OPT_IN);
+    }
+
+    /// <tyr-item id="c4957993-288e-4177-831a-76d9f2c41a79" type="unittest">
+    /// The links to review are grouped for both UIs: a group for each target with suspect links,
+    /// in the order of the targets in the project whatever the order of the links, then the
+    /// unreviewed ones, of the same targets too; no links, no group.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_are_grouped_by_what_changed() {
+        let l = |suspect, target, line| Listed {
+            suspect,
+            target,
+            name: target,
+            place: (None, "a.md", line),
+        };
+        let links = [
+            l(true, "R-2", 9),
+            l(false, "R-1", 3),
+            l(true, "R-1", 3),
+            l(true, "R-2", 9),
+        ];
+        let head = |t: &str| format!("{t} changed (suspect)");
+        assert_eq!(
+            groups(&links),
+            [
+                (head("R-1"), vec![2]),
+                (head("R-2"), vec![0, 3]),
+                ("Unreviewed".to_string(), vec![1])
+            ]
+        );
+        assert!(groups(&[]).is_empty());
     }
 }

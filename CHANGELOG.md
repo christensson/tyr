@@ -308,6 +308,9 @@ pre-release and builds from source.
 - `tyr link` refuses a link from an item to itself; it was written and then reported as a
   `link-cycle`. `tyr check` still reports one written by hand.
 - `tyr move` of many items scans the project once, not after every item.
+- The web UI's Review groups the links to review as the terminal UI does: the suspect ones under
+  the item that changed, the unreviewed ones last.
+- The web UI's **Mark obsolete** asks first when active items link to the item, naming them.
 
 ### Fixed
 

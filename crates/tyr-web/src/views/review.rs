@@ -14,6 +14,32 @@ pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<
     Some(left)
 }
 
+/// The links of the list `v` (as `review --list` answers) in the order they are drawn, and
+/// the headings of their groups, each with how many it has: the core's, as the TUI's.
+pub fn grouped(v: &Value) -> (Vec<Value>, Vec<(String, usize)>) {
+    let links: &[Value] = v["links"].as_array().map_or(&[], Vec::as_slice);
+    let names: Vec<String> = links.iter().map(|l| name_of(&l["target"])).collect();
+    let listed: Vec<_> = (links.iter().zip(&names))
+        .map(|(l, name)| {
+            let t = &l["target"];
+            tyr_core::api::review::Listed {
+                suspect: l["state"] == "suspect",
+                target: t["id"].as_str().unwrap_or(""),
+                name,
+                place: (
+                    t["project"].as_str(),
+                    t["file"].as_str().unwrap_or(""),
+                    t["line"].as_u64().unwrap_or(0),
+                ),
+            }
+        })
+        .collect();
+    let groups = tyr_core::api::review::groups(&listed);
+    let heads = groups.iter().map(|(h, l)| (h.clone(), l.len())).collect();
+    let order = groups.iter().flat_map(|(_, l)| l);
+    (order.map(|&k| links[k].clone()).collect(), heads)
+}
+
 /// The read that looks up the version link `l` (as `review --list` gives it, without
 /// versions) was reviewed against: the link alone, with its version. `None` for a link
 /// that is not suspect, or whose target's history cannot be read.
@@ -237,7 +263,7 @@ pub(super) fn review() -> AnyView {
         if !s.index_here() {
             return;
         }
-        let links = v["links"].as_array().cloned().unwrap_or_default();
+        let (links, _) = grouped(&v);
         let ids: Vec<&str> = links
             .iter()
             .map(|l| l["item"]["id"].as_str().unwrap_or(""))
@@ -266,7 +292,7 @@ pub(super) fn review() -> AnyView {
             return false;
         }
         let links = list.with_untracked(|v| match v {
-            Some(Ok(v)) => v["links"].as_array().cloned().unwrap_or_default(),
+            Some(Ok(v)) => grouped(v).0,
             _ => Vec::new(),
         });
         let at = chosen
@@ -358,6 +384,27 @@ pub(super) fn review() -> AnyView {
             a
         })
     });
+    let row = move |l: Value| {
+        let l2 = l.clone();
+        let l3 = l.clone();
+        let state = l["state"].as_str().unwrap_or("").to_string();
+        let active = {
+            let l = l.clone();
+            move || chosen.with(|c| c.as_ref() == Some(&l))
+        };
+        view! {
+            <li class:active=active on:click=move |_| choose(l2.clone())>
+                // The keys focus their item and choose the link, as the row does.
+                <span class="keys" on:click=move |_| choose(l3.clone())>
+                    {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
+                    <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
+                    {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
+                </span>
+                <span class="ltitle" title=l["target"]["title"].as_str().unwrap_or("").to_string()>{l["target"]["title"].as_str().unwrap_or("").to_string()}</span>
+                <span class=format!("state {state}")>{state.clone()}</span>
+            </li>
+        }
+    };
     view! {
         <div class="split" style=crate::panes::Share::ReviewList.style()>
             <div class="pad list-pane" id="review-list" tabindex="0" role="region" aria-label="Links to review">
@@ -365,7 +412,7 @@ pub(super) fn review() -> AnyView {
                     None => crate::shell::loading_block("Reading links to review…"),
                     Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(v)) => {
-                        let links = v["links"].as_array().cloned().unwrap_or_default();
+                        let (links, heads) = grouped(&v);
                         let others = elsewhere_view(&v);
                         if links.is_empty() {
                             return view! {
@@ -373,31 +420,21 @@ pub(super) fn review() -> AnyView {
                                 {others}
                             }.into_any();
                         }
+                        let n = links.len();
+                        let mut links = links.into_iter();
+                        let groups = (heads.into_iter())
+                            .map(|(head, n)| { let label = head.clone(); view! {
+                                <section class="review-group" aria-label=label>
+                                    <h3>{head}<span class="count">{n}</span></h3>
+                                    <ul class="queue">{links.by_ref().take(n).map(row).collect_view()}</ul>
+                                </section>
+                            }})
+                            .collect_view();
                         view! {
-                            <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
+                            <h2>{if n == 1 { "1 link to review".to_string() } else { format!("{n} links to review") }}</h2>
                             <p class="muted">{review_intro(crate::edit::writable())}</p>
                             {others}
-                            <ul class="queue">{links.into_iter().map(|l| {
-                                let l2 = l.clone();
-                                let l3 = l.clone();
-                                let state = l["state"].as_str().unwrap_or("").to_string();
-                                let active = {
-                                    let l = l.clone();
-                                    move || chosen.with(|c| c.as_ref() == Some(&l))
-                                };
-                                view! {
-                                    <li class:active=active on:click=move |_| choose(l2.clone())>
-                                        // The keys focus their item and choose the link, as the row does.
-                                        <span class="keys" on:click=move |_| choose(l3.clone())>
-                                            {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
-                                            <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
-                                            {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
-                                        </span>
-                                        <span class="ltitle" title=l["target"]["title"].as_str().unwrap_or("").to_string()>{l["target"]["title"].as_str().unwrap_or("").to_string()}</span>
-                                        <span class=format!("state {state}")>{state.clone()}</span>
-                                    </li>
-                                }
-                            }).collect_view()}</ul>
+                            {groups}
                         }.into_any()
                     }
                 }}

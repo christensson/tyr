@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 
 use tyr_core::api::Workspace;
-use tyr_core::api::review::{self, ReviewArgs, ReviewElsewhere, ReviewLink};
+use tyr_core::api::review::{self, Listed, ReviewArgs, ReviewElsewhere, ReviewLink};
 
 use super::diff::{DiffView, Versions};
 
@@ -331,39 +331,28 @@ pub fn name(s: &tyr_core::api::ItemSummary) -> String {
     s.key.clone().unwrap_or_else(|| s.short_id.clone())
 }
 
-/// The rows: a group for each target with suspect links, in the order of the targets in
-/// the project (so that a group stays where it is while its links are reviewed), then the
-/// unreviewed links in a group of their own.
+/// The rows: the links in their groups ([`tyr_core::api::review::groups`]).
 fn rows(links: &[ReviewLink]) -> Vec<Row> {
-    let mut targets: Vec<&tyr_core::api::ItemSummary> = Vec::new();
-    for l in links.iter().filter(|l| l.state == "suspect") {
-        if !targets.iter().any(|t| t.id == l.target.id) {
-            targets.push(&l.target);
-        }
-    }
-    targets.sort_by(|a, b| (&a.project, &a.file, a.line).cmp(&(&b.project, &b.file, b.line)));
-    let targets: Vec<&str> = targets.iter().map(|t| t.id.as_str()).collect();
-    let mut out = Vec::new();
-    for t in targets {
-        let of: Vec<usize> = (0..links.len())
-            .filter(|&i| links[i].state == "suspect" && links[i].target.id == t)
-            .collect();
-        let target = &links[of[0]].target;
-        out.push(Row::Group {
-            label: format!("{} changed (suspect)", name(target)),
-            count: of.len(),
-        });
-        out.extend(of.into_iter().map(Row::Link));
-    }
-    let never: Vec<usize> = (0..links.len())
-        .filter(|&i| links[i].state != "suspect")
+    let names: Vec<String> = links.iter().map(|l| name(&l.target)).collect();
+    let listed: Vec<Listed> = (links.iter().zip(&names))
+        .map(|(l, name)| Listed {
+            suspect: l.state == "suspect",
+            target: &l.target.id,
+            name,
+            place: (
+                l.target.project.as_deref(),
+                &l.target.file,
+                l.target.line as u64,
+            ),
+        })
         .collect();
-    if !never.is_empty() {
+    let mut out = Vec::new();
+    for (label, these) in tyr_core::api::review::groups(&listed) {
         out.push(Row::Group {
-            label: "Unreviewed".into(),
-            count: never.len(),
+            label,
+            count: these.len(),
         });
-        out.extend(never.into_iter().map(Row::Link));
+        out.extend(these.into_iter().map(Row::Link));
     }
     out
 }
