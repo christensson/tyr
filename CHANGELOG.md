@@ -172,6 +172,9 @@ pre-release and builds from source.
 
 - `tyr doc --move` and `--add` take `--under HEADING` (MCP `under`): a chapter becomes that
   heading's last subchapter, added text goes after the heading's own text.
+- `tyr doc --move`, `--replace` and `--add` name the ordinary links (`kettle.md#heating`) that
+  lead nowhere, or to another heading, after the change, and a move the derived fields that
+  change with the document.
 - Everything in the [user guide](docs/guide/README.md): this is the first release. The rest
   of this section is what changed since 13 December 2026, for users of the development
   builds.

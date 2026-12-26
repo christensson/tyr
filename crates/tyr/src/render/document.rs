@@ -184,6 +184,9 @@ impl Text for EditDocResult {
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
+        for l in &self.links {
+            out.push_str(&format!("  {}\n", s.warn(&l.line(true))));
+        }
         out.push_str(&findings_text(s, &self.findings));
         out
     }

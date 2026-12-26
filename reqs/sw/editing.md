@@ -434,6 +434,20 @@ A chapter moved with `edit_doc {move}` shall take the level of its place: beside
 ```
 
 ```xml tyr
+<tyr-item id="63efdca5-6d3c-4560-a1c0-bd276907bd7f" type="sw-req" status="implemented">
+```
+
+### Say which links a changed heading loses
+
+A write of `edit_doc` that moves a chapter, or renames, adds or removes a heading, shall name each ordinary Markdown link of the project's Markdown files that led to a heading or a file before and leads nowhere, or to another heading, after it: its file and line, its address, and the other heading if there is one. This covers links in the same document, in others, those in a chapter that goes to another folder, and numbered anchors of equal headings (`#tests-1`). A link in code, one that led nowhere before, and tyr's own references, which `check --fix` puts right, are left out; no link is rewritten. Several edits in one call shall name what is lost at their end. The answer to a move shall also say which derived fields change with the document, from which value to which and for how many items.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-30</tyr-field>
+<tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d" type="sw-req" status="implemented">
 ```
 

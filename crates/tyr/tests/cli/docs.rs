@@ -1,7 +1,7 @@
 //! The repository's own documentation: its links lead somewhere.
 
 use std::path::{Path, PathBuf};
-use tyr_core::markdown::{BlockKind, blocks, link_target};
+use tyr_core::markdown::{link_target, links};
 use tyr_core::refs::heading_anchors;
 
 /// The repository's root.
@@ -67,80 +67,6 @@ fn documents() -> Vec<String> {
         (markdown_under("examples").into_iter())
             .filter(|f| f.matches('/').count() == 2 && f.ends_with("/README.md")),
     );
-    out
-}
-
-/// `line` with its code spans blanked out.
-fn without_code_spans(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find('`') {
-        out.push_str(&rest[..at]);
-        let ticks = rest[at..].len() - rest[at..].trim_start_matches('`').len();
-        let run = &rest[at..at + ticks];
-        let after = &rest[at + ticks..];
-        match after.find(run) {
-            Some(end) => rest = &after[end + ticks..],
-            None => {
-                out.push_str(&rest[at..]);
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The addresses of the links and images of a Markdown text outside code, with their
-/// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address`,
-/// `src="address"` and `srcset="address"` (one address).
-fn links(text: &str) -> Vec<(usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out = Vec::new();
-    for b in blocks(text) {
-        if b.kind == BlockKind::Code {
-            continue;
-        }
-        let mut in_fence = false;
-        for k in b.lines.clone() {
-            // A list or quote may hold a fence of its own.
-            if tyr_core::markdown::fence(lines[k].trim_start_matches(['>', ' '])).is_some() {
-                in_fence = !in_fence;
-                continue;
-            }
-            if in_fence {
-                continue;
-            }
-            let line = without_code_spans(lines[k]);
-            let mut rest = line.as_str();
-            while let Some(at) = rest.find("](") {
-                let after = &rest[at + 2..];
-                let end = after.find([')', ' ']).unwrap_or(after.len());
-                out.push((k + 1, after[..end].to_string()));
-                rest = &after[end..];
-            }
-            let t = line.trim_start();
-            if t.starts_with('[')
-                && let Some((_, def)) = t.split_once("]: ")
-            {
-                out.push((k + 1, def.split_whitespace().next().unwrap_or("").into()));
-            }
-            let mut rest = line.as_str();
-            let attribute = |r: &str| {
-                [r.find("src=\""), r.find("srcset=\"")]
-                    .into_iter()
-                    .flatten()
-                    .min()
-            };
-            while let Some(at) = attribute(rest) {
-                let after = &rest[at..];
-                let after = &after[after.find('"').unwrap() + 1..];
-                let end = after.find('"').unwrap_or(after.len());
-                out.push((k + 1, after[..end].to_string()));
-                rest = &after[end..];
-            }
-        }
-    }
     out
 }
 

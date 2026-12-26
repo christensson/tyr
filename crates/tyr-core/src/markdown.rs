@@ -572,6 +572,80 @@ pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
     out
 }
 
+/// `line` with its code spans blanked out.
+fn without_code_spans(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find('`') {
+        out.push_str(&rest[..at]);
+        let ticks = rest[at..].len() - rest[at..].trim_start_matches('`').len();
+        let run = &rest[at..at + ticks];
+        let after = &rest[at + ticks..];
+        match after.find(run) {
+            Some(end) => rest = &after[end + ticks..],
+            None => {
+                out.push_str(&rest[at..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The addresses of the links and images of a Markdown text outside code, with their
+/// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address`,
+/// `src="address"` and `srcset="address"` (one address).
+pub fn links(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    for b in blocks(text) {
+        if b.kind == BlockKind::Code {
+            continue;
+        }
+        let mut in_fence = false;
+        for k in b.lines.clone() {
+            // A list or quote may hold a fence of its own.
+            if fence(lines[k].trim_start_matches(['>', ' '])).is_some() {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            let line = without_code_spans(lines[k]);
+            let mut rest = line.as_str();
+            while let Some(at) = rest.find("](") {
+                let after = &rest[at + 2..];
+                let end = after.find([')', ' ']).unwrap_or(after.len());
+                out.push((k + 1, after[..end].to_string()));
+                rest = &after[end..];
+            }
+            let t = line.trim_start();
+            if t.starts_with('[')
+                && let Some((_, def)) = t.split_once("]: ")
+            {
+                out.push((k + 1, def.split_whitespace().next().unwrap_or("").into()));
+            }
+            let mut rest = line.as_str();
+            let attribute = |r: &str| {
+                [r.find("src=\""), r.find("srcset=\"")]
+                    .into_iter()
+                    .flatten()
+                    .min()
+            };
+            while let Some(at) = attribute(rest) {
+                let after = &rest[at..];
+                let after = &after[after.find('"').unwrap_or(0) + 1..];
+                let end = after.find('"').unwrap_or(after.len());
+                out.push((k + 1, after[..end].to_string()));
+                rest = &after[end..];
+            }
+        }
+    }
+    out
+}
+
 /// Where a link written in the Markdown file `from` (project-relative) leads inside the
 /// project, by its address alone: the project-relative path of the file it names (a link
 /// of only `#anchor` names `from`) and the anchor after `#`, if any. `None` for a web

@@ -3,12 +3,18 @@
 
 use std::path::Path;
 
+mod links;
+
 use super::Workspace;
 use super::document::{EditDocArgs, EditDocResult, rel_file, text_place};
+use super::set::ValueChange;
 use crate::edit::places::{Outline, Place, Stays};
 use crate::edit::{ChapterPlan, SectionTo, Side};
 use crate::scan::{Item, Project};
 use crate::{Result, bail};
+
+pub use links::LostLink;
+pub(super) use links::{Change, Texts, lost_links, still_lost};
 
 /// What moving a chapter does: what goes along, from where, at which level.
 #[derive(
@@ -34,6 +40,9 @@ pub struct ChapterMove {
     /// Items below the new place that then stand under it: it goes next to an item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<String>,
+    /// Derived fields that read something of the document and change with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<ValueChange>,
 }
 
 /// `1 item`, `2 items`.
@@ -101,6 +110,16 @@ impl ChapterMove {
                 (false, _) => "would then stand under it",
             };
             out.push(format!("{first}{more} {stand}"));
+        }
+        for f in &self.fields {
+            let value = |v: &Option<String>| match v {
+                Some(v) if !v.is_empty() => v.clone(),
+                _ => "nothing".to_string(),
+            };
+            let verb = if done { "went" } else { "goes" };
+            let (old, new) = (value(&f.old), value(&f.new));
+            let of = count(f.count, "item");
+            out.push(format!("{} {verb} from {old} to {new} for {of}", f.name));
         }
         out
     }
@@ -241,8 +260,87 @@ impl Files {
     }
 }
 
+/// How many items a changed field names.
+const NAMED: usize = 20;
+
+/// The derived fields of items that change with `files`, grouped by their values: those that
+/// read something of the document (`doc.area`, `file`). A line's number is no news.
+fn changed_fields(files: &Files) -> Vec<ValueChange> {
+    let (was, now) = (&files.was, &files.now);
+    let by_id: std::collections::HashMap<&str, &Item> =
+        now.items.iter().map(|it| (it.id.as_str(), it)).collect();
+    let mut out: Vec<ValueChange> = Vec::new();
+    for it in &was.items {
+        let Some(new) = by_id.get(it.id.as_str()) else {
+            continue;
+        };
+        let Some(def) = was.model.item_type(&it.item_type) else {
+            continue;
+        };
+        let read = |f: &&crate::model::FieldDef| {
+            (f.derive.as_ref()).is_some_and(|d| !d.deps.iter().any(|n| n == "line"))
+        };
+        for f in def.fields.iter().filter(read) {
+            let value = |it: &Item| it.fields.get(&f.name).map(super::report::value_text);
+            let (old, new) = (value(it), value(new));
+            if old == new {
+                continue;
+            }
+            let same = |c: &ValueChange| c.name == f.name && c.old == old && c.new == new;
+            let at = match out.iter().position(same) {
+                Some(at) => at,
+                None => {
+                    out.push(ValueChange {
+                        name: f.name.clone(),
+                        old,
+                        new,
+                        count: 0,
+                        items: Vec::new(),
+                    });
+                    out.len() - 1
+                }
+            };
+            out[at].count += 1;
+            if out[at].items.len() < NAMED {
+                out[at].items.push(crate::refs::name(was, it));
+            }
+        }
+    }
+    out
+}
+
+/// The links to the chapter's headings, or to the other ones of its files, that the move
+/// loses.
+fn lost(ws: &Workspace, plan: &ChapterPlan, done: bool) -> Vec<LostLink> {
+    if plan.unchanged() {
+        return Vec::new();
+    }
+    let model = &ws.project().model;
+    let from = Texts {
+        file: model.rel_path(&plan.from),
+        was: Some(&plan.was_from),
+        now: plan.now_from.as_deref(),
+    };
+    let texts = if plan.from == plan.to {
+        vec![from]
+    } else {
+        let to = Texts {
+            file: model.rel_path(&plan.to),
+            was: plan.was_to.as_deref(),
+            now: Some(&plan.now_to),
+        };
+        vec![from, to]
+    };
+    let change = Change::Moved {
+        was: plan.was_line,
+        count: plan.lines,
+        now: plan.line,
+    };
+    lost_links(ws, &texts, &change, done)
+}
+
 /// What `plan` does, told from the document as it is.
-fn told(ws: &Workspace, plan: &ChapterPlan) -> Result<ChapterMove> {
+fn told(ws: &Workspace, plan: &ChapterPlan, files: &Files) -> Result<ChapterMove> {
     let model = &ws.project().model;
     let from = model.rel_path(&plan.from);
     let outline = crate::edit::places::outline(model, &plan.from)?;
@@ -260,14 +358,17 @@ fn told(ws: &Workspace, plan: &ChapterPlan) -> Result<ChapterMove> {
         was_line: plan.was_line,
         stays,
         takes: plan.takes.clone(),
+        fields: changed_fields(files),
     })
 }
 
 /// `edit_doc` with `move`: the chapter of `heading` to another place, its items as they are.
 pub(super) fn run(ws: &mut Workspace, args: &EditDocArgs, heading: &str) -> Result<EditDocResult> {
     let plan = plan(ws, args, heading)?;
-    Files::of(ws, &plan).check(ws, &plan)?;
-    let moved = told(ws, &plan)?;
+    let both = Files::of(ws, &plan);
+    both.check(ws, &plan)?;
+    let moved = told(ws, &plan, &both)?;
+    let links = lost(ws, &plan, true);
     let model = &ws.project().model;
     let (rel, to_rel) = (model.rel_path(&plan.from), model.rel_path(&plan.to));
     let in_from: Vec<String> = (ws.project().items.iter())
@@ -295,5 +396,155 @@ pub(super) fn run(ws: &mut Workspace, args: &EditDocArgs, heading: &str) -> Resu
         line: Some(plan.line),
         place,
         moved: Some(moved),
+        links,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::document::run_edit_doc;
+
+    const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: area, derive: '{doc.area}'}\ndocuments:\n  fields:\n    - {name: area, type: string}\n";
+
+    fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), MODEL).unwrap();
+        for (f, t) in files {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        let ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+        (d, ws)
+    }
+
+    fn edit(ws: &mut Workspace, args: serde_json::Value) -> EditDocResult {
+        run_edit_doc(ws, &serde_json::from_value(args).unwrap()).unwrap()
+    }
+
+    fn said(r: &EditDocResult) -> Vec<String> {
+        r.links.iter().map(|l| l.line(true)).collect()
+    }
+
+    const KETTLE: &str = "# Kettle\n\nSee [heat](#heating) and [tests](#tests-1).\n\n## Heating\n\n### Tests\n\nAs [safe](#safety), ![p](img/p.png), [n](notes.md).\n\n## Safety\n\n### Tests\n\nT.\n\n<tyr-ref to=\"x\">[r](#heating)</tyr-ref>\n";
+
+    /// <tyr-item id="c61d0a2e-94b7-4e0a-8a35-7f2b1c9d6e40" type="unittest">
+    /// Links to headings that a chapter's move, a renamed, removed or added heading breaks are
+    /// named with the file and line they have then: from the same document and from others,
+    /// those the chapter takes to another folder, and a numbered anchor (`#tests-1`) that
+    /// another heading has now. A link that led nowhere before, one in code, tyr's own
+    /// references and links that still lead to the same heading are not; nothing is
+    /// rewritten.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_a_change_loses() {
+        let other = "# Other\n\n[a](kettle.md#heating), [b](kettle.md), [c](kettle.md#nowhere)\n\n`[d](kettle.md#heating)`\n\n[e]: ./kettle.md#tests\n";
+        let files = [
+            ("kettle.md", KETTLE),
+            ("other.md", other),
+            ("notes.md", "# N\n"),
+            ("img/p.png", ""),
+        ];
+        // To a file of another folder.
+        let (d, mut ws) = project(&files);
+        let there =
+            serde_json::json!({"file": "kettle.md", "move": "Heating", "to": "sub/heat.md"});
+        let r = edit(&mut ws, there);
+        assert_eq!(
+            said(&r),
+            [
+                "kettle.md:3: the link #heating leads nowhere now",
+                "kettle.md:3: the link #tests-1 leads nowhere now",
+                "other.md:3: the link kettle.md#heating leads nowhere now",
+                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests",
+                "sub/heat.md:5: the link #safety leads nowhere now",
+                "sub/heat.md:5: the link img/p.png leads nowhere now",
+                "sub/heat.md:5: the link notes.md leads nowhere now",
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("other.md")).unwrap(),
+            other
+        );
+        // In the document: only the numbered ones change places.
+        let (_d, mut ws) = project(&files);
+        let after = serde_json::json!({"file": "kettle.md", "move": "Heating", "after": "Safety"});
+        assert_eq!(
+            said(&edit(&mut ws, after)),
+            [
+                "kettle.md:3: the link #tests-1 leads to another heading now, Tests",
+                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests",
+            ]
+        );
+        // Renamed, and one added above.
+        let (_d, mut ws) = project(&files);
+        let renamed = serde_json::json!(
+            {"file": "kettle.md", "replace": "## Heating", "with": "## Warming"});
+        assert_eq!(
+            said(&edit(&mut ws, renamed)),
+            [
+                "kettle.md:3: the link #heating leads nowhere now",
+                "other.md:3: the link kettle.md#heating leads nowhere now",
+            ]
+        );
+        let added =
+            serde_json::json!({"file": "kettle.md", "add": "### Tests", "before": "Warming"});
+        assert_eq!(said(&edit(&mut ws, added)).len(), 2);
+        // In a batch: what is lost at its end.
+        let (_d, mut ws) = project(&files);
+        let both = serde_json::json!({"edits": [
+            {"file": "kettle.md", "replace": "## Heating", "with": "## Warming"},
+            {"file": "kettle.md", "replace": "(#heating) and", "with": "(#warming) and"},
+        ]});
+        assert_eq!(
+            said(&edit(&mut ws, both)),
+            ["other.md:3: the link kettle.md#heating leads nowhere now"]
+        );
+    }
+
+    /// <tyr-item id="3b7e9d14-0c58-4f6d-9e21-a5c8f4d2b703" type="unittest">
+    /// The answer to a chapter's move says what goes along, which derived fields change with
+    /// the document, from what to what and for how many items, what stays behind, the levels
+    /// and where the chapter was.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_a_move_changes() {
+        let item = |id: &str, key: &str, level: &str| {
+            format!(
+                "<tyr-item id=\"{id}\" type=\"req\" key=\"{key}\">\n\n{level} Title\n\n</tyr-item>\n\n"
+            )
+        };
+        let a = "11111111-1111-4111-8111-111111111111";
+        let b = "22222222-2222-4222-8222-222222222222";
+        let text = format!(
+            "# A\n\n<tyr-doc area=\"heat\"/>\n\n## One\n\n### Two\n\n{}{}",
+            item(a, "K-1", "####"),
+            item(b, "K-2", "##")
+        );
+        let (_d, mut ws) = project(&[
+            ("a.md", &text),
+            ("b.md", "# B\n\n<tyr-doc area=\"cold\"/>\n"),
+        ]);
+        let args = serde_json::json!({"file": "a.md", "move": "Two", "to": "b.md", "under": "B"});
+        let r = run_edit_doc(&mut ws, &serde_json::from_value(args).unwrap());
+        let r = r.unwrap();
+        let m = r.moved.unwrap();
+        assert_eq!(
+            m.lines(true),
+            [
+                "1 item went along",
+                "its heading went from level 3 to 2",
+                "1 item stayed: K-2's title is at level 2, above the chapter's",
+                "area went from heat to cold for 1 item",
+            ]
+        );
+        assert_eq!((m.was.text.as_str(), m.was_line), ("under One", 7));
+        assert_eq!(
+            (m.fields[0].count, m.fields[0].items.as_slice()),
+            (1, &["K-1".to_string()][..])
+        );
+    }
 }

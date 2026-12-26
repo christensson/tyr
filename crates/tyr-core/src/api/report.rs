@@ -1230,7 +1230,7 @@ fn inventory(ws: &Workspace, args: &ReportArgs, scope: &Scope) -> Vec<InventoryI
 }
 
 /// A field's value as written: several joined by `, `.
-fn value_text(v: &serde_json::Value) -> String {
+pub(super) fn value_text(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Array(a) => (a.iter()).map(value_text).collect::<Vec<_>>().join(", "),

@@ -30,6 +30,9 @@ command line could offer the places at all.
   could tell only one of the two in question apart. The line must be that heading's, so a
   document changed meanwhile is refused, not misread.
 - **The document's title is not offered for a move**: moving it is moving the document.
+- **Links to a heading are named, not rewritten**: an ordinary link is the author's text, and
+  tyr's own references follow by `check --fix`. The answer to the write names each link that
+  leads nowhere, or to another heading, from then on.
 - **The places come from the outline** (ADR 0051) and are computed without another read, in the
   browser too; the command line refuses by the same rule.
 

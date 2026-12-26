@@ -200,6 +200,8 @@ pub struct ChapterPlan {
     /// Its line in `from` as it is, and in `to` after the move.
     pub was_line: usize,
     pub line: usize,
+    /// How many lines it has.
+    pub lines: usize,
     /// Its level now, and before.
     pub level: usize,
     pub was_level: usize,
@@ -482,6 +484,7 @@ pub fn plan_chapter(
         heading: title.clone(),
         was_line,
         line,
+        lines: src.text[span.clone()].lines().count(),
         level: landing.level,
         was_level,
         takes: landing.takes.clone(),

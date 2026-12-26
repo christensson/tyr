@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::chapter::ChapterMove;
+use super::chapter::{Change, ChapterMove, LostLink, Texts};
 use crate::formats::Views;
 use crate::graph::{ItemRef, World};
 use crate::model::{LayoutChoice, Model};
@@ -949,6 +949,10 @@ pub struct EditDocResult {
     /// With `move`: what went along, from where and at which level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<ChapterMove>,
+    /// Ordinary links that led to a heading or file and lead nowhere now, or to another
+    /// heading. They are not rewritten.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LostLink>,
 }
 
 /// Where the text that starts on `line` of `rel` stands, the workspace read again.
@@ -1035,6 +1039,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     let mut files: Vec<String> = Vec::new();
     let mut files_removed: Vec<String> = Vec::new();
     let mut findings: Vec<String> = Vec::new();
+    let mut links: Vec<LostLink> = Vec::new();
     for (n, part) in args.edits.iter().enumerate() {
         let mut p = part.clone();
         if p.file.is_none()
@@ -1079,6 +1084,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                     }
                 }
                 files_removed.extend(r.files_removed);
+                links.extend(r.links);
                 for f in r.findings {
                     if !findings.contains(&f) {
                         findings.push(f);
@@ -1106,6 +1112,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
             }
         }
     }
+    let links = super::chapter::still_lost(ws, links);
     Ok(EditDocResult {
         file: files.first().cloned().unwrap_or_default(),
         changed: !files.is_empty(),
@@ -1116,6 +1123,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         line: None,
         place: None,
         moved: None,
+        links,
     })
 }
 
@@ -1226,12 +1234,30 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     } else {
         Vec::new()
     };
+    let was = crate::store::read_string(&path).ok();
     let line = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
     let changed = line.is_some();
+    let mut links = Vec::new();
     let mut findings = Vec::new();
     if changed {
         ws.refresh_written()?;
         findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
+        let now = crate::store::read_string(&path).ok();
+        // Only a change of the headings can lose a link to one.
+        let heads = |t: &Option<String>| -> Vec<(usize, String)> {
+            let all = crate::markdown::headings(t.as_deref().unwrap_or_default());
+            all.into_iter()
+                .map(|(_, level, text)| (level, text))
+                .collect()
+        };
+        if was.is_some() && heads(&was) != heads(&now) {
+            let texts = [Texts {
+                file: rel.clone(),
+                was: was.as_deref(),
+                now: now.as_deref(),
+            }];
+            links = super::chapter::lost_links(ws, &texts, &Change::Edited, true);
+        }
     }
     let line = line.filter(|_| args.add.is_some());
     let place = line.and_then(|l| text_place(ws, &rel, l));
@@ -1244,6 +1270,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         line,
         place,
         moved: None,
+        links,
         findings,
     })
 }

@@ -212,6 +212,9 @@ without headings and prose (a last line names `--outline`).
   under one of level 2 becomes level 3, and in a new file it is the title. A place where an
   item would then stand under another heading is refused, with one that works; the answer
   says what went along, what stayed behind and where the chapter was, which is the way back;
+- a chapter moved, or a heading renamed, added or removed, can leave ordinary links to a
+  heading (`other.md#limits`) without it: the answer names each with its file and line.
+  Nothing rewrites them, and `tyr check` does not look at them;
 - `--line N` with a heading takes the first such one on or after line N, where several read
   the same (with `--move`, of the chapter to move, else of the heading beside it);
 - `HEADING:LINE`, such as `Tests:38`, names the heading on that line, in `--move`, `--before`,

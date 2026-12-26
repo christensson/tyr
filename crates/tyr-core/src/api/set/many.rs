@@ -20,7 +20,7 @@ const GROUPS: usize = 50;
 const NAMED: usize = 20;
 
 /// The items whose field goes from one value to another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ValueChange {
     /// The field.
     pub name: String,
