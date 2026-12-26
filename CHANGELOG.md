@@ -320,6 +320,12 @@ pre-release and builds from source.
   text, not shortcuts: an item's text and fields, a link, the query builder and the model's
   text. On a form's buttons letters are no shortcuts either, and a refusal about a new
   item's file puts the keyboard there.
+- The web UI's **Rich text** keeps what it damaged when saving: the paragraphs of a quote
+  (written as one, without a space between them), a list item's second paragraph and a list
+  under it after a blank line (put after the list, or under the wrong item), the line break
+  of Shift+Enter (dropped; written as a backslash at the line's end, which the web UI now
+  also draws as a break), and code in several backticks (split over two lines). A line of a
+  paragraph whose first word is changed stays a line.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

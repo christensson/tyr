@@ -21,6 +21,7 @@ use crate::rich::{self, Edited, Inline, Kind, ReadBack};
 use crate::state::store;
 
 mod code;
+mod quote;
 
 /// The editor's keys, for the help. None needs AltGr on a Nordic keyboard (`@` does, so
 /// Ctrl+K does the same; ```` ``` ```` is typed text, and the toolbar's Code block does
@@ -43,7 +44,12 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
     ),
     (
         "Enter, Backspace",
-        "in the editor: on an empty item, or at an item's start, move it out of its list",
+        "in the editor: on an empty item, or at an item's start, move it out of its list; \
+         Enter on an empty line of a quote leaves it",
+    ),
+    (
+        "Shift+Enter",
+        "in the editor: a line break in the paragraph",
     ),
     ("Ctrl+Enter", "save the text"),
 ];
@@ -135,6 +141,7 @@ pub fn inline_html(
                     escape(&label(target))
                 ));
             }
+            Inline::Break => out.push_str("<br>"),
             Inline::NewRef(id) => out.push_str(&format!(
                 "<span class=\"ref\" contenteditable=\"false\" data-new-ref=\"{}\">{}</span>",
                 escape(id),
@@ -168,7 +175,8 @@ pub fn editor_html(
             (Kind::Paragraph, Some(c)) => format!("<p{attrs}>{}</p>", h(&c[0])),
             (Kind::Heading(n), Some(c)) => format!("<h{n}{attrs}>{}</h{n}>", h(&c[0])),
             (Kind::Quote, Some(c)) => {
-                format!("<blockquote{attrs}><p>{}</p></blockquote>", h(&c[0]))
+                let parts: String = c.iter().map(|p| format!("<p>{}</p>", h(p))).collect();
+                format!("<blockquote{attrs}>{parts}</blockquote>")
             }
             (Kind::List { .. }, Some(_)) => match rich::list_items(&b.src) {
                 Some(items) => list_html(&items, &format!("{attrs}{}", list_start(&b.src)), &h),
@@ -242,32 +250,35 @@ fn list_html(items: &[rich::Item], attrs: &str, h: &dyn Fn(&[Inline]) -> String)
     out
 }
 
-/// An item's own text: its runs, without the lists nested in it.
-fn li_runs(li: &Node) -> Vec<Inline> {
-    let mut v = Vec::new();
+/// An item's own text, without the lists nested in it: its runs, and those of each further
+/// block it holds (pasted paragraphs, say), which are written as items after it.
+fn li_parts(li: &Node, out: &mut Vec<Vec<Inline>>) {
+    let mut line: Vec<Inline> = Vec::new();
+    let flush = |line: &mut Vec<Inline>, out: &mut Vec<Vec<Inline>>| {
+        let runs = trimmed(std::mem::take(line));
+        if !runs.is_empty() {
+            out.push(runs);
+        }
+    };
     let kids = li.child_nodes();
     for j in 0..kids.length() {
         let Some(n) = kids.get(j) else { continue };
-        if el(&n).is_some_and(|x| x.tag_name() == "UL" || x.tag_name() == "OL") {
-            continue;
-        }
-        if n.node_type() == Node::TEXT_NODE {
-            v.push(rich::text(&n.text_content().unwrap_or_default()));
-        } else if let Some(f) = document().and_then(|d| d.create_element("span").ok()) {
-            if let Ok(c) = n.clone_node_with_deep(true) {
-                let _ = f.append_child(&c);
+        match el(&n).map(|x| x.tag_name()).as_deref() {
+            Some("UL" | "OL") => {}
+            Some("PRE") => {
+                flush(&mut line, out);
+                let code = n.text_content().unwrap_or_default();
+                let code = code.lines().map(str::trim).filter(|l| !l.is_empty());
+                out.extend(code.map(|l| vec![Inline::Code(l.to_string())]));
             }
-            read_inline(&f, false, false, &mut v);
+            Some(t) if is_block(t) => {
+                flush(&mut line, out);
+                li_parts(&n, out);
+            }
+            _ => read_node(&n, false, false, &mut line),
         }
     }
-    let mut v = rich::norm(&v);
-    if let Some(Inline::Text { text, .. }) = v.first_mut() {
-        *text = text.trim_start().to_string();
-    }
-    if let Some(Inline::Text { text, .. }) = v.last_mut() {
-        *text = text.trim_end().to_string();
-    }
-    rich::merge(v)
+    flush(&mut line, out);
 }
 
 /// A list's items, nested ones one deeper; a list the browser put straight inside a list
@@ -279,14 +290,13 @@ fn read_list(list: &Element, depth: usize, out: &mut Vec<rich::Item>) {
         let Some(c) = kids.item(k) else { continue };
         match c.tag_name().as_str() {
             "LI" => {
-                let runs = li_runs(&c);
-                if !runs.is_empty() {
-                    out.push(rich::Item {
-                        depth,
-                        ordered,
-                        runs,
-                    });
-                }
+                let mut parts = Vec::new();
+                li_parts(&c, &mut parts);
+                out.extend(parts.into_iter().map(|runs| rich::Item {
+                    depth,
+                    ordered,
+                    runs,
+                }));
                 let subs = c.children();
                 for j in 0..subs.length() {
                     if let Some(sub) = subs.item(j)
@@ -324,69 +334,77 @@ fn el(n: &Node) -> Option<&Element> {
 fn read_inline(n: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
     let kids = n.child_nodes();
     for k in 0..kids.length() {
-        let Some(c) = kids.get(k) else { continue };
-        if c.node_type() == Node::TEXT_NODE {
-            let t: String = c
-                .text_content()
-                .unwrap_or_default()
-                .chars()
-                .filter(|&ch| ch != '\u{200b}' && ch != '\u{feff}')
-                .map(|ch| {
-                    if ch == '\u{a0}' || ch == '\n' {
-                        ' '
-                    } else {
-                        ch
-                    }
-                })
-                .collect();
-            out.push(Inline::Text {
-                text: t,
-                bold,
-                italic,
-            });
-            continue;
+        if let Some(c) = kids.get(k) {
+            read_node(&c, bold, italic, out);
         }
-        let Some(e) = el(&c) else { continue };
-        match e.tag_name().as_str() {
-            "STRONG" | "B" => read_inline(&c, true, italic, out),
-            "EM" | "I" => read_inline(&c, bold, true, out),
-            "CODE" => out.push(Inline::Code(c.text_content().unwrap_or_default())),
-            "A" => out.push(Inline::Link {
-                text: c.text_content().unwrap_or_default(),
-                href: e.get_attribute("href").unwrap_or_default(),
-            }),
-            "BR" => out.push(rich::text(" ")),
-            // A chip pasted from elsewhere counts only if it holds a reference.
-            "SPAN"
-                if e.get_attribute("data-src").is_some_and(|s| {
-                    s.starts_with("<tyr-ref ")
-                        && rich::inline(&s)
-                            .is_some_and(|r| matches!(r.as_slice(), [Inline::Ref(_)]))
-                }) =>
-            {
-                out.push(Inline::Ref(e.get_attribute("data-src").unwrap_or_default()))
-            }
-            "SPAN"
-                if e.get_attribute("data-new-ref").is_some_and(|id| {
-                    !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-                }) =>
-            {
-                out.push(Inline::NewRef(
-                    e.get_attribute("data-new-ref").unwrap_or_default(),
-                ))
-            }
-            "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE" | "IMG" => {}
-            _ => read_inline(&c, bold, italic, out),
+    }
+}
+
+/// The runs of one node ([`read_inline`]).
+fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
+    if c.node_type() == Node::TEXT_NODE {
+        let t: String = c
+            .text_content()
+            .unwrap_or_default()
+            .chars()
+            .filter(|&ch| ch != '\u{200b}' && ch != '\u{feff}')
+            .map(|ch| {
+                if ch == '\u{a0}' || ch == '\n' {
+                    ' '
+                } else {
+                    ch
+                }
+            })
+            .collect();
+        out.push(Inline::Text {
+            text: t,
+            bold,
+            italic,
+        });
+        return;
+    }
+    let Some(e) = el(c) else { return };
+    match e.tag_name().as_str() {
+        "STRONG" | "B" => read_inline(c, true, italic, out),
+        "EM" | "I" => read_inline(c, bold, true, out),
+        "CODE" => out.push(Inline::Code(c.text_content().unwrap_or_default())),
+        "A" => out.push(Inline::Link {
+            text: c.text_content().unwrap_or_default(),
+            href: e.get_attribute("href").unwrap_or_default(),
+        }),
+        "BR" => out.push(Inline::Break),
+        // A chip pasted from elsewhere counts only if it holds a reference.
+        "SPAN"
+            if e.get_attribute("data-src").is_some_and(|s| {
+                s.starts_with("<tyr-ref ")
+                    && rich::inline(&s).is_some_and(|r| matches!(r.as_slice(), [Inline::Ref(_)]))
+            }) =>
+        {
+            out.push(Inline::Ref(e.get_attribute("data-src").unwrap_or_default()))
         }
+        "SPAN"
+            if e.get_attribute("data-new-ref").is_some_and(|id| {
+                !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+            }) =>
+        {
+            out.push(Inline::NewRef(
+                e.get_attribute("data-new-ref").unwrap_or_default(),
+            ))
+        }
+        "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE" | "IMG" => {}
+        _ => read_inline(c, bold, italic, out),
     }
 }
 
 fn runs_of(n: &Node) -> Vec<Inline> {
     let mut v = Vec::new();
     read_inline(n, false, false, &mut v);
-    let v = rich::norm(&v);
-    // Spaces at either end of a block are not text.
-    let mut v = v;
+    trimmed(v)
+}
+
+/// Runs as they read, without the spaces at either end, which are not text.
+fn trimmed(v: Vec<Inline>) -> Vec<Inline> {
+    let mut v = rich::norm(&v);
     if let Some(Inline::Text { text, .. }) = v.first_mut() {
         *text = text.trim_start().to_string();
     }
@@ -396,6 +414,62 @@ fn runs_of(n: &Node) -> Vec<Inline> {
     rich::merge(v)
 }
 
+/// What a block of the editor holds; `None` for an empty one (emptied, or the empty half
+/// of a paragraph split at its start), which is gone: the block it shares its attributes
+/// with, if any, keeps them.
+fn edited(c: &Node) -> Option<Edited> {
+    let Some(e) = el(c) else {
+        let t = c.text_content().unwrap_or_default();
+        let t = t.replace('\u{200b}', "");
+        return (!t.trim().is_empty()).then(|| Edited::Paragraph(vec![rich::text(t.trim())]));
+    };
+    if is_atom(e) {
+        let ta = (e.query_selector("textarea").ok().flatten())
+            .and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
+        return Some(Edited::Source(match ta {
+            Some(t) => t.value(),
+            None => e.get_attribute("data-src").unwrap_or_default(),
+        }));
+    }
+    let tag = e.tag_name();
+    match tag.as_str() {
+        "H1" | "H2" | "H3" | "H4" | "H5" | "H6" => {
+            // A heading is one line.
+            let runs = runs_of(c).into_iter().map(|r| match r {
+                Inline::Break => rich::text(" "),
+                r => r,
+            });
+            Some(Edited::Heading(
+                heading_of(&tag),
+                rich::norm(&runs.collect::<Vec<_>>()),
+            ))
+        }
+        "UL" | "OL" => {
+            let mut items = Vec::new();
+            read_list(e, 0, &mut items);
+            level(&mut items);
+            (!items.is_empty()).then_some(Edited::List {
+                ordered: tag == "OL",
+                items,
+            })
+        }
+        "BLOCKQUOTE" => {
+            let mut parts = Vec::new();
+            flatten(c, &mut parts);
+            let parts: Vec<Edited> = parts.iter().filter_map(edited).collect();
+            (!parts.is_empty()).then_some(Edited::Quote(parts))
+        }
+        "PRE" => {
+            let text = c.text_content().unwrap_or_default();
+            Some(Edited::Source(code::code_block("", &[text], false).0))
+        }
+        "HR" => Some(Edited::Source("---".into())),
+        _ => Some(runs_of(c))
+            .filter(|r| !r.is_empty())
+            .map(Edited::Paragraph),
+    }
+}
+
 /// The editor's blocks read back.
 pub fn read_back(root: &Element) -> Vec<ReadBack> {
     let mut out = Vec::new();
@@ -403,67 +477,15 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
     let mut nodes = Vec::new();
     flatten(root, &mut nodes);
     for c in nodes {
-        if c.node_type() == Node::TEXT_NODE {
-            let t = c.text_content().unwrap_or_default();
-            if !t.trim().is_empty() {
-                out.push(ReadBack {
-                    gap: None,
-                    at: None,
-                    src: None,
-                    edited: Edited::Paragraph(vec![rich::text(t.trim())]),
-                });
-            }
+        let Some(edited) = edited(&c) else { continue };
+        let Some(e) = el(&c) else {
+            out.push(ReadBack {
+                gap: None,
+                at: None,
+                src: None,
+                edited,
+            });
             continue;
-        }
-        let Some(e) = el(&c) else { continue };
-        let tag = e.tag_name();
-        let edited = if e
-            .get_attribute("class")
-            .is_some_and(|c| c.split(' ').any(|x| x == "atom"))
-        {
-            let ta = e
-                .query_selector("textarea")
-                .ok()
-                .flatten()
-                .and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
-            match ta {
-                Some(t) => Edited::Source(t.value()),
-                None => Edited::Source(e.get_attribute("data-src").unwrap_or_default()),
-            }
-        } else {
-            match tag.as_str() {
-                "H1" | "H2" | "H3" | "H4" | "H5" | "H6" => {
-                    Edited::Heading(tag[1..].parse().unwrap_or(2), runs_of(&c))
-                }
-                "UL" | "OL" => {
-                    let mut items = Vec::new();
-                    read_list(e, 0, &mut items);
-                    level(&mut items);
-                    if items.is_empty() {
-                        continue;
-                    }
-                    Edited::List {
-                        ordered: tag == "OL",
-                        items,
-                    }
-                }
-                "BLOCKQUOTE" => Edited::Quote(runs_of(&c)),
-                "PRE" => Edited::Source(format!(
-                    "```\n{}\n```",
-                    c.text_content().unwrap_or_default().trim_end()
-                )),
-                "HR" => Edited::Source("---".into()),
-                _ => {
-                    let r = runs_of(&c);
-                    if r.is_empty() {
-                        // An empty paragraph (one emptied, or the empty half of a
-                        // paragraph split at its start): gone, and the block it shares its
-                        // attributes with, if any, keeps them.
-                        continue;
-                    }
-                    Edited::Paragraph(r)
-                }
-            }
         };
         // A block the browser split keeps the attributes of the one it came from: only
         // the first that is read counts as that block. A block the editor drew has a gap
@@ -1178,7 +1200,9 @@ pub fn rich_editor(
         };
         match what {
             "h1" | "h2" | "h3" | "h4" => exec("formatBlock", what),
-            "quote" => exec("formatBlock", "blockquote"),
+            "quote" => {
+                quote::quote_at(&r);
+            }
             "ul" => exec("insertUnorderedList", ""),
             "ol" => exec("insertOrderedList", ""),
             "code" => {
@@ -1278,6 +1302,25 @@ pub fn rich_editor(
                 if indent_li(&li) {
                     emit();
                 }
+                return;
+            }
+        }
+        if ev.key() == "Enter"
+            && !ctrl
+            && !ev.is_composing()
+            && let Some(r) = root.get_untracked()
+        {
+            // An empty paragraph of a quote leaves it; a heading is one line, so Shift+Enter
+            // there starts a paragraph, as Enter does.
+            let left = !ev.shift_key() && quote::leave(&r);
+            let heading =
+                ev.shift_key() && caret_block(&r).is_some_and(|b| heading_of(&b.tag_name()) > 0);
+            if heading {
+                exec("insertParagraph", "");
+            }
+            if left || heading {
+                ev.prevent_default();
+                emit();
                 return;
             }
         }
@@ -1683,7 +1726,11 @@ pub fn rich_editor(
                             if levels && level.get_untracked() == heading_of(&h.to_uppercase()) { "p" } else { h },
                         ),
                         "p" => exec("formatBlock", "p"),
-                        "quote" => exec("formatBlock", "blockquote"),
+                        "quote" => {
+                            if let Some(r) = root.get_untracked() {
+                                quote::quote_at(&r);
+                            }
+                        }
                         c => exec(c, ""),
                     }
                     emit();

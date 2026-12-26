@@ -738,6 +738,11 @@ shows its error and a link to the Source.
   alone in a top-level paragraph then Enter or a space) makes an atom
   with its source open, the caret at the end of the opening fence (after a typed language,
   on Enter, at the code).
+- **Quotes and line breaks.** A quote holds paragraphs (`wysiwyg/quote.rs`): Quote puts
+  the chosen blocks in one, pressed in a quote it takes them out, Enter on an empty line
+  leaves it, as in a list. Shift+Enter is a `<br>`, written as a backslash at the line's end
+  (`rich::Inline::Break`), drawn so in every view; in a heading, one line, it starts a
+  paragraph.
 - **Lists and tables at the caret.** `/` List of items… and Table of items… open the
   builder below the editor in insert mode (`build::insert_form`: List | Table, no
   Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and

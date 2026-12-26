@@ -997,6 +997,14 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
             text_start = i;
             continue;
         }
+        // A backslash at a line's end: a line break that is kept.
+        if c == b'\\' && b.get(i + 1) == Some(&b'\n') {
+            push_text(&mut out, text_start, i);
+            out.push_str("<br>");
+            i += 2;
+            text_start = i;
+            continue;
+        }
         if c == b'`' {
             let n = s[i..].bytes().take_while(|&x| x == b'`').count();
             let marker = &s[i..i + n];

@@ -394,9 +394,13 @@ The toolbar's **Code block** turns the paragraphs or headings at the caret, or t
 ones, into one code block of their text as shown (a link or reference becomes its label); in
 a list or quote it adds an empty code block after it. In a list, Tab nests an item and
 Shift+Tab moves it out; Enter on an empty item or Backspace at an item's start moves it out
-too, and at the top level ends the list with a paragraph.
+too, and at the top level ends the list with a paragraph. In a quote, Enter starts another
+paragraph and Enter on an empty one leaves the quote; **Quote** pressed again takes the text
+out of it. Shift+Enter breaks the line within a paragraph, written as a backslash at the
+line's end.
 
-What it cannot show as written (tables, code blocks, HTML, footnotes) stays as it is, as a
+What it cannot show as written (tables, code blocks, HTML, footnotes, a list
+with an item of several paragraphs) stays as it is, as a
 block whose Markdown you edit with **Edit source**, a block you leave alone keeps its bytes,
 and a paragraph you edit keeps its line breaks.
 
