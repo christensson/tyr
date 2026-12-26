@@ -936,12 +936,20 @@ impl Project {
             state: Mutex::new(State {
                 ws,
                 unavailable,
-                revision: 1,
+                revision: first_revision(),
                 disk: Default::default(),
                 vcs_disk: Vec::new(),
             }),
         }
     }
+}
+
+/// The revision a served project starts at: the milliseconds since 1970. A window left open
+/// over a restart of the server, which drops what is older than what it shows, then takes
+/// everything the new one says as newer, and nothing it kept by revision stands for another
+/// state of the project.
+fn first_revision() -> u64 {
+    (SystemTime::now().duration_since(std::time::UNIX_EPOCH)).map_or(1, |d| d.as_millis() as u64)
 }
 
 /// Whether two states list the same paths, whatever their times.

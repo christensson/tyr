@@ -92,6 +92,11 @@ fn http(
     (status, out)
 }
 
+/// The JSON body of an answer [`http`] gave.
+fn body(answer: &str) -> serde_json::Value {
+    serde_json::from_str(answer.split("\r\n\r\n").nth(1).unwrap()).unwrap()
+}
+
 fn port_of(line: &str) -> u16 {
     let at = line.find("127.0.0.1:").unwrap() + 10;
     line[at..]
@@ -706,7 +711,8 @@ fn a_review_sends_one_change() {
     assert_eq!(changed.len(), 1, "{changed:?}");
     let ev = &changed[0];
     assert_eq!(ev["project"], "tyr/brake-example", "{ev}");
-    assert_eq!(ev["revision"], 2, "{ev}");
+    let answer = body(&answer);
+    assert_eq!(ev["revision"], answer["revision"], "{ev}");
 }
 
 /// <tyr-item id="d81b5e6f-2c3a-4f70-9e14-b6a0c7d39e25" type="integrationtest">
@@ -1001,6 +1007,18 @@ fn mcp_writes_are_published_once_as_the_agents() {
     let runtime = tempfile::tempdir().unwrap();
     let (_s, port, token, web) = webui_with_mcp(d.path(), runtime.path(), &[]);
     let mut ws = events(port, &web);
+    let (_, read) = http(
+        port,
+        "POST",
+        "/api/v1/projects/_/ops/pins",
+        &[
+            ("Authorization", &web),
+            ("Content-Type", "application/json"),
+        ],
+        "{}",
+    );
+    let read = body(&read);
+    let before = read["revision"].as_u64().unwrap();
     let mcp = Mcp::open(port, &token);
     let t = std::time::Instant::now();
     let r = mcp.call(
@@ -1014,7 +1032,7 @@ fn mcp_writes_are_published_once_as_the_agents() {
     let ev = &changed[0];
     assert_eq!(ev["source"], "mcp", "{ev}");
     assert_eq!(ev["actor"], "the agent (MCP)", "{ev}");
-    assert_eq!(ev["revision"], 2, "{ev}");
+    assert_eq!(ev["revision"], before + 1, "{ev}");
     assert_eq!(
         ev["files"],
         serde_json::json!(["requirements/software/brake-sw.md"]),

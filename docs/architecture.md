@@ -393,7 +393,7 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
   window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)). Every response and
-  `changed` carry the revision.
+  `changed` carry the revision, which starts at the server's start time in milliseconds.
 - **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
   gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):
   sent so with `Content-Encoding: gzip` and `Vary: Accept-Encoding` to a client that

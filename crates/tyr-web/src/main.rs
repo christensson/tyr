@@ -144,7 +144,7 @@ fn start(s: Store) {
                     && (ever.replace(true) || failed.get())
                     && s.hello.with_untracked(Option::is_some)
                 {
-                    s.reload();
+                    s.read_anew();
                 }
             }),
         );

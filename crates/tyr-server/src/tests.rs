@@ -166,7 +166,7 @@ async fn local_security() {
     })
     .await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert!(r.body.contains("\"revision\":1"), "{}", r.body);
+    assert!(r.body.contains("\"revision\":"), "{}", r.body);
     let c = cookie.clone();
     let r = blocking(move || {
         http(
@@ -213,7 +213,8 @@ async fn local_security() {
 #[tokio::test(flavor = "multi_thread")]
 async fn operations_over_http() {
     let (_d, root) = example();
-    let (port, token, _, _) = serve(&root).await;
+    let (port, token, _, hub) = serve(&root).await;
+    let first = hub.home().revision();
     let bearer = format!("Bearer {token}");
     let post = move |path: &'static str, body: &'static str| {
         let b = bearer.clone();
@@ -231,7 +232,7 @@ async fn operations_over_http() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
     let hash = v["result"]["hash"].as_str().unwrap().to_string();
-    assert_eq!(v["revision"], 1);
+    assert_eq!(v["revision"], first);
     let r = post("/api/v1/projects/_/ops/show", r#"{"item":"NOPE-1"}"#).await;
     assert_eq!(r.status, 404);
     assert!(r.body.contains("\"kind\":\"not-found\""), "{}", r.body);
@@ -250,7 +251,7 @@ async fn operations_over_http() {
     let r = post("/api/v1/projects/_/ops/set", body).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
-    assert_eq!(v["revision"], 2);
+    assert_eq!(v["revision"], first + 1);
     // The library is served read-only.
     let r = post(
         "/api/v1/projects/brake-customer-reqs/ops/set",
@@ -288,7 +289,7 @@ async fn a_documents_places_are_read() {
         std::os::unix::fs::symlink(out.path().join("o.md"), root.join("out.md")).unwrap();
         out
     };
-    let (port, token, _, _) = serve(&root).await;
+    let (port, token, _, hub) = serve(&root).await;
     let bearer = format!("Bearer {token}");
     let places = move |body: &'static str| {
         let b = bearer.clone();
@@ -305,7 +306,7 @@ async fn a_documents_places_are_read() {
     let r = places(r#"{"file":"requirements/software/lamp.md"}"#).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
-    assert_eq!(v["revision"], 1);
+    assert_eq!(v["revision"], hub.home().revision());
     let o: Outline = serde_json::from_value(v["result"].clone()).unwrap();
     let said: Vec<String> = o.places().into_iter().map(|(_, p)| p.text).collect();
     assert_eq!(
@@ -361,6 +362,7 @@ async fn changes_become_events() {
     }
     let mut rx = hub.subscribe(&Principal::local());
     let home = hub.home().id.clone();
+    let first = hub.home().revision();
     let (out, rev) = hub
         .run(
             &home,
@@ -371,7 +373,7 @@ async fn changes_become_events() {
         )
         .await;
     out.unwrap();
-    assert_eq!(rev, 2);
+    assert_eq!(rev, first + 1);
     let Ok(Event::Changed {
         source,
         items,
@@ -382,7 +384,7 @@ async fn changes_become_events() {
     else {
         panic!("no changed event")
     };
-    assert_eq!((source, revision), (Source::Web, 2));
+    assert_eq!((source, revision), (Source::Web, first + 1));
     assert_eq!(items.changed.len(), 1);
     assert_eq!(files, vec!["requirements/software/brake-sw.md".to_string()]);
     hub.rescan(Source::Disk).await;
@@ -417,6 +419,40 @@ async fn changes_become_events() {
         projects.push(project);
     }
     assert_eq!(projects.len(), 2, "{projects:?}");
+}
+
+/// <tyr-item id="abf22371-b19f-4aa4-bcac-21ff6cbc1938" type="unittest">
+/// A server started again on a project counts its revisions on from later than any the one
+/// before it gave, also after a write: a window left open over the restart takes what the
+/// new one says as newer than what it shows.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_server_counts_on() {
+    let (_d, root) = example();
+    let open = || {
+        let r = root.clone();
+        blocking(move || Arc::new(Hub::open(&r, false, false, Locations::default()).unwrap()))
+    };
+    let before = open().await;
+    let home = before.home().id.clone();
+    let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
+    let (out, last) = before
+        .run(&home, "set", args, Source::Web, &Principal::local())
+        .await;
+    out.unwrap();
+    let after = open().await;
+    assert_ne!(before.instance, after.instance);
+    assert_eq!(after.projects.len(), 2);
+    for p in &after.projects {
+        assert!(
+            p.revision() > last,
+            "{}: {} after {last}",
+            p.id,
+            p.revision()
+        );
+    }
 }
 
 /// <tyr-item id="d4638d04-63e0-4d7b-a33d-271907c8b3a4" type="unittest">
@@ -959,6 +995,7 @@ async fn reads_do_not_wait_for_a_publish() {
             .await
     });
     let home = hub.home();
+    let first = home.revision();
     let h = hub.clone();
     let revision = blocking(move || {
         in_publish.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -975,9 +1012,9 @@ async fn reads_do_not_wait_for_a_publish() {
         read
     })
     .await;
-    assert_eq!(revision, Ok(1), "the read waited for the publish");
+    assert_eq!(revision, Ok(first), "the read waited for the publish");
     let _gate = hub.gate.lock().await;
-    assert_eq!(hub.home().revision(), 2);
+    assert_eq!(hub.home().revision(), first + 1);
 }
 
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
@@ -2189,11 +2226,12 @@ async fn pins_become_events() {
         std::collections::BTreeMap::from([(home.clone(), v(h)), (ext.to_string(), v(e))])
     };
     let args = serde_json::json!({"items": ["SW-BRK-1"]});
+    let first = hub.home().revision();
     let (out, rev) = hub
         .run(&home, "pin", args, Source::Web, &Principal::local())
         .await;
     out.unwrap();
-    assert_eq!(rev, 1);
+    assert_eq!(rev, first, "a pin is no change of the project");
     assert_eq!(sent(), both(&["SW-BRK-1"], &["tyr/brake-example:SW-BRK-1"]));
     look().await;
     assert!(sent().is_empty(), "an echo of the pin");

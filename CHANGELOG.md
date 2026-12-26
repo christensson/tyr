@@ -258,6 +258,8 @@ pre-release and builds from source.
   question, the other answers kept.
 - A form open in the web UI's item pane is no longer closed, with what was typed in it, by a
   write elsewhere in the project.
+- A web UI page left open while `tyr webui` was started again shows the project as it is: it
+  kept the old content, also through later changes, while its notices reported them.
 - The web UI's keys work after an entry of a list the browser offers under an input is taken
   in Chrome (a file in New downstream, say): the form took no Escape or Ctrl+Enter any more.
 - The web UI's Make items form no longer loses what was typed when the document changes

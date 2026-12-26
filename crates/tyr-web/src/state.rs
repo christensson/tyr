@@ -642,6 +642,13 @@ impl Store {
         crate::pins::read(self.project());
     }
 
+    /// Read again all the views show, the history too, after changes no event told of: the
+    /// stream was away, or the server is another one (started again).
+    pub fn read_anew(&self) {
+        self.vcs_rev.update(|v| *v += 1);
+        self.model_changed();
+    }
+
     /// A change of the current project at `revision`: the items and files it touched
     /// are read again, else the whole project ([`Store::reload`]).
     pub fn changed(&self, change: Change) {
@@ -735,7 +742,11 @@ impl Store {
             self.autolinks.set_value(
                 tyr_core::autolink::ModelLinks::from_model_json(&m).map(std::sync::Arc::new),
             );
-            self.model.set(m);
+            // The same model read again draws nothing again: a form open in the item pane
+            // stays as it is.
+            if self.model.with_untracked(|old| *old != m) {
+                self.model.set(m);
+            }
             self.model_for.set_value(project.to_string());
         }
         self.model.with_untracked(|m| {
@@ -1117,7 +1128,9 @@ impl Store {
                     .with_untracked(|o| o.as_ref().is_some_and(|o| o.instance != h.instance));
                 let mut requests = h.requests.clone();
                 crate::sort::by_key(&mut requests, |r| std::cmp::Reverse(r.asked));
-                // A revision missed while the stream was away is read whole.
+                // A revision missed while the stream was away is read whole. A server
+                // started again counts on from the time it started: its revisions are
+                // later than any this window knows.
                 let p = self.project();
                 let missed = self.index_of.get_value() == p
                     && h.projects.iter().any(|x| {
@@ -1126,7 +1139,7 @@ impl Store {
                 self.requests.set(requests);
                 self.hello.set(Some(h));
                 if new_instance || missed {
-                    self.reload();
+                    self.read_anew();
                 } else {
                     // Another project changed while the stream was away.
                     self.read_others();
@@ -1424,6 +1437,33 @@ mod tests {
         assert_eq!(flags_of(&m), (false, false));
         let m = serde_json::json!({"vcs": "git", "links": [{"name": "a"}, {"name": "b", "review": true}]});
         assert_eq!(flags_of(&m), (true, true));
+    }
+
+    /// <tyr-item id="25aeee98-0b8a-44a1-8d64-ae44f3c91a05" type="unittest">
+    /// A window whose stream comes back, whose server was started again, or that missed a
+    /// revision reads the history, the model and the whole project again, not the items
+    /// alone; the model only shows again when it is another.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_window_that_was_away_reads_all_again() {
+        // In the code, not this test.
+        let state = include_str!("state.rs");
+        let state = &state[..state.find("mod tests").unwrap()];
+        let part = |from: &str, to: &str| {
+            let at = &state[state.find(from).unwrap()..];
+            at[..at.find(to).unwrap()].to_string()
+        };
+        let hello = part("Event::Hello(h) =>", "Event::Changed");
+        assert!(
+            hello.contains("if new_instance || missed {\n                    self.read_anew()")
+        );
+        let anew = part("pub fn read_anew", "\n    }\n");
+        assert!(anew.contains("self.vcs_rev.update") && anew.contains("self.model_changed()"));
+        assert!(include_str!("main.rs").contains("s.read_anew();"));
+        // The same model draws no open form again.
+        let model = part("async fn model_for", "\n    }\n");
+        assert!(model.contains("if self.model.with_untracked(|old| *old != m)"));
     }
 
     /// <tyr-item id="37861156-42c8-4098-a703-1c6ac87438c2" type="unittest">
