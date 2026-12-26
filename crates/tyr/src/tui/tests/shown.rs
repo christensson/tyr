@@ -212,3 +212,43 @@ fn the_log_of_an_item_that_is_gone_stays() {
     app.load();
     assert_eq!(app.history().unwrap().log.rows.len(), read);
 }
+
+/// <tyr-item id="115210dd-d60c-4cbf-aba1-06c594680e2d" type="unittest">
+/// `/` (and Ctrl+F) finds in the help: the matches are marked and counted, the first one
+/// after the lines shown scrolled into view, Enter and ↓ go to the next and ↑ to the one
+/// before, letters that act elsewhere are typed, Esc ends the finding and a second one the
+/// help.
+/// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"></tyr-link>
+/// </tyr-item>
+#[test]
+fn finding_in_the_help() {
+    let (_d, mut app) = example();
+    press(&mut app, KeyCode::Char('?'));
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 30);
+        assert!(s.contains("/: find") && !s.contains("wasm"), "{w}: {s}");
+    }
+    let at = |app: &App| app.help_find.as_ref().map(|f| (f.query.clone(), f.current));
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "quick filter?q");
+    assert!(screen(&app, 160, 30).contains("no match"));
+    assert!(matches!(app.mode, Mode::Help));
+    for _ in 0..14 {
+        press(&mut app, KeyCode::Backspace);
+    }
+    typed(&mut app, "obsolete");
+    let s = screen(&app, 160, 30);
+    assert!(s.contains("show / hide obsolete items"), "{s}");
+    assert!(s.contains("find: obsolete█  1/"), "{s}");
+    press(&mut app, KeyCode::Up);
+    let last = at(&app).unwrap().1;
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(at(&app), Some(("obsolete".into(), 0)));
+    press(&mut app, KeyCode::Down);
+    assert_eq!(at(&app).unwrap().1, 1.min(last));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Help) && at(&app).is_none());
+    assert!(app.help_scroll > 0);
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Browse));
+}

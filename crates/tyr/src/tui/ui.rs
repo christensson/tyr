@@ -3599,7 +3599,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                document a link of its text left, else the perspective you\n",
             "                came from\n",
             "  q             quit (ctrl+c too)\n",
-            "  ?             this help\n",
+            "  ?             this help; / in it finds a word: enter or ↓ next, ↑ previous\n",
             "  ctrl+d ctrl+u a page down / up in the active pane\n",
             "  pgdn pgup     scroll the text (item text, document, diff) from any pane;\n",
             "                ctrl+e ctrl+y (or ctrl+↓ ctrl+↑) a line\n",
@@ -3995,7 +3995,9 @@ pub fn help_text(first: &str) -> String {
     for (h, body) in sections {
         out.push_str(&format!("{h}\n{body}\n\n"));
     }
-    out.push_str("↑ ↓ j k scroll this help, g G to the top / end; esc, q or ? closes it");
+    out.push_str(
+        "↑ ↓ j k scroll this help, g G to the top / end, / finds in it; esc, q or ? closes it",
+    );
     out
 }
 
@@ -4047,7 +4049,8 @@ pub(super) fn reader_lines(fields: &[super::app::LongValue], width: usize) -> Ve
     lines
 }
 
-fn draw_help(f: &mut Frame, app: &App, area: Rect) {
+/// The lines of the help as opened over the current view.
+pub(super) fn help_lines(app: &App) -> Vec<Line<'static>> {
     let first = if app.perspective == Perspective::Search {
         "Search"
     } else if app.perspective == Perspective::Check {
@@ -4082,17 +4085,39 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         }
         text.insert_str(at + 1, &more);
     }
+    text.lines().map(|l| Line::raw(l.to_string())).collect()
+}
+
+fn draw_help(f: &mut Frame, app: &App, area: Rect) {
+    let mut lines = help_lines(app);
     let r = popup(area, 84, 60);
     f.render_widget(Clear, r);
     // Never scroll past the last line.
-    let lines = text.lines().count() as u16;
-    let max = lines.saturating_sub(r.height.saturating_sub(2));
+    let max = (lines.len() as u16).saturating_sub(r.height.saturating_sub(2));
     app.help_max.set(max);
+    let faint = Style::new().fg(Color::DarkGray);
+    let keys = match &app.help_find {
+        None => Line::styled(" /: find  ↑↓: scroll  esc: close ", faint),
+        Some(find) => {
+            let hits = super::find::hits(&lines, &find.query);
+            lines = super::find::mark(lines, &hits, Some(find.current));
+            let count = match (find.query.is_empty(), hits.len()) {
+                (true, _) => String::new(),
+                (_, 0) => "  no match".into(),
+                (_, n) => format!("  {}/{n}", find.current + 1),
+            };
+            Line::from(vec![
+                Span::styled(" find: ", Style::new().fg(ACCENT)),
+                Span::raw(find.query.clone()),
+                Span::styled("█", Style::new().fg(ACCENT)),
+                Span::styled(
+                    format!("{count}  enter: next  ↑: previous  esc: done "),
+                    faint,
+                ),
+            ])
+        }
+    };
     let scroll = app.help_scroll.min(max);
-    f.render_widget(
-        Paragraph::new(text)
-            .scroll((scroll, 0))
-            .block(block(" Help ", true)),
-        r,
-    );
+    let b = block(" Help ", true).title_bottom(keys);
+    f.render_widget(Paragraph::new(lines).scroll((scroll, 0)).block(b), r);
 }

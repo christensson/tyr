@@ -166,7 +166,7 @@ When the model names a version control system, the TUI shall offer a perspective
 
 ### Key help in the TUI
 
-A key in the TUI shall show the keys of every view, those of the view it was opened from first. The help shall scroll when it does not fit the terminal, with the keys that move in a list (↑↓, `k` `j`, `g` `G`, the page keys); Esc, `q` and `?` shall close it and return to the view it was opened from, and other keys shall do nothing.
+A key in the TUI shall show the keys of every view, those of the view it was opened from first. The help shall scroll when it does not fit the terminal, with the keys that move in a list (↑↓, `k` `j`, `g` `G`, the page keys); `/` (and Ctrl+F) shall find in it what is typed, marked and counted, Enter and ↓ going to the next match, ↑ to the one before and Esc ending it, the help staying where it is; Esc, `q` and `?` shall close it and return to the view it was opened from, and other keys shall do nothing.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-10</tyr-field>

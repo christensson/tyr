@@ -483,7 +483,7 @@ window manager takes for itself.
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
 | `Esc` | back: closes a menu, removes a mark you set in the Log, returns to the document a link of its text left (Document), else to the perspective you came from |
 | `q` / `Ctrl+C` | quit |
-| `?` | help, starting with the keys of the current view; `↑` `↓` `j` `k` `g` `G` scroll it, `Esc` `q` `?` close it |
+| `?` | help, starting with the keys of the current view; `↑` `↓` `j` `k` `g` `G` scroll it, `/` (or `Ctrl+F`) finds in it as `Ctrl+F` does elsewhere, `Esc` `q` `?` close it |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Home` `End` / `g` `G` | first / last row, in every list, outline, document and diff |
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |

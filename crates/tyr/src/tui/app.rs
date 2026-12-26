@@ -870,6 +870,8 @@ pub struct App {
     pub help_scroll: u16,
     /// How far the help can scroll, as last drawn.
     pub help_max: std::cell::Cell<u16>,
+    /// What is looked for in the help (`/` there).
+    pub help_find: Option<super::find::Find>,
     /// The view the help was opened over.
     under_help: Option<Mode>,
     /// The document the Document perspective shows.
@@ -1132,6 +1134,7 @@ impl App {
             fitted: false,
             help_scroll: 0,
             help_max: std::cell::Cell::new(u16::MAX),
+            help_find: None,
             under_help: None,
             doc: None,
             choice: None,
@@ -1603,39 +1606,7 @@ impl App {
         let mode = std::mem::replace(&mut self.mode, Mode::Browse);
         match mode {
             Mode::Browse => self.browse_key(key),
-            Mode::Help => {
-                // The keys that move in a list scroll the help; Esc, q and ? close it.
-                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-                // The help is short: no need to know its length here (the drawing stops
-                // at its end).
-                let end = 400;
-                let by: Option<i16> = match key.code {
-                    KeyCode::Up | KeyCode::Char('k') if !ctrl => Some(-1),
-                    KeyCode::Down | KeyCode::Char('j') if !ctrl => Some(1),
-                    KeyCode::PageUp => Some(-10),
-                    KeyCode::PageDown => Some(10),
-                    KeyCode::Char('u') if ctrl => Some(-10),
-                    KeyCode::Char('d') if ctrl => Some(10),
-                    KeyCode::Home | KeyCode::Char('g') => Some(-end),
-                    KeyCode::End | KeyCode::Char('G') => Some(end),
-                    _ => None,
-                };
-                match (by, key.code) {
-                    (Some(by), _) => {
-                        let max = self.help_max.get();
-                        self.help_scroll =
-                            self.help_scroll.min(max).saturating_add_signed(by).min(max);
-                    }
-                    (None, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?')) => {
-                        self.help_scroll = 0;
-                        self.mode = self.under_help.take().unwrap_or(Mode::Browse);
-                        return Action::None;
-                    }
-                    _ => {}
-                }
-                self.mode = Mode::Help;
-                Action::None
-            }
+            Mode::Help => self.help_key(key),
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::Reader(r) => self.reader_key(r, key),
             Mode::Activity(v) => self.activity_key(v, key),

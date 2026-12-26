@@ -56,6 +56,89 @@ impl App {
         Action::None
     }
 
+    /// A key in the help: those that move in a list scroll it, `/` finds in it, Esc, q and ?
+    /// close it.
+    pub(super) fn help_key(&mut self, key: KeyEvent) -> Action {
+        self.mode = Mode::Help;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if let Some(mut f) = self.help_find.take() {
+            let step = match key.code {
+                KeyCode::Esc => return Action::None,
+                KeyCode::Enter | KeyCode::Down => Some(1),
+                KeyCode::Up | KeyCode::BackTab => Some(-1),
+                KeyCode::Char('n') if ctrl => Some(1),
+                KeyCode::Char('p') if ctrl => Some(-1),
+                KeyCode::PageDown | KeyCode::PageUp => {
+                    self.scroll_help(if key.code == KeyCode::PageUp { -10 } else { 10 });
+                    self.help_find = Some(f);
+                    return Action::None;
+                }
+                _ => {
+                    let before = f.query.clone();
+                    input_key(&mut f.query, key);
+                    if f.query == before {
+                        self.help_find = Some(f);
+                        return Action::None;
+                    }
+                    None
+                }
+            };
+            self.find_in_help(&mut f, step);
+            self.help_find = Some(f);
+            return Action::None;
+        }
+        // The help is short: no need to know its length here (the drawing stops at its end).
+        let end = 400;
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') if !ctrl => self.scroll_help(-1),
+            KeyCode::Down | KeyCode::Char('j') if !ctrl => self.scroll_help(1),
+            KeyCode::PageUp => self.scroll_help(-10),
+            KeyCode::PageDown => self.scroll_help(10),
+            KeyCode::Char('u') if ctrl => self.scroll_help(-10),
+            KeyCode::Char('d') if ctrl => self.scroll_help(10),
+            KeyCode::Home | KeyCode::Char('g') => self.scroll_help(-end),
+            KeyCode::End | KeyCode::Char('G') => self.scroll_help(end),
+            // Both keys that find elsewhere.
+            KeyCode::Char('/') => self.help_find = Some(Default::default()),
+            KeyCode::Char('f') if ctrl => self.help_find = Some(Default::default()),
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') => {
+                self.help_scroll = 0;
+                self.mode = self.under_help.take().unwrap_or(Mode::Browse);
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    fn scroll_help(&mut self, by: i16) {
+        let max = self.help_max.get();
+        self.help_scroll = (self.help_scroll.min(max))
+            .saturating_add_signed(by)
+            .min(max);
+    }
+
+    /// Go to a match of `f` in the help, as [`App::find_go`], a third down the popup.
+    fn find_in_help(&mut self, f: &mut super::find::Find, step: Option<isize>) {
+        let lines = super::ui::help_lines(self);
+        let hits = super::find::hits(&lines, &f.query);
+        let top = usize::from(self.help_scroll.min(self.help_max.get()));
+        let rows: Vec<usize> = hits.iter().map(|h| h.line).collect();
+        if rows.is_empty() {
+            f.current = 0;
+            return;
+        }
+        f.current = match step {
+            None => super::find::first_from(&rows, top),
+            Some(by) => (f.current as isize + by).rem_euclid(rows.len() as isize) as usize,
+        };
+        let shown = lines.len().saturating_sub(self.help_max.get().into());
+        let row = rows[f.current];
+        if row < top || row >= top + shown {
+            let at = row.saturating_sub(shown / 3) as u16;
+            self.help_scroll = at.min(self.help_max.get());
+        }
+    }
+
     /// The matches of `query` in what the view shows, with the row each is drawn at, and
     /// the row shown at the top.
     pub fn find_hits(&self, query: &str) -> (Vec<super::find::Hit>, Vec<usize>, usize) {
