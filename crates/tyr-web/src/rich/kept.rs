@@ -115,6 +115,36 @@ fn words_read(e: &Edited, out: &mut String) {
     }
 }
 
+/// The words of a text as the views draw it.
+fn drawn_words(src: &str) -> String {
+    let html = crate::md::render(src, &(), false);
+    let mut out = String::new();
+    for (k, part) in html.split('<').enumerate() {
+        let text = match part.split_once('>') {
+            Some((tag, text)) if k > 0 => {
+                let name = tag.trim_start_matches('/').split(' ').next().unwrap_or("");
+                if !matches!(name, "strong" | "em" | "code" | "a" | "span" | "del") {
+                    out.push(' ');
+                }
+                text
+            }
+            _ => part,
+        };
+        out.push_str(text);
+    }
+    for (e, c) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        ("&amp;", "&"),
+    ] {
+        out = out.replace(e, c);
+    }
+    out.push(' ');
+    out
+}
+
 /// The words of `e` once written and read again.
 fn words_written(e: &Edited, like: Option<&str>, out: &mut String) {
     if let Edited::Source(_) = e {
@@ -130,8 +160,10 @@ fn words_written(e: &Edited, like: Option<&str>, out: &mut String) {
         _ => src,
     };
     for b in blocks(&src).0 {
-        for runs in content(&b).unwrap_or_default() {
-            words(&runs, out);
+        match content(&b) {
+            Some(c) => c.iter().for_each(|runs| words(runs, out)),
+            // Not read by the editor, yet it may be drawn as it stands.
+            None => out.push_str(&drawn_words(&b.src)),
         }
     }
 }
@@ -163,6 +195,28 @@ pub fn lost(read: &[ReadBack], shown: &str) -> Option<String> {
         }
     })
 }
+
+/// Where the caret goes in `md` when the editor turns to Markdown: `marked` is the same
+/// text written with [`CARET`] at the caret, and may wrap its lines otherwise. Counted as a
+/// text area counts; the text's end when it is not known.
+pub fn caret_in(md: &str, marked: &str) -> u32 {
+    let solid = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let mut left = marked
+        .find(CARET)
+        .map_or(usize::MAX, |i| solid(&marked[..i]));
+    let mut at = 0;
+    for c in md.chars() {
+        if left == 0 {
+            break;
+        }
+        left -= usize::from(!c.is_whitespace());
+        at += c.len_utf16();
+    }
+    at as u32
+}
+
+/// Stands for the caret in [`caret_in`]: a private character, in no text.
+pub const CARET: char = '\u{e0ca}';
 
 #[cfg(test)]
 mod tests {
@@ -238,5 +292,12 @@ mod tests {
         assert_eq!(lost(&[p("ZoneSet")], "Zone Set").as_deref(), Some("Zone"));
         assert_eq!(lost(&[p("One")], "One two").as_deref(), Some("two"));
         assert_eq!(lost(&[p("One two")], "One").as_deref(), Some("One"));
+        // Going over to Markdown, the caret goes along.
+        let at = |md: &str, marked: &str| caret_in(md, marked) as usize;
+        assert_eq!(
+            at("## T\n\nOne\ntwo", &format!("## T\n\nOne tw{CARET}o")),
+            12
+        );
+        assert_eq!(at("One", "One"), 3);
     }
 }

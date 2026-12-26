@@ -60,9 +60,13 @@ pub fn heading(line: &str) -> Option<(usize, &str)> {
     if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
         return None;
     }
-    // Optional closing hashes.
+    // Closing hashes, only after a space: `C#` ends in its own.
     let rest = rest.trim();
-    let rest = rest.trim_end_matches('#').trim_end();
+    let open = rest.trim_end_matches('#');
+    let rest = match open.is_empty() || open.ends_with([' ', '\t']) {
+        true => open.trim_end(),
+        false => rest,
+    };
     Some((level, rest))
 }
 
@@ -600,7 +604,8 @@ mod tests {
     /// A link between Markdown files leads to the file it names relative to the file it is
     /// written in, with its anchor (a link of only an anchor to the same file); a web
     /// address, another scheme, an absolute path and a path leaving the project lead
-    /// nowhere in it. An anchor names the heading a code host gives it.
+    /// nowhere in it. An anchor names the heading a code host gives it. A heading keeps a
+    /// `#` of its last word (`C#`); `#`s after a space close it.
     /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
     /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
     /// </tyr-item>
@@ -638,6 +643,11 @@ mod tests {
         assert_eq!(heading_for_anchor("# A &amp; `B`\n", "a--b"), Some(0));
         assert_eq!(heading_for_anchor(text, "Read-Me"), Some(0));
         assert_eq!(heading_for_anchor(text, "nowhere"), None);
+        // Closing `#`s stand after a space; others are the heading's.
+        assert_eq!(heading("## C#"), Some((2, "C#")));
+        assert_eq!(heading("## Fix \\#"), Some((2, "Fix \\#")));
+        assert_eq!(heading("## Fix ##"), Some((2, "Fix")));
+        assert_eq!(heading("## ##"), Some((2, "")));
     }
 
     /// <tyr-item id="cadd9250-5138-442f-b4f0-c3333f9b69dd" type="unittest">

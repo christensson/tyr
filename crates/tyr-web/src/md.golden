@@ -10,7 +10,7 @@ d0c0fc0361353465 522a9608754a5ae6 docs/guide/product-lines.md
 f5c4d4ad7dde1c32 cd8b5bfbbd952558 docs/guide/review-and-history.md
 3c3eb90ce31c9006 5f2431e9093685dd docs/guide/several-projects.md
 b91f9f3df33a090c 7f298b9d9f255acb docs/guide/terminal-ui.md
-768d2d4f99c4180a 682e36f704982d1f docs/guide/web-ui.md
+ac956262c05d5977 3d2dc6b8e68da431 docs/guide/web-ui.md
 5be58239815831f0 04fed05ddfca03f8 examples/brake/README.md
 dac47bfd31ac905d e89331da8dc03e02 examples/brake/requirements/overview.md
 cdde771ebf36c01f b5748283f756e38d examples/brake/requirements/software/brake-sw.md
@@ -18,7 +18,7 @@ cdde771ebf36c01f b5748283f756e38d examples/brake/requirements/software/brake-sw.
 ca185b4846a74d7b 762aef9d852e83e3 examples/brake-customer-reqs/README.md
 3b654e2722132051 3921f5c4550d6ce1 examples/brake-customer-reqs/requirements/customer.md
 ac497936f2946194 11d0a92ff2ee0e64 examples/markdown/README.md
-e46841add8bcdf73 e508d8de11e8b25a examples/markdown/requirements/markdown.md
+e46841add8bcdf73 6afd0c7516179a2c examples/markdown/requirements/markdown.md
 c93fcb168e31f257 1d74bc98205f4260 examples/tractor/README.md
 94da489293bca7e0 9d5d3ec096df9fbe examples/tractor/requirements/stakeholder/company.md
 e9b1442de5fc9495 956add0159dea358 examples/tractor/requirements/stakeholder/customer.md
@@ -62,4 +62,4 @@ a20832e6a1cc630b f1f0d6574a0583c9 reqs/sw/report.md
 c56646d38155f849 a227d09675c2db6e reqs/sw/tui.md
 d9b6b0213f4a609b 53c476d0c44b9c6d reqs/sw/validation.md
 b95bc4df275d606f 20e68ce0477011dd reqs/sw/vcs.md
-efef1d8baec46c38 5abf7a1e79eeda83 reqs/sw/webui.md
+59c05552d0b6fa2e 2de0c41e55fe6079 reqs/sw/webui.md

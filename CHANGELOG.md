@@ -313,7 +313,9 @@ pre-release and builds from source.
   without a word. A write refuses the copy by a key of its own too, also as a link's target.
 - `tyr set --text` and `--replace`, and the web UI's editors, change a text whose lines end
   in spaces or that has several blank lines in a row: such a text could not be saved. Lines
-  that stay keep their bytes.
+  that stay keep their bytes; a changed line is written without the spaces at its end, so
+  a line break made of two spaces goes with it.
+- A heading that ends in `C#` keeps its `#` in outlines and in the web UI.
 - In the web UI's Document, **Edit** on the text between items can be clicked (the text lay
   over it), the text of a new item wraps, and the lists at the caret stay inside the editor.
 - The web UI's forms open with the keyboard in them, so that letters typed at once are
@@ -331,10 +333,12 @@ pre-release and builds from source.
   list. Ctrl+Shift+Z and Ctrl+Y bring it back.
 - Text pasted into the web UI's rich text is put in as it will be saved: a table becomes a
   Markdown table (its cells ran together into one word), paragraphs and lines pasted in a
-  list become items (they were joined), and an image left out is said.
+  list become items (they were joined), and an image left out is said. HTML dropped into
+  the editor goes the same way.
 - A text the web UI's rich text can't keep as written opens as Markdown, with the reason
   above it, and a change it would not write as shown turns it to Markdown with a warning,
-  where such text was damaged without a word. Bold and italic also stay on code, links and
+  where such text was damaged without a word. Text both bold and italic (`***a***`) can be
+  edited as rich text and is drawn so. Bold and italic also stay on code, links and
   references when a text is edited (code that was all of a bold text lost its bold).
 - The web UI's `@` finds items by their titles in any case (only lower-case words matched),
   and says when none does.

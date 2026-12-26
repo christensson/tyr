@@ -58,6 +58,8 @@ fn read_list(list: &Element, depth: usize, out: &mut Vec<rich::Item>) {
             "LI" => {
                 let mut parts = Vec::new();
                 li_parts(&c, &mut parts);
+                // Emptied, its own list stands where it stood.
+                let sub_depth = depth + usize::from(!parts.is_empty());
                 out.extend(parts.into_iter().map(|runs| rich::Item {
                     depth,
                     ordered,
@@ -68,7 +70,7 @@ fn read_list(list: &Element, depth: usize, out: &mut Vec<rich::Item>) {
                     if let Some(sub) = subs.item(j)
                         && matches!(sub.tag_name().as_str(), "UL" | "OL")
                     {
-                        read_list(&sub, depth + 1, out);
+                        read_list(&sub, sub_depth, out);
                     }
                 }
             }
@@ -78,16 +80,17 @@ fn read_list(list: &Element, depth: usize, out: &mut Vec<rich::Item>) {
     }
 }
 
-/// Depths as Markdown can hold them: the first item at the top, none more than one
-/// deeper than the item above (an emptied item's children move up).
+/// Depths as Markdown can hold them: the first item at the top, none more than one deeper
+/// than the item above, and items that stood beside each other still do (an emptied
+/// item's children move up together).
 pub(super) fn level(items: &mut [rich::Item]) {
-    let mut prev: Option<usize> = None;
+    let mut over: Vec<usize> = Vec::new();
     for it in items {
-        it.depth = match prev {
-            None => 0,
-            Some(p) => it.depth.min(p + 1),
-        };
-        prev = Some(it.depth);
+        while over.last().is_some_and(|d| *d >= it.depth) {
+            over.pop();
+        }
+        over.push(it.depth);
+        it.depth = over.len() - 1;
     }
 }
 
@@ -130,10 +133,33 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
         return;
     }
     let Some(e) = el(c) else { return };
+    // Chrome sometimes writes a mark as the style of another's element, by its keyword; the
+    // number a heading's text brings along when joined to a line is no mark.
+    let style = e
+        .get_attribute("style")
+        .unwrap_or_default()
+        .replace(' ', "");
+    let styled = |on: &str, off: &str, now: bool| match style
+        .split(';')
+        .rev()
+        .find(|s| *s == on || *s == off)
+    {
+        Some(s) => s == on,
+        None => now,
+    };
+    let tag = e.tag_name();
+    let bold = styled(
+        "font-weight:bold",
+        "font-weight:normal",
+        bold || matches!(tag.as_str(), "STRONG" | "B"),
+    );
+    let italic = styled(
+        "font-style:italic",
+        "font-style:normal",
+        italic || matches!(tag.as_str(), "EM" | "I"),
+    );
     let marked = |r: Inline| rich::marked(r, bold, italic);
-    match e.tag_name().as_str() {
-        "STRONG" | "B" => read_inline(c, true, italic, out),
-        "EM" | "I" => read_inline(c, bold, true, out),
+    match tag.as_str() {
         "CODE" => match one_line(c) {
             t if t.is_empty() => {}
             t => out.push(marked(Inline::Code(t))),
@@ -189,20 +215,49 @@ pub(super) fn rows_of(table: &Element) -> Vec<Vec<Element>> {
         t.is_some_and(|t| t.is_same_node(Some(table)))
     };
     let mut rows = Vec::new();
+    // Cells over several rows: for each column how many rows below still have one, and an
+    // empty cell for them, so that the row's own cells keep their columns.
+    let mut below: Vec<(usize, Option<Element>)> = Vec::new();
     for tr in list(table, "tr").iter().filter(|t| own(t)) {
-        let mut row = Vec::new();
+        let mut row: Vec<Element> = Vec::new();
+        let down = |row: &mut Vec<Element>, below: &mut Vec<(usize, Option<Element>)>| {
+            while let Some((n, e)) = below.get_mut(row.len()).filter(|b| b.0 > 0) {
+                *n -= 1;
+                match e
+                    .as_ref()
+                    .and_then(|e| e.clone_node().ok()?.dyn_into().ok())
+                {
+                    Some(e) => row.push(e),
+                    None => break,
+                }
+            }
+        };
         for c in list(tr, "td, th").into_iter().filter(own) {
+            down(&mut row, &mut below);
             // A cell over several columns: empty ones after it.
-            let span = c.get_attribute("colspan").and_then(|n| n.parse().ok());
-            let empty = c
-                .clone_node_with_deep(false)
-                .ok()
-                .and_then(|n| n.dyn_into().ok());
+            let span = |of: &str| {
+                let n = c.get_attribute(of).and_then(|n| n.parse::<usize>().ok());
+                n.unwrap_or(1).clamp(1, 50)
+            };
+            let (wide, high) = (span("colspan"), span("rowspan"));
+            let empty: Option<Element> = c.clone_node().ok().and_then(|n| n.dyn_into().ok());
             row.push(c);
-            for _ in 1..span.unwrap_or(1).min(50) {
-                row.extend(empty.clone());
+            for k in 0..wide {
+                if k > 0 {
+                    row.extend(
+                        empty
+                            .clone()
+                            .and_then(|e| e.clone_node().ok()?.dyn_into().ok()),
+                    );
+                }
+                let at = row.len() - 1;
+                if below.len() <= at {
+                    below.resize(at + 1, (0, None));
+                }
+                below[at] = (high - 1, empty.clone());
             }
         }
+        down(&mut row, &mut below);
         if !row.is_empty() {
             rows.push(row);
         }
@@ -362,6 +417,12 @@ pub(super) fn edited(c: &Node) -> Option<Edited> {
     }
 }
 
+/// A list numbered from another number than 1 (a pasted one), as a source to write it like.
+pub(super) fn numbered(e: &Element) -> Option<String> {
+    let n: u32 = e.get_attribute("start")?.parse().ok()?;
+    (e.tag_name() == "OL" && n != 1).then(|| format!("{n}. x"))
+}
+
 /// The editor's blocks read back.
 pub fn read_back(root: &Element) -> Vec<ReadBack> {
     let mut out = Vec::new();
@@ -393,7 +454,7 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
                 e.get_attribute("data-src"),
             )
         } else {
-            (None, None, None)
+            (None, None, numbered(e))
         };
         out.push(ReadBack {
             gap,

@@ -347,7 +347,11 @@ fn heading(l: &str) -> Option<(usize, &str)> {
     }
     let n = t.chars().take_while(|&c| c == '#').count();
     if (1..=6).contains(&n) && (t.len() == n || t[n..].starts_with(' ')) {
-        Some((n, t[n..].trim().trim_end_matches('#').trim_end()))
+        // Closing `#`s stand after a space: `C#` ends in its own.
+        let rest = t[n..].trim();
+        let open = rest.trim_end_matches('#');
+        let closed = open.is_empty() || open.ends_with(' ');
+        Some((n, if closed { open.trim_end() } else { rest }))
     } else {
         None
     }
@@ -1086,6 +1090,15 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
                 continue;
             }
         }
+        if c == b'*'
+            && let Some((html, len)) = stars(&s[i..], r)
+        {
+            push_text(&mut out, text_start, i);
+            out.push_str(&html);
+            i += len;
+            text_start = i;
+            continue;
+        }
         if (c == b'*' || c == b'_') && i + 1 < b.len() {
             let n = if b[i + 1] == c { 2 } else { 1 };
             let marker = &s[i..i + n];
@@ -1123,6 +1136,90 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
     }
     push_text(&mut out, text_start, b.len());
     out
+}
+
+/// Bold and italic text from the `*`s that `s` starts with to where all of them are closed,
+/// also one in the other (`***both***`, `*a **b***`), and its length; `None` when they do
+/// not close in order.
+fn stars(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    let tag = |bold: bool| if bold { "strong" } else { "em" };
+    // The pieces: a text, or a tag opened or closed. `open`: the open marks (bold or not)
+    // and the piece that opened each.
+    let mut out: Vec<String> = Vec::new();
+    let mut open: Vec<(bool, usize)> = Vec::new();
+    let (mut i, mut from) = (0, 0);
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 1 + s[i + 1..].chars().next().map_or(0, char::len_utf8),
+            b'`' => {
+                let n = b[i..].iter().take_while(|c| **c == b'`').count();
+                let ends = s[i + n..].find(&s[i..i + n]);
+                i += n + ends.map_or(0, |e| e + n);
+            }
+            b'[' => i += link(&s[i..], r).map_or(1, |(_, n)| n),
+            b'<' => i += s[i..].find('>').map_or(1, |e| e + 1),
+            b'*' => {
+                let n = b[i..].iter().take_while(|c| **c == b'*').count();
+                let opens = s[i + n..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| !c.is_whitespace());
+                let closes = s[..i]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| !c.is_whitespace());
+                if n > 3 || !(opens || closes) {
+                    if n > 3 {
+                        return None;
+                    }
+                    i += n;
+                    continue;
+                }
+                out.push(inline(&s[from..i], r));
+                let mut left = n;
+                while left > 0 {
+                    let k = open.len();
+                    let wanted =
+                        |bold: bool| left >= if bold { 2 } else { 1 } && (left != 2 || bold);
+                    // Two opened by one `***`: the one that closes first is the inner.
+                    if closes
+                        && k == 2
+                        && !wanted(open[1].0)
+                        && open[0].1 + 1 == open[1].1
+                        && wanted(open[0].0)
+                    {
+                        let (x, y) = (open[0].1, open[1].1);
+                        out.swap(x, y);
+                        open = vec![(open[1].0, x), (open[0].0, y)];
+                    }
+                    let k = open.len();
+                    let bold = if closes && k > 0 && wanted(open[k - 1].0) {
+                        let (bold, _) = open.pop()?;
+                        out.push(format!("</{}>", tag(bold)));
+                        bold
+                    } else {
+                        let bold = left > 1;
+                        if !opens || open.iter().any(|o| o.0 == bold) {
+                            return None;
+                        }
+                        open.push((bold, out.len()));
+                        out.push(format!("<{}>", tag(bold)));
+                        bold
+                    };
+                    left -= if bold { 2 } else { 1 };
+                    if open.is_empty() {
+                        // What is left of the `*`s starts another.
+                        return Some((out.concat(), i + n - left));
+                    }
+                }
+                i += n;
+                from = i;
+            }
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 fn item_link(key: &str, label: &str, title: Option<&str>) -> String {
@@ -2014,5 +2111,33 @@ mod tests {
         );
         assert_eq!(unfilled("<div>\n</div>"), None);
         assert_eq!(unfilled("Text."), None);
+    }
+
+    /// <tyr-item id="a1e6f3e0-ef84-4fec-9cf8-541834e7de3d" type="unittest">
+    /// Bold and italic are drawn also one in the other and side by side, and a heading keeps
+    /// a `#` that belongs to its last word.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn marks_in_marks_are_drawn() {
+        let p = |s: &str| render(s, &(), false).replace("<p>", "").replace("</p>", "");
+        for (md, html) in [
+            ("***a***", "<strong><em>a</em></strong>"),
+            ("*a **b***", "<em>a <strong>b</strong></em>"),
+            ("**a *b***", "<strong>a <em>b</em></strong>"),
+            ("***a** b*", "<em><strong>a</strong> b</em>"),
+            ("***a* b**", "<strong><em>a</em> b</strong>"),
+            ("*a***b**", "<em>a</em><strong>b</strong>"),
+            (
+                "2 * 3 * 4 and *a `*` b*",
+                "2 * 3 * 4 and <em>a <code>*</code> b</em>",
+            ),
+            ("**open", "**open"),
+        ] {
+            assert_eq!(p(md), html, "{md}");
+        }
+        assert!(render("## C#", &(), false).contains(">C#</h2>"));
+        assert!(render("## Fix \\#", &(), false).contains(">Fix #</h2>"));
+        assert!(render("## Fix ##", &(), false).contains(">Fix</h2>"));
     }
 }

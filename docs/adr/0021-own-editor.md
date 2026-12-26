@@ -38,7 +38,7 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
   text or by `before`/`after` in a document.
 - **Undo** (amended 2026-12) is the editor's own: steps of its content and caret. The
   browser's undo knows only the browser's edits, and the editor makes blocks itself.
-- **Paste** (amended 2026-12) goes through Markdown: the editor shows the blocks that will
+- **Paste**, and what is dropped from elsewhere (amended 2026-12), goes through Markdown: the editor shows the blocks that will
   be written, not the HTML it was given, so what Markdown cannot hold is gone when it is
   pasted, not when it is saved.
 - **What the editor can't keep is edited as Markdown** (amended 2026-12), decided three

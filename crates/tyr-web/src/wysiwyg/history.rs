@@ -48,7 +48,9 @@ impl History {
 
     /// The caret as it is before a change, which undoing the change brings back.
     pub fn stand(&mut self, at: Option<Place>) {
-        if let Some(s) = self.steps.get_mut(self.now) {
+        if let Some(s) = self.steps.get_mut(self.now)
+            && at.is_some()
+        {
             s.at = at;
         }
     }
@@ -113,13 +115,18 @@ pub(super) fn step(root: &Element, ends: (String, String)) -> Step {
     }
 }
 
-/// Where the caret is in `root`.
+/// Where the caret is in `root`; `None` in a block's source.
 pub(super) fn place(root: &Element) -> Option<Place> {
+    // Texts beside each other are one once written as HTML and read again.
+    root.normalize();
     let sel = web_sys::window()?.get_selection().ok()??;
     let path = |n: Option<Node>| {
         let mut n = n?;
         let mut path = Vec::new();
         while !n.is_same_node(Some(root)) {
+            if n.dyn_ref::<Element>().is_some_and(super::is_atom) {
+                return None;
+            }
             let mut k = 0;
             let mut p = n.previous_sibling();
             while let Some(x) = p {
@@ -138,21 +145,43 @@ pub(super) fn place(root: &Element) -> Option<Place> {
     ])
 }
 
-/// Show `step` in `root`, the caret where it was.
+/// Show `step` in `root`, the caret where it was; where that is not known (it was in a
+/// block's source), at the end of the first line that changed. Never at the text's start,
+/// where typing would go into the title.
 pub(super) fn show(root: &Element, step: &Step) {
+    let blocks = |root: &Element| -> Vec<Element> {
+        let kids = root.children();
+        (0..kids.length()).filter_map(|k| kids.item(k)).collect()
+    };
+    let was: Vec<String> = blocks(root).iter().map(Element::outer_html).collect();
     root.set_inner_html(&step.html);
-    let node = |path: &[u32]| {
+    let node = |(path, offset): &(Vec<u32>, u32)| {
         let mut n: Node = root.clone().into();
         for k in path {
             n = n.child_nodes().get(*k)?;
         }
-        Some(n)
+        let long = match n.node_type() {
+            Node::TEXT_NODE => n
+                .text_content()
+                .map_or(0, |t| t.encode_utf16().count() as u32),
+            _ => n.child_nodes().length(),
+        };
+        (*offset <= long).then_some((n, *offset))
     };
+    let ends = (step.at.as_ref()).and_then(|[a, b]| Some((node(a)?, node(b)?)));
+    let ends = ends.or_else(|| {
+        let now = blocks(root);
+        let same = |k: usize, e: &Element| was.get(k).is_some_and(|w| *w == e.outer_html());
+        let first = (now.iter().enumerate()).position(|(k, e)| !same(k, e));
+        let first = first.unwrap_or(now.len());
+        let line = |e: &&Element| !super::is_atom(e);
+        let e = (now.iter().skip(first).find(line)).or(now.iter().rev().find(line))?;
+        let end = (Node::from(e.clone()), e.child_nodes().length());
+        Some((end.clone(), end))
+    });
     let sel = web_sys::window().and_then(|w| w.get_selection().ok().flatten());
-    if let (Some(sel), Some([a, b])) = (sel, &step.at)
-        && let (Some(x), Some(y)) = (node(&a.0), node(&b.0))
-    {
-        let _ = sel.set_base_and_extent(&x, a.1, &y, b.1);
+    if let (Some(sel), Some(((x, a), (y, b)))) = (sel, ends) {
+        let _ = sel.set_base_and_extent(&x, a, &y, b);
         // In view, where the text is longer than the editor.
         if let Some(e) = x
             .dyn_ref::<Element>()

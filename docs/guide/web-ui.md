@@ -403,8 +403,9 @@ typing at once, Ctrl+Shift+Z or Ctrl+Y brings it back.
 What you paste, from a web page, a word processor or a spreadsheet, becomes what Markdown
 can hold, shown as it will be saved: headings, lists, quotes, code, links, bold and italic,
 and a table as a Markdown table with its first row as the heading. Markdown pasted as text
-becomes its blocks. In a list, pasted lines become items; a table goes after the list. An
-image is left out, and the web UI says so.
+becomes its blocks, and what you drop from another window is taken as pasted. In a list, pasted lines become items; a table goes after the list. An
+image is left out, and the web UI says so, as it does of struck-out text, which becomes
+plain, and of other text it could not take.
 
 What it cannot show as written (tables, code blocks, HTML, footnotes, a list
 with an item of several paragraphs) stays as it is, as a

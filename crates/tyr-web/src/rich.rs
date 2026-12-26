@@ -8,7 +8,7 @@
 //! A block the user did not change is written back byte for byte.
 
 mod kept;
-pub use kept::{differs_at, lost, unsafe_at};
+pub use kept::{CARET, caret_in, differs_at, lost, unsafe_at};
 
 use crate::md::{self, Marker, MarkerKind};
 
@@ -394,7 +394,9 @@ pub fn content(b: &Block) -> Option<Vec<Vec<Inline>>> {
         Kind::Paragraph => Some(vec![inline(&joined(&lines)?)?]),
         Kind::Heading(n) => {
             let t = unindent(lines[0])?[n as usize..].trim();
-            if t.ends_with('#') {
+            // Closing `#`s after a space are no text; `C#` and `\#` are.
+            let open = t.trim_end_matches('#');
+            if open.len() < t.len() && (open.is_empty() || open.ends_with(' ')) {
                 return None;
             }
             Some(vec![inline(t)?])
@@ -471,7 +473,7 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
             }
             '*' => {
                 let n = c[i..].iter().take_while(|&&x| x == '*').count();
-                if n > 2 {
+                if n > 3 {
                     return None;
                 }
                 let before = i.checked_sub(1).map(|k| c[k]);
@@ -480,8 +482,13 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                 let closes = before.is_some_and(|b| !b.is_whitespace());
                 flush(&mut buf, &mut out, bold, italic);
                 match n {
+                    3 if bold == italic && (if bold { closes } else { opens }) => {
+                        (bold, italic) = (!bold, !italic);
+                    }
+                    // One ends where the other starts.
+                    3 if bold != italic && opens && closes => (bold, italic) = (italic, bold),
                     2 if bold && closes => bold = false,
-                    2 if !bold && opens && !italic => bold = true,
+                    2 if !bold && opens => bold = true,
                     1 if italic && closes => italic = false,
                     1 if !italic && opens => italic = true,
                     _ => return None,
@@ -539,9 +546,15 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                     return None;
                 }
                 let rest: String = c[i + 1..].iter().collect();
-                let close = rest.find(']')?;
+                // `\[` and `\]` are text of the label.
+                let mut escaped = false;
+                let close = rest.find(|ch| {
+                    let was = std::mem::take(&mut escaped);
+                    escaped = ch == '\\' && !was;
+                    !was && (ch == ']' || ch == '[')
+                })?;
                 let label = &rest[..close];
-                if label.contains('[') || label.is_empty() {
+                if rest[close..].starts_with('[') || label.is_empty() {
                     return None;
                 }
                 let after = rest[close + 1..].strip_prefix('(')?;
@@ -607,6 +620,16 @@ pub fn merge(runs: Vec<Inline>) -> Vec<Inline> {
             && *i1 == *i2
         {
             a.push_str(t);
+            continue;
+        }
+        // Two codes with nothing between are one: their backticks would run together.
+        if let (Inline::Code(more), b, i) = r.parts()
+            && let Some((Inline::Code(code), b2, i2)) = out.last().map(Inline::parts)
+            && (b, i) == (b2, i2)
+        {
+            let both = marked(Inline::Code(format!("{code}{more}")), b, i);
+            out.pop();
+            out.push(both);
             continue;
         }
         if matches!(&r, Inline::Text { text, .. } if text.is_empty()) {
@@ -809,44 +832,46 @@ impl Inline {
 pub fn write_inline(runs: &[Inline]) -> String {
     let runs = merge(runs.to_vec());
     let mut out = String::new();
-    let (mut bold, mut italic) = (false, false);
-    let close = |out: &mut String, bold: &mut bool, italic: &mut bool, b: bool, i: bool| {
-        // Markers never touch a space on their inner side.
-        let trimmed = out.trim_end_matches(' ').len();
-        let spaces = out[trimmed..].to_string();
-        out.truncate(trimmed);
-        if *italic && !i {
-            out.push('*');
-            *italic = false;
-        }
-        if *bold && !b {
-            if *italic {
-                out.push('*');
-                *italic = false;
-            }
-            out.push_str("**");
-            *bold = false;
-        }
-        out.push_str(&spaces);
-    };
+    // The open marks, bold or not (italic), the innermost last.
+    let mut open: Vec<bool> = Vec::new();
+    let mark = |bold: bool| if bold { "**" } else { "*" };
     for (k, r) in runs.iter().enumerate() {
         let (r, b, i) = r.parts();
-        close(&mut out, &mut bold, &mut italic, b, i);
-        let mut open = |out: &mut String| {
-            if b && !bold {
-                out.push_str("**");
-                bold = true;
+        let wanted = |bold: bool| if bold { b } else { i };
+        // Markers never touch a space on their inner side.
+        if open.iter().any(|m| !wanted(*m)) {
+            let trimmed = out.trim_end_matches(' ').len();
+            let spaces = out.split_off(trimmed);
+            while open.iter().any(|m| !wanted(*m))
+                && let Some(m) = open.pop()
+            {
+                out.push_str(mark(m));
             }
-            if i && !italic {
-                out.push('*');
-                italic = true;
+            out.push_str(&spaces);
+        }
+        let mut start = |out: &mut String| {
+            // The one that ends first inside the other.
+            let lasts = |bold: bool| {
+                let on = |r: &&Inline| if bold { r.parts().1 } else { r.parts().2 };
+                runs[k..].iter().take_while(on).count()
+            };
+            let order = if lasts(false) > lasts(true) {
+                [false, true]
+            } else {
+                [true, false]
+            };
+            for m in order {
+                if wanted(m) && !open.contains(&m) {
+                    out.push_str(mark(m));
+                    open.push(m);
+                }
             }
         };
         if matches!(
             r,
             Inline::Code(_) | Inline::Link { .. } | Inline::Ref(_) | Inline::NewRef(_)
         ) {
-            open(&mut out);
+            start(&mut out);
         }
         match r {
             Inline::Break => {
@@ -862,7 +887,7 @@ pub fn write_inline(runs: &[Inline]) -> String {
                 if body.is_empty() {
                     continue;
                 }
-                open(&mut out);
+                start(&mut out);
                 let at_start = out.trim().is_empty() || out.ends_with('\n');
                 let mut t = escape_text(body, at_start);
                 if matches!(
@@ -896,7 +921,12 @@ pub fn write_inline(runs: &[Inline]) -> String {
             Inline::Marked { .. } => {}
         }
     }
-    close(&mut out, &mut bold, &mut italic, false, false);
+    let trimmed = out.trim_end_matches(' ').len();
+    let spaces = out.split_off(trimmed);
+    while let Some(m) = open.pop() {
+        out.push_str(mark(m));
+    }
+    out.push_str(&spaces);
     // At the end it breaks nothing: there it would be a backslash.
     while let Some(t) = out.strip_suffix("\\\n") {
         out.truncate(t.len());
@@ -929,11 +959,15 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
             Some(l) => kept_breaks(&write_inline(r), l, width),
             None => wrap(write_inline(r), "", ""),
         },
-        Edited::Heading(n, r) => format!(
-            "{} {}",
-            "#".repeat(*n as usize),
-            write_inline(r).replace("\\\n", " ")
-        ),
+        Edited::Heading(n, r) => {
+            let mut t = write_inline(r).replace("\\\n", " ");
+            // `#`s at its end, after a space, would close it.
+            let open = t.trim_end_matches('#').len();
+            if open < t.len() && (open == 0 || t[..open].ends_with(' ')) {
+                t.insert(open, '\\');
+            }
+            format!("{} {t}", "#".repeat(*n as usize))
+        }
         Edited::Quote(parts) => {
             // Each part follows the one it was: in its place, or the one it still reads as.
             let was = like.and_then(quoted).map_or(Vec::new(), |t| blocks(&t).0);
@@ -1410,7 +1444,7 @@ pub(crate) mod tests {
             "~~s~~",
             "a [x][y]",
             "*open",
-            "***both***",
+            "****four****",
         ] {
             assert_eq!(inline(s), None, "{s}");
         }
@@ -1662,6 +1696,82 @@ pub(crate) mod tests {
             norm(&inline("**a** **`b`**").unwrap()),
             norm(&inline("**a `b`**").unwrap())
         );
+    }
+
+    /// <tyr-item id="de9ce6fe-e0e9-45fb-998d-904ae0a80c76" type="unittest">
+    /// Whatever is typed and marked in a paragraph, a heading, a quote or an item is written
+    /// so that it reads back the same and is drawn with the same words: every pair of runs
+    /// of bold, italic, both or neither, over plain words, `#`s at the end, brackets, code
+    /// and links. No such text turns the editor to Markdown.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn typed_runs_read_back() {
+        let of = |k: usize, m: usize| {
+            let (bold, italic) = (m & 1 > 0, m & 2 > 0);
+            let run = |s: &str| Inline::Text {
+                text: s.into(),
+                bold,
+                italic,
+            };
+            match k {
+                0 => run("one"),
+                1 => run(" two "),
+                2 => run("Fix #"),
+                3 => run("C# [x] *"),
+                4 => marked(Inline::Code("a ` b".into()), bold, italic),
+                _ => marked(
+                    Inline::Link {
+                        text: "l [1]".into(),
+                        href: "x.md".into(),
+                    },
+                    bold,
+                    italic,
+                ),
+            }
+        };
+        let n = 6 * 4;
+        for k in 0..n * n * n {
+            let runs = [k % n, k / n % n, k / n / n].map(|r| of(r / 4, r % 4));
+            // Read back, a block has no space at either end.
+            if [&runs[0], &runs[2]]
+                .iter()
+                .any(|r| matches!(r, Inline::Text { text, .. } if text == " two "))
+            {
+                continue;
+            }
+            // Bold that ends right where italic goes on or starts, no space between, or three
+            // marks in one word, cannot always be written: `lost` tells those.
+            let marks = runs.each_ref().map(|r| (r.parts().1, r.parts().2));
+            let spaced =
+                |a: usize| matches!(&runs[a], Inline::Text { text, .. } if text == " two ");
+            let apart = |a: usize| {
+                marks[a] == marks[a + 1]
+                    || marks[a] == (false, false)
+                    || marks[a + 1] == (false, false)
+                    || spaced(a)
+                    || spaced(a + 1)
+            };
+            if !(apart(0) && apart(1)) {
+                continue;
+            }
+            for e in [
+                Edited::Paragraph(runs.to_vec()),
+                Edited::Heading(2, runs.to_vec()),
+                Edited::Quote(vec![Edited::Paragraph(runs.to_vec())]),
+                Edited::List {
+                    ordered: false,
+                    items: vec![Item {
+                        depth: 0,
+                        ordered: false,
+                        runs: runs.to_vec(),
+                    }],
+                },
+            ] {
+                let w = write_block(&e, None);
+                assert!(same_as(&w, &e), "{runs:?}\n{w}");
+            }
+        }
     }
 
     /// <tyr-item id="7c100feb-5d60-4abb-a9f9-5992672c8701" type="unittest">

@@ -460,6 +460,11 @@ fn by_lines(
     let at = |first: usize| -> Option<Vec<FoundLine>> {
         let r = file[first].clone();
         let t = read(&r);
+        // Starting with blank lines: from the end of the line above them, not from each
+        // blank line too.
+        if first > 0 && last > 1 && lines[0].is_empty() && lines[1].is_empty() && t.is_empty() {
+            return None;
+        }
         let start = r.start + t.len().checked_sub(lines[0].len())?;
         if !t.ends_with(lines[0]) {
             return None;
@@ -1221,6 +1226,11 @@ mod tests {
         assert_eq!(
             replaced("a.md", &md, "line\nand", "row\nplus").unwrap(),
             md.replace("line  \nand", "row\nplus")
+        );
+        // Starting with the blank lines above it: found once.
+        assert_eq!(
+            replaced("a.md", &md, "\n\nOne line\nand", "\n\n1 line\nand").unwrap(),
+            md.replace("One line  ", "1 line")
         );
     }
 

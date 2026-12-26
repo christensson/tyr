@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{DomParser, Element, Node, Range, SupportedType};
 
 use super::code::top_of;
-use super::read::{cell_runs, flatten, is_table_of_one, rows_of};
+use super::read::{cell_runs, flatten, is_table_of_one, numbered, rows_of};
 use super::{caret_block, caret_li, document, el, is_atom, li_text, restore, saved_range};
 use crate::rich::{self, Edited, Inline, Kind, ReadBack};
 
@@ -87,8 +87,61 @@ fn apart(runs: Vec<Inline>) -> Vec<Vec<Inline>> {
     out
 }
 
-/// Pasted HTML as Markdown, and whether it held an image.
-fn html_as_markdown(html: &str) -> Option<(String, bool)> {
+/// Where the pointer is in the editor, as a range.
+pub(super) fn range_at(root: &Element, x: i32, y: i32) -> Option<Range> {
+    // No browser has both of these; neither is in every version.
+    let d: wasm_bindgen::JsValue = document()?.into();
+    let call = |name: &str| {
+        let f = js_sys::Reflect::get(&d, &name.into()).ok()?;
+        let f = f.dyn_into::<js_sys::Function>().ok()?;
+        let at = f.call2(&d, &x.into(), &y.into()).ok()?;
+        (!at.is_null() && !at.is_undefined()).then_some(at)
+    };
+    let r = match call("caretRangeFromPoint") {
+        Some(r) => r.dyn_into::<Range>().ok()?,
+        None => {
+            let p = call("caretPositionFromPoint")?;
+            let get = |k: &str| js_sys::Reflect::get(&p, &k.into()).ok();
+            let n = get("offsetNode")?.dyn_into::<Node>().ok()?;
+            let r = document()?.create_range().ok()?;
+            r.set_start(&n, get("offset")?.as_f64()? as u32).ok()?;
+            r
+        }
+    };
+    let n = r.start_container().ok()?;
+    let e = el(&n).cloned().or_else(|| n.parent_element())?;
+    (root.contains(Some(&n)) && e.closest(".atom").ok().flatten().is_none()).then_some(r)
+}
+
+/// Raised or lowered text as characters, where there are some for all of it (`10²`, `H₂O`);
+/// else raised text after a `^`, but for a note's mark (`[1]`).
+fn raised(t: &str, up: bool) -> String {
+    let from = "0123456789+-";
+    let to = if up {
+        "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"
+    } else {
+        "₀₁₂₃₄₅₆₇₈₉₊₋"
+    };
+    let one = |c: char| {
+        to.chars()
+            .nth(from.find(if c == '\u{2212}' { '-' } else { c })?)
+    };
+    let t = t.trim();
+    match t.chars().map(one).collect::<Option<String>>() {
+        Some(s) => s,
+        None if up && !t.starts_with('[') => format!("^{t}"),
+        None => t.to_string(),
+    }
+}
+
+/// Whether every letter and digit of `shown` is in `md`, in order.
+fn all_in(shown: &str, md: &str) -> bool {
+    let mut md = md.chars();
+    (shown.chars().filter(|c| c.is_alphanumeric())).all(|c| md.any(|m| m == c))
+}
+
+/// Pasted HTML as Markdown, and what is to be said of it: what was left out.
+fn html_as_markdown(html: &str) -> Option<(String, Vec<&'static str>)> {
     // Parsed apart from the page: nothing of it runs or loads.
     let doc = DomParser::new()
         .and_then(|p| p.parse_from_string(html, SupportedType::TextHtml))
@@ -102,6 +155,47 @@ fn html_as_markdown(html: &str) -> Option<(String, bool)> {
                 .collect()
         })
     };
+    let within = |from: &Element, tag: &str| {
+        if let Ok(n) = doc.create_element(tag) {
+            while let Some(c) = from.first_child() {
+                let _ = n.append_child(&c);
+            }
+            let _ = from.replace_with_with_node_1(&n);
+        }
+    };
+    for e in all("script, style, noscript, template, title") {
+        e.remove();
+    }
+    // The editor's marks count in its own blocks only: a page's `atom` is no block of
+    // Markdown, and its text would be passed over.
+    for e in all("[class], [data-b], [data-gap]") {
+        let own = is_atom(&e) && e.has_attribute("data-src");
+        for a in ["data-b", "data-gap"] {
+            let _ = e.remove_attribute(a);
+        }
+        if !own {
+            let _ = e.remove_attribute("class");
+        }
+    }
+    // A table's caption stands above it.
+    for e in all("caption") {
+        if let Ok(Some(t)) = e.closest("table") {
+            let _ = t.before_with_node_1(&e);
+        }
+    }
+    for e in all(
+        "dl, dt, dd, section, article, address, summary, details, caption, figure, figcaption, \
+         main, header, footer, nav, aside, fieldset, legend, form, center",
+    ) {
+        within(&e, "div");
+    }
+    for e in all("button") {
+        within(&e, "span");
+    }
+    for e in all("sup, sub") {
+        let t = raised(&e.text_content().unwrap_or_default(), e.tag_name() == "SUP");
+        let _ = e.replace_with_with_str_1(&t);
+    }
     // A word processor marks text by style: bold off, on the element around all of it,
     // and on, on spans.
     for e in all("b[style], strong[style], span[style]") {
@@ -143,6 +237,17 @@ fn html_as_markdown(html: &str) -> Option<(String, bool)> {
     }
     for a in all("a[href]") {
         let href = a.get_attribute("href").unwrap_or_default();
+        let solid = href
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control());
+        let scheme = solid.take(11).collect::<String>().to_ascii_lowercase();
+        if ["javascript:", "vbscript:", "data:"]
+            .iter()
+            .any(|s| scheme.starts_with(s))
+        {
+            let _ = a.remove_attribute("href");
+            continue;
+        }
         let safe = href
             .trim()
             .replace(' ', "%20")
@@ -150,51 +255,65 @@ fn html_as_markdown(html: &str) -> Option<(String, bool)> {
             .replace(')', "%29");
         let _ = a.set_attribute("href", &safe);
     }
-    let image = !all("img").is_empty();
+    let mut said = Vec::new();
+    if !all("img, svg, picture").is_empty() {
+        said.push("An image was left out: the text can't hold it.");
+    }
+    if !all("s, del, strike").is_empty() {
+        said.push(
+            "Struck-out text was pasted as plain text: check that it still says what you mean.",
+        );
+    }
     let mut nodes = Vec::new();
     flatten(&body, &mut nodes);
-    let one = |edited| ReadBack {
-        gap: None,
-        at: None,
-        src: None,
-        edited,
-    };
-    let read: Vec<ReadBack> = (nodes.iter())
-        .flat_map(|n| match el(n).filter(|e| e.tag_name() == "TABLE") {
-            Some(t) if is_table_of_one(t) => rows_of(t)
-                .iter()
-                .flatten()
+    let mut read: Vec<ReadBack> = Vec::new();
+    for n in &nodes {
+        let table = el(n).filter(|e| e.tag_name() == "TABLE" && is_table_of_one(e));
+        let blocks: Vec<Edited> = match table {
+            Some(t) => (rows_of(t).iter().flatten())
                 .map(|c| Edited::Paragraph(cell_runs(c)))
                 .collect(),
-            _ => super::read::edited(n).into_iter().collect::<Vec<_>>(),
-        })
-        .flat_map(|e| match e {
-            Edited::Paragraph(runs) => apart(runs)
-                .into_iter()
+            None => super::read::edited(n).into_iter().collect(),
+        };
+        let blocks = blocks.into_iter().flat_map(|e| match e {
+            Edited::Paragraph(runs) => (apart(runs).into_iter())
                 .map(|r| rich::norm(&r))
                 .filter(|r| !r.is_empty())
                 .map(Edited::Paragraph)
                 .collect(),
             e => vec![e],
-        })
-        .map(one)
-        .collect();
-    Some((rich::assemble(&read, "", ""), image))
+        });
+        read.extend(blocks.map(|edited| ReadBack {
+            gap: None,
+            at: None,
+            src: el(n).and_then(numbered),
+            edited,
+        }));
+    }
+    let md = rich::assemble(&read, "", "");
+    // Whatever else is on a page: never dropped without a word.
+    for e in all(".atom, [data-src], [data-new-ref]") {
+        e.remove();
+    }
+    if !all_in(&body.text_content().unwrap_or_default(), &md) {
+        said.push("Some of the pasted text was left out: compare it with where it came from.");
+    }
+    Some((md, said))
 }
 
-/// What is pasted as Markdown, for a caret in a list item or not, and whether an image was
-/// left out.
-pub(super) fn as_markdown(html: &str, plain: &str, in_li: bool) -> (String, bool) {
+/// What is pasted as Markdown, for a caret in a list item or not, and
+/// what is to be said of it.
+pub(super) fn as_markdown(html: &str, plain: &str, in_li: bool) -> (String, Vec<&'static str>) {
     // A code editor's text, coloured: its text says it, Markdown included.
     let coloured = ["white-space: pre;", "white-space:pre;"]
         .iter()
         .any(|s| html.contains(s));
     if !html.trim().is_empty()
         && !(coloured && !plain.is_empty())
-        && let Some((md, image)) = html_as_markdown(html)
+        && let Some((md, said)) = html_as_markdown(html)
         && (!md.is_empty() || plain.is_empty())
     {
-        return (md, image);
+        return (md, said);
     }
     let plain = plain.replace("\r\n", "\n");
     let md = match tabs_table(&plain) {
@@ -202,7 +321,7 @@ pub(super) fn as_markdown(html: &str, plain: &str, in_li: bool) -> (String, bool
         None if in_li => lines_as_items(&plain),
         None => plain,
     };
-    (md, false)
+    (md, Vec::new())
 }
 
 /// The nodes of `n`, taken out of it.
@@ -491,5 +610,29 @@ mod tests {
             apart(vec![t("a"), br(), t("b"), br(), br(), br(), t("c")]),
             [vec![t("a"), br(), t("b")], vec![t("c")]]
         );
+    }
+
+    /// <tyr-item id="afc11e26-21d5-4515-a9fc-997a2bda18d0" type="unittest">
+    /// Raised and lowered figures keep their meaning as characters (`10²`), other raised
+    /// text after a `^`, a note's mark as it is; and text of a page that is not in the
+    /// Markdown made of it is noticed.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nothing_pasted_changes_unsaid() {
+        assert_eq!(
+            (raised("2", true), raised("-3", true)),
+            ("²".into(), "⁻³".into())
+        );
+        assert_eq!(
+            (raised("2", false), raised("n", true)),
+            ("₂".into(), "^n".into())
+        );
+        assert_eq!(
+            (raised("[1]", true), raised("max", false)),
+            ("[1]".into(), "max".into())
+        );
+        assert!(all_in("Zone\n Set 18", "| Zone | Set |\n| 18 |"));
+        assert!(!all_in("Zone Set", "| Zone |"));
     }
 }

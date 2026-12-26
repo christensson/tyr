@@ -330,6 +330,12 @@ fn put_caret(at: &Option<(Node, u32)>) {
 /// heading it starts with, which is the item's title.
 pub fn caret_below_title(e: &Element) {
     if let Some(t) = e.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+        // Placed already, where it was in the rich text ([`rich_editor`] turning to
+        // Markdown).
+        if t.has_attribute("data-placed") {
+            let _ = t.remove_attribute("data-placed");
+            return;
+        }
         let at = below_title(&t.value());
         let _ = t.set_selection_range(at, at);
         return;
@@ -343,6 +349,20 @@ pub fn caret_below_title(e: &Element) {
         .or(first);
     if let Some(b) = block {
         put_caret(&Some((b.into(), 0)));
+    }
+}
+
+/// A line to type in below the title, where nothing or a block kept as source follows it:
+/// an empty paragraph, which is not written.
+fn line_below_title(root: &Element) {
+    if let Some(t) = root
+        .first_element_child()
+        .filter(|f| heading_of(&f.tag_name()) > 0)
+        && t.next_element_sibling().is_none_or(|n| is_atom(&n))
+        && let Some(p) = document().and_then(|d| d.create_element("p").ok())
+    {
+        p.set_inner_html("<br>");
+        let _ = t.after_with_node_1(&p);
     }
 }
 
@@ -730,20 +750,52 @@ pub fn rich_editor(
     // What this editor cannot keep is edited as Markdown, in the text area of the form it is
     // in, with the reason above it; the keyboard goes along.
     let mode = use_context::<crate::edit::EditorMode>();
-    let as_markdown = move |why: String| {
+    let as_markdown = move |why: String, md: Option<String>| {
         let Some(mode) = mode else { return };
         let form = wrap.get_untracked().and_then(|w| w.parent_element());
+        let r = root.get_untracked();
         let had = (document().and_then(|d| d.active_element()))
-            .is_some_and(|a| root.get_untracked().is_some_and(|r| r.contains(Some(&a))));
+            .is_some_and(|a| r.as_ref().is_some_and(|r| r.contains(Some(&a))));
+        // The caret goes along: what is typed next belongs where it was.
+        let at = r.filter(|_| had).zip(md).map(|(r, md)| {
+            if let (Some(rg), Some(d)) = (saved_range(), document()) {
+                rg.collapse();
+                let _ = rg.insert_node(&d.create_text_node(&rich::CARET.to_string()));
+            }
+            let t = tail.get_value();
+            let at = rich::caret_in(&md, &rich::assemble(&read_back(&r), &t.0, &t.1));
+            (md, at)
+        });
         mode.why.set(Some(why));
         mode.rich.set(false);
         if had {
-            set_timeout(
-                move || crate::shell::focus_in(form, "textarea"),
-                std::time::Duration::from_millis(0),
-            );
+            let area = move || {
+                let e = form.as_ref()?.query_selector("textarea").ok().flatten()?;
+                let e = e.dyn_into::<web_sys::HtmlTextAreaElement>().ok()?;
+                let _ = e.focus();
+                if let Some((md, at)) = &at {
+                    // Its text first: given later, it would take the caret to its end.
+                    e.set_value(md);
+                    let _ = e.set_selection_range(*at, *at);
+                    let _ = e.set_attribute("data-placed", "");
+                }
+                Some(())
+            };
+            // At once, before the next key, if it is there already.
+            leptos::prelude::queue_microtask(move || {
+                if area().is_none() {
+                    set_timeout(
+                        move || {
+                            area();
+                        },
+                        std::time::Duration::from_millis(0),
+                    );
+                }
+            });
         }
     };
+    // A change made while a character was composed is looked at once it is there.
+    let due = StoredValue::new(false);
     // Also called after the editor closed (a blur as it goes): then it does nothing.
     let emit = move || {
         let Some(Some(r)) = root.try_get_untracked() else {
@@ -764,14 +816,21 @@ pub fn rich_editor(
             let how = how.map(|(k, _)| (k, block.into_iter().collect()));
             steps.try_update_value(|s| s.record(step, how, js_sys::Date::now()));
         }
-        if md != was {
-            shown.set_value(md.clone());
-            changed.try_run(md);
+        let look = !composing && due.try_get_value() == Some(true);
+        due.try_set_value(composing && (md != was || due.get_value()));
+        if md != was || look {
+            if md != was {
+                shown.set_value(md.clone());
+                changed.try_run(md.clone());
+            }
             // Words on the page that are not in what is written: never without a word.
             if !composing && let Some(word) = rich::lost(&read, &read::shown_words(&r)) {
-                as_markdown(format!(
-                    "Rich text could not keep all of your text (near “{word}”). Check it here before you save."
-                ));
+                as_markdown(
+                    format!(
+                        "Rich text could not write all of your text as shown (near “{word}”). Check it here before you save."
+                    ),
+                    Some(md),
+                );
             }
         }
     };
@@ -783,7 +842,7 @@ pub fn rich_editor(
         if (root.get()).is_some_and(|r| blank(&r) || t != shown.get_value()) {
             // A text it would damage is not opened here.
             if let Some(line) = rich::unsafe_at(&t) {
-                as_markdown(cannot_keep(line));
+                as_markdown(cannot_keep(line), None);
                 return;
             }
             render(&t);
@@ -792,8 +851,11 @@ pub fn rich_editor(
                 let ends = tail.get_value();
                 let back = rich::assemble(&read_back(&r), &ends.0, &ends.1);
                 if let Some(line) = rich::differs_at(&t, &back).filter(|_| !t.trim().is_empty()) {
-                    as_markdown(cannot_keep(line));
+                    as_markdown(cannot_keep(line), None);
                     return;
+                }
+                if headings == Headings::One {
+                    line_below_title(&r);
                 }
                 steps.update_value(|s| s.start(history::step(&r, tail.get_value())));
             }
@@ -1096,6 +1158,8 @@ pub fn rich_editor(
             .and_then(|t| t.dyn_into::<Element>().ok())
             .is_some_and(|t| t.tag_name() == "TEXTAREA")
         {
+            // A pause's typing there is one step too, for when the caret is outside again.
+            typing.set_value(Some(("source".into(), false)));
             emit();
             return;
         }
@@ -1407,10 +1471,12 @@ pub fn rich_editor(
     };
     // Everything pasted goes through Markdown ([`paste`]); one line of plain text is the
     // browser's to put in.
-    let on_paste = move |ev: web_sys::ClipboardEvent| {
+    let take_in = move |ev: &web_sys::Event,
+                        dt: Option<web_sys::DataTransfer>,
+                        at: Option<web_sys::Range>| {
         let in_source = (ev.target().and_then(|t| t.dyn_into::<Element>().ok()))
             .is_some_and(|t| t.tag_name() == "TEXTAREA");
-        let (Some(dt), Some(r)) = (ev.clipboard_data(), root.get_untracked()) else {
+        let (Some(dt), Some(r)) = (dt, root.get_untracked()) else {
             return;
         };
         let html = dt.get_data("text/html").unwrap_or_default();
@@ -1419,6 +1485,10 @@ pub fn rich_editor(
             return;
         }
         ev.prevent_default();
+        if let Some(at) = &at {
+            let _ = r.focus();
+            restore(at);
+        }
         let left_out = || {
             store().toast_warn("An image was left out: the text can't hold it.");
         };
@@ -1429,9 +1499,9 @@ pub fn rich_editor(
             return;
         }
         stand();
-        let (md, image) = paste::as_markdown(&html, &plain, caret_li(&r).is_some());
-        if image {
-            left_out();
+        let (md, said) = paste::as_markdown(&html, &plain, caret_li(&r).is_some());
+        for s in said {
+            store().toast_warn(s);
         }
         let (h, ..) = editor_html(&md, &is_key, &label, &atom_view);
         let Some(t) = document().and_then(|d| d.create_element("div").ok()) else {
@@ -1460,6 +1530,22 @@ pub fn rich_editor(
         paste::insert(&r, &blocks);
         emit();
         read_level();
+    };
+    let on_paste = move |ev: web_sys::ClipboardEvent| {
+        take_in(&ev, ev.clipboard_data(), None);
+    };
+    // Dropped from elsewhere: as pasted where it is let go. The editor's own text, dragged,
+    // is the browser's to move.
+    let dragging = StoredValue::new(false);
+    let on_drop = move |ev: web_sys::DragEvent| {
+        if dragging.get_value() {
+            dragging.set_value(false);
+            return;
+        }
+        let at = root
+            .get_untracked()
+            .and_then(|r| paste::range_at(&r, ev.client_x(), ev.client_y()));
+        take_in(&ev, ev.data_transfer(), at);
     };
     let tool = move |cmd: &'static str, i: Icon, label: &'static str, title: &'static str| {
         view! {
@@ -1526,6 +1612,8 @@ pub fn rich_editor(
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
                 aria-label=label_text spellcheck="true"
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
+                on:drop=on_drop on:dragstart=move |_| dragging.set_value(true)
+                on:dragend=move |_| dragging.set_value(false)
                 on:compositionend=move |_| emit()
                 on:beforeinput=on_before
                 on:blur=move |_| emit()></div>
@@ -1677,7 +1765,7 @@ mod tests {
         let mut v = vec![item(1), item(3), item(2), item(0)];
         level(&mut v);
         let d: Vec<usize> = v.iter().map(|i| i.depth).collect();
-        assert_eq!(d, [0, 1, 2, 0]);
+        assert_eq!(d, [0, 1, 1, 0]);
     }
 
     /// <tyr-item id="59345b11-8577-4f59-81dd-a6f988a3bfd4" type="unittest">
