@@ -273,6 +273,12 @@ fn list_marker(line: &str) -> Option<usize> {
     None
 }
 
+/// The code fence that opens on a list marker's own line, after the marker.
+fn fence_after_marker(line: &str) -> Option<(char, usize)> {
+    let text = line.get(list_marker(line)?..)?;
+    fence(text.trim_start()).map(|(c, n, _)| (c, n))
+}
+
 /// What kind of list a marker starts: its bullet, or the delimiter after its number.
 fn marker_kind(line: &str) -> Option<char> {
     let t = line.trim_start();
@@ -412,12 +418,13 @@ pub fn blocks(text: &str) -> Vec<Block> {
             // A list runs over its items, their continuations (indented, or lazy lines of a
             // paragraph), and blank lines followed by either; fences inside are skipped whole.
             let mut inner = width.min(4);
-            let mut fence_open: Option<(char, usize)> = None;
+            let mut fence_open = fence_after_marker(line);
             k += 1;
             while k < lines.len() {
                 let l = lines[k];
                 if let Some((c, n)) = fence_open {
-                    if fence(l).is_some_and(|(c2, n2, rest)| c2 == c && n2 >= n && rest.is_empty())
+                    if fence(l.trim_start())
+                        .is_some_and(|(c2, n2, rest)| c2 == c && n2 >= n && rest.is_empty())
                     {
                         fence_open = None;
                     }
@@ -453,6 +460,8 @@ pub fn blocks(text: &str) -> Vec<Block> {
                 }
                 if let Some((c, n, _)) = fence(l.trim_start()).filter(|_| lead >= 2) {
                     fence_open = Some((c, n));
+                } else {
+                    fence_open = fence_after_marker(l);
                 }
                 k += 1;
             }
@@ -527,19 +536,30 @@ pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
             out.push(b.clone());
             continue;
         }
-        let lead = |k: usize| lines[k].len() - lines[k].trim_start().len();
-        let mut open: Option<(char, usize)> = None;
-        // Where an entry's own text starts: a marker before that is the next entry's.
-        let mut inner = 0;
-        for k in b.lines.clone() {
-            let marker = list_marker(lines[k]).filter(|_| open.is_none() && lead(k) < inner.max(1));
-            match (open, fence(lines[k].trim_start())) {
-                (Some((c, n)), Some((c2, n2, ""))) if c2 == c && n2 >= n => open = None,
-                (None, Some((c, n, _))) => open = Some((c, n)),
-                _ => {}
+        // A marker indented as the list's first starts an entry, one further in a nested list's.
+        let column = |k: usize| -> usize {
+            let mut n = 0;
+            for c in lines[k].chars() {
+                match c {
+                    ' ' => n += 1,
+                    '\t' => n += 4 - n % 4,
+                    _ => break,
+                }
             }
-            if k == b.lines.start || marker.is_some_and(|_| !rule(lines[k])) {
-                inner = marker.unwrap_or(2);
+            n
+        };
+        let first = column(b.lines.start);
+        let mut open: Option<(char, usize)> = None;
+        for k in b.lines.clone() {
+            let l = lines[k];
+            let entry = open.is_none() && list_marker(l).is_some() && !rule(l);
+            open = match (open, fence(l.trim_start())) {
+                (Some((c, n)), Some((c2, n2, ""))) if c2 == c && n2 >= n => None,
+                (None, Some((c, n, _))) => Some((c, n)),
+                (None, None) => fence_after_marker(l),
+                (open, _) => open,
+            };
+            if k == b.lines.start || entry && column(k) < first + 2 {
                 out.push(Block {
                     kind: BlockKind::List,
                     lines: k..k + 1,

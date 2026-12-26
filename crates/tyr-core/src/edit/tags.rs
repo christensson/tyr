@@ -195,9 +195,10 @@ pub(super) fn others_of_kept(
 
 /// Whether `t` holds a tyr tag other than a reference or a list: text written into an item
 /// or into prose may name items (`<tyr-ref>`, `<tyr-list>`), but not make items, fields or
-/// links.
+/// links. As the parser reads them: one in code is none, unless it is a visible tag or in a
+/// tag block (`xml tyr`).
 pub(super) fn has_structure_tags(t: &str) -> bool {
-    let t = crate::formats::code_blanked(t);
+    let t = crate::formats::code_but_tags_blanked(t);
     t.match_indices("<").any(|(i, _)| {
         let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
         rest.strip_prefix("tyr-").is_some_and(|name| {

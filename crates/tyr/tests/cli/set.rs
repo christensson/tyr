@@ -604,8 +604,9 @@ fn set_fails_before_its_first_write() {
 }
 
 /// <tyr-item id="e60502be-d77d-44f6-a7c0-332a97d00a08" type="integrationtest">
-/// A text may name a tyr tag as code, between backticks, in an item and in a document's text,
-/// and a text that does can be changed; a tag that is none is refused, saying so.
+/// A text may name a tyr tag as code within a line, in an item and in a document's text, and a
+/// text that does can be changed; a tag that tyr reads (as text, alone on its line between
+/// backticks, or in an `xml tyr` block) is refused, also in a new file.
 /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -634,11 +635,18 @@ fn a_tag_as_code_is_text() {
     assert!(text.contains("An `<tyr-item>` or `</tyr-item>` is one."));
     let r = tyr(p, &["doc", doc, "--add", "Written as <tyr-item>."]);
     assert!(
-        r.stderr.contains("unless as code, between backticks"),
+        r.stderr.contains("unless as code within a line of text"),
         "{}",
         r.stderr
     );
     assert_eq!(read(p, doc), text);
+    // One the parser reads is refused, also where there is no item yet to compare with.
+    let block = "```xml tyr\n<tyr-item id=\"0a\" type=\"sys_req\">\n```\n\nX.";
+    for (file, text) in [(doc, block), ("new.md", block), ("new.md", "`<tyr-item>`")] {
+        let r = tyr(p, &["doc", file, "--add", text]);
+        assert!(r.stderr.contains("within a line of text"), "{}", r.stderr);
+    }
+    assert!(!p.join("new.md").exists());
 }
 
 /// <tyr-item id="b109d62b-7f11-41c6-8114-37f1b3c00890" type="integrationtest">

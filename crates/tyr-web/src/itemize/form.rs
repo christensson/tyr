@@ -1310,7 +1310,7 @@ fn link_choices_in(
                 .flat_map(|r| r.links.iter().filter(|l| l.ty == name))
                 .find_map(|l| match &l.project {
                     Some(p) => Some(format!("{p}:{}", l.target)),
-                    None => idx.find(&l.target).map(|r| r.id.clone()),
+                    None => (idx.find(&l.target).filter(|r| !r.obsolete)).map(|r| r.id.clone()),
                 });
             return LinkChoice {
                 name,

@@ -377,6 +377,11 @@ pub(crate) fn code_blanked(text: &str) -> String {
     markdown::mask_markdown_code(text, 3, false).scan
 }
 
+/// [`code_blanked`] with the content of tag blocks kept: what tags are looked for in.
+pub(crate) fn code_but_tags_blanked(text: &str) -> String {
+    markdown::mask_markdown_code(text, 3, true).scan
+}
+
 /// Blank `keep == false` bytes, keeping newlines. Multi-byte characters are blanked byte by
 /// byte, so the result stays valid UTF-8.
 pub(crate) fn apply_mask(text: &str, keep: &[bool]) -> String {

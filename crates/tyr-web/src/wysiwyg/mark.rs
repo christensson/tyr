@@ -24,11 +24,18 @@ fn closed(line: &[char]) -> Option<(usize, usize, &'static str)> {
     let last = line[..end].iter().rposition(|x| *x == c)?;
     let at = (last + 1).checked_sub(n)?;
     let held = &line[last + 1..end];
-    let beside = |x: Option<&char>| x.is_none_or(|x| x.is_whitespace() || *x == '\u{200b}');
+    let beside = |x: Option<&char>| x.is_none_or(|x| x.is_whitespace());
     let opens = line[at..=last].iter().all(|x| *x == c)
         && !(line[..at].last()).is_some_and(|x| x.is_alphanumeric() || *x == c);
     let code = tag == "code" && held.contains(&HELD);
-    (opens && !beside(held.first()) && !beside(held.last()) && !code).then_some((at, n, tag))
+    // A code being typed keeps its `**`.
+    let in_code = tag == "strong"
+        && (line.iter().rposition(|x| *x == '`')).is_some_and(|i| {
+            !beside(line.get(i + 1))
+                && !(line[..i].last()).is_some_and(|x| x.is_alphanumeric() || *x == '`')
+        });
+    (opens && !beside(held.first()) && !beside(held.last()) && !code && !in_code)
+        .then_some((at, n, tag))
 }
 
 /// Makes the mark element where `typed`, put in just now, closes a mark: before it, the
@@ -53,7 +60,8 @@ fn make(done: impl FnOnce()) -> Option<()> {
             if x.node_type() == Node::TEXT_NODE {
                 let mut k = 0;
                 for ch in x.text_content().unwrap_or_default().chars() {
-                    if !x.is_same_node(Some(&node)) || k < at {
+                    // The editor's space without width is no text of the user's.
+                    if ch != '\u{200b}' && (!x.is_same_node(Some(&node)) || k < at) {
                         part.push((ch, x.clone(), k));
                     }
                     k += ch.len_utf16();
@@ -74,9 +82,14 @@ fn make(done: impl FnOnce()) -> Option<()> {
             _ => "code, a, strong, b",
         };
         let inside = node.parent_element()?.closest(no).ok()?.is_some();
-        // Both characters of a mark in one text.
+        // The characters of a mark side by side in one text, the closing one's at the caret.
         let (_, first, from) = &line[open];
-        let whole = at >= len && first.is_same_node(Some(&line[open + len - 1].1));
+        let (_, last, to) = &line[open + len - 1];
+        let (_, shut, start) = &line[line.len() - len];
+        let whole = first.is_same_node(Some(last))
+            && *to == from + len - 1
+            && shut.is_same_node(Some(&node))
+            && start + len == at;
         (!inside && whole).then(|| (first.clone(), *from as u32, len as u32, tag))
     };
     let (first, from, len, tag) = find()?;
@@ -126,7 +139,8 @@ mod tests {
     /// <tyr-item id="c3fe312d-a82e-4a61-95f2-3e3e4388852e" type="unittest">
     /// `**x**` and `` `x` `` become bold and code when their closing mark is typed, also around
     /// a reference: not beside a space or inside a word, as in `2 * 3 * 4`, nor with nothing
-    /// between, nor on the first `*` of the closing two.
+    /// between, nor on the first `*` of the closing two, nor bold in a code
+    /// being typed.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -140,6 +154,9 @@ mod tests {
         assert_eq!(at("**see \u{fffc}, a**"), Some((0, 2, "strong")));
         assert_eq!(at("**\u{fffc}**"), Some((0, 2, "strong")));
         assert_eq!(at("`see \u{fffc}`"), None);
+        // A backtick that opens no code.
+        assert_eq!(at("don`t **x**"), Some((6, 2, "strong")));
+        assert_eq!(at("`**x**`"), Some((0, 1, "code")));
         for t in [
             "",
             "*",
@@ -163,6 +180,8 @@ mod tests {
             "``x`",
             "**a* b**",
             "x**",
+            "`**x**",
+            "a (`b **x**",
         ] {
             assert_eq!(at(t), None, "{t:?}");
         }

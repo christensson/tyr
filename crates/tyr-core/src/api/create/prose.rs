@@ -1090,6 +1090,19 @@ mod tests {
             1
         );
 
+        // Nested by a tab or two spaces, whatever the marker's width; a fence on its line.
+        for (doc, entries) in [
+            ("- a\n\t- n\n- b\n", vec![0..2, 2..3]),
+            ("1. a\n  - n\n2. b\n", vec![0..2, 2..3]),
+            ("12. a\n   - n\n13. b\n", vec![0..2, 2..3]),
+            (" 9. a\n10. b\n", vec![0..1, 1..2]),
+            ("- ```\n  - x\n  ```\n- b\n- c\n", vec![0..3, 3..4, 4..5]),
+        ] {
+            let all = crate::markdown::with_entries(doc, &crate::markdown::blocks(doc));
+            let got: Vec<_> = all.into_iter().map(|b| b.lines).collect();
+            assert_eq!(got, entries, "{doc:?}");
+        }
+
         let (d, mut ws) = project(MODEL, DOC);
         let lines: Vec<&str> = DOC.lines().collect();
         let items: Vec<serde_json::Value> = (made.iter().enumerate())

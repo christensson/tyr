@@ -2814,12 +2814,12 @@ fn errors_name_no_command_of_no_use() {
         ),
         ("no item 'a (its hash is b'", "no item 'a (its hash is b'"),
         (
-            "the text may not contain tyr tags other than <tyr-ref>, unless as code, between backticks; change fields with `set` and links with `link` and `unlink`",
-            "the text may not contain tyr tags other than <tyr-ref>, unless as code, between backticks",
+            "the text may not contain tyr tags other than <tyr-ref>, unless as code within a line of text; change fields with `set` and links with `link` and `unlink`",
+            "the text may not contain tyr tags other than <tyr-ref>, unless as code within a line of text",
         ),
         (
-            "prose may not contain tyr tags other than <tyr-ref>, unless as code, between backticks; create items with `create`",
-            "prose may not contain tyr tags other than <tyr-ref>, unless as code, between backticks",
+            "prose may not contain tyr tags other than <tyr-ref>, unless as code within a line of text; create items with `create`",
+            "prose may not contain tyr tags other than <tyr-ref>, unless as code within a line of text",
         ),
     ] {
         assert_eq!(tyr_core::api::flags_in_words(error), said);

@@ -375,7 +375,7 @@ design document) becomes items where its text stands, its wording unchanged:
    same item; headings stay the document's structure, and a section whose heading names
    one requirement becomes one item, its heading first (the title).
 3. Make them in one call, the text copied exactly from the outline, whole paragraphs,
-   lists and tables:
+   lists, list entries and tables:
    `tyr_create {type, file, expected: HASH, items: [{prose: "### Parking brake\n\nThe tractor shall …", fields: {key: "REG-#", …}, link: [...]}, …]}`.
    All are written at once, or none; keys count up down the document. `line` picks the
    place where a text stands twice; `title` adds a heading to a paragraph without one.
