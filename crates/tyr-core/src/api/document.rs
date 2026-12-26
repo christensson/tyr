@@ -1341,7 +1341,7 @@ fn move_section(
     };
     let saved: Vec<(std::path::PathBuf, Option<String>)> = [&from, &to]
         .iter()
-        .map(|p| ((*p).clone(), std::fs::read_to_string(p).ok()))
+        .map(|p| ((*p).clone(), crate::store::read_string(p).ok()))
         .collect();
     let restore = |ws: &mut crate::api::Workspace| {
         for (p, t) in &saved {
@@ -1381,7 +1381,7 @@ fn move_section(
     let mut files_removed = Vec::new();
     if to_rel != rel {
         files.push(to_rel);
-        if !from.exists() {
+        if !crate::store::exists(&from) {
             files_removed.push(rel.clone());
         }
     }
@@ -1447,12 +1447,12 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 ),
             };
             if !saved.iter().any(|(s, _)| *s == path) {
-                saved.push((path.clone(), std::fs::read_to_string(&path).ok()));
+                saved.push((path.clone(), crate::store::read_string(&path).ok()));
             }
             if let Some(t) = &p.to {
                 let to = rel_file(ws, t)?.0;
                 if !saved.iter().any(|(s, _)| *s == to) {
-                    saved.push((to.clone(), std::fs::read_to_string(&to).ok()));
+                    saved.push((to.clone(), crate::store::read_string(&to).ok()));
                 }
             }
             run_edit_doc(ws, &p)
@@ -1480,7 +1480,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 for (path, text) in &saved {
                     match text {
                         Some(t) => crate::edit::write_atomic(path, t)?,
-                        None if path.exists() => crate::edit::remove_file(path)?,
+                        None if crate::store::exists(path) => crate::edit::remove_file(path)?,
                         None => {}
                     }
                 }
@@ -1592,7 +1592,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         ),
         (_, None) => {}
     }
-    let before = if path.exists() {
+    let before = if crate::store::exists(&path) {
         crate::api::set::doc_findings(ws, &rel)?
     } else {
         Vec::new()
