@@ -49,8 +49,9 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
 - **An item in a source comment** is edited on its data view, without comment markers;
   `set` writes it back with the comment's prefix (ADR 0008).
 - **Explicit save** (amended 2026-12): Ctrl+Enter or **Save** for text; the fields are one
-  form with its own **Save**. A link is written when it is added or removed. A draft
-  is kept in the browser's storage until saved or discarded.
+  form with its own **Save**. A link is written when it is added or removed. (The
+  decision was Ctrl+S, or Esc with a prompt, and fields saved at once.) A draft is kept in
+  the browser's storage until saved, discarded or left for 30 days.
 - **Keys work on Nordic layouts**: no binding needs AltGr, and a test checks the web and
   TUI bindings against the Swedish, Norwegian, Danish and Finnish layouts.
 

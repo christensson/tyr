@@ -108,8 +108,8 @@ gives a small CLI.
 | `crates/tyr-core/src/edit/places.rs`, `api/place.rs` | A document as the places an item can go to, and their words, for `create`, `move` and both UIs ([ADR 0051](adr/0051-items-under-a-heading.md)). |
 | `crates/tyr-core/src/api/current.rs` | Current: the focused item's trace as rows, for both UIs. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`. |
-| `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (a file per operation in `render/`) and JSON output, shell completion. |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`; the server and the TUI watch the files that show a change of the history (`watch_paths`). |
+| `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (in `render/`, files named as in `api/`) and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
 | `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`, `model`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
@@ -204,8 +204,10 @@ workspace's `Access`, so a read-only workspace refuses them whichever frontend a
 2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
    server lists it, `tyr schema` prints it and the web server routes to it, all from there.
    MCP's answer also needs the result's text: `text` in `crates/tyr/src/mcp.rs` names each
-   operation, and does not compile without the new one. Its description and arguments count
-   in the size of the tool list, which `tool_list_kept_small` limits.
+   kind of result (`ops::Output`), and does not compile without a new one. The tests in
+   `crates/tyr/tests/mcp.rs` list the tools offered, and `tool_list_kept_small` limits the
+   size of their descriptions and arguments. An operation that writes to the project needs a
+   case in `writes()` of the tests in `api/ops.rs`.
 3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
    `render/<op>.rs`. In the tests of `crates/tyr/src/main.rs`,
    `every_operation_has_a_command` fails until the command and a requirement that names it
@@ -282,9 +284,9 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Writes are atomic: a temporary file in the same directory, then a rename.
 - tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff`,
   `report`, `review` (the reviewed version: the commit that wrote the fingerprint, then the
-  target's history in pages) and what names the commit a project is at (`events`,
-  `projects`, `--stamp`) run git, when the model sets `vcs: git` (see
-  [Version control](#version-control-optional)).
+  target's history in pages), what names the commit a project is at (`events`,
+  `projects`, `--stamp`), and the server and the TUI, to notice a new commit, run git, when
+  the model sets `vcs: git` (see [Version control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI; on Linux it
   also tests the slim CLI and checks the repository's own requirements (`tyr check
   --strict --unscanned`, coverage at 100 %).
@@ -292,8 +294,8 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 ## Version control (optional)
 
 tyr works on plain files and never needs version control. History features (`impact`,
-`log`, `diff`, the reviewed version in `review`) use the model's `vcs:` setting (`git` or `none`; absent means none) through
-`tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
+`log`, `diff`, `report` against an earlier version, the reviewed version in `review`) use the
+model's `vcs:` setting (`git` or `none`; absent means none) through `tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
 
 - Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
   Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and the

@@ -4,7 +4,8 @@
 > message and several places, answered without waiting ([ADR 0023](../adr/0023-point-requests.md));
 > the panes close to rails and open as drawers instead of the item pane moving below the
 > perspective at 1100 px (SW-WEB-17); the top bar gives way by measure (SW-WEB-19); Review
-> shows the item over the changed target (SW-WEB-18); icons are Lucide's.
+> shows the item over the changed target (SW-WEB-18); icons are Lucide's; text is
+> saved with Ctrl+Enter, and the fields are one form with **Save** (ADR 0021).
 > Not built: the tests in a real browser (wasm-bindgen-test, fantoccini, `TYR_E2E`); the
 > app's tests are native. The current rules are in `crates/tyr-web/DESIGN.md`,
 > [the user guide](../guide/web-ui.md) and `reqs/sw/webui.md`.

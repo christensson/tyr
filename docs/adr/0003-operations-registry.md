@@ -26,9 +26,9 @@ the core.
 
 ## Consequences
 
-- One place to add an operation: generic frontends offer it from there. Only its result as
-  text is written by hand, in `crates/tyr/src/render/`, and the MCP server names each
-  operation to find that text (`mcp.rs`).
+- One place to add an operation: generic frontends offer it from there. The text of a new
+  kind of result is written by hand, in `crates/tyr/src/render/`, and the MCP server names
+  it (`text` in `mcp.rs`).
 - Every result is a JSON object; `list` returns `{items}` (a breaking change for scripts
   that read the bare array) and gains `full`. `API_VERSION` is raised on breaking changes.
 - `init` is an operation too (first in `operations()`), so that an assistant can create an

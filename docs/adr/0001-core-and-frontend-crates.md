@@ -22,5 +22,5 @@ server, ADR 0020) depends on no UI crate, and `tyr-core` on none of the web stac
 
 - A new frontend is a new crate (or module) that depends on `tyr-core` only.
 - Text rendering moved out of the result types into `crates/tyr/src/render.rs` and
-  `render/`, a file for each operation.
+  `render/`.
 - `cargo build -p tyr --no-default-features` builds a CLI without TUI and MCP.
