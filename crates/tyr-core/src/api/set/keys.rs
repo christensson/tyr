@@ -59,6 +59,25 @@ pub(super) struct Outcome {
     pub done: BTreeSet<Place>,
     /// Those out of date before, and so left.
     pub stale: BTreeSet<Place>,
+    /// The queries whose list held an item with a new key, and holds it no more.
+    pub dropped: BTreeSet<Place>,
+}
+
+/// The queries of the project whose list holds one of the items `ids`, each with the item.
+fn listing(ws: &Workspace, ids: &BTreeSet<String>) -> BTreeSet<(Place, String)> {
+    let w = ws.snapshot().world();
+    let project = ws.project();
+    let mut out = BTreeSet::new();
+    let mut nth = super::names::counter();
+    for q in &project.queries {
+        let place = Place::Query(q.file.clone(), nth(&q.file));
+        for r in crate::refs::rows_of(&w, 0, q).unwrap_or_default() {
+            if r.is_local() && ids.contains(&project.items[r.item].id) {
+                out.insert((place.clone(), project.items[r.item].id.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// The items whose key `plans` change: given itself, or computed of a field that is given.
@@ -218,6 +237,10 @@ pub(super) fn write(
 ) -> Result<Outcome> {
     let mut done = BTreeSet::new();
     let mut before = Stale::now(ws);
+    let ids: BTreeSet<String> = (changed.iter())
+        .map(|c| ws.project().items[c.item].id.clone())
+        .collect();
+    let listed = listing(ws, &ids);
 
     // Written by the old key: the id, while the key still finds the item.
     {
@@ -322,7 +345,14 @@ pub(super) fn write(
         }
         ws.refresh_written()?;
     }
-    Ok(Outcome { done, stale })
+    let dropped = (listed.difference(&listing(ws, &ids)))
+        .map(|(place, _)| place.clone())
+        .collect();
+    Ok(Outcome {
+        done,
+        stale,
+        dropped,
+    })
 }
 
 #[cfg(test)]

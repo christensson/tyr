@@ -458,7 +458,8 @@ key differs from the item's, the form says what it affects:
   key are counted, with their files: **Save** writes the new key there too, everywhere or not
   at all;
 - plain words, queries and the model keep the old key. They are listed, for you to change,
-  and stay below the item's fields after **Save** until you press **Done**;
+  and stay below the item's fields after **Save** until you press **Done**. Lists that lose
+  the item, since their query names it by the old key, are named apart;
 - another project that shows the key is named with the command that writes the new one there.
 
 A key that is taken, or that the model does not allow, is refused there with the reason, as

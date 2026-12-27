@@ -21,7 +21,8 @@ pub struct KeyNames {
     /// The files they are in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
-    /// The places tyr leaves as they are, at most 20: those of `kind` `target` first.
+    /// The places tyr leaves as they are, at most 20: those of `kind` `target` first, then
+    /// `dropped`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<KeyPlace>,
     /// How many more there are.
@@ -39,7 +40,8 @@ pub struct KeyPlace {
     pub line: usize,
     /// The old key.
     pub key: String,
-    /// `text` (plain words), `query` (a `<tyr-query>`), `model`, `stale` (a reference, list
+    /// `text` (plain words), `query` (a `<tyr-query>`), `dropped` (a `<tyr-query>` whose
+    /// list loses the item, since it names the old key), `model`, `stale` (a reference, list
     /// or table out of date before: `tyr check --fix`), or `target` (a link written by key
     /// that the model does not allow, which then leads nowhere).
     pub kind: String,
@@ -83,7 +85,7 @@ fn stands_in(key: &str, text: &str) -> bool {
 }
 
 /// Counts the places of one kind, file by file: the number of each in its file.
-fn counter<'f>() -> impl FnMut(&'f str) -> usize {
+pub(super) fn counter<'f>() -> impl FnMut(&'f str) -> usize {
     let mut next: HashMap<&str, usize> = HashMap::new();
     move |file| {
         let n = next.entry(file).or_default();
@@ -168,6 +170,8 @@ fn shown<'k>(ws: &Workspace, k: usize, keys: &Keys<'k>) -> Vec<(Place, usize, &'
 pub(super) struct Named {
     /// Each place, with what a rewrite calls it when it can be one.
     places: Vec<(Option<Place>, KeyPlace)>,
+    /// The queries that name one, each with its place among those of its file.
+    queries: Vec<(Place, KeyPlace)>,
     projects: Vec<KeyProject>,
 }
 
@@ -182,17 +186,30 @@ impl Named {
                 !rewritten.contains(p) && (at.kind != "stale" || outcome.stale.contains(p))
             })
         };
+        let queries = self.queries.into_iter().map(|(p, mut at)| {
+            if outcome.dropped.contains(&p) {
+                at.kind = "dropped".into();
+            }
+            at
+        });
         let places: BTreeSet<KeyPlace> = (self.places.into_iter())
             .filter(|(p, at)| kept(p, at))
             .map(|(_, at)| at)
+            .chain(queries)
             .collect();
         let more = places.len().saturating_sub(PLACES);
-        // What would lead nowhere first: never among those left out for the others.
-        let (broken, rest): (Vec<_>, Vec<_>) = places.into_iter().partition(|p| p.kind == "target");
+        // What would lead nowhere first, then what is lost: never among those left out for
+        // the others.
+        let mut places: Vec<KeyPlace> = places.into_iter().collect();
+        places.sort_by_key(|p| match p.kind.as_str() {
+            "target" => 0,
+            "dropped" => 1,
+            _ => 2,
+        });
         KeyNames {
             shown: rewritten.len(),
             files: files.into_iter().map(str::to_string).collect(),
-            places: broken.into_iter().chain(rest).take(PLACES).collect(),
+            places: places.into_iter().take(PLACES).collect(),
             more,
             projects: self.projects,
         }
@@ -207,6 +224,7 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
         .collect();
     let mut out = Named {
         places: Vec::new(),
+        queries: Vec::new(),
         projects: Vec::new(),
     };
     // They had none: nothing names the items but their ids.
@@ -242,11 +260,6 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
     }
     let w = ws.snapshot().world();
     let ours = |r: ItemRef| r.is_local() && keys.values().any(|&i| i == r.item);
-    for q in &project.queries {
-        if let Some(k) = held(&keys, &q.spec.q) {
-            place(None, &q.file, q.line, k, "query");
-        }
-    }
     let mut nth = counter();
     for r in &project.refs {
         let at = Place::Ref(r.file.clone(), nth(&r.file));
@@ -266,6 +279,19 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
                 let at = Place::Link(it.file.clone(), it.id.clone(), l.nth);
                 place(Some(at), &it.file, l.line, k, "target");
             }
+        }
+    }
+    let mut nth = counter();
+    for q in &project.queries {
+        let at = Place::Query(q.file.clone(), nth(&q.file));
+        if let Some(k) = held(&keys, &q.spec.q) {
+            let place = KeyPlace {
+                file: q.file.clone(),
+                line: q.line,
+                key: k.to_string(),
+                kind: "query".into(),
+            };
+            out.queries.push((at, place));
         }
     }
     let model = &project.model;

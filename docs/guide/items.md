@@ -214,7 +214,8 @@ in one of those files, or one that cannot be written, refuses the change. A refe
 stays so for `tyr check --fix`, and is named.
 
 The answer also lists where the old key stays: in plain words, in a query, in the model.
-Those are yours to change, since a text may mean the old name. For each other project the
+Those are yours to change, since a text may mean the old name; the lists that lose the item,
+since their query names it by the old key, are named apart. For each other project the
 model lists it names the command that writes the new key there. After changing a key in an
 editor, or one that is [derived](model.md#derived-fields) from the title or a document's
 field, `tyr check --fix` writes the references.

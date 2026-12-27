@@ -134,17 +134,26 @@ fn names_text(n: &KeyNames, s: &Styles, checked: bool) -> String {
             count_of(n.files.len(), "file"),
         ));
     }
+    let lost = match checked {
+        true => {
+            "lists that would lose the item, whose queries name the old key (write the new one there)"
+        }
+        false => {
+            "lists that lost the item, whose queries name the old key (write the new one there)"
+        }
+    };
     for (kind, stays) in [
-        ("text", "stays in plain words"),
-        ("query", "stays in queries"),
-        ("model", "stays in the model"),
+        ("dropped", lost),
+        ("text", "the old key stays in plain words"),
+        ("query", "the old key stays in queries"),
+        ("model", "the old key stays in the model"),
         (
             "stale",
-            "stays in references out of date before (`tyr check --fix` writes them)",
+            "the old key stays in references out of date before (`tyr check --fix` writes them)",
         ),
         (
             "target",
-            "is the target of links the model does not allow, which then lead nowhere",
+            "the old key is the target of links the model does not allow, which then lead nowhere",
         ),
     ] {
         let at: Vec<String> = (n.places.iter())
@@ -152,7 +161,7 @@ fn names_text(n: &KeyNames, s: &Styles, checked: bool) -> String {
             .map(|p| format!("{}:{}", p.file, p.line))
             .collect();
         if !at.is_empty() {
-            out.push_str(&s.cmd(&format!("  the old key {stays}: {}\n", at.join(", "))));
+            out.push_str(&s.cmd(&format!("  {stays}: {}\n", at.join(", "))));
         }
     }
     if n.more > 0 {

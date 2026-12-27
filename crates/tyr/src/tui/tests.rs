@@ -2641,7 +2641,7 @@ fn move_from_the_actions_menu() {
 
 /// <tyr-item id="b118bd64-1b6b-4b90-b49d-ede8b172ab63" type="unittest">
 /// A key set in the actions menu is written in the references that show it; the status
-/// line says how many, and where the old key stays.
+/// line says how many, where the old key stays, and which list lost the item.
 /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2650,6 +2650,8 @@ fn a_new_key_from_the_actions_menu() {
     let overview = d.path().join("requirements/overview.md");
     let was = std::fs::read_to_string(&overview).unwrap();
     std::fs::write(&overview, format!("{was}\nAs SW-BRK-1 says.\n")).unwrap();
+    let list = "<tyr-list>\n<tyr-query q='key == \"SW-BRK-1\"'/>\n</tyr-list>\n";
+    std::fs::write(d.path().join("requirements/some.md"), list).unwrap();
     press(&mut app, KeyCode::Char('r'));
     app.focus_key_for_test("SW-BRK-1");
     press(&mut app, KeyCode::Char(' '));
@@ -2658,7 +2660,8 @@ fn a_new_key_from_the_actions_menu() {
     answer(&mut app, "SW-BRK-77");
     let at = was.lines().count() + 2;
     let said = "SW-BRK-77 key: SW-BRK-1 → SW-BRK-77; 1 reference rewritten; the old key stays \
-                at requirements/overview.md:";
+                at requirements/some.md:2 (a query, whose list lost the item), \
+                requirements/overview.md:";
     assert!(
         app.status.starts_with(&format!("{said}{at}")),
         "{}",

@@ -88,7 +88,8 @@ written apart from the text.
     A link the model does not allow is left and named, as `tyr check --fix` leaves it.
   - The old key in plain words, in a query's own text and in the model may mean something
     else: listed, never written. So are the other projects, whatever their `readonly` says:
-    only their own `tyr check --fix` writes in them.
+    only their own `tyr check --fix` writes in them. A query whose list loses the item by it is
+    named apart from those that only hold the word.
   - All files or none. A file with an unresolved merge conflict that shows the key refuses
     the change, with `--check` too: tyr writes in such a file only to remove the markers, and
     a key changed in some places only is what this ends. A file that cannot be written puts

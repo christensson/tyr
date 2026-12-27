@@ -390,7 +390,7 @@ fn check_refuses_what_set_refuses() {
 /// When a key changes, `tyr set` writes the new one in the references, lists, tables and
 /// link texts that show the old one, as `tyr check --fix` would, and says how many in which
 /// files; `--check` says the same first and writes nothing. Plain words, queries and the
-/// model stay, each named with its place, and the listed projects that show the old key,
+/// model stay, each named with its place, a query whose list loses the item apart, and the listed projects that show the old key,
 /// with the command for each. A change of another field says none of this.
 /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
 /// </tyr-item>
@@ -465,8 +465,8 @@ fn a_changed_key_and_what_names_it() {
     assert_eq!(
         names["places"],
         serde_json::json!([
+            place(line("<tyr-query"), "dropped", "b.md"),
             place(line("and LAMP-1 and"), "text", "b.md"),
-            place(line("<tyr-query"), "query", "b.md"),
             place(line("As LAMP-1"), "text", "b.md"),
             place(14, "model", "tyr-model.yaml"),
         ]),
@@ -483,7 +483,7 @@ fn a_changed_key_and_what_names_it() {
     for part in [
         "  4 references rewritten in 1 file: b.md\n",
         "  the old key stays in plain words: b.md:3, b.md:",
-        "  the old key stays in queries: b.md:",
+        "  lists that lost the item, whose queries name the old key (write the new one there): b.md:",
         "  the old key stays in the model: tyr-model.yaml:14\n",
         "  project demo/app shows the old key in 1 reference (`tyr --project demo/app check --fix` there)\n",
     ] {

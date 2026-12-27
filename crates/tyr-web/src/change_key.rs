@@ -308,6 +308,10 @@ fn by_hand(v: &Value) -> Vec<String> {
             "stale",
             "References out of date before (`tyr check --fix`) keep",
         ),
+        (
+            "dropped",
+            "Lists lose the item: write the new key where their queries keep",
+        ),
         ("text", "Plain words keep"),
         ("query", "Queries keep"),
         ("model", "The model keeps"),
@@ -433,7 +437,8 @@ mod tests {
     /// <tyr-item id="0afabcd0-db23-4fa7-93ee-61f9f8e942ca" type="unittest">
     /// What a new key affects is said from what `set` with `check` answers: the references
     /// counted with their files, those written by key among them, the reviewed links that turn suspect,
-    /// and what keeps the old key, which a save leaves behind to be read. A key like the one
+    /// and what keeps the old key, which a save leaves behind to be read, lists that lose the
+    /// item apart. A key like the one
     /// the item has says nothing.
     /// <tyr-link type="verifies" target="4fbc1aad-ac08-4b9d-b31b-002678b3fe08"></tyr-link>
     /// </tyr-item>
@@ -493,6 +498,7 @@ mod tests {
             "names": {"shown": 0, "more": 3,
                 "places": [{"file": "m.yaml", "line": 3, "key": "A-1", "kind": "model"},
                     {"file": "q.md", "line": 5, "key": "A-1", "kind": "query"},
+                    {"file": "q.md", "line": 9, "key": "A-1", "kind": "dropped"},
                     {"file": "r.md", "line": 7, "key": "A-1", "kind": "stale"}],
                 "projects": [{"project": "demo/app", "shown": 1, "command": "tyr x"}]}});
         assert_eq!(affects(&v)[0], "Links stay. 2 reviewed links turn suspect.");
@@ -500,6 +506,7 @@ mod tests {
             by_hand(&v),
             [
                 "References out of date before (`tyr check --fix`) keep A-1: r.md:7.",
+                "Lists lose the item: write the new key where their queries keep A-1: q.md:9.",
                 "Queries keep A-1: q.md:5.",
                 "The model keeps A-1: m.yaml:3.",
                 "And 3 places more: search for A-1.",

@@ -20,6 +20,7 @@ pub(super) fn key_named(n: &set::KeyNames) -> String {
                     "text" => "",
                     "stale" => " (out of date before)",
                     "target" => " (a link not allowed)",
+                    "dropped" => " (a query, whose list lost the item)",
                     "query" => " (a query)",
                     _ => " (the model)",
                 };
