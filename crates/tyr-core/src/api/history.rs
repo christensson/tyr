@@ -22,9 +22,11 @@ use crate::{Result, bail};
 
 mod item;
 mod model;
+mod next;
 pub(super) use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
+use next::{ExternalNext, Next};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1109,7 +1111,7 @@ impl LogArgs {
     }
 
     /// What the log is of, so that a `next` given for another log is refused.
-    fn subject(&self, item: Option<&str>) -> String {
+    fn subject(&self, item: Option<&str>) -> [u8; 8] {
         use sha2::Digest;
         let mut key = serde_json::json!([
             item,
@@ -1122,7 +1124,7 @@ impl LogArgs {
             key.push(since.trim().into());
         }
         let h = sha2::Sha256::digest(key.to_string().as_bytes());
-        h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+        std::array::from_fn(|n| h[n])
     }
 
     /// Whether each commit comes with its diff: asked for, or implied by a diff option.
@@ -1378,101 +1380,6 @@ fn changed_in(
     Ok((changed, found))
 }
 
-/// Where a log stopped, as `next` gives it: opaque outside this module, and each
-/// position opaque outside the version control's backend.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Next {
-    /// The format's version.
-    v: u8,
-    /// What the log is of ([`LogArgs::subject`]).
-    of: String,
-    own: vcs::Position,
-    /// The commit `since` became: a date such as `1 week ago` would become another later.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    after: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    ext: Vec<ExternalNext>,
-    /// An item's log: the files the item was in as far as it was read, which it is followed
-    /// in from there though the item moved since.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    paths: Vec<String>,
-}
-
-/// Where the log of an external project stopped, and its commits listed already though
-/// read after that (in a repository shared with this project they may come out of order).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ExternalNext {
-    p: String,
-    at: vcs::Position,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    after: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    listed: Vec<String>,
-}
-
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-fn b64_encode(bytes: &[u8]) -> String {
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for i in 0..=chunk.len() {
-            out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
-        }
-    }
-    out
-}
-
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
-    let vals: Vec<u32> = s
-        .bytes()
-        .map(|c| B64.iter().position(|&x| x == c).map(|v| v as u32))
-        .collect::<Option<_>>()?;
-    let mut out = Vec::new();
-    for chunk in vals.chunks(4) {
-        if chunk.len() == 1 {
-            return None;
-        }
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, v)| n | (v << (18 - 6 * i)));
-        for i in 0..chunk.len() - 1 {
-            out.push((n >> (16 - 8 * i) & 255) as u8);
-        }
-    }
-    Some(out)
-}
-
-impl Next {
-    fn encode(&self) -> String {
-        b64_encode(serde_json::to_string(self).unwrap_or_default().as_bytes())
-    }
-
-    /// The position `next` gives for the log `of`.
-    fn decode(next: &str, of: &str) -> Result<Next> {
-        let n: Option<Next> = b64_decode(next.trim())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .filter(|n: &Next| n.v == 1);
-        let Some(n) = n else {
-            bail!(
-                InvalidInput,
-                "'{next}' is not a `next` that tyr log gave; run `tyr log` again without `--next`"
-            );
-        };
-        if n.of != of {
-            bail!(
-                InvalidInput,
-                "this `next` is for another log (another item, paths, `since` or diff options); give the same arguments as for the answer it came from, or run `tyr log` again without `--next`"
-            );
-        }
-        Ok(n)
-    }
-}
-
 fn item_log_each(
     ws: &Workspace,
     item: &str,
@@ -1493,7 +1400,7 @@ fn item_log_each(
     let from = args
         .next
         .as_deref()
-        .map(|n| Next::decode(n, &of))
+        .map(|n| Next::decode(n, of))
         .transpose()?;
     if let Some(from) = &from {
         // Going on: the start came with the first answer.
@@ -1589,7 +1496,7 @@ fn item_log_commits(
     id: &str,
     (at, paths): (vcs::Position, Vec<String>),
     after: Option<String>,
-    of: String,
+    of: [u8; 8],
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     let model = &ws.project().model;
@@ -1609,7 +1516,6 @@ fn item_log_commits(
         };
         if found == limit || depth.is_some_and(|d| end.looked_at >= d) {
             let next = Next {
-                v: 1,
                 of,
                 own: vcs::Position {
                     start: walk.position().0.start,
@@ -1667,7 +1573,7 @@ pub fn project_log_each(
     let from = args
         .next
         .as_deref()
-        .map(|n| Next::decode(n, &of))
+        .map(|n| Next::decode(n, of))
         .transpose()?;
     let since = match (&from, args.since.as_deref()) {
         (None, Some(s)) => Some(since_commit(vcs.as_ref(), s)?),
@@ -2032,7 +1938,6 @@ pub fn project_log_each(
         .collect();
     let next = (!own_done || !ext.is_empty()).then(|| {
         Next {
-            v: 1,
             of,
             own: vcs::Position {
                 start: own_start,
@@ -2522,57 +2427,6 @@ fn date_key(date: &str) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// <tyr-item id="9e3b6f28-41d7-4c05-a8e2-7f1c5d0b3a96" type="unittest">
-    /// A `next` comes back as it was given, whatever the bytes (base64url without
-    /// padding), and is refused when malformed, of another format version, or for
-    /// another log.
-    /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn next_round_trips_and_is_checked() {
-        for n in 0..=64u8 {
-            let bytes: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37) ^ n).collect();
-            let s = b64_encode(&bytes);
-            assert!(!s.contains(['=', '+', '/']), "{s}");
-            assert_eq!(b64_decode(&s), Some(bytes));
-        }
-        assert_eq!(b64_decode("A"), None);
-        assert_eq!(b64_decode("ab=c"), None);
-        let next = Next {
-            v: 1,
-            of: "abc".into(),
-            own: vcs::Position {
-                start: "f".repeat(40),
-                read: 7,
-            },
-            after: None,
-            ext: vec![ExternalNext {
-                p: "lib".into(),
-                at: vcs::Position {
-                    start: "e".repeat(40),
-                    read: 3,
-                },
-                after: None,
-                listed: vec!["d".repeat(40)],
-            }],
-            paths: vec!["reqs/a.md".into()],
-        };
-        let back = Next::decode(&next.encode(), "abc").unwrap();
-        assert_eq!((back.own.read, back.ext[0].at.read), (7, 3));
-        assert_eq!(back.ext[0].listed, next.ext[0].listed);
-        assert_eq!(back.paths, ["reqs/a.md"]);
-        let e = Next::decode(&next.encode(), "xyz").unwrap_err();
-        assert!(e.message.contains("another log"), "{}", e.message);
-        for bad in ["nonsense!", "", &b64_encode(b"{\"v\":2}")] {
-            let e = Next::decode(bad, "abc").unwrap_err();
-            assert_eq!(e.kind, crate::ErrorKind::InvalidInput);
-            assert!(e.message.contains("without `--next`"), "{}", e.message);
-        }
-        let mut v2 = next;
-        v2.v = 2;
-        assert!(Next::decode(&v2.encode(), "abc").is_err());
-    }
 
     const MODEL: &str = concat!(
         "vcs: git\n",

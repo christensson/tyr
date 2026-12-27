@@ -396,6 +396,9 @@ pre-release and builds from source.
   with their ids, and a `project` that is no text with what to give.
 - `--readonly` and `--no-mouse`, which go with `--tui`, are refused beside a change (`tyr doc
   --add`, `tyr model --replace`): they were accepted, and the file was written.
+- The `next` that a log cut short gives (`tyr log --next NEXT`) is 43 characters for a project, and
+  that plus the item's files for an item, where it was 160 to 380. One from before is refused:
+  run `tyr log` again.
 - A chapter moved with `tyr doc --move` takes the level of its place, its subheadings with it:
   after a heading of level 2 it has level 2, in a new file it is the title. Before, it
   kept its level wherever it went, and a new file had no title. Its items stay as they are; a

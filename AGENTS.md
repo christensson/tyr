@@ -35,7 +35,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
-  otherwise: `history.rs` log and impact (`history/item.rs` an item's commits, by its id), `document.rs` doc and edit_doc, `reference.rs`
+  otherwise: `history.rs` log and impact (`history/item.rs` an item's commits,
+  by its id; `history/next.rs` where a log stopped), `document.rs` doc and edit_doc, `reference.rs`
   ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a
