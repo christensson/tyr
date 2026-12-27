@@ -246,6 +246,9 @@ pub struct ItemDiff {
     /// back into text), `text` diffed against it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prose: Option<Prose>,
+    /// What was asked of the text's lines, for a front end to compare a long field alike.
+    #[serde(skip)]
+    pub options: Options,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -802,6 +805,7 @@ fn unchanged(item: ItemSummary) -> ItemDiff {
         text: None,
         text_changed: false,
         prose: None,
+        options: Options::default(),
     }
 }
 
@@ -833,6 +837,7 @@ fn compare(
         project: pid.map(str::to_string),
         ..ItemSummary::new(project, shown)
     });
+    d.options = *opts;
 
     if sel.wants(Part::Fields) {
         let value = |it: Option<&Item>, name: &str| -> Option<String> {
@@ -1366,6 +1371,8 @@ mod tests {
                 .iter()
                 .all(|d| d.item.key.as_deref() != Some("SW-BRK-1"))
         );
+        // What was asked goes with each item, for a long field shown over MCP too.
+        assert!(!r.items.is_empty() && r.items.iter().all(|d| d.options.ignore_whitespace));
 
         // One unchanged item: reported as such, with the commit that last changed it.
         let r = run(item("SW-BRK-2")).unwrap();

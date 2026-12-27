@@ -373,28 +373,66 @@ fn qualified(it: &tyr_core::api::ItemSummary) -> String {
 
 /// A long value's change as a word diff below its name, in the list of changes.
 fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
-    let (old, new) = (f.old.as_deref(), f.new.as_deref());
-    let words: Vec<Words> = tyr_core::diff::words(old.unwrap_or(""), new.unwrap_or(""))
-        .into_iter()
+    use crate::difftext::{ONLY_SPACING, same_words};
+    let shown = |v: &Option<String>| match (v.as_deref().unwrap_or(""), f.markdown) {
+        (v, true) => v.to_string(),
+        (v, false) => as_written(v),
+    };
+    let (old, new) = (shown(&f.old), shown(&f.new));
+    let (words, said) = match (&f.old, &f.new) {
+        (None, _) => (tyr_core::diff::words("", &new), " added"),
+        // All gone: as it was, with its line breaks.
+        (_, None) => (tyr_core::diff::words("", &old), " removed"),
+        (Some(o), Some(n)) if same_words(o, n) => {
+            return format!("- {}: {ONLY_SPACING}\n", code(&f.name));
+        }
+        _ => (tyr_core::diff::words(&old, &new), ""),
+    };
+    let words: Vec<Words> = (words.into_iter())
         .map(|w| Words {
             op: w.op,
             text: w.text,
         })
         .collect();
-    let said = match (old, new) {
-        (None, _) => " added",
-        (_, None) => " removed",
-        _ if words.iter().all(|w| w.op == Op::Equal) => {
-            return format!("- {}: only line breaks or spacing changed\n", code(&f.name));
-        }
-        _ => "",
-    };
     let mut out = format!("- {}{said}:\n\n", code(&f.name));
-    for l in word_diff(&words, marks).lines() {
-        out.push_str(&format!("  {l}\n"));
-    }
+    let quote = word_diff(&words, marks);
+    // As written: each line on its own.
+    let end = if f.markdown { "\n" } else { "  \n" };
+    out.extend(quote.lines().map(|l| format!("  {l}{end}")));
+    out.truncate(out.trim_end().len());
+    out.push('\n');
     out.push('\n');
     out
+}
+
+/// A value that is not Markdown, so that Markdown shows it as written: what would format it
+/// as character references (`<` is one already in [`word_diff`]).
+fn as_written(v: &str) -> String {
+    let line = |l: &str| {
+        let indent = l.len() - l.trim_start().len();
+        let text = &l[indent..];
+        let mut out = "&#160;".repeat(l[..indent].chars().count());
+        let digits = text.chars().take_while(char::is_ascii_digit).count();
+        let mut before = ' ';
+        for (k, c) in text.chars().enumerate() {
+            let after = text.chars().nth(k + 1).unwrap_or(' ');
+            let special = match c {
+                '*' | '`' | '[' | ']' | '~' | '|' | '\\' | '&' => true,
+                // Inside a name it formats nothing.
+                '_' => !(before.is_alphanumeric() && after.is_alphanumeric()),
+                '#' | '>' | '-' | '+' | '=' => k == 0,
+                '.' | ')' => k == digits && k > 0,
+                _ => false,
+            };
+            match special {
+                true => out.push_str(&format!("&#{};", c as u32)),
+                false => out.push(c),
+            }
+            before = c;
+        }
+        out
+    };
+    v.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
@@ -1413,6 +1451,7 @@ mod tests {
             name: "why".into(),
             old: old.map(str::to_string),
             new: Some(new.into()),
+            markdown: true,
             ..FieldDiff::default()
         };
         assert_eq!(
@@ -1426,6 +1465,27 @@ mod tests {
         assert_eq!(
             long_field(&f(Some("a\nb"), "a b"), DiffMarks::Html),
             "- `why`: only line breaks or spacing changed\n"
+        );
+        // All gone: its lines as they were.
+        let gone = FieldDiff {
+            new: None,
+            ..f(Some("- a\n- b"), "")
+        };
+        assert_eq!(
+            long_field(&gone, DiffMarks::Html),
+            "- `why` removed:\n\n  > - a\n  > - b\n\n"
+        );
+        // Not Markdown: read as written.
+        let plain = FieldDiff {
+            markdown: false,
+            ..f(Some("# no *head*\n1. a_b 1"), "# no *head*\n1. a_b 2")
+        };
+        assert_eq!(
+            long_field(&plain, DiffMarks::Html),
+            concat!(
+                "- `why`:\n\n  > &#35; no &#42;head&#42;  \n",
+                "  > 1&#46; a_b <del>1</del><ins>2</ins>\n\n"
+            )
         );
     }
 }

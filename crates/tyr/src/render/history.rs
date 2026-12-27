@@ -136,7 +136,6 @@ impl Text for LogResult {
             layout: crate::difftext::Layout::Unified,
             width: 120,
             marks: false,
-            options: Default::default(),
             styles: s,
         };
         let mut out = if diffs {

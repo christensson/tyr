@@ -507,7 +507,6 @@ fields
   +- A second press has no effect.
 ```
 
-
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that
   changed, marked `[PROJECT]`: their uncommitted changes, and for versions given those of a

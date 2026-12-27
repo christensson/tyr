@@ -330,7 +330,8 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     }
 }
 
-/// The lines of one item compared: a heading, then its fields, links and text.
+/// The lines of one item compared: a heading, then its text, long fields, short
+/// fields and links.
 fn item_lines(
     out: &mut Vec<Line<'static>>,
     changes: &mut Vec<u16>,
@@ -487,7 +488,7 @@ fn text_lines(
     } else {
         written_text(out, changes, t, side, width);
     }
-    far_changes(&out[from..], from as u16, changes, first);
+    far_changes(&out[from..], from, changes, first);
 }
 
 /// The rows below a stop that are still in sight of it.
@@ -495,7 +496,7 @@ const NEAR: u16 = 8;
 
 /// Add stops to `changes` (from its `first`): a changed word far below the last stop, as at
 /// the end of a long paragraph, is a stop of its own. `rows` are drawn from row `from` on.
-fn far_changes(rows: &[Line], from: u16, changes: &mut Vec<u16>, first: usize) {
+fn far_changes(rows: &[Line], from: usize, changes: &mut Vec<u16>, first: usize) {
     let marked = |row: &Line| {
         // In one running text, added words are only coloured, among words that are not.
         let kept = |s: &Span| s.style.fg.is_none() && !s.content.trim().is_empty();
@@ -508,9 +509,13 @@ fn far_changes(rows: &[Line], from: u16, changes: &mut Vec<u16>, first: usize) {
     };
     let mut stops = changes.split_off(first).into_iter().peekable();
     let mut last: Option<u16> = None;
-    for (at, row) in (from..).zip(rows) {
+    for (k, row) in rows.iter().enumerate() {
+        // The pane scrolls no further.
+        let Ok(at) = u16::try_from(from + k) else {
+            break;
+        };
         let known = stops.next_if_eq(&at).is_some();
-        let far = last.is_some_and(|l| at > l + NEAR);
+        let far = last.is_some_and(|l| at - l > NEAR);
         if known || far && marked(row) {
             changes.push(at);
             last = Some(at);
@@ -776,6 +781,7 @@ mod tests {
                 links: Vec::new(),
                 text_changed: false,
                 prose: None,
+                options: Options::default(),
                 text: text.map(|(old, new)| TextDiff {
                     old: old.into(),
                     new: new.into(),
@@ -917,6 +923,13 @@ mod tests {
                 }
             }
         }
+        // More rows than the pane scrolls: no panic.
+        let many = "- a point\n".repeat(70_000);
+        assert!(
+            !lines(&view(vec![field("why", "", &many, false)], None), 70)
+                .lines
+                .is_empty()
+        );
         let added = view(vec![field("why", "", &long, true)], None);
         assert_eq!(lines(&added, 70).changes.len(), 1);
     }

@@ -192,6 +192,8 @@ pub fn wrap(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
     // A continuation that leaves no room is dropped.
     let lead = if lead_w + 4 > width { Vec::new() } else { lead };
     let lead_w: usize = lead.iter().map(|s| s.content.chars().count()).sum();
+    // The blank after a bullet is no place to break: the text starts beside it.
+    let marker: usize = lead.iter().map(|s| s.content.chars().count()).sum();
     let mut out = Vec::new();
     let mut at = 0;
     let mut first = true;
@@ -204,7 +206,7 @@ pub fn wrap(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
             // The last blank that fits, else a cut.
             (at + 1..=fits)
                 .rev()
-                .find(|&k| chars[k].1 == ' ')
+                .find(|&k| chars[k].1 == ' ' && (!first || k >= marker))
                 .unwrap_or(fits)
         };
         let mut spans: Vec<Span<'static>> = if first { Vec::new() } else { lead.clone() };
@@ -330,6 +332,20 @@ mod tests {
     fn markup_only_changes_show_nothing() {
         assert!(compare("a *b* c", "a _b_ c", &whole()).is_empty());
         assert!(compare("**x**", "__x__", &whole()).is_empty());
+    }
+
+    /// <tyr-item id="fc7b4c7b-16c0-467a-9b00-53474d600dda" type="unittest">
+    /// A list point without blanks, as in Chinese, starts beside its bullet and is cut at the
+    /// row's end.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_without_blanks_starts_beside_its_bullet() {
+        let l = render_unwrapped(&format!("- {}", "水泵".repeat(20)));
+        let rows = wrap(&l[0], 30);
+        assert!(plain(&rows[0]).starts_with("• 水泵水泵"), "{rows:?}");
+        assert!(plain(&rows[1]).starts_with("  水"), "{rows:?}");
+        assert!(rows.iter().all(|l| l.width() <= 30));
     }
 
     /// <tyr-item id="eecf17d1-f662-44df-a14b-c9263f8db687" type="unittest">

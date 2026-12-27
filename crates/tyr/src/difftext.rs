@@ -7,7 +7,7 @@ use tyr_core::api::diff::{
     DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
 };
 use tyr_core::api::history::{CommitLog, LogStart};
-use tyr_core::diff::{Hunk, Line, Op, Options, Seg, words};
+use tyr_core::diff::{Hunk, Line, Op, Seg, Words, words};
 use tyr_core::vcs::Commit;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -31,8 +31,6 @@ pub struct DiffText<'a> {
     pub width: usize,
     /// Mark removed and added words with `[-…-]` and `{+…+}`, for output without colour.
     pub marks: bool,
-    /// How a long field's value is compared: as the item's text was.
-    pub options: Options,
     pub styles: &'a Styles,
 }
 
@@ -71,7 +69,6 @@ impl Text for DiffResult {
             layout: Layout::Unified,
             width: 120,
             marks: false,
-            options: Options::default(),
             styles: s,
         }
         .render(self)
@@ -231,7 +228,7 @@ impl DiffText<'_> {
             out.push_str(&format!("{}\n", s.bold("fields")));
             let one = |v: &str| v.replace('\n', " ⏎ ");
             for f in &d.fields {
-                if let Some(t) = f.text(&self.options) {
+                if let Some(t) = f.text(&d.options) {
                     self.long_field(out, f, &t);
                     continue;
                 }
@@ -315,6 +312,9 @@ impl DiffText<'_> {
         };
         let mut body = String::new();
         inner.text(&mut body, t);
+        if self.layout == Layout::Words && same_words(&t.old, &t.new) {
+            body = format!("{}\n", self.styles.dim(ONLY_SPACING));
+        }
         for line in body.lines() {
             out.push_str(format!("  {line}").trim_end());
             out.push('\n');
@@ -416,7 +416,15 @@ impl DiffText<'_> {
     }
 
     fn words(&self, out: &mut String, t: &TextDiff) {
-        for w in words(&t.old, &t.new) {
+        let runs = match t.new.trim().is_empty() {
+            // All gone: as it was, with its line breaks.
+            true => vec![Words {
+                op: Op::Delete,
+                text: t.old.clone(),
+            }],
+            false => words(&t.old, &t.new),
+        };
+        for w in runs {
             let (style, open, close) = match w.op {
                 Op::Equal => {
                     out.push_str(&w.text);
@@ -566,6 +574,14 @@ pub fn rows(lines: &[Line]) -> Vec<(Option<&Line>, Option<&Line>)> {
     out
 }
 
+/// What is said of a long value whose words are the same.
+pub const ONLY_SPACING: &str = "only line breaks or spacing changed";
+
+/// Whether two texts have the same words, however they are spaced.
+pub fn same_words(old: &str, new: &str) -> bool {
+    old.split_whitespace().eq(new.split_whitespace())
+}
+
 /// The columns `t` takes on a terminal: a wide character two, a combining mark none.
 pub fn columns(t: &str) -> usize {
     match t.is_ascii() {
@@ -642,6 +658,7 @@ pub fn wrap(pieces: &[(bool, String)], width: usize) -> Vec<Vec<(bool, String)>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tyr_core::diff::Options;
 
     /// <tyr-item id="9d5d21d8-6da7-421a-ae50-cd0fccabad00" type="unittest">
     /// Laying a diff out side by side: unchanged lines on both sides, removed lines
@@ -801,6 +818,7 @@ mod tests {
             links: Vec::new(),
             text_changed: false,
             prose: None,
+            options: Options::default(),
             text: Some(TextDiff {
                 old: "one\n".into(),
                 new: "two\n".into(),
@@ -811,7 +829,6 @@ mod tests {
             layout: Layout::Unified,
             width: 80,
             marks: true,
-            options: Options::default(),
             styles: &s,
         };
         let out = text.under_commit(&d);
@@ -896,6 +913,7 @@ mod tests {
             links: Vec::new(),
             text_changed: false,
             prose: None,
+            options: Options::default(),
             text: None,
         };
         let s = Styles::PLAIN;
@@ -905,7 +923,6 @@ mod tests {
                 layout,
                 width,
                 marks: true,
-                options: Options::default(),
                 styles: &s,
             }
             .item(&mut out, &d);
@@ -926,6 +943,27 @@ mod tests {
             ]
         );
         let words = show(Layout::Words, 80);
+        let body = |old: &str, new: &str| {
+            let mut out = String::new();
+            DiffText {
+                layout: Layout::Words,
+                width: 80,
+                marks: true,
+                styles: &s,
+            }
+            .long_field(
+                &mut out,
+                &f("x", Some(old), new),
+                &TextDiff {
+                    old: old.into(),
+                    new: new.into(),
+                    hunks: Vec::new(),
+                },
+            );
+            out
+        };
+        assert_eq!(body("- a\n- b", ""), "~ x:\n  [-- a\n  - b-]\n");
+        assert_eq!(body("a\nb", "a b"), format!("~ x:\n  {ONLY_SPACING}\n"));
         assert_eq!(words[1], format!("  {long}[-2-] {{+3+}} s"));
         let side = show(Layout::SideBySide, 120);
         assert!(side.iter().all(|l| columns(l) <= 120), "{side:?}");
