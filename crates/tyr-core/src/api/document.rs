@@ -2,6 +2,7 @@
 //! any tyr tag, and the layout the document view shows its items with.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -1023,7 +1024,89 @@ pub(crate) fn check_prose_expected(
     Ok(())
 }
 
-/// `edit_doc` with `edits`: each edit in turn; when one fails, every file is put back.
+/// The files a list of edits changes, as they were before its first write.
+struct AsTheyWere {
+    /// Each file that is there, with its bytes.
+    there: Vec<(PathBuf, Vec<u8>)>,
+    /// Each file that is not, with the folders to make for it, from the innermost.
+    absent: Vec<(PathBuf, Vec<PathBuf>)>,
+    since: crate::edit::Mark,
+}
+
+impl AsTheyWere {
+    fn new() -> AsTheyWere {
+        AsTheyWere {
+            there: Vec::new(),
+            absent: Vec::new(),
+            since: crate::edit::mark(),
+        }
+    }
+
+    /// Keep `path` as it is now, once. Refused when something is there that cannot be read
+    /// as text: only a file that is not there counts as absent, since the undo removes it.
+    fn keep(&mut self, model: &Model, path: &Path) -> Result<()> {
+        if (self.there.iter().any(|(p, _)| p == path)) || self.absent.iter().any(|(p, _)| p == path)
+        {
+            return Ok(());
+        }
+        let rel = model.rel_path(path);
+        if crate::store::is_dir(path) {
+            bail!(InvalidInput, "'{rel}' is a folder, not a file");
+        }
+        match crate::store::read(path) {
+            Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
+                bail!(InvalidInput, "'{rel}' is not valid UTF-8")
+            }
+            Ok(bytes) => self.there.push((path.to_path_buf(), bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if crate::store::present(path) {
+                    bail!(InvalidInput, "'{rel}' is a link that leads nowhere");
+                }
+                let folders = (path.ancestors().skip(1))
+                    .take_while(|d| !crate::store::exists(d))
+                    .map(Path::to_path_buf);
+                self.absent.push((path.to_path_buf(), folders.collect()));
+            }
+            Err(e) => bail!(Io, "cannot read '{rel}': {e}"),
+        }
+        Ok(())
+    }
+
+    /// The error `e` of the edit `what`, once every file is as it was: of those that were
+    /// absent, only the ones written since are removed.
+    fn restore(&self, what: &str, e: crate::Error) -> crate::Error {
+        let written = crate::edit::written_since(self.since);
+        for (path, folders) in &self.absent {
+            if written.as_ref().is_none_or(|w| w.contains(path)) {
+                crate::edit::take_back(path, folders);
+            }
+        }
+        crate::edit::put_back(&self.there, what, e)
+    }
+}
+
+/// The files the edit `p` of a list names: the one it changes, else that of the item it
+/// goes next to, and the one a chapter moves to.
+fn files_of(ws: &crate::api::Workspace, p: &EditDocArgs) -> Result<Vec<PathBuf>> {
+    let mut out = vec![match (&p.file, p.before.as_ref().or(p.after.as_ref())) {
+        (Some(f), _) => rel_file(ws, f)?.0,
+        (None, Some(r)) => {
+            let i = ws.resolve_own(r, "add prose next to")?;
+            ws.item(i).path.clone()
+        }
+        (None, None) => bail!(
+            InvalidInput,
+            "give the file, or an item to add prose next to"
+        ),
+    }];
+    if let Some(t) = &p.to {
+        out.push(rel_file(ws, t)?.0);
+    }
+    Ok(out)
+}
+
+/// `edit_doc` with `edits`: each edit in turn, once every file they name can be read; when
+/// one fails, every file is put back.
 fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
     ws.require_write("change documents")?;
     if args.replace.is_some()
@@ -1050,41 +1133,36 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
             "with `edits`, give `expected` in the edit it belongs to"
         );
     }
-    let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
+    let edits: Vec<EditDocArgs> = (args.edits.iter().cloned())
+        .map(|mut p| {
+            if p.file.is_none()
+                && (p.move_section.is_some() || (p.before.is_none() && p.after.is_none()))
+            {
+                p.file = args.file.clone();
+            }
+            p
+        })
+        .collect();
+    let what = |n: usize| format!("edit {} of {}", n + 1, edits.len());
+    let mut were = AsTheyWere::new();
+    for (n, p) in edits.iter().enumerate() {
+        // An item may get the name used here from an edit before: refused below, if not.
+        for path in files_of(ws, p).unwrap_or_default() {
+            were.keep(&ws.project().model, &path)
+                .map_err(|e| were.restore(&what(n), e))?;
+        }
+    }
     let mut files: Vec<String> = Vec::new();
     let mut files_removed: Vec<String> = Vec::new();
     let mut findings: Vec<String> = Vec::new();
     let mut moves: Vec<ChapterMove> = Vec::new();
     let mut steps: Vec<Step> = Vec::new();
-    for (n, part) in args.edits.iter().enumerate() {
-        let mut p = part.clone();
-        if p.file.is_none()
-            && (p.move_section.is_some() || (p.before.is_none() && p.after.is_none()))
-        {
-            p.file = args.file.clone();
-        }
+    for (n, p) in edits.iter().enumerate() {
         let outcome = (|| -> Result<(EditDocResult, Option<Step>)> {
-            let path = match (&p.file, p.before.as_ref().or(p.after.as_ref())) {
-                (Some(f), _) => rel_file(ws, f)?.0,
-                (None, Some(r)) => {
-                    let i = ws.resolve_own(r, "add prose next to")?;
-                    ws.item(i).path.clone()
-                }
-                (None, None) => bail!(
-                    InvalidInput,
-                    "give the file, or an item to add prose next to"
-                ),
-            };
-            if !saved.iter().any(|(s, _)| *s == path) {
-                saved.push((path.clone(), crate::store::read_string(&path).ok()));
+            for path in files_of(ws, p)? {
+                were.keep(&ws.project().model, &path)?;
             }
-            if let Some(t) = &p.to {
-                let to = rel_file(ws, t)?.0;
-                if !saved.iter().any(|(s, _)| *s == to) {
-                    saved.push((to.clone(), crate::store::read_string(&to).ok()));
-                }
-            }
-            run_edit_one(ws, &p)
+            run_edit_one(ws, p)
                 .map_err(|e| crate::Error::new(e.kind, super::flags_as_arguments(&e.message)))
         })();
         match outcome {
@@ -1109,23 +1187,9 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 }
             }
             Err(e) => {
-                for (path, text) in &saved {
-                    match text {
-                        Some(t) => crate::edit::write_atomic(path, t)?,
-                        None if crate::store::exists(path) => crate::edit::remove_file(path)?,
-                        None => {}
-                    }
-                }
+                let e = were.restore(&what(n), e);
                 ws.refresh_written()?;
-                return Err(crate::Error::new(
-                    e.kind,
-                    format!(
-                        "edit {} of {}: {}; nothing was changed",
-                        n + 1,
-                        args.edits.len(),
-                        e.message
-                    ),
-                ));
+                return Err(e);
             }
         }
     }

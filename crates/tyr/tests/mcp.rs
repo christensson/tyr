@@ -1187,6 +1187,44 @@ fn a_document_in_two_calls() {
     );
 }
 
+/// <tyr-item id="4e93acac-9cae-4e8b-b5c1-8d213cfc6d94" type="integrationtest">
+/// `tyr_edit_doc` with `edits` that name a file that is not text (Latin-1, a picture), as
+/// `file` or as `to`, is refused naming it, and every file keeps its bytes, the one a good
+/// edit before it names too.
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn refused_edits_leave_files_that_are_not_text() {
+    let d = tempfile::tempdir().unwrap();
+    let at = |f: &str| d.path().join(f);
+    std::fs::write(at("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let files: [(&str, &[u8]); 3] = [
+        ("good.md", b"# Good\n\nOld text.\n\n## Two\n\nEnd.\n"),
+        ("latin.md", b"# Gr\xfcn\n\nOld text.\n"),
+        ("logo.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\xfe"),
+    ];
+    for (f, bytes) in files {
+        std::fs::write(at(f), bytes).unwrap();
+    }
+    let mut c = Client::start(d.path(), false);
+    for f in ["latin.md", "logo.png"] {
+        for last in [
+            json!({"file": f, "replace": "Old", "with": "New"}),
+            json!({"file": "good.md", "move": "Two", "to": f}),
+        ] {
+            let edits = json!([{"file": "good.md", "replace": "Old", "with": "New"}, last]);
+            let r = c.call("tyr_edit_doc", json!({"edits": edits}));
+            assert_eq!(r["isError"], true, "{r}");
+            let msg = r["content"][0]["text"].as_str().unwrap();
+            let why = format!("edit 2 of 2: '{f}' is not valid UTF-8; nothing was changed");
+            assert!(msg.contains(&why), "{msg}");
+            for (f, bytes) in files {
+                assert_eq!(std::fs::read(at(f)).unwrap(), bytes, "{f}: {edits}");
+            }
+        }
+    }
+}
+
 /// <tyr-item id="67e76d90-dda4-4d6a-8a99-b7de19307313" type="integrationtest">
 /// A read tool's result over 40 kB is refused with its size and how to narrow it, while
 /// `select` and `count` answer the same question small; write tools are not limited.

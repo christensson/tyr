@@ -195,6 +195,86 @@ fn a_document_on_the_command_line() {
     assert_eq!(tyr(p, &["check"]).code, 0);
 }
 
+/// <tyr-item id="81f704ad-36fb-4a9d-a4fa-79fce8c9a138" type="integrationtest">
+/// A list of edits that names a file that is there but cannot be read as text (Latin-1, a
+/// picture, a folder, on Unix also one without the right to read it and a link that leads
+/// nowhere), as `file` or as `to`, is refused with the file and the reason; every file keeps
+/// its bytes, also those good edits before it change or make. When another edit of a list
+/// fails, a file and folder an edit before it made are gone again.
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn refused_edits_leave_unreadable_files() {
+    let d = example();
+    let p = d.path();
+    let good = "# Good\n\nOld text.\n\n## Two\n\nEnd.\n";
+    std::fs::write(p.join("good.md"), good).unwrap();
+    let latin: &[u8] = b"# Gr\xfcn\n\nOld text.\n";
+    let picture: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\xfe";
+    std::fs::write(p.join("latin.md"), latin).unwrap();
+    std::fs::write(p.join("logo.png"), picture).unwrap();
+    std::fs::create_dir(p.join("folder.md")).unwrap();
+    std::fs::write(p.join("folder.md/in.md"), "In.\n").unwrap();
+    let mut cases = vec![
+        ("latin.md", "'latin.md' is not valid UTF-8"),
+        ("logo.png", "'logo.png' is not valid UTF-8"),
+        ("folder.md", "'folder.md' is a folder, not a file"),
+    ];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::os::unix::fs::symlink("nowhere.md", p.join("link.md")).unwrap();
+        cases.push(("link.md", "'link.md' is a link that leads nowhere"));
+        let shut = p.join("shut.md");
+        std::fs::write(&shut, "Old text.\n").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it all the same.
+        if std::fs::read(&shut).is_err() {
+            cases.push(("shut.md", "cannot read 'shut.md': "));
+        }
+    }
+    let refused = |last: serde_json::Value, why: &str| {
+        let edits = json!([
+            {"file": "good.md", "replace": "Old", "with": "New"},
+            {"file": "new/deep/made.md", "add": "# Made"},
+            last
+        ]);
+        let r = tyr_stdin(p, &["doc", "--from", "-"], &edits.to_string());
+        assert_eq!(r.code, 2, "{edits}: {}", r.stdout);
+        assert!(
+            r.stderr.contains(&format!("edit 3 of 3: {why}"))
+                && r.stderr.contains("; nothing was changed"),
+            "{edits}: {}",
+            r.stderr
+        );
+        assert_eq!(read(p, "good.md"), good, "{edits}");
+        assert!(!p.join("new").exists(), "{edits}");
+        assert_eq!(std::fs::read(p.join("latin.md")).unwrap(), latin);
+        assert_eq!(std::fs::read(p.join("logo.png")).unwrap(), picture);
+        assert_eq!(read(p, "folder.md/in.md"), "In.\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let to = std::fs::read_link(p.join("link.md")).unwrap();
+            assert_eq!(to.to_str(), Some("nowhere.md"), "{edits}");
+            assert!(!p.join("nowhere.md").exists(), "{edits}");
+            let shut = p.join("shut.md");
+            let mode = |m| std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(m));
+            mode(0o600).unwrap();
+            assert_eq!(read(p, "shut.md"), "Old text.\n", "{edits}");
+            mode(0o000).unwrap();
+        }
+    };
+    for (file, why) in cases {
+        refused(json!({"file": file, "replace": "Old", "with": "New"}), why);
+        refused(json!({"file": "good.md", "move": "Two", "to": file}), why);
+    }
+    refused(
+        json!({"file": "good.md", "replace": "not there", "with": "x"}),
+        "",
+    );
+}
+
 /// <tyr-item id="7d824a9f-5b0b-4350-9088-a3fc3a83a599" type="integrationtest">
 /// A new document comes with its item or not at all: when the item cannot be written below
 /// the introduction (its code block is not closed), or its type or fields are refused, no

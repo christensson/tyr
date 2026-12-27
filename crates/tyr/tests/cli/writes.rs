@@ -2194,3 +2194,26 @@ fn a_relative_runtime_directory_is_refused() {
     assert_eq!(tyr_env(p, &["list"], &env).code, 0);
     assert!(!p.join("rt").exists());
 }
+
+/// <tyr-item id="e2ff5bfd-21c6-400b-b122-2217afbcd89a" type="integrationtest">
+/// A move that is refused leaves a link that leads nowhere at the file it names, which
+/// reads as a file that is not there, and the item's file as it was.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_refused_move_leaves_a_link() {
+    let d = example();
+    let p = d.path();
+    let code = concat!(
+        "/// <tyr-item id=\"8aa15014-0a1b-4c2d-8e3f-000000000001\" type=\"note\">\n",
+        "/// One\n///\n/// ```\n/// not closed\n/// </tyr-item>\nfn a() {}\n"
+    );
+    std::fs::write(p.join("a.rs"), code).unwrap();
+    std::os::unix::fs::symlink("nowhere.md", p.join("link.md")).unwrap();
+    let r = tyr(p, &["move", "8aa15014", "--to", "link.md"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let to = std::fs::read_link(p.join("link.md")).unwrap();
+    assert_eq!(to.to_str(), Some("nowhere.md"), "{}", r.stderr);
+    assert_eq!(read(p, "a.rs"), code);
+}

@@ -294,6 +294,12 @@ pub fn present(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
+/// Whether `path` is a symbolic link, wherever it leads.
+#[inline]
+pub(crate) fn is_link(path: &Path) -> bool {
+    path.is_symlink()
+}
+
 /// When `path` last changed, links followed; `None` when it cannot be looked at.
 #[inline]
 pub fn modified(path: &Path) -> Option<SystemTime> {

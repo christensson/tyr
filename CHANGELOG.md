@@ -393,6 +393,13 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A list of edits (`tyr doc --from FILE`, MCP `tyr_edit_doc` with `edits`) that named a file
+  tyr could not read as text (one in Latin-1, a picture, a file without the right to read it),
+  as `file` or `to`, deleted that file and said that nothing was changed. Such a file is
+  refused before anything is written, with the reason, and a refused list removes only files
+  it made itself.
+- A refused `tyr move ITEM --to FILE` (MCP `tyr_move`) deleted FILE where it is a symbolic link
+  that leads nowhere.
 - `tyr doc --move`, `--replace` and `--add` refuse a file in a folder that is a link out of the
   project, which `tyr doc` refuses to read; they changed it before.
 - `tyr doc FILE --move HEADING` moves a chapter whose last item shares a tag block with the item

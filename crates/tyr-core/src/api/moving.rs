@@ -360,9 +360,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                 Some(t) => {
                     let _ = crate::edit::write_atomic(p, t);
                 }
-                None => {
-                    let _ = crate::edit::remove_file(p);
-                }
+                None => crate::edit::take_back(p, &[]),
             }
         }
         let _ = ws.refresh_written();

@@ -182,9 +182,12 @@ pub fn remove_file(path: &Path) -> std::io::Result<()> {
 }
 
 /// Take back a file just made, recorded as [`remove_file`] does, and the folders made for it,
-/// from the innermost, while they are empty: a folder holds nothing the project reads.
+/// from the innermost, while they are empty: a folder holds nothing the project reads. A link
+/// there is not that file, which was then not made: one that leads nowhere reads as absent.
 pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
-    let _ = remove_file(file);
+    if !crate::store::is_link(file) {
+        let _ = remove_file(file);
+    }
     for dir in folders {
         let _ = crate::store::remove_empty_dir(dir);
     }

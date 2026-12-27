@@ -219,7 +219,9 @@ without headings and prose (a last line names `--outline`).
   the same (with `--move`, of the chapter to move, else of the heading beside it);
 - `HEADING:LINE`, such as `Tests:38`, names the heading on that line, in `--move`, `--before`,
   `--after` and `--under` alike, so that both can be one of several;
-- `--from FILE` applies a JSON list of such edits, all or nothing.
+- `--from FILE` applies a JSON list of such edits, all or nothing. A file they name that is
+  there but cannot be read as text (not UTF-8, a folder, no right to read it) is refused
+  before anything is written.
 
 ### `tyr check`
 

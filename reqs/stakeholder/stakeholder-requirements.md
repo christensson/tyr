@@ -87,7 +87,7 @@ As a requirements author, I need new items created from per-type templates with 
 
 ### Safe, minimal edits
 
-As a requirements author, I need every change tyr makes (links added and removed, fields set, items created or retired) to follow the model and to touch only what it changes, keeping every attribute and the rest of the file as written, so that a review shows the real change and nothing else.
+As a requirements author, I need every change tyr makes (links added and removed, fields set, items created or retired) to follow the model and to touch only what it changes, keeping every attribute and the rest of the file as written, and a change tyr refuses to leave every file as it was, one it cannot read too, so that a review shows the real change and nothing else, and no file is lost.
 
 ```xml tyr
 <tyr-field name="key">STK-7</tyr-field>
