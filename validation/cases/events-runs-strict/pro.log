@@ -1,0 +1,3 @@
+<tyr-event-source type="run" machine="bench-1" variant="pro"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000011" status="passed"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000012" status="passed"/>

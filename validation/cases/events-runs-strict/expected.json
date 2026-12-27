@@ -1,0 +1,767 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 3,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "obsolete": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 3,
+        "file": "basic.log",
+        "sha256": "f833554ca0c96444c6f075f109b783cee79c453ccfe003b460da41d4bd0d7832",
+        "sources": 3
+      },
+      {
+        "events": 2,
+        "file": "pro.log",
+        "sha256": "3988389b9246118ff2d6d8c25aa3b4929aca32ce0c5b8c2ad4262fbb100cc7cb",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 2
+        },
+        "events": 5,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "absent_runs": [
+              "build-1 pro"
+            ],
+            "applies_to": [],
+            "items": "type == \"test\"",
+            "items_out": 2,
+            "reason": "The build machine plays the basic edition only.",
+            "sources": "machine == \"build-1\" && variant == \"pro\""
+          },
+          {
+            "applies_to": [
+              0,
+              1,
+              2
+            ],
+            "items": "type == \"req\" && edition == \"pro\"",
+            "items_out": 1,
+            "reason": "Only the pro edition has it.",
+            "sources": "variant == \"basic\""
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "fields": {
+              "machine": "build-1",
+              "variant": "basic"
+            },
+            "name": "build-1 basic",
+            "out_of_scope": 1,
+            "source_type": "run",
+            "sources": [
+              0
+            ]
+          },
+          {
+            "counts": {},
+            "fields": {
+              "machine": "build-1",
+              "variant": "pro"
+            },
+            "name": "build-1 pro",
+            "out_of_scope": 2,
+            "source_type": "run",
+            "sources": []
+          },
+          {
+            "counts": {
+              "pass": 1
+            },
+            "fields": {
+              "machine": "bench-1",
+              "variant": "basic"
+            },
+            "name": "bench-1 basic",
+            "out_of_scope": 1,
+            "source_type": "run",
+            "sources": [
+              1,
+              2
+            ]
+          },
+          {
+            "counts": {
+              "pass": 2
+            },
+            "fields": {
+              "machine": "bench-1",
+              "variant": "pro"
+            },
+            "name": "bench-1 pro",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": [
+              3
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "machine": "build-1",
+              "variant": "basic"
+            },
+            "file": "basic.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "machine": "bench-1",
+              "variant": "basic"
+            },
+            "file": "basic.log",
+            "line": 3,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "machine": "bench-1",
+              "variant": "basic"
+            },
+            "file": "basic.log",
+            "line": 5,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 2,
+            "fields": {
+              "machine": "bench-1",
+              "variant": "pro"
+            },
+            "file": "pro.log",
+            "line": 1,
+            "targets": 2,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "basic.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "skipped"
+                },
+                "file": "basic.log",
+                "line": 4,
+                "outcome": "not_concluded",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "basic.log",
+                "line": 6,
+                "outcome": "pass",
+                "source": 2
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "pro.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 3
+              }
+            ],
+            "item": {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 9,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Passed in each run that exists.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "pro.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 3
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 14,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Verifies what the pro edition has.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 2
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Of every edition.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Of the pro edition only.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 2,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 1
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 3,
+          "file": "basic.log",
+          "sha256": "f833554ca0c96444c6f075f109b783cee79c453ccfe003b460da41d4bd0d7832",
+          "sources": 3
+        },
+        {
+          "events": 2,
+          "file": "pro.log",
+          "sha256": "3988389b9246118ff2d6d8c25aa3b4929aca32ce0c5b8c2ad4262fbb100cc7cb",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 2
+          },
+          "events": 5,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "absent_runs": [
+                "build-1 pro"
+              ],
+              "applies_to": [],
+              "items": "type == \"test\"",
+              "items_out": 2,
+              "reason": "The build machine plays the basic edition only.",
+              "sources": "machine == \"build-1\" && variant == \"pro\""
+            },
+            {
+              "applies_to": [
+                0,
+                1,
+                2
+              ],
+              "items": "type == \"req\" && edition == \"pro\"",
+              "items_out": 1,
+              "reason": "Only the pro edition has it.",
+              "sources": "variant == \"basic\""
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "fields": {
+                "machine": "build-1",
+                "variant": "basic"
+              },
+              "name": "build-1 basic",
+              "out_of_scope": 1,
+              "source_type": "run",
+              "sources": [
+                0
+              ]
+            },
+            {
+              "counts": {},
+              "fields": {
+                "machine": "build-1",
+                "variant": "pro"
+              },
+              "name": "build-1 pro",
+              "out_of_scope": 2,
+              "source_type": "run",
+              "sources": []
+            },
+            {
+              "counts": {
+                "pass": 1
+              },
+              "fields": {
+                "machine": "bench-1",
+                "variant": "basic"
+              },
+              "name": "bench-1 basic",
+              "out_of_scope": 1,
+              "source_type": "run",
+              "sources": [
+                1,
+                2
+              ]
+            },
+            {
+              "counts": {
+                "pass": 2
+              },
+              "fields": {
+                "machine": "bench-1",
+                "variant": "pro"
+              },
+              "name": "bench-1 pro",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": [
+                3
+              ]
+            }
+          ],
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "machine": "build-1",
+                "variant": "basic"
+              },
+              "file": "basic.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "machine": "bench-1",
+                "variant": "basic"
+              },
+              "file": "basic.log",
+              "line": 3,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "machine": "bench-1",
+                "variant": "basic"
+              },
+              "file": "basic.log",
+              "line": 5,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 2,
+              "fields": {
+                "machine": "bench-1",
+                "variant": "pro"
+              },
+              "file": "pro.log",
+              "line": 1,
+              "targets": 2,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "basic.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "skipped"
+                  },
+                  "file": "basic.log",
+                  "line": 4,
+                  "outcome": "not_concluded",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "basic.log",
+                  "line": 6,
+                  "outcome": "pass",
+                  "source": 2
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "pro.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 3
+                }
+              ],
+              "item": {
+                "end_line": 12,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Passed in each run that exists.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "pro.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 3
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 14,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Verifies what the pro edition has.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 2
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Of every edition.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Of the pro edition only.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "e7618fa92a0b9c25",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Of every edition.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "cf872cac77562a9c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Of the pro edition only.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6cd551a5b0278e06",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 9,
+          "title": "Passed in each run that exists.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "aad680e055e2a93b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 14,
+          "title": "Verifies what the pro edition has.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "1725026917b6e41c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 19,
+          "obsolete": true,
+          "title": "Obsolete, without a result.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "basic.log",
+          "sha256": "f833554ca0c96444c6f075f109b783cee79c453ccfe003b460da41d4bd0d7832"
+        },
+        {
+          "file": "pro.log",
+          "sha256": "3988389b9246118ff2d6d8c25aa3b4929aca32ce0c5b8c2ad4262fbb100cc7cb"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d43c4a6c09736543ace0c4b90eb122abeaec58defe49930c304d5ab89efe884e"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 5,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 2
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "pass": 2
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

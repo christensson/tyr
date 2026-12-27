@@ -1,0 +1,1025 @@
+{
+  "args": [
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 10,
+    "links": 5,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "bench-1-again.log",
+        "sha256": "2d0b5389580a07af7e1e990dd134d39886a6490f7d884e3a8e74a1b3e9f04b59",
+        "sources": 1
+      },
+      {
+        "events": 4,
+        "file": "bench-1.log",
+        "sha256": "93b7dc33de4f7e4a3364a59efd6b10e38aab4e628281cce1078fe5e13ccc7f45",
+        "sources": 1
+      },
+      {
+        "events": 5,
+        "file": "build-1.log",
+        "sha256": "742a37d60b9ba84e23ba43cc332140ce91d42e6054f1281dc6d226b1ed712ba5",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "not_concluded": 1,
+          "partly": 1,
+          "pass": 2
+        },
+        "events": 10,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "pass": 5
+            },
+            "fields": {
+              "machine": "build-1"
+            },
+            "name": "build-1",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": [
+              2
+            ]
+          },
+          {
+            "counts": {
+              "fail": 1,
+              "none": 1,
+              "not_concluded": 1,
+              "pass": 2
+            },
+            "fields": {
+              "machine": "bench-1"
+            },
+            "name": "bench-1",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": [
+              0,
+              1
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "machine": "bench-1"
+            },
+            "file": "bench-1-again.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 4,
+            "fields": {
+              "machine": "bench-1"
+            },
+            "file": "bench-1.log",
+            "line": 1,
+            "targets": 4,
+            "type": "run"
+          },
+          {
+            "events": 5,
+            "fields": {
+              "machine": "build-1"
+            },
+            "file": "build-1.log",
+            "line": 1,
+            "targets": 5,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "failed"
+                },
+                "file": "bench-1.log",
+                "line": 5,
+                "outcome": "fail",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 6,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 44,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000015",
+              "key": "T-5",
+              "line": 41,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000015",
+              "title": "Test 5.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "skipped"
+                },
+                "file": "bench-1.log",
+                "line": 3,
+                "outcome": "not_concluded",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 34,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 31,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Test 3.",
+              "type": "test"
+            },
+            "outcome": "not_concluded"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 29,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 26,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Test 2.",
+              "type": "test"
+            },
+            "missing_in": [
+              "bench-1"
+            ],
+            "outcome": "partly"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "bench-1.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 24,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 21,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "bench-1-again.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "skipped"
+                },
+                "file": "bench-1.log",
+                "line": 4,
+                "outcome": "not_concluded",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 5,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 39,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "key": "T-4",
+              "line": 36,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "title": "Test 4.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "not_concluded": 1,
+              "partly": 1,
+              "pass": 2
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 19,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "key": "R-5",
+                  "line": 17,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "title": "Its test failed on the bench.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000015",
+                    "name": "T-5",
+                    "outcome": "fail"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Its test was skipped on the bench.",
+                  "type": "req"
+                },
+                "status": "not_concluded",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                    "name": "T-3",
+                    "outcome": "not_concluded"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Its test has no result of the bench, whose log stops before it.",
+                  "type": "req"
+                },
+                "status": "partly",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "missing_in": [
+                      "bench-1"
+                    ],
+                    "name": "T-2",
+                    "outcome": "partly"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Its test passed on both machines.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 15,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "Its test was skipped on the bench, and passed there when run again.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                    "name": "T-4",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 10,
+    "items_by_type": {
+      "req": 5,
+      "test": 5
+    },
+    "links": 5,
+    "links_by_type": {
+      "verifies": 5
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "bench-1-again.log",
+          "sha256": "2d0b5389580a07af7e1e990dd134d39886a6490f7d884e3a8e74a1b3e9f04b59",
+          "sources": 1
+        },
+        {
+          "events": 4,
+          "file": "bench-1.log",
+          "sha256": "93b7dc33de4f7e4a3364a59efd6b10e38aab4e628281cce1078fe5e13ccc7f45",
+          "sources": 1
+        },
+        {
+          "events": 5,
+          "file": "build-1.log",
+          "sha256": "742a37d60b9ba84e23ba43cc332140ce91d42e6054f1281dc6d226b1ed712ba5",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "not_concluded": 1,
+            "partly": 1,
+            "pass": 2
+          },
+          "events": 10,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "pass": 5
+              },
+              "fields": {
+                "machine": "build-1"
+              },
+              "name": "build-1",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": [
+                2
+              ]
+            },
+            {
+              "counts": {
+                "fail": 1,
+                "none": 1,
+                "not_concluded": 1,
+                "pass": 2
+              },
+              "fields": {
+                "machine": "bench-1"
+              },
+              "name": "bench-1",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": [
+                0,
+                1
+              ]
+            }
+          ],
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "machine": "bench-1"
+              },
+              "file": "bench-1-again.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 4,
+              "fields": {
+                "machine": "bench-1"
+              },
+              "file": "bench-1.log",
+              "line": 1,
+              "targets": 4,
+              "type": "run"
+            },
+            {
+              "events": 5,
+              "fields": {
+                "machine": "build-1"
+              },
+              "file": "build-1.log",
+              "line": 1,
+              "targets": 5,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "bench-1.log",
+                  "line": 5,
+                  "outcome": "fail",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 6,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 44,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000015",
+                "key": "T-5",
+                "line": 41,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000015",
+                "title": "Test 5.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "skipped"
+                  },
+                  "file": "bench-1.log",
+                  "line": 3,
+                  "outcome": "not_concluded",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 34,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 31,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "Test 3.",
+                "type": "test"
+              },
+              "outcome": "not_concluded"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 29,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 26,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Test 2.",
+                "type": "test"
+              },
+              "missing_in": [
+                "bench-1"
+              ],
+              "outcome": "partly"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "bench-1.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 24,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 21,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "bench-1-again.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "skipped"
+                  },
+                  "file": "bench-1.log",
+                  "line": 4,
+                  "outcome": "not_concluded",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 39,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "key": "T-4",
+                "line": 36,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "title": "Test 4.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "not_concluded": 1,
+                "partly": 1,
+                "pass": 2
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 19,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "key": "R-5",
+                    "line": 17,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "title": "Its test failed on the bench.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000015",
+                      "name": "T-5",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Its test was skipped on the bench.",
+                    "type": "req"
+                  },
+                  "status": "not_concluded",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                      "name": "T-3",
+                      "outcome": "not_concluded"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Its test has no result of the bench, whose log stops before it.",
+                    "type": "req"
+                  },
+                  "status": "partly",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "missing_in": [
+                        "bench-1"
+                      ],
+                      "name": "T-2",
+                      "outcome": "partly"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Its test passed on both machines.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 15,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "Its test was skipped on the bench, and passed there when run again.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                      "name": "T-4",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 10,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "0c669042a85cfa02",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Its test passed on both machines.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "3605d9073942fec9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Its test has no result of the bench, whose log stops before it.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b85e8145245aa6d7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Its test was skipped on the bench.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d924a0a443a366bc",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Its test was skipped on the bench, and passed there when run again.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ef2e4e36a9869c16",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "Its test failed on the bench.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae6f9edd661de356",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 21,
+          "title": "Test 1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "5ce1e4f9ccb98e44",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 26,
+          "title": "Test 2.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "b913d5f417e5600d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 31,
+          "title": "Test 3.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "50efbf31f9944540",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 36,
+          "title": "Test 4.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "452ae5231e44e637",
+          "id": "aaaaaaaa-0000-4000-8000-000000000015",
+          "key": "T-5",
+          "line": 41,
+          "title": "Test 5.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "bench-1-again.log",
+          "sha256": "2d0b5389580a07af7e1e990dd134d39886a6490f7d884e3a8e74a1b3e9f04b59"
+        },
+        {
+          "file": "bench-1.log",
+          "sha256": "93b7dc33de4f7e4a3364a59efd6b10e38aab4e628281cce1078fe5e13ccc7f45"
+        },
+        {
+          "file": "build-1.log",
+          "sha256": "742a37d60b9ba84e23ba43cc332140ce91d42e6054f1281dc6d226b1ed712ba5"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bb4c2538148a9535b55cfb8a6ed624499b12b780494b0e6c0e2e87ce5a2c3f98"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 10,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "not_concluded": 1,
+              "partly": 1,
+              "pass": 2
+            },
+            "targets": 5,
+            "through": {
+              "verifies": {
+                "fail": 1,
+                "not_concluded": 1,
+                "partly": 1,
+                "pass": 2
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

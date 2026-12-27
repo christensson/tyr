@@ -49,6 +49,8 @@ the means to say it per requirement, from a run's files.
   app's and xtask's tests outside their lanes, the cases outside the self-test, `runs_on`)
   say what each system is not meant to judge, which the gate per system turned down above
   lacked.
+- The model does not use `expect_each` (ADR 0055): the gate per system and `verify` judge one
+  system's files alone, which it never lets pass, and xtask counts the lanes that must be there.
 - The version under test judges its own results (U7): a failed test fails CI through
   cargo's exit status regardless, and xtask's counts are made without tyr's code, so a
   fault in U7 could only hide a missing result. docs/development-process.md says so.

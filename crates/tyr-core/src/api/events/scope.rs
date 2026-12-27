@@ -5,12 +5,15 @@
 //! read and, for every such source, some rule's `items` matches the item and its
 //! `sources` holds for the source. A rule only removes an expectation: what it does with
 //! an item's status is in `Judged::through`.
+//!
+//! Where the model names the runs a result is expected in (`expect_each`, ADR 0055), each of
+//! them is asked by itself: a run no file came from as a source with the named fields alone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
-use super::{ScopeRule, SourceRow};
+use super::{RunRow, ScopeRule, SourceRow};
 use crate::diagnostic::Severity;
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, ItemType, Model, split_qualified};
@@ -22,6 +25,14 @@ pub(super) struct Scope {
     excused: HashMap<ItemRef, usize>,
     /// What each rule's `items` matches.
     matched: Vec<HashSet<ItemRef>>,
+    /// Whether each rule's `sources` holds, for each source read and then for each expected
+    /// run without one.
+    holds: Vec<Vec<bool>>,
+    /// The places in `holds` of each expected run: its sources, else itself.
+    runs: Vec<Vec<usize>>,
+    /// The places in `holds` that say what is out of scope of all that was read: the
+    /// expected runs, and the sources that no such run is named for.
+    all: Vec<usize>,
     /// The rules as the result shows them.
     pub(super) rules: Vec<ScopeRule>,
     /// The rules whose `sources` was refused for its steps, in words.
@@ -34,22 +45,59 @@ impl Scope {
         Scope {
             excused: HashMap::new(),
             matched: Vec::new(),
+            holds: Vec::new(),
+            runs: Vec::new(),
+            all: Vec::new(),
             rules: Vec::new(),
             problems: Vec::new(),
         }
     }
 
     /// The rules of `def` over the items of `world` that it judges, for `sources`: the
-    /// sources read that `def` accepts, by their numbers in the section.
+    /// sources read that `def` accepts, by their numbers in the section; `runs`: the runs a
+    /// result is expected in.
     pub(super) fn new(
         world: &World,
         model: &Model,
         def: &EventType,
         sources: &[(usize, &SourceRow)],
+        runs: &[RunRow],
     ) -> Scope {
         if def.out_of_scope.is_empty() {
             return Scope::none();
         }
+        // An expected run that no source is of stands beside them, with its named fields alone.
+        let absent: Vec<SourceRow> = (runs.iter())
+            .filter(|r| r.sources.is_empty())
+            .map(|r| SourceRow {
+                file: String::new(),
+                line: 0,
+                source_type: r.source_type.clone(),
+                fields: r.fields.clone(),
+                events: 0,
+                targets: 0,
+                other_commit: false,
+            })
+            .collect();
+        let asked: Vec<&SourceRow> = (sources.iter().map(|(_, r)| *r)).chain(&absent).collect();
+        let mut next = sources.len();
+        let run_places: Vec<Vec<usize>> = (runs.iter())
+            .map(|r| match r.sources.is_empty() {
+                true => {
+                    next += 1;
+                    vec![next - 1]
+                }
+                false => (0..sources.len())
+                    .filter(|s| r.sources.contains(&sources[*s].0))
+                    .collect(),
+            })
+            .collect();
+        // A source of a type with expected runs that is of none of them expects nothing.
+        let mut all: Vec<usize> = run_places.iter().flatten().copied().collect();
+        all.extend(
+            (0..sources.len())
+                .filter(|s| !(runs.iter()).any(|r| r.source_type == sources[*s].1.source_type)),
+        );
         let (members, _) = judged_projects(world, model, def);
         let mut matched: Vec<HashSet<ItemRef>> = Vec::new();
         let mut holds: Vec<Vec<bool>> = Vec::new();
@@ -63,25 +111,25 @@ impl Scope {
                 false => matching(world, &members, &rule.items).unwrap_or_default(),
             });
             holds.push(match &rule.sources {
-                None => vec![true; sources.len()],
-                Some(x) => holding(model, x, sources).unwrap_or_else(|e| {
+                None => vec![true; asked.len()],
+                Some(x) => holding(model, x, &asked).unwrap_or_else(|e| {
                     problems.push(format!(
                         "events '{}': out_of_scope ({}): sources: {e}; the rule excuses nothing",
                         def.name,
                         super::letter(r)
                     ));
-                    vec![false; sources.len()]
+                    vec![false; asked.len()]
                 }),
             });
         }
         let mut excused: HashMap<ItemRef, usize> = HashMap::new();
-        if !sources.is_empty() {
+        if !all.is_empty() {
             let candidates: BTreeSet<ItemRef> = matched.iter().flatten().copied().collect();
             for x in candidates {
-                let every = (0..sources.len())
-                    .all(|s| (0..matched.len()).any(|r| holds[r][s] && matched[r].contains(&x)));
+                let every = (all.iter())
+                    .all(|&s| (0..matched.len()).any(|r| holds[r][s] && matched[r].contains(&x)));
                 let first = (0..matched.len())
-                    .find(|&r| matched[r].contains(&x) && holds[r].iter().any(|h| *h));
+                    .find(|&r| matched[r].contains(&x) && all.iter().any(|&s| holds[r][s]));
                 if every && let Some(r) = first {
                     excused.insert(x, r);
                 }
@@ -96,13 +144,21 @@ impl Scope {
                     .filter(|(s, _)| holds[r][*s])
                     .map(|(_, (n, _))| *n)
                     .collect(),
+                absent_runs: (runs.iter().zip(&run_places))
+                    .filter(|(run, at)| run.sources.is_empty() && at.iter().all(|&s| holds[r][s]))
+                    .map(|(run, _)| run.name.clone())
+                    .collect(),
                 // Counted once the statuses are known: `Scope::count`.
                 items_out: 0,
+                warned: false,
             })
             .collect();
         Scope {
             excused,
             matched,
+            holds,
+            runs: run_places,
+            all,
             rules,
             problems,
         }
@@ -124,6 +180,40 @@ impl Scope {
         of(true).or_else(|| of(false))
     }
 
+    /// The first rule that puts `x` out of scope of the place `s` in `holds`.
+    fn rule_at(&self, x: ItemRef, s: usize) -> Option<usize> {
+        (0..self.rules.len()).find(|&r| self.holds[r][s] && self.matched[r].contains(&x))
+    }
+
+    /// The rule by which a result of target `t` for one of `items` is not expected at any of
+    /// `places`: at each, a rule excuses `t`, or every one of `items` (none: `t` alone).
+    fn excusing(&self, t: ItemRef, items: &[ItemRef], places: &[usize]) -> Option<usize> {
+        if self.rules.is_empty() || places.is_empty() {
+            return None;
+        }
+        let mut first = None;
+        for &s in places {
+            let of_items = || {
+                let rules: Option<Vec<usize>> = items.iter().map(|&x| self.rule_at(x, s)).collect();
+                rules?.into_iter().next()
+            };
+            let r = self.rule_at(t, s).or_else(of_items)?;
+            first.get_or_insert(r);
+        }
+        first
+    }
+
+    /// The rule by which expected run `run` needs no result of target `t` for any of
+    /// `items`, the items it links to.
+    pub(super) fn rule_of_run(&self, t: ItemRef, items: &[ItemRef], run: usize) -> Option<usize> {
+        self.excusing(t, items, self.runs.get(run)?)
+    }
+
+    /// The rule by which no result of target `t` is needed for any of `items`, in any run.
+    pub(super) fn rule_of_all(&self, t: ItemRef, items: &[ItemRef]) -> Option<usize> {
+        self.excusing(t, items, &self.all)
+    }
+
     /// Whether rule `r` names `sources`: what it says is of certain runs.
     pub(super) fn is_about_runs(&self, r: usize) -> bool {
         self.rules[r].sources.is_some()
@@ -131,13 +221,15 @@ impl Scope {
 
     /// Each rule's `items_out`: the targets it puts out of scope that have no event (in
     /// `judged`, by id, those that do are judged as always), and the items whose status
-    /// it made `out of scope` (`statuses`: their ids with their own rule).
+    /// it made `out of scope` (`statuses`: their ids with their own rule); and, where runs are
+    /// expected, the targets it excuses from a result in one (`in_runs`, likewise).
     pub(super) fn count(
         &mut self,
         world: &World,
         def: &EventType,
         judged: &HashSet<ItemRef>,
         statuses: &[(String, usize)],
+        in_runs: &[(String, usize)],
     ) {
         let mut out: Vec<BTreeSet<String>> = vec![BTreeSet::new(); self.rules.len()];
         for (&x, &r) in &self.excused {
@@ -147,7 +239,7 @@ impl Scope {
                 out[r].insert(item.id.clone());
             }
         }
-        for (id, r) in statuses {
+        for (id, r) in statuses.iter().chain(in_runs) {
             out[*r].insert(id.clone());
         }
         for (rule, ids) in self.rules.iter_mut().zip(out) {
@@ -297,13 +389,13 @@ fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<Hash
 fn holding(
     model: &Model,
     x: &str,
-    sources: &[(usize, &SourceRow)],
+    sources: &[&SourceRow],
 ) -> std::result::Result<Vec<bool>, String> {
     let Ok(expr) = ValueExpr::compile(x, false) else {
         return Ok(vec![false; sources.len()]);
     };
     (sources.iter())
-        .map(|(_, row)| {
+        .map(|row| {
             let def = model.event_source(&row.source_type);
             let get = |name: &str| -> Option<Value> {
                 if name == "type" {
@@ -503,11 +595,11 @@ mod tests {
         };
         let model = &ws.project().model;
         assert_eq!(
-            super::holding(model, "lane != \"web\"", &[(0, &row)]),
+            super::holding(model, "lane != \"web\"", &[&row]),
             Ok(vec![true])
         );
         assert_eq!(
-            super::holding(model, "lane == \"web\"", &[(0, &row)]),
+            super::holding(model, "lane == \"web\"", &[&row]),
             Ok(vec![false])
         );
         // With R6's test failed: fail, never out of scope.

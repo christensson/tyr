@@ -323,6 +323,20 @@ pre-release and builds from source.
   minutes before. Only lists inside lists come near it: ask with fewer of them, one inside
   the other. The limit counts steps, not time, so the verdict is the same on every machine.
   No case changed, and none is new: one would take a minute.
+- U7: **a result expected in each run** (SW-EVT-16, ADR 0055): `expect_each: [machine]` on an event
+  source names what makes runs different. A test then passes only with a pass in each run, and is
+  `partly` with the others named (`missing in bench-1`), so that a machine that stopped halfway,
+  wrote an empty file or never came is missed (KI-13, which stands for a model without the key);
+  a test skipped on one machine is not concluded; one without any result fails `--strict` also
+  when it links to nothing. One machine's file alone then never passes `--strict`: judge all files
+  together. `out_of_scope` rules excuse a test from the runs they hold for, and nothing they excuse
+  is asked for. A project that takes the event source from another names its own `expect_each`. A
+  model without the key is judged as before. New cases `events-runs`, `events-runs-missing`,
+  `events-runs-scope`, `events-runs-strict`, `events-runs-unlinked`, `events-runs-query`,
+  `events-runs-shared` and `invalid-expect-each`; no other case changed.
+- U5, U7: `tyr report --base` and `--since` name as weaker rules that fewer runs are expected: an
+  event source, a field of `expect_each`, a value of such a field, or an event type's source with
+  the key dropped. No case changed.
 - U5, U7: `tyr events` says what each run holds (`3 events on 3 targets` at each source) and how
   many targets have no result at all, naming those that link to nothing, which showed nowhere (`1
   without a result, linked to nothing: T-4`). JSON has `events` and `targets` of each source,
@@ -500,7 +514,10 @@ pre-release and builds from source.
   prompt `tyr-guide`. Without arguments it lists the sections; `section` gives one by its
   title, or `all` of it.
 - `tyr events --summary` (MCP `summary`): the counts, and only the targets and items that
-  do not pass.
+  do not pass, and in the text only the `out_of_scope` rules that put something out of scope or
+  that a warning names, with the number of the others.
+- `tyr events` and `tyr report --events` show a table of the runs a result is expected in, and
+  `--group-by` with a field of the run says where its results are.
 - Releases publish tyr's own test results on their commit: the events of every test and
   case (`tyr-test-events-VERSION.tar.gz`), judged per requirement
   (`tyr-evidence-VERSION.md` and `.json`); CI gates on them (ADR 0045).

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::outdated::Since;
+use super::runs::{InRuns, Runs};
 use super::scope::Scope;
 use super::{
     Ev, Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult,
@@ -23,7 +23,7 @@ impl Judged<'_> {
         link: &str,
         outcomes: &HashMap<ItemRef, Option<Verdict>>,
         events: &BTreeMap<ItemRef, Vec<&Ev>>,
-        scope: &Scope,
+        (scope, runs): (&Scope, &Runs),
     ) -> Through {
         let w = &self.world;
         let ws = self.ws;
@@ -93,27 +93,40 @@ impl Judged<'_> {
         };
         let mut items: Vec<StatusRow> = (linking.into_iter())
             .map(|(x, from)| {
+                let own = scope.rule(x);
                 let mut targets: Vec<Linking> = (from.iter())
                     .map(|&t| {
-                        (
-                            t,
-                            outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
-                        )
-                    })
-                    .map(|(t, outcome)| (t, outcome, self.passed_since(t, x, outcome, events)))
-                    .map(|(t, outcome, since)| Linking {
-                        name: self.name(t),
-                        id: w.item(t).id.clone(),
-                        at: t,
-                        outcome,
-                        // Out of scope without an event: left out of the status.
-                        out_of_scope: match outcomes.contains_key(&t) {
-                            true => None,
-                            false => scope.rule(t),
-                        },
-                        suspect: suspect.contains(&(t, x)),
-                        changed_since: since.commits,
-                        changed: since.changed,
+                        // Judged for this item: in the runs that both are in scope of.
+                        let of = events.get(&t).filter(|_| outcomes.contains_key(&t));
+                        let (outcome, runs_of) = match of {
+                            Some(ev) => runs.judge(scope, t, &[x], ev),
+                            None => (Verdict::None, InRuns::default()),
+                        };
+                        let since = match (outcome, of) {
+                            (Verdict::Pass, Some(ev)) => {
+                                self.since_in(runs, &runs_of.needed, t, Some(x), ev)
+                            }
+                            _ => Default::default(),
+                        };
+                        Linking {
+                            name: self.name(t),
+                            id: w.item(t).id.clone(),
+                            at: t,
+                            outcome,
+                            // Out of scope without an event: left out of the status.
+                            out_of_scope: match of.is_some() {
+                                true => None,
+                                false => scope.rule(t).or_else(|| {
+                                    (own.is_none() && !runs.is_empty())
+                                        .then(|| scope.rule_of_all(t, &[x]))
+                                        .flatten()
+                                }),
+                            },
+                            missing_in: runs.names(&runs_of.missing),
+                            suspect: suspect.contains(&(t, x)),
+                            changed_since: since.commits,
+                            changed: since.changed,
+                        }
                     })
                     .collect();
                 targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
@@ -133,14 +146,13 @@ impl Judged<'_> {
                     }
                 } else if has(Verdict::NotConcluded) {
                     Status::NotConcluded
-                } else if has(Verdict::Pass) {
+                } else if has(Verdict::Pass) || has(Verdict::Partly) {
                     Status::Partly
                 } else {
                     Status::None
                 };
                 // Out of scope only where nothing was judged to pass, as it reads now, or fail
                 // (ADR 0046).
-                let own = scope.rule(x);
                 let excused = own.is_some() || (!targets.is_empty() && judged.is_empty());
                 // An exception holds in every run, so it is said before the run's rules.
                 let exception = excepted.of(x).filter(|_| status == Status::NoLink);
@@ -161,6 +173,7 @@ impl Judged<'_> {
                             at: t,
                             outcome: Verdict::None,
                             out_of_scope: None,
+                            missing_in: Vec::new(),
                             suspect: false,
                             changed_since: Vec::new(),
                             changed: Vec::new(),
@@ -223,7 +236,7 @@ impl Judged<'_> {
         def: &EventType,
         by_target: &BTreeMap<ItemRef, Vec<&Ev>>,
         numbers: &HashMap<usize, usize>,
-        scope: &Scope,
+        scope: &mut Scope,
     ) -> Vec<Diagnostic> {
         // Of each source and rule the targets, and whether the rule matches the target itself.
         let mut found: BTreeMap<(usize, usize), Vec<(String, bool)>> = BTreeMap::new();
@@ -240,11 +253,7 @@ impl Judged<'_> {
                 .filter(|e| matches!(e.outcome, Some(Verdict::Pass | Verdict::Fail)))
                 .filter_map(|e| e.source)
                 .collect();
-            let items: Vec<ItemRef> = (w.edges(t).iter())
-                .filter(|e| e.outgoing && !w.item(e.other).obsolete)
-                .filter(|e| vias.iter().any(|v| v.meets(t, &w.link(e).link_type)))
-                .map(|e| e.other)
-                .collect();
+            let items = self.judged_items(t, &vias);
             for s in judged {
                 let n = numbers[&s];
                 let all = || {
@@ -262,6 +271,9 @@ impl Judged<'_> {
                 }
             }
         }
+        found
+            .keys()
+            .for_each(|(_, r)| scope.rules[*r].warned = true);
         (found.into_iter())
             .map(|((s, r), mut of)| {
                 const SHOWN: usize = 5;
@@ -305,64 +317,31 @@ impl Judged<'_> {
             .collect()
     }
 
-    /// Of target `t`, with `outcome` from `events`, what changed since it passed: itself, or
-    /// item `x`.
-    fn passed_since(
-        &self,
-        t: ItemRef,
-        x: ItemRef,
-        outcome: Verdict,
-        events: &BTreeMap<ItemRef, Vec<&Ev>>,
-    ) -> Since {
-        match (outcome, events.get(&t)) {
-            (Verdict::Pass, Some(ev)) => self.since(t, Some(x), ev).unwrap_or_default(),
-            _ => Since::default(),
-        }
-    }
-
     /// The targets of `def` without an event that the run is meant to judge, and those of
-    /// them that link to nothing with the links `through`.
+    /// them that link to nothing with the links of `vias`.
     pub(super) fn without_result(
         &self,
         def: &EventType,
-        through: &[String],
+        vias: &[external::Via],
         outcomes: &HashMap<ItemRef, Option<Verdict>>,
-        scope: &Scope,
+        (scope, runs): (&Scope, &Runs),
     ) -> Option<WithoutResult> {
-        let w = &self.world;
-        let model = &self.ws.project().model;
-        let vias: Vec<external::Via> = (through.iter())
-            .map(|link| external::Via::new(w, model, def, link))
-            .collect();
         let mut out = WithoutResult {
             count: 0,
             unlinked: Vec::new(),
         };
-        for (k, m) in w.members.iter().enumerate() {
-            let Some(m) = m else { continue };
-            for (i, it) in m.project.items.iter().enumerate() {
-                let r = ItemRef {
-                    project: k,
-                    item: i,
-                };
-                if it.obsolete
-                    || m.graph.is_copy(i)
-                    || outcomes.contains_key(&r)
-                    || !def.targets_type(&w.type_name(r, 0))
-                    || scope.rule(r).is_some()
-                {
-                    continue;
-                }
-                out.count += 1;
-                let linked = || {
-                    (w.edges(r).iter().filter(|e| e.outgoing)).any(|e| {
-                        !w.item(e.other).obsolete
-                            && vias.iter().any(|v| v.meets(r, &w.link(e).link_type))
-                    })
-                };
-                if !vias.is_empty() && !linked() {
-                    out.unlinked.push(self.ws.summary_ref(r));
-                }
+        for r in self.targets_of(def) {
+            if outcomes.contains_key(&r) || scope.rule(r).is_some() {
+                continue;
+            }
+            let items = self.judged_items(r, vias);
+            // Out of scope of every run, by itself or by the items it is for.
+            if !runs.is_empty() && scope.rule_of_all(r, &items).is_some() {
+                continue;
+            }
+            out.count += 1;
+            if !vias.is_empty() && items.is_empty() {
+                out.unlinked.push(self.ws.summary_ref(r));
             }
         }
         (out.unlinked).sort_by(|a, b| (a.name(), &a.id).cmp(&(b.name(), &b.id)));

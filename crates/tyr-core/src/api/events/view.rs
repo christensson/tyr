@@ -56,7 +56,35 @@ pub(super) fn check_group_by(ws: &Workspace, types: &[String], fields: &[String]
     }
     let (projects, missing) = projects(ws, types);
     let world = ws.snapshot().world();
+    let model = &ws.project().model;
+    // Asked for the results per machine: that is the table of the expected runs.
+    let of_a_source = |f: &str| {
+        let judged = |e: &&EventType| types.is_empty() || types.contains(&e.name);
+        (model.event_sources.iter())
+            .filter(|s| {
+                model
+                    .events
+                    .iter()
+                    .filter(judged)
+                    .any(|e| e.from_source(&s.name))
+            })
+            .find(|s| s.field(f).is_some())
+    };
     for f in fields.iter().filter(|f| *f != "type") {
+        if let Some(s) = of_a_source(f)
+            && field_refusal_over(&world, &projects, false, f, None).is_some()
+        {
+            bail!(
+                InvalidInput,
+                "'{f}' is a field of the event source {}, not of an item{}",
+                s.name,
+                match s.expect_each.contains(f) {
+                    true => ": the table of its runs, always shown, has the results per run",
+                    false =>
+                        "; to see the results per run, name in the model's `expect_each` of that source what makes its runs different",
+                }
+            );
+        }
         if let Some(r) = field_refusal_over(&world, &projects, false, f, None) {
             bail!(InvalidInput, "{}{missing}", r.for_events());
         }

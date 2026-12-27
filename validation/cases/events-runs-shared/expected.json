@@ -1,0 +1,858 @@
+{
+  "args": [
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 2,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 100.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2
+      }
+    ]
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 7,
+        "file": "run.log",
+        "sha256": "0d30761576a9929088347858e4d0d88e6a92be1e40acecee9249060653e109fa",
+        "sources": 4
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "partly": 1,
+          "pass": 1
+        },
+        "events": 7,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "pass": 2
+            },
+            "fields": {
+              "machine": "build-1",
+              "variant": "basic"
+            },
+            "name": "build-1 basic",
+            "out_of_scope": 0,
+            "source_type": "rig",
+            "sources": [
+              0
+            ]
+          },
+          {
+            "counts": {
+              "pass": 2
+            },
+            "fields": {
+              "machine": "build-1",
+              "variant": "pro"
+            },
+            "name": "build-1 pro",
+            "out_of_scope": 0,
+            "source_type": "rig",
+            "sources": [
+              1
+            ]
+          },
+          {
+            "counts": {
+              "pass": 2
+            },
+            "fields": {
+              "machine": "bench-1",
+              "variant": "basic"
+            },
+            "name": "bench-1 basic",
+            "out_of_scope": 0,
+            "source_type": "rig",
+            "sources": [
+              2
+            ]
+          },
+          {
+            "counts": {
+              "none": 1,
+              "pass": 1
+            },
+            "fields": {
+              "machine": "bench-1",
+              "variant": "pro"
+            },
+            "name": "bench-1 pro",
+            "out_of_scope": 0,
+            "source_type": "rig",
+            "sources": [
+              3
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "events": 2,
+            "fields": {
+              "machine": "build-1",
+              "variant": "basic"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 2,
+            "type": "rig"
+          },
+          {
+            "events": 2,
+            "fields": {
+              "machine": "build-1",
+              "variant": "pro"
+            },
+            "file": "run.log",
+            "line": 4,
+            "targets": 2,
+            "type": "rig"
+          },
+          {
+            "events": 2,
+            "fields": {
+              "machine": "bench-1",
+              "variant": "basic"
+            },
+            "file": "run.log",
+            "line": 7,
+            "targets": 2,
+            "type": "rig"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "machine": "bench-1",
+              "variant": "pro"
+            },
+            "file": "run.log",
+            "line": 10,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 6,
+                "outcome": "pass",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 9,
+                "outcome": "pass",
+                "source": 2
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 14,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Test 2.",
+              "type": "test"
+            },
+            "missing_in": [
+              "bench-1 pro"
+            ],
+            "outcome": "partly"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 5,
+                "outcome": "pass",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 8,
+                "outcome": "pass",
+                "source": 2
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 11,
+                "outcome": "pass",
+                "source": 3
+              }
+            ],
+            "item": {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 9,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "partly": 1,
+              "pass": 1
+            },
+            "exceptions": [
+              {
+                "count": 0,
+                "items": "true",
+                "reason": "product asks for what its own items need."
+              }
+            ],
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Its test did not run on the bench with the pro variant.",
+                  "type": "req"
+                },
+                "status": "partly",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "missing_in": [
+                      "bench-1 pro"
+                    ],
+                    "name": "T-2",
+                    "outcome": "partly"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Its test passed on each machine, with each variant.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 1,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 2,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 7,
+          "file": "run.log",
+          "sha256": "0d30761576a9929088347858e4d0d88e6a92be1e40acecee9249060653e109fa",
+          "sources": 4
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "partly": 1,
+            "pass": 1
+          },
+          "events": 7,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "pass": 2
+              },
+              "fields": {
+                "machine": "build-1",
+                "variant": "basic"
+              },
+              "name": "build-1 basic",
+              "out_of_scope": 0,
+              "source_type": "rig",
+              "sources": [
+                0
+              ]
+            },
+            {
+              "counts": {
+                "pass": 2
+              },
+              "fields": {
+                "machine": "build-1",
+                "variant": "pro"
+              },
+              "name": "build-1 pro",
+              "out_of_scope": 0,
+              "source_type": "rig",
+              "sources": [
+                1
+              ]
+            },
+            {
+              "counts": {
+                "pass": 2
+              },
+              "fields": {
+                "machine": "bench-1",
+                "variant": "basic"
+              },
+              "name": "bench-1 basic",
+              "out_of_scope": 0,
+              "source_type": "rig",
+              "sources": [
+                2
+              ]
+            },
+            {
+              "counts": {
+                "none": 1,
+                "pass": 1
+              },
+              "fields": {
+                "machine": "bench-1",
+                "variant": "pro"
+              },
+              "name": "bench-1 pro",
+              "out_of_scope": 0,
+              "source_type": "rig",
+              "sources": [
+                3
+              ]
+            }
+          ],
+          "sources": [
+            {
+              "events": 2,
+              "fields": {
+                "machine": "build-1",
+                "variant": "basic"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 2,
+              "type": "rig"
+            },
+            {
+              "events": 2,
+              "fields": {
+                "machine": "build-1",
+                "variant": "pro"
+              },
+              "file": "run.log",
+              "line": 4,
+              "targets": 2,
+              "type": "rig"
+            },
+            {
+              "events": 2,
+              "fields": {
+                "machine": "bench-1",
+                "variant": "basic"
+              },
+              "file": "run.log",
+              "line": 7,
+              "targets": 2,
+              "type": "rig"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "machine": "bench-1",
+                "variant": "pro"
+              },
+              "file": "run.log",
+              "line": 10,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 6,
+                  "outcome": "pass",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 9,
+                  "outcome": "pass",
+                  "source": 2
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 14,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Test 2.",
+                "type": "test"
+              },
+              "missing_in": [
+                "bench-1 pro"
+              ],
+              "outcome": "partly"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 8,
+                  "outcome": "pass",
+                  "source": 2
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 11,
+                  "outcome": "pass",
+                  "source": 3
+                }
+              ],
+              "item": {
+                "end_line": 12,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "partly": 1,
+                "pass": 1
+              },
+              "exceptions": [
+                {
+                  "count": 0,
+                  "items": "true",
+                  "reason": "product asks for what its own items need."
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Its test did not run on the bench with the pro variant.",
+                    "type": "req"
+                  },
+                  "status": "partly",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "missing_in": [
+                        "bench-1 pro"
+                      ],
+                      "name": "T-2",
+                      "outcome": "partly"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Its test passed on each machine, with each variant.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "48cc6045cc4405b4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Its test passed on each machine, with each variant.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b0442930d0610dcd",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Its test did not run on the bench with the pro variant.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae6f9edd661de356",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 9,
+          "title": "Test 1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "5ce1e4f9ccb98e44",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 14,
+          "title": "Test 2.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "0d30761576a9929088347858e4d0d88e6a92be1e40acecee9249060653e109fa"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "3f309cbd1ed918afb3cfaa0e585a407d0447926ac5e74d01e4a924381805c820"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2fad6e430a85f9ca8d2da229fd126fa06036304bef0bec4856af16bf444b253a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "name": "T-1",
+                "title": "Test 1."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "name": "T-2",
+                "title": "Test 2."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Its test passed on each machine, with each variant."
+              },
+              "linked": [
+                "T-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Its test did not run on the bench with the pro variant."
+              },
+              "linked": [
+                "T-2"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 7,
+            "label": "Test results",
+            "outcomes": {
+              "partly": 1,
+              "pass": 1
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "partly": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

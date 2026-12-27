@@ -1,0 +1,36 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: machine, type: enum, values: [build-1, bench-1]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: result
+    expect_each: machine
+    fields:
+      - {name: machine, type: machine, required: true}
+  - name: desk
+    default_event: audit
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+  - name: audit
+    label: Audits
+    sources: [desk]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}

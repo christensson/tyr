@@ -58,7 +58,9 @@ leave `<system-out>`.
 **Log form.** A self-closing source applies to the events after it, until the next
 source. A log that stops halfway still reads, **and nothing says that it stopped**. To notice
 it, write the opening tag first and `</tyr-event-source>` last, in a log too: without the
-closing tag the file is an error (`event-source-unclosed`), and none of its events passes.
+closing tag the file is an error (`event-source-unclosed`), and none of its events passes. A
+machine whose file is empty or never came is noticed when the model says that [a result is
+expected in each run](#a-result-in-each-run).
 
 A log without a closing tag:
 
@@ -165,8 +167,9 @@ scope](#out-of-scope-of-a-run) aside:
 ```
 
 A test without a result shows at each item it links to (`none`, `partly`), which fails
-`--strict`. One that links to nothing shows only here, and fails nothing: to have every test
-linked, give its link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
+`--strict`. One that links to nothing shows only here, and fails nothing (it does where [a
+result is expected in each run](#a-result-in-each-run)): to have every test linked, give its
+link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
 and `without_result` of the event type. `ok` in JSON is the exit status, so it is true over a
 failed test without `--strict`; `all_pass` says whether everything passes.
 
@@ -179,6 +182,9 @@ cannot be relied on passes nothing (no source before it; a source of an unknown 
 nested or never closed; a field not as the model says; a source or target type the event
 type does not list; a malformed tag in its file); a failure in it still stands.
 
+Where the model names what makes runs different, a target passes only when it passed in each
+run, and is `partly` when it passed in some ([A result in each run](#a-result-in-each-run)).
+
 ### An item's status
 
 An item's status through a link comes from the targets that link to it (obsolete ones
@@ -188,7 +194,7 @@ left out):
 |---|---|---|
 | `fail` | `fail` | A target that links to it failed |
 | `not concluded` | `not_concluded` | None failed, and one is not concluded |
-| `partly` | `partly` | Some passed, the others have no event |
+| `partly` | `partly` | Some passed, the others have no event; or one is itself `partly` |
 | `none` | `none` | No target that links to it has an event |
 | `no link` | `no_link` | No target links to it: the coverage gap of that rule |
 | `outdated pass` | `outdated_pass` | Every target that links to it passed, but not what is written now ([Outdated passes](#outdated-passes)) |
@@ -257,9 +263,10 @@ no events at all; 0 otherwise. The last line then starts with `ok:`, or, where `
 would fail, with `not all pass:` or, for files without any event, `no events:`. An error, such as a query it refuses or
 a file that is not there, exits 2.
 
-**`--summary`** keeps the sources, the rules and the counts of everything but lists only the
+**`--summary`** keeps the sources, the runs and the counts of everything but lists only the
 targets and items that neither pass nor are excused (`out of scope`, `no link needed`; JSON
-counts the others as `left_out`): a gate over a run of a thousand tests then shows its
+counts the others as `left_out`), and of the `out_of_scope` rules only those that put something
+out of scope or that a warning names, with the number of the others: a gate over a run of a thousand tests then shows its
 failures in a few lines, with the same exit status.
 
 ## The model
@@ -278,6 +285,7 @@ field_types:
 event_sources:
   - name: ci-run
     default_event: testrun          # the type of an event that names none
+    # expect_each: [environment]    # optional: a result is expected in each (below)
     fields:
       - {name: commit, type: string, required: true, role: commit}
       - {name: environment, type: string, required: true}
@@ -316,6 +324,89 @@ events:
   (no outcome) side by side.
 
 `tyr model` lists the event sources and event types.
+
+## A result in each run
+
+One pass is enough by default: a test that passed on one machine passes, also when the other
+machine's file is empty, stopped halfway or never came. To need a result from each, name the
+fields that make your runs different (here two machines and two variants):
+
+```yaml
+field_types:
+  - {name: machine, type: enum, values: [build-1, bench-1]}
+  - {name: variant, type: enum, values: [basic, pro]}
+
+event_sources:
+  - name: ci-run
+    default_event: testrun
+    expect_each: [machine, variant]       # 4 runs: each machine with each variant
+    fields:
+      - {name: machine, type: machine, required: true}
+      - {name: variant, type: variant, required: true}
+```
+
+tyr then shows each run, also one that no file came from (`no source`), and names at each test
+the runs it has no result of:
+
+```text
+  runs by machine, variant:
+    machine  variant             none  pass  in all
+    build-1  basic                  -     3       3
+    build-1  pro                    -     3       3
+    bench-1  basic                  1     2       3
+    bench-1  pro      no source     3     -       3
+  targets:
+    partly  T-3 0d1c7a52 test  Warns in the cold.  (missing in bench-1 basic, bench-1 pro)
+```
+
+- **Within a run** everything is as above: one pass is enough, so a rerun after a skip passes.
+- **A failure counts wherever it happened**, beside a pass in the same run or another.
+- **A test skipped on one machine** is `not concluded`, though it passed on the others.
+- **A test without any result** fails `--strict`, also when it links to nothing.
+- The fields must be of an `enum` type or `bool`: tyr cannot miss a machine that it has never
+  heard of. A new machine is a new value. At most 100 runs.
+- A source without a value for such a field is of no run: its failures count, its passes do not,
+  and a `note:` says so. Make the fields `required` to have it an error.
+- Event types that the source type is not listed in are judged as before, and so is every
+  model without `expect_each`. With several source types that have it, a result is expected in
+  the runs of each.
+- In JSON: `runs` of the event type, and `missing_in` at a target.
+
+**One machine's file alone never passes `--strict`**: the results of the others are missing. Judge
+all files together in one job after the machines' jobs, and let each machine's own job end with
+the exit status of its test runner.
+
+**Not every run needs every test.** `out_of_scope` rules ([below](#out-of-scope-of-a-run)) excuse a
+test, or the requirements it verifies, from the runs their `sources` hold for:
+
+```yaml
+    out_of_scope:
+      - items: 'type == "test"'
+        sources: 'machine == "build-1" && variant == "pro"'
+        reason: The build machine only has the basic variant.    # a combination that does not exist
+      - items: 'type == "sw_req" && edition == "pro"'
+        sources: 'variant == "basic"'
+        reason: Only the pro edition has it.
+```
+
+A test needs a result in a run when neither it nor every item it links to is excused there. A
+test that verifies a requirement of the pro edition and one of every edition needs the basic
+runs for the second. For a run that no file came from, a rule sees the fields `expect_each`
+names and `null` for every other: a rule that asks for more excuses nothing there. No
+result is both needed and warned of as [out of scope](#out-of-scope-of-a-run).
+
+**Judging another project's results.** A project that takes the event source from a product says
+itself what it needs, without a change in the product's model:
+
+```yaml
+event_sources:
+  - name: ci-run
+    from: acme/product
+    expect_each: [variant]       # in place of the product's own; [] expects none
+```
+
+([Definitions from another project](several-projects.md#definitions-from-another-project)). The
+design is in [ADR 0055](../adr/0055-runs-a-result-is-expected-in.md).
 
 ## Out of scope of a run
 
@@ -367,7 +458,9 @@ events:
 **An item is out of scope in a run** when at least one source of a type the event type
 accepts was read and, for **every** such source, some rule matches the item and holds
 for the source. A source no rule excuses puts it back in scope: judged over the files of
-every system, a test meant to run on Linux is expected again.
+every system, a test meant to run on Linux is expected again. Where the model names the [runs a result is
+expected in](#a-result-in-each-run), a rule must excuse the item in every one of them, also in
+those that no file came from.
 
 **A rule removes an expectation, never a result.** A target out of scope that has an
 event is judged as any other: a failure stands, and a pass counts. A target out of scope
@@ -493,7 +586,8 @@ failed one.
 
 ## Counts per value of a field
 
-`--group-by` answers for every safety level (or component, or `type`) at once, with a table
+`--group-by` takes the fields of items; the counts per machine or variant of the runs are the
+table of [the runs](#a-result-in-each-run). It answers for every safety level (or component, or `type`) at once, with a table
 in place of the lists:
 
 ```text
@@ -598,7 +692,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
-| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning) |
+| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning). |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |

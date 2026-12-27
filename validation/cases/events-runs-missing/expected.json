@@ -1,0 +1,634 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "audit.log",
+        "sha256": "9f10838d036674321fbeacee3d39a796d8eb0d6c1b1ab7767ffcb8b001c71304",
+        "sources": 1
+      },
+      {
+        "events": 0,
+        "file": "bench-1.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sources": 0
+      },
+      {
+        "events": 1,
+        "file": "build-1.log",
+        "sha256": "703c6235f9b963a85657d7dd487f828de832b4b66969df2549fcca0d31a37109",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "partly": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "fields": {
+              "machine": "build-1"
+            },
+            "name": "build-1",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": [
+              0
+            ]
+          },
+          {
+            "counts": {
+              "none": 1
+            },
+            "fields": {
+              "machine": "bench-1"
+            },
+            "name": "bench-1",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": []
+          }
+        ],
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "machine": "build-1"
+            },
+            "file": "build-1.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "build-1.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "missing_in": [
+              "bench-1"
+            ],
+            "outcome": "partly"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "partly": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                  "title": "Its test passed on the build machine, and the file of the bench is empty.",
+                  "type": "req"
+                },
+                "status": "partly",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "missing_in": [
+                      "bench-1"
+                    ],
+                    "name": "T-1",
+                    "outcome": "partly"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      },
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Audits",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "audit.log",
+            "line": 1,
+            "targets": 1,
+            "type": "desk"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "audit.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                  "title": "Its test passed on the build machine, and the file of the bench is empty.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "audit"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "audit.log",
+          "sha256": "9f10838d036674321fbeacee3d39a796d8eb0d6c1b1ab7767ffcb8b001c71304",
+          "sources": 1
+        },
+        {
+          "events": 0,
+          "file": "bench-1.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "sources": 0
+        },
+        {
+          "events": 1,
+          "file": "build-1.log",
+          "sha256": "703c6235f9b963a85657d7dd487f828de832b4b66969df2549fcca0d31a37109",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "partly": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "fields": {
+                "machine": "build-1"
+              },
+              "name": "build-1",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": [
+                0
+              ]
+            },
+            {
+              "counts": {
+                "none": 1
+              },
+              "fields": {
+                "machine": "bench-1"
+              },
+              "name": "bench-1",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": []
+            }
+          ],
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "machine": "build-1"
+              },
+              "file": "build-1.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "build-1.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "missing_in": [
+                "bench-1"
+              ],
+              "outcome": "partly"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "partly": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "Its test passed on the build machine, and the file of the bench is empty.",
+                    "type": "req"
+                  },
+                  "status": "partly",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "missing_in": [
+                        "bench-1"
+                      ],
+                      "name": "T-1",
+                      "outcome": "partly"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        },
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Audits",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "audit.log",
+              "line": 1,
+              "targets": 1,
+              "type": "desk"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "audit.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "Its test passed on the build machine, and the file of the bench is empty.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "audit"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "d6bc65e032957b02",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Its test passed on the build machine, and the file of the bench is empty.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae6f9edd661de356",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 5,
+          "title": "Test 1.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "audit.log",
+          "sha256": "9f10838d036674321fbeacee3d39a796d8eb0d6c1b1ab7767ffcb8b001c71304"
+        },
+        {
+          "file": "bench-1.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "file": "build-1.log",
+          "sha256": "703c6235f9b963a85657d7dd487f828de832b4b66969df2549fcca0d31a37109"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ea0f57b64bd17188df2d3ed0dd7753ab82a3d3d590a5f3c3aa2c240b907f719c"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "partly": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "partly": 1
+              }
+            },
+            "type": "result"
+          },
+          {
+            "events": 1,
+            "label": "Audits",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "audit"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

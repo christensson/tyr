@@ -1,0 +1,520 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "c5e33989f9fffa588049c43dffd638c52de0b130065ad86dac5a5e6fd1c5b203",
+        "sources": 2
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 2,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0,
+              1
+            ],
+            "items": "key == \"T-3\"",
+            "items_out": 1,
+            "reason": "Played by hand."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "none": 1,
+              "pass": 1
+            },
+            "fields": {
+              "machine": "build-1"
+            },
+            "name": "build-1",
+            "out_of_scope": 1,
+            "source_type": "run",
+            "sources": [
+              0
+            ]
+          },
+          {
+            "counts": {
+              "none": 1,
+              "pass": 1
+            },
+            "fields": {
+              "machine": "bench-1"
+            },
+            "name": "bench-1",
+            "out_of_scope": 1,
+            "source_type": "run",
+            "sources": [
+              1
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "machine": "build-1"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "machine": "bench-1"
+            },
+            "file": "run.log",
+            "line": 3,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                  "title": "Its test passed on both machines.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1,
+          "unlinked": [
+            {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 10,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Verifies nothing, and has no result of any machine.",
+              "type": "test"
+            }
+          ]
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 1,
+      "test": 3
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "c5e33989f9fffa588049c43dffd638c52de0b130065ad86dac5a5e6fd1c5b203",
+          "sources": 2
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 2,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0,
+                1
+              ],
+              "items": "key == \"T-3\"",
+              "items_out": 1,
+              "reason": "Played by hand."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "none": 1,
+                "pass": 1
+              },
+              "fields": {
+                "machine": "build-1"
+              },
+              "name": "build-1",
+              "out_of_scope": 1,
+              "source_type": "run",
+              "sources": [
+                0
+              ]
+            },
+            {
+              "counts": {
+                "none": 1,
+                "pass": 1
+              },
+              "fields": {
+                "machine": "bench-1"
+              },
+              "name": "bench-1",
+              "out_of_scope": 1,
+              "source_type": "run",
+              "sources": [
+                1
+              ]
+            }
+          ],
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "machine": "build-1"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "machine": "bench-1"
+              },
+              "file": "run.log",
+              "line": 3,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "Its test passed on both machines.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1,
+            "unlinked": [
+              {
+                "end_line": 12,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 10,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Verifies nothing, and has no result of any machine.",
+                "type": "test"
+              }
+            ]
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "0c669042a85cfa02",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Its test passed on both machines.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae6f9edd661de356",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 5,
+          "title": "Test 1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "5f8127cb2993f487",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 10,
+          "title": "Verifies nothing, and has no result of any machine.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "bb4842e355f5dfb7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 14,
+          "title": "Verifies nothing, and is out of scope of every run.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "c5e33989f9fffa588049c43dffd638c52de0b130065ad86dac5a5e6fd1c5b203"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1a4cec5eb5a078a77cb28eaf4c51e328f9e9092bfd33c270e3747aaa47fe86b0"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

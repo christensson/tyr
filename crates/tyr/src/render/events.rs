@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
-    CountGroup, EventsResult, Linking, Overall, ScopeRule, SourceRow, Status, StatusRow, Through,
-    TypeSection, Verdict, letter,
+    CountGroup, EventsResult, Linking, Overall, RunRow, ScopeRule, SourceRow, Status, StatusRow,
+    TargetRow, Through, TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -58,14 +58,15 @@ fn status_word(s: &Styles, i: &StatusRow) -> String {
     }
 }
 
-/// A target linking to an item, with its outcome and why its pass is outdated: "T-1 pass
-/// (link suspect)"; `name` as the output writes it.
+/// A target linking to an item, with its outcome, the expected runs it has no result in, and
+/// why its pass is outdated: "T-1 pass (link suspect)"; `name` as the output writes it.
 pub fn linking_words(l: &Linking, name: &str) -> String {
     let said = match l.out_of_scope {
         Some(r) => format!("{name} out of scope ({})", letter(r)),
         None => format!("{name} {}", l.outcome.word()),
     };
     let mut why = Vec::new();
+    why.extend(missing_words(&l.missing_in));
     if l.suspect {
         why.push("link suspect".to_string());
     }
@@ -77,6 +78,22 @@ pub fn linking_words(l: &Linking, name: &str) -> String {
         true => said,
         false => format!("{said} ({})", why.join("; ")),
     }
+}
+
+/// "missing in bench-2 pro": the expected runs without a result, if any.
+fn missing_words(runs: &[String]) -> Option<String> {
+    (!runs.is_empty()).then(|| format!("missing in {}", first_names(runs)))
+}
+
+/// What is wrong with a target beside its outcome, in brackets: where it has no result, and
+/// what changed since it passed.
+pub fn target_words(t: &TargetRow) -> Option<String> {
+    let since = (!t.changed_since.is_empty()).then(|| since_words(&t.changed_since));
+    let why: Vec<String> = missing_words(&t.missing_in)
+        .into_iter()
+        .chain(since)
+        .collect();
+    (!why.is_empty()).then(|| format!("({})", why.join("; ")))
 }
 
 /// "changed since the run, 1f731a1", or of several commits "since the runs, …".
@@ -136,17 +153,24 @@ fn rule_text(s: &Styles, k: usize, r: &ScopeRule, out: &mut String) {
     out.push_str(&format!("        {}\n", s.dim(&rule_counts(r))));
 }
 
-/// The sources a rule holds for and the items it puts out of scope, in one line.
+/// The sources a rule holds for, and the expected runs without a file, and the items it puts
+/// out of scope, in one line.
 pub fn rule_counts(r: &ScopeRule) -> String {
-    let sources = match r.applies_to.is_empty() {
-        true => "holds for no source read".to_string(),
-        false => {
+    let absent = match r.absent_runs.is_empty() {
+        true => String::new(),
+        false => format!("{} (no source)", first_names(&r.absent_runs)),
+    };
+    let sources = match (r.applies_to.is_empty(), absent.is_empty()) {
+        (true, true) => "holds for no source read".to_string(),
+        (true, false) => format!("holds for {absent}"),
+        (false, _) => {
             let n: Vec<String> = r
                 .applies_to
                 .iter()
                 .map(|k| format!("[{}]", k + 1))
                 .collect();
-            format!("holds for sources {}", n.join(" "))
+            let and = if absent.is_empty() { "" } else { " and " };
+            format!("holds for sources {}{and}{absent}", n.join(" "))
         }
     };
     format!("{sources}; {} out of scope", count_of(r.items_out, "item"))
@@ -260,14 +284,85 @@ fn target_table(by: &[String], t: &TypeSection) -> GroupTable {
         Some(m) => (m.count, &m.counts, true),
         None => (t.target_count(), &t.counts, false),
     };
-    let words = [
-        Verdict::Fail,
-        Verdict::NotConcluded,
-        Verdict::None,
-        Verdict::Pass,
-    ]
-    .map(|v| (v, v.word()));
+    let words = Verdict::ALL.map(|v| (v, v.word()));
     group_table(by, "target", &t.groups, t.groups_overlap, of, &words)
+}
+
+/// The runs a result is expected in, a table for each source type that names them: the
+/// targets of each run by what their events there say, those out of its scope, and whether no
+/// file of it was given.
+fn run_tables(t: &TypeSection) -> Vec<GroupTable> {
+    (t.runs.chunk_by(|a, b| a.source_type == b.source_type))
+        .map(|runs| {
+            let several = runs.len() < t.runs.len();
+            let of = if several {
+                format!(" of {}", runs[0].source_type)
+            } else {
+                String::new()
+            };
+            let absent = runs.iter().any(|r| r.sources.is_empty());
+            let words: Vec<Verdict> = (Verdict::ALL.into_iter())
+                .filter(|v| runs.iter().any(|r| r.counts.contains_key(v)))
+                .collect();
+            let excused = runs.iter().any(|r| r.out_of_scope > 0);
+            // The words stand in the order of the statuses: out of scope before pass.
+            let at = words.iter().position(|v| *v == Verdict::Pass);
+            let at = at.unwrap_or(words.len());
+            let row = |r: &RunRow| {
+                let mut cells: Vec<String> =
+                    r.by.iter().map(|f| value_text(&r.fields[f])).collect();
+                if absent {
+                    cells.push(
+                        if r.sources.is_empty() {
+                            "no source"
+                        } else {
+                            ""
+                        }
+                        .to_string(),
+                    );
+                }
+                let number = |n: usize| match n {
+                    0 => "-".to_string(),
+                    n => n.to_string(),
+                };
+                let mut counts: Vec<String> = (words.iter())
+                    .map(|v| number(r.counts.get(v).copied().unwrap_or(0)))
+                    .collect();
+                if excused {
+                    counts.insert(at, number(r.out_of_scope));
+                }
+                cells.extend(counts);
+                cells.push((r.counts.values().sum::<usize>() + r.out_of_scope).to_string());
+                cells
+            };
+            let mut head = runs[0].by.clone();
+            head.extend(absent.then(String::new));
+            let mut counts: Vec<String> = words.iter().map(|v| v.word().to_string()).collect();
+            if excused {
+                counts.insert(at, Status::OutOfScope.word().to_string());
+            }
+            head.extend(counts);
+            head.push("in all".to_string());
+            GroupTable {
+                title: format!("runs{of} by {}", runs[0].by.join(", ")),
+                fields: runs[0].by.len() + usize::from(absent),
+                rows: std::iter::once(head).chain(runs.iter().map(row)).collect(),
+                note: None,
+            }
+        })
+        .collect()
+}
+
+/// The runs a result of `t` is expected in, for a report.
+pub fn run_groups(t: &TypeSection, cell: impl Fn(&str) -> String + Copy) -> String {
+    run_tables(t).iter().map(|r| r.markdown(cell)).collect()
+}
+
+/// The expected run that source `k` of the section is of, by name.
+pub fn run_of(t: &TypeSection, k: usize) -> Option<&str> {
+    (t.runs.iter())
+        .find(|r| r.sources.contains(&k))
+        .map(|r| r.name.as_str())
 }
 
 impl GroupTable {
@@ -454,7 +549,7 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
     ])
 }
 
-fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
+fn section_text(s: &Styles, t: &TypeSection, by: &[String], summary: bool, out: &mut String) {
     out.push_str(&format!(
         "{} ({}, {})\n",
         s.bold(&t.label),
@@ -478,8 +573,26 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
     }
     if !t.out_of_scope.is_empty() {
         out.push_str("  out of scope:\n");
-        for (k, r) in t.out_of_scope.iter().enumerate() {
+        // One that a warning names is shown, with its letter.
+        let idle = |r: &ScopeRule| summary && r.items_out == 0 && !r.warned;
+        for (k, r) in t.out_of_scope.iter().enumerate().filter(|(_, r)| !idle(r)) {
             rule_text(s, k, r, out);
+        }
+        let left = t.out_of_scope.iter().filter(|r| idle(r)).count();
+        if left > 0 {
+            let more = if left < t.out_of_scope.len() {
+                " more"
+            } else {
+                ""
+            };
+            let (rules, put) = match left {
+                1 => ("rule", "puts"),
+                _ => ("rules", "put"),
+            };
+            out.push_str(&format!(
+                "    {}\n",
+                s.dim(&format!("{left}{more} {rules} {put} nothing out of scope"))
+            ));
         }
     }
     if !t.sources.is_empty() {
@@ -499,6 +612,9 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
             ));
         }
     }
+    for r in run_tables(t) {
+        r.text(s, "  ", out);
+    }
     if !by.is_empty() && t.through.is_empty() {
         target_table(by, t).text(s, "  ", out);
     }
@@ -508,10 +624,7 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
     for row in &t.targets {
         let mark = row.outcome.map(|v| format!("{}  ", verdict(s, v)));
         let used = 4 + row.outcome.map_or(0, |v| v.word().chars().count() + 2);
-        let since = match row.changed_since.is_empty() {
-            true => String::new(),
-            false => format!("  ({})", since_words(&row.changed_since)),
-        };
+        let since = target_words(row).map_or(String::new(), |w| format!("  {w}"));
         out.push_str(&format!(
             "    {}{}{}\n",
             mark.unwrap_or_default(),
@@ -520,9 +633,10 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         ));
         let by = t.outcome.as_ref().map(|o| o.field.as_str());
         for e in &row.events {
-            let src = e
-                .source
-                .map_or("[-]".to_string(), |k| format!("[{}]", k + 1));
+            let src = e.source.map_or("[-]".to_string(), |k| match run_of(t, k) {
+                Some(run) => format!("[{}] {run} ", k + 1),
+                None => format!("[{}]", k + 1),
+            });
             // The outcome first, with the value that gave it.
             let v = e.outcome.map(|v| {
                 let value = by.and_then(|f| e.fields.get(f)).map(value_text);
@@ -631,7 +745,7 @@ impl Text for EventsResult {
             ));
         }
         for t in &self.types {
-            section_text(s, t, &self.group_by, &mut out);
+            section_text(s, t, &self.group_by, self.summary, &mut out);
         }
         if self.types.is_empty() {
             out.push_str(&format!(

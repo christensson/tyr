@@ -346,7 +346,9 @@ pub enum Command {
     /// events fails, pass when one passes and none fails, else not concluded) and its
     /// events, and through the outcome's links each item's status (pass only when every
     /// target linking to it passed), fail first. A pass whose link is suspect, or whose item
-    /// or test changed since the run, is an outdated pass. The model's `out_of_scope` rules, shown
+    /// or test changed since the run, is an outdated pass. Where the model names what makes
+    /// runs different (`expect_each` of an event source), a target passes only with a pass in
+    /// each run, and the runs without a result are named. The model's `out_of_scope` rules, shown
     /// with their reasons, say what the run is not meant to judge: a missing result they
     /// excuse is out of scope. An item without a target that the link's own rules except
     /// reads no link needed. Exits with status 1 on an error in the events, and with

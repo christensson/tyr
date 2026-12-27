@@ -882,6 +882,77 @@
       ]
     },
     {
+      "case": "events-runs",
+      "hash": "8d088489d2f278e3",
+      "id": "50e80af9-cdca-442a-87e7-f69cccc24b15",
+      "title": "A test that has no result of one of the machines",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-3",
+        "SW-EVT-4"
+      ]
+    },
+    {
+      "case": "events-runs-missing",
+      "hash": "a9e3bea331d0821c",
+      "id": "2a334335-6e61-4b1f-812c-bc68db199dc9",
+      "title": "A machine whose file is empty, or never came",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-6"
+      ]
+    },
+    {
+      "case": "events-runs-query",
+      "hash": "53269703a2bde739",
+      "id": "94c76bfb-24ab-4ed1-887e-4da8a304ddc3",
+      "title": "A query does not hide a missing run",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-runs-scope",
+      "hash": "772a994870939a43",
+      "id": "a1bcd1af-d15a-4c20-b0c1-944660e4d0f7",
+      "title": "What a rule excuses from some runs",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-9"
+      ]
+    },
+    {
+      "case": "events-runs-shared",
+      "hash": "3d292606865ab0e5",
+      "id": "52fa6936-23ff-4384-b894-7654962a6c38",
+      "title": "A project that expects results its product does not ask for",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-MODEL-20"
+      ]
+    },
+    {
+      "case": "events-runs-strict",
+      "hash": "db57e8b83acdcbef",
+      "id": "bb48f24c-bdeb-45d7-bd59-7902df4c0dcb",
+      "title": "The gate accepts a result in every run that needs one",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-9"
+      ]
+    },
+    {
+      "case": "events-runs-unlinked",
+      "hash": "142aa56dd35d615d",
+      "id": "9474ed61-f417-435e-8fcb-6646fd912b28",
+      "title": "A test without any result that verifies nothing",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-6"
+      ]
+    },
+    {
       "case": "events-selection",
       "hash": "d714a886869a927a",
       "id": "afa2af03-2a6c-4210-968d-a86a915e9cb4",
@@ -2049,12 +2120,12 @@
         "SW-EVT-4"
       ],
       "found_in": "0.2.0",
-      "hash": "15177b6eac65381a",
+      "hash": "a03fc49344ac3d89",
       "id": "92d99463-e92f-4482-a22f-744092255981",
       "key": "KI-13",
       "kind": "limit",
-      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. Workaround: write the source as a wrapping tag, in a log too (`\u003ctyr-event-source …>` first, `\u003c/tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
-      "title": "A run that stopped or never came is not missed",
+      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`\u003ctyr-event-source …>` first, `\u003c/tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
+      "title": "A run that stopped or never came is not missed without `expect_each`",
       "uses": [
         "U7"
       ]
@@ -2690,6 +2761,7 @@
         "event-wrong-source",
         "events-fields",
         "events-outcomes",
+        "events-runs",
         "events-xml-forms"
       ],
       "hash": "925a8d4f58a94c88",
@@ -2709,6 +2781,7 @@
         "events-out-of-scope-tests",
         "events-outcomes",
         "events-outdated",
+        "events-runs",
         "events-strict"
       ],
       "hash": "c4f20ee16d03b6d7",
@@ -2748,6 +2821,8 @@
       "cases": [
         "events-outcomes",
         "events-outdated-strict",
+        "events-runs-missing",
+        "events-runs-unlinked",
         "events-strict"
       ],
       "hash": "e27d82242b02ac4f",
@@ -2766,6 +2841,8 @@
         "events-out-of-scope-tests",
         "events-out-of-scope-union",
         "events-out-of-scope-unset",
+        "events-runs-scope",
+        "events-runs-strict",
         "events-selection",
         "invalid-out-of-scope",
         "invalid-out-of-scope-external",
@@ -2828,7 +2905,8 @@
         "events-query-fails",
         "events-query-strict",
         "events-query-tests",
-        "events-query-value"
+        "events-query-value",
+        "events-runs-query"
       ],
       "hash": "a56f23c32a4b5137",
       "id": "1d1232a2-a929-46ca-b3a5-106e36ca156e",
@@ -2872,6 +2950,13 @@
     },
     {
       "cases": [
+        "events-runs",
+        "events-runs-missing",
+        "events-runs-query",
+        "events-runs-scope",
+        "events-runs-shared",
+        "events-runs-strict",
+        "events-runs-unlinked",
         "invalid-expect-each"
       ],
       "hash": "dc89cd74ef7a54f1",
@@ -3036,6 +3121,7 @@
     {
       "cases": [
         "events-except-shared",
+        "events-runs-shared",
         "events-shared",
         "shared-field-type"
       ],

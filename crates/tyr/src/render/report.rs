@@ -1220,6 +1220,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             }
             b.push('\n');
         }
+        b.push_str(&super::events::run_groups(t, cell));
         if !e.group_by.is_empty() && t.through.is_empty() {
             b.push_str(&super::events::target_groups(&e.group_by, t, cell));
         }
@@ -1235,8 +1236,11 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                             cell(&fields_line(&e.fields)),
                             cell(&e.file),
                             e.line,
-                            e.source
-                                .map_or(String::new(), |k| format!(", source {}", k + 1))
+                            e.source.map_or(String::new(), |k| {
+                                let run = super::events::run_of(t, k)
+                                    .map_or(String::new(), |r| format!(", {}", cell(r)));
+                                format!(", source {}{run}", k + 1)
+                            })
                         )
                     })
                     .collect();
@@ -1244,10 +1248,10 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&r.item)),
                     title(&r.item.title),
-                    match (r.outcome, r.changed_since.as_slice()) {
+                    match (r.outcome, super::events::target_words(r)) {
                         (None, _) => String::new(),
-                        (Some(v), []) => v.word().to_string(),
-                        (Some(v), c) => format!("{} ({})", v.word(), super::events::since_words(c)),
+                        (Some(v), None) => v.word().to_string(),
+                        (Some(v), Some(why)) => format!("{} {}", v.word(), cell(&why)),
                     },
                     events.join("<br>")
                 ));

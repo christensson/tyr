@@ -3830,6 +3830,154 @@ Malfunction it reveals: a requirement that was not read, missed because the chec
 ```
 
 ```xml tyr
+<tyr-item id="50e80af9-cdca-442a-87e7-f69cccc24b15" type="case">
+```
+
+### A test that has no result of one of the machines
+
+Fault: The model expects a result on each machine. The log of `bench-1` stops before `T-2`, `T-3` was skipped there and `T-5` failed there; each passed on `build-1`.
+
+Near miss: `T-4` was skipped on `bench-1` too, and passed there when run again; `T-1` passed on both.
+
+Expected: `T-2` and `R-2` are `partly`, `T-2` missing in `bench-1`; `T-3` and `R-3` are `not_concluded`, `T-5` and `R-5` fail; `T-1`, `T-4` and their requirements pass; `runs` counts the five targets of each machine.
+
+Malfunction it reveals: A run cut short, or a test skipped on one machine, hidden by the pass on another.
+
+```xml tyr
+<tyr-field name="case">events-runs</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2a334335-6e61-4b1f-812c-bc68db199dc9" type="case">
+```
+
+### A machine whose file is empty, or never came
+
+Fault: With `--strict`, the file of `build-1` has a pass of the only test, and that of `bench-1` is empty: a run that wrote nothing.
+
+Near miss: `T-1` passed in an audit too, whose source type names no `expect_each`: one result is enough there.
+
+Expected: `T-1` and `R-1` are `partly`, missing in `bench-1`, a run without a source; the audit passes; `events` is not ok, with no diagnostic.
+
+Malfunction it reveals: A gate that passes with an empty result file, or without the file of a machine, since another machine passed.
+
+```xml tyr
+<tyr-field name="case">events-runs-missing</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a1bcd1af-d15a-4c20-b0c1-944660e4d0f7" type="case">
+```
+
+### What a rule excuses from some runs
+
+Fault: Runs differ by machine and variant. `T-3` verifies `R-2`, of the pro edition only, and `R-3`, of every edition, and has a result of `bench-1 pro` only.
+
+Near miss: `T-2`, with the same result, verifies `R-2` only, which rule (b) puts out of scope of the basic runs; rule (a) puts every test out of scope of `build-1 pro`, a combination that does not exist, so `T-1` passes without it.
+
+Expected: `T-3` and `R-3` are `partly`, missing in `build-1 basic` and `bench-1 basic`; `R-1` and `R-2` pass, `R-2` by `T-3` too; `build-1 pro` has three targets out of scope.
+
+Malfunction it reveals: A result asked for where a rule excuses it, or not asked for in a run that needs it.
+
+```xml tyr
+<tyr-field name="case">events-runs-scope</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bb48f24c-bdeb-45d7-bd59-7902df4c0dcb" type="case">
+```
+
+### The gate accepts a result in every run that needs one
+
+Fault: `T-1` was skipped on `bench-1 basic` first, `T-2` has no result of the basic runs, no file came from `build-1 pro`, and `T-3` has no result at all.
+
+Near miss: Each is accounted for: `T-1` passed there when run again, rules put the basic runs out of scope of `R-2` and every test out of scope of `build-1 pro`, and `T-3` is obsolete.
+
+Expected: `events --strict` is ok: every target and requirement passes.
+
+Malfunction it reveals: A gate that fails on what the model excuses, so that it is turned off.
+
+```xml tyr
+<tyr-field name="case">events-runs-strict</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9474ed61-f417-435e-8fcb-6646fd912b28" type="case">
+```
+
+### A test without any result that verifies nothing
+
+Fault: With `--strict`, `T-2` links to nothing and has no result of any machine, so no requirement shows it.
+
+Near miss: `T-3` links to nothing and has no result either, and a rule puts it out of scope of every run; `T-1` passed on both machines.
+
+Expected: `events` is not ok: `T-2` is the one target `without_result`, and `none` in each run; every status is `pass`.
+
+Malfunction it reveals: A test expected on every machine that ran on none, and a gate that passes.
+
+```xml tyr
+<tyr-field name="case">events-runs-unlinked</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="94c76bfb-24ab-4ed1-887e-4da8a304ddc3" type="case">
+```
+
+### A query does not hide a missing run
+
+Fault: With `--strict` and a query for `R-1`, `T-2` has no result of `bench-1`; the query does not show it.
+
+Near miss: `R-1` and its test, which are shown, pass on both machines.
+
+Expected: The rows of `R-1` and `T-1` only; `runs` and `counts` are of the whole run, and `events` is not ok.
+
+Malfunction it reveals: A part of a run without a missing result taken for the whole.
+
+```xml tyr
+<tyr-field name="case">events-runs-query</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="52fa6936-23ff-4384-b894-7654962a6c38" type="case">
+```
+
+### A project that expects results its product does not ask for
+
+Fault: The event source is taken from `product`, which names no `expect_each`; the project names machine and variant itself. `T-2` has no result of `bench-1 pro`.
+
+Near miss: `T-1` passed in all four runs.
+
+Expected: `T-2` and `R-2` are `partly`, missing in `bench-1 pro`; `R-1` passes; the model of `product` is as it was.
+
+Malfunction it reveals: A project that cannot say which runs it needs, or whose `expect_each` is dropped without a word.
+
+```xml tyr
+<tyr-field name="case">events-runs-shared</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f65aa295-a4b2-4665-b2b5-e2b3e80aba01" type="case">
 ```
 

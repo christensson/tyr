@@ -43,6 +43,8 @@ U7 in detail:
   out).
 - A missing link is excused only by an exception of the link's own rule, and it is shown
   with its reason.
+- Where the model names what makes runs different (`expect_each`), a pass needs a result in each
+  run, also in one that no file came from. Without it one pass is enough (KI-13).
 - Filtered output (`--query`) never passes for the whole run.
 - Every problem in the events is reported.
 

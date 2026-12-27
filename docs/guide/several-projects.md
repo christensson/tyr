@@ -206,9 +206,12 @@ events:
 - A taken definition keeps its name. The field types it uses come with it; the item types
   and links an event type names are the other project's (`test` reads
   `tyr/wiper-platform:test`), unless you take those too (below).
-- Field types and event sources are taken as they are. An event type taken with `from:`
+- Field types and event sources are taken as they are, but for one key: an event source taken
+  with `from:` may name its own `expect_each`, the fields in whose every value this project
+  [needs a result](events.md#a-result-in-each-run), in place of the other project's. An event
+  type taken with `from:`
   may add `out_of_scope` rules, which come first: where one of them and one of the other
-  project's both hold, the project's own reason is shown. Nothing taken can be changed but
+  project's both hold, the project's own reason is shown. Nothing else taken can be changed but
   the key's type of an item type (below).
 - A name defined here and taken (but for rules of a link type, which add up) and a name in
   both `uses:` and `from:` are refused.

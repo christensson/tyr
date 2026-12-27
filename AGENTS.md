@@ -51,6 +51,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   TUI's `/`), `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once;
   `used.rs` what `obsolete` and `delete` say of those projects' links;
+  `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
+  0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models

@@ -220,9 +220,9 @@ The lines that a merge program leaves around the two sides of a conflict were re
   uses="U7">
 ```
 
-### A run that stopped or never came is not missed
+### A run that stopped or never came is not missed without `expect_each`
 
-A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. Workaround: write the source as a wrapping tag, in a log too (`<tyr-event-source …>` first, `</tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.
+A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`<tyr-event-source …>` first, `</tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.
 
 ```xml tyr
 <tyr-field name="key">KI-13</tyr-field>

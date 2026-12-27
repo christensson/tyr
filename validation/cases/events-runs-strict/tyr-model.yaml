@@ -1,0 +1,37 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: machine, type: enum, values: [build-1, bench-1]}
+  - {name: variant, type: enum, values: [basic, pro]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: edition, type: variant}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: result
+    expect_each: [machine, variant]
+    fields:
+      - {name: machine, type: machine, required: true}
+      - {name: variant, type: variant, required: true}
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "test"'
+        sources: 'machine == "build-1" && variant == "pro"'
+        reason: The build machine plays the basic edition only.
+      - items: 'type == "req" && edition == "pro"'
+        sources: 'variant == "basic"'
+        reason: Only the pro edition has it.

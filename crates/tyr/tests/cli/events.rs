@@ -1060,3 +1060,152 @@ fn counts_per_value_of_a_field() {
         ["\"no value\"", "pump", "no value", "in all"]
     );
 }
+
+/// <tyr-item id="f3ae755a-ec2e-4e37-a1c6-e345a8c0aa9f" type="integrationtest">
+/// Runs a result is expected in (the cases `events-runs-*` run as a user does): a table of the
+/// runs with those that no file came from, the run at each event, the runs without a result at
+/// the test and at its requirement, and the rule that excuses a run without a file; one
+/// machine's file alone, and an empty one beside it, fail `--strict`, and the same files without
+/// `expect_each` do not; `--group-by` with a field of the run says where its results are; `tyr
+/// model` says what is expected and the report shows the same table.
+/// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
+/// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_per_expected_run() {
+    let cases = crate::docs::repo().join("validation/cases");
+    let p = &cases.join("events-runs-scope");
+    let r = tyr(p, &["events", "*.log"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for want in [
+        "        holds for build-1 pro (no source); 3 items out of scope\n",
+        concat!(
+            "  runs by machine, variant:\n",
+            "    machine  variant             none  out of scope  pass  in all\n",
+            "    build-1  basic                  1             1     1       3\n",
+            "    build-1  pro      no source     -             3     -       3\n",
+            "    bench-1  basic                  1             1     1       3\n",
+            "    bench-1  pro                    -             -     3       3\n",
+        ),
+        "  (missing in build-1 basic, bench-1 basic)\n      [3] bench-1 pro  pass (passed)  pro.log:4\n",
+        "  ← T-3 partly (missing in build-1 basic, bench-1 basic)\n",
+        "  3 targets: 1 partly, 2 pass; 3 items through verifies: 1 partly, 2 pass\n",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    let r = tyr(p, &["report", "--events", "*.log"]);
+    for want in [
+        "Runs by machine, variant:\n\n| machine | variant |  | none | out of scope | pass | in all |\n",
+        "| build-1 | pro | no source | - | 3 | - | 3 |\n",
+        "partly (missing in build-1 basic, bench-1 basic)",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    let model = tyr(p, &["model"]).stdout;
+    let says = "a result is expected in each machine, variant (4 runs), but for what an out_of_scope rule excuses";
+    assert!(model.contains(says), "{model}");
+    let r = tyr(p, &["events", "*.log", "--group-by", "variant"]);
+    assert_eq!(r.code, 2);
+    let says = "'variant' is a field of the event source run, not of an item: the table of its runs, always shown, has the results per run";
+    assert!(r.stderr.contains(says), "{}", r.stderr);
+
+    // The gate: an empty file, a file that never came, and one machine alone.
+    let from = cases.join("events-runs-missing");
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    for f in ["tyr-model.yaml", "r.md", "build-1.log", "bench-1.log"] {
+        std::fs::copy(from.join(f), p.join(f)).unwrap();
+    }
+    assert_eq!(read(p, "bench-1.log"), "");
+    let gate = |files: &[&str]| {
+        let args = [
+            &["events", "--strict", "--summary", "--type", "result"],
+            files,
+        ]
+        .concat();
+        tyr(p, &args)
+    };
+    for files in [&["*.log"][..], &["build-1.log"]] {
+        let r = gate(files);
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        assert!(r.stdout.contains("(missing in bench-1)"), "{}", r.stdout);
+        assert!(r.stdout.contains("    bench-1  no source"), "{}", r.stdout);
+    }
+    let model = read(p, "tyr-model.yaml");
+    let without: String = (model.split_inclusive('\n'))
+        .filter(|l| !l.contains("expect_each"))
+        .collect();
+    assert_ne!(without, model);
+    write_file(p, "tyr-model.yaml", &without);
+    let r = gate(&["*.log"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(!r.stdout.contains("runs by"), "{}", r.stdout);
+    let r = tyr(p, &["events", "*.log", "--group-by", "machine"]);
+    assert!(
+        r.stderr.contains("name in the model's `expect_each`"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="29ec5225-b95e-4444-95c8-0d98acf1b437" type="integrationtest">
+/// With `--summary` a rule that puts nothing out of scope and that no warning names is only
+/// counted; one that a warning names is shown, with its reason; without the flag each is shown.
+/// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
+/// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn summary_counts_idle_rules() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let from = crate::docs::repo().join("validation/cases/events-runs-strict");
+    for f in ["tyr-model.yaml", "r.md", "basic.log", "pro.log"] {
+        std::fs::copy(from.join(f), p.join(f)).unwrap();
+    }
+    let rules = |text: &str| {
+        let model = read(&from, "tyr-model.yaml");
+        let at = "    out_of_scope:\n";
+        assert!(model.contains(at));
+        write_file(
+            p,
+            "tyr-model.yaml",
+            &model.replace(at, &format!("{at}{text}")),
+        );
+    };
+    rules(concat!(
+        "      - {items: 'type == \"test\"', sources: 'machine == \"none\"', reason: Idle one.}\n",
+        "      - {items: 'type == \"test\"', sources: 'machine == \"none\"', reason: Idle two.}\n",
+    ));
+    let r = tyr(p, &["events", "*.log", "--summary", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("Idle"), "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("    2 more rules put nothing out of scope\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("Only the pro edition has it."),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["events", "*.log"]);
+    assert!(
+        r.stdout.contains("Idle one.") && r.stdout.contains("Idle two."),
+        "{}",
+        r.stdout
+    );
+    // T-1 has a result there: it counts, and the rule is named.
+    rules(
+        "      - {items: 'key == \"T-1\"', sources: 'machine == \"build-1\" && variant == \"basic\"', reason: Not there.}\n",
+    );
+    let r = tyr(p, &["events", "*.log", "--summary"]);
+    assert!(
+        r.stdout.contains("warning[event-out-of-scope]"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("        Not there.\n"), "{}", r.stdout);
+}

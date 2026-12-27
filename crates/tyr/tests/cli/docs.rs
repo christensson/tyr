@@ -5,7 +5,7 @@ use tyr_core::markdown::{link_target, links};
 use tyr_core::refs::heading_anchors;
 
 /// The repository's root.
-fn repo() -> PathBuf {
+pub(crate) fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 

@@ -5,7 +5,9 @@
 //! comes from the source before it, or around it; the model says what both may hold and,
 //! with `outcome`, which values pass. A target fails when any of its events fails, and
 //! passes when one passes and none fails; through the `outcome`'s links, an item passes
-//! only when every target linking to it passed. Whatever could make a pass wrong (a
+//! only when every target linking to it passed. Where the model names what makes runs different
+//! (`expect_each`, ADR 0055), that holds within each run, and a target passes only when it
+//! passed in every one it is in scope of. Whatever could make a pass wrong (a
 //! source missing, unknown, nested or cut short, a field not as the model says, a target
 //! of another type) makes the event not concluded instead.
 
@@ -24,11 +26,13 @@ use crate::{Result, bail, err};
 
 mod external;
 pub(crate) mod outdated;
+mod runs;
 pub(crate) mod scope;
 mod stale;
 mod through;
 mod view;
 use outdated::{Head, Other, Readings, Run, Versions};
+use runs::Runs;
 use scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -56,7 +60,9 @@ pub struct EventsArgs {
 }
 
 /// How events judge a target, or a target an item: `pass`, `fail`, `not_concluded` (any
-/// other value, or an event that cannot be relied on), `none` (no event).
+/// other value, or an event that cannot be relied on), `partly` (it passed in some of the
+/// runs a result is expected in, and has none in others; `expect_each`, ADR 0055), `none`
+/// (no event).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -64,24 +70,35 @@ pub struct EventsArgs {
 pub enum Verdict {
     Fail,
     NotConcluded,
+    Partly,
     None,
     Pass,
 }
 
 impl Verdict {
+    pub const ALL: [Verdict; 5] = [
+        Verdict::Fail,
+        Verdict::NotConcluded,
+        Verdict::Partly,
+        Verdict::None,
+        Verdict::Pass,
+    ];
+
     /// As text output writes it.
     pub fn word(self) -> &'static str {
         match self {
             Verdict::Pass => "pass",
             Verdict::Fail => "fail",
             Verdict::NotConcluded => "not concluded",
+            Verdict::Partly => "partly",
             Verdict::None => "none",
         }
     }
 }
 
 /// The status of an item that targets link to (`outcome.through`), from their outcomes:
-/// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event),
+/// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event, or
+/// one is itself `partly`),
 /// `none` (no target has an event), `no_link` (no target links to it), `outdated_pass`
 /// (every target linking to it passed, but one of those passes is of another wording: its
 /// link is suspect, or it or the item changed since the run; ADR 0054), `out_of_scope`
@@ -189,6 +206,28 @@ pub struct SourceRow {
     pub other_commit: bool,
 }
 
+/// A run a result is expected in: a combination of the values of the fields that an event
+/// source's `expect_each` names (ADR 0055).
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct RunRow {
+    /// Its values in one line, as messages and `missing_in` name it: `bench-1 pro`.
+    pub name: String,
+    pub source_type: String,
+    /// The fields' values.
+    pub fields: BTreeMap<String, Value>,
+    /// The fields, in the model's order.
+    #[serde(skip)]
+    pub by: Vec<String>,
+    /// The sources read that are of it: indices into the section's `sources`; empty when no
+    /// file of it was given.
+    pub sources: Vec<usize>,
+    /// The targets by what their events in this run say: `none` for those without one.
+    pub counts: BTreeMap<Verdict, usize>,
+    /// The targets without an event in it that a rule puts out of scope of it, or every item
+    /// they link to.
+    pub out_of_scope: usize,
+}
+
 /// An event of a target.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventRow {
@@ -208,9 +247,13 @@ pub struct EventRow {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TargetRow {
     pub item: ItemSummary,
-    /// With an `outcome`: fail when an event fails, pass when one passes and none fails.
+    /// With an `outcome`: fail when an event fails, pass when one passes and none fails; where
+    /// runs are expected (`runs`), when one passes in each it is in scope of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Verdict>,
+    /// The expected runs, by name, that have no event of it and should.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_in: Vec<String>,
     /// When it passed, but reads otherwise now than in every run it passed in: the commits
     /// of those runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -232,6 +275,10 @@ pub struct Linking {
     /// section's `out_of_scope`): left out of the item's status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_of_scope: Option<usize>,
+    /// When it has events: the expected runs, by name, that have none and should, for this
+    /// item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_in: Vec<String>,
     /// Its link is suspect: the item changed since the link was reviewed, so its pass is of
     /// another wording.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -377,10 +424,17 @@ pub struct ScopeRule {
     pub reason: String,
     /// The sources read that it holds for: indices into the section's `sources`.
     pub applies_to: Vec<usize>,
+    /// The expected runs without a file that it holds for, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent_runs: Vec<String>,
     /// The items it puts out of scope in this run, of every project judged: its targets
     /// without an event, and the items whose status it made `out of scope` (a target
-    /// with an event is judged, and not counted).
+    /// with an event is judged, and not counted). Where runs are expected, also the targets
+    /// it excuses from a result in one of them.
     pub items_out: usize,
+    /// A warning (`event-out-of-scope`) names it.
+    #[serde(skip)]
+    pub warned: bool,
 }
 
 /// The targets a run has no event of, though it is meant to judge them.
@@ -406,8 +460,13 @@ pub struct TypeSection {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub out_of_scope: Vec<ScopeRule>,
     /// The sources its events come from; with `out_of_scope` rules, after them every other
-    /// source read that the type accepts (a run without its events still expects them).
+    /// source read that the type accepts (a run without its events still expects them), and
+    /// so with expected `runs`.
     pub sources: Vec<SourceRow>,
+    /// The runs a result is expected in, one for each combination the model names
+    /// (`expect_each`); of the whole run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<RunRow>,
     /// Each target with its events, worst outcome first; with `summary`, only those that
     /// do not pass (none of a type without an outcome); with `query`, only those it matches
     /// and those linking to an item it matches.
@@ -443,10 +502,12 @@ pub struct TypeSection {
 impl TypeSection {
     /// Whether every outcome and status of the run is pass (or excused by a model rule),
     /// shown or not, with at least one target (a type without an outcome has none: its
-    /// events are only listed).
+    /// events are only listed). Where the model names the runs a result is expected in, a
+    /// target without any is missing in all of them, also one that links to nothing.
     pub fn all_pass(&self) -> bool {
         self.target_count() > 0
             && passes(&self.counts)
+            && (self.runs.is_empty() || self.without_result.is_none())
             && self.through.iter().all(|t| accepts(&t.counts))
     }
 }
@@ -515,7 +576,8 @@ pub struct EventsResult {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub group_by: Vec<String>,
     pub files: Vec<EventFile>,
-    /// One section per event type with events (or asked for), in the model's order.
+    /// One section per event type with events (or asked for, or with a result expected in each
+    /// of its runs), in the model's order.
     pub types: Vec<TypeSection>,
     pub diagnostics: Vec<Diagnostic>,
     /// What cannot be known of the run, such as whether an item changed since: why no
@@ -532,6 +594,9 @@ pub struct EventsResult {
     pub all_pass: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
+    /// Asked with `summary`: text names only the rules that did something.
+    #[serde(skip)]
+    pub summary: bool,
 }
 
 /// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
@@ -616,6 +681,7 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
         view::leave_out_of_scope(&mut result);
     }
     if args.summary {
+        result.summary = true;
         result.types.iter_mut().for_each(TypeSection::summarized);
     }
     Ok(result)
@@ -1209,7 +1275,8 @@ impl<'a> Judged<'a> {
         }
     }
 
-    /// The result, with a section per event type that has events or is in `asked`.
+    /// The result, with a section per event type that has events, is in `asked` or expects a
+    /// result in each of its runs.
     fn finish(mut self, versions: &mut Versions) -> EventsResult {
         self.read_others(versions);
         let asked = self.asked;
@@ -1218,7 +1285,9 @@ impl<'a> Judged<'a> {
         let mut types = Vec::new();
         for (k, def) in model.events.iter().enumerate() {
             let named = asked.contains(&def.name);
-            if !named && (!asked.is_empty() || self.read[k] == 0) {
+            // Runs a result is expected in are missing, too, when no file has any.
+            let read = self.read[k] > 0 || Runs::expected_of(model, def);
+            if !named && (!asked.is_empty() || !read) {
                 continue;
             }
             let (section, found) = self.section(k, def);
@@ -1227,7 +1296,8 @@ impl<'a> Judged<'a> {
         }
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
-        let notes = self.unknowns();
+        let mut notes = self.of_no_run();
+        notes.extend(self.unknowns());
         EventsResult {
             query: None,
             query_problems: Vec::new(),
@@ -1241,6 +1311,7 @@ impl<'a> Judged<'a> {
             all_pass: false,
             ok: false,
             strict: false,
+            summary: false,
         }
     }
 
@@ -1259,27 +1330,28 @@ impl<'a> Judged<'a> {
                 sources.push(self.sources[s].row.clone());
             }
         }
-        // With rules, every source read that the type accepts: a run without its events
-        // still expects them (ADR 0046).
+        // With rules, or runs a result is expected in, every source read that the type
+        // accepts: a run without its events still expects them (ADR 0046).
         let model = &self.ws.project().model;
+        if !def.out_of_scope.is_empty() || Runs::expected_of(model, def) {
+            for (s, src) in self.sources.iter().enumerate() {
+                let t = &src.row.source_type;
+                if !index.contains_key(&s) && model.event_source(t).is_some() && def.from_source(t)
+                {
+                    index.insert(s, sources.len());
+                    sources.push(src.row.clone());
+                }
+            }
+        }
+        let mut runs = Runs::new(model, def, &sources, &index);
         let mut scope = match def.out_of_scope.is_empty() {
             true => Scope::none(),
             false => {
-                for (s, src) in self.sources.iter().enumerate() {
-                    let t = &src.row.source_type;
-                    if !index.contains_key(&s)
-                        && model.event_source(t).is_some()
-                        && def.from_source(t)
-                    {
-                        index.insert(s, sources.len());
-                        sources.push(src.row.clone());
-                    }
-                }
                 let read: Vec<(usize, &SourceRow)> = (sources.iter().enumerate())
                     .filter(|(_, r)| model.event_source(&r.source_type).is_some())
                     .filter(|(_, r)| def.from_source(&r.source_type))
                     .collect();
-                Scope::new(&self.world, model, def, &read)
+                Scope::new(&self.world, model, def, &read, &runs.rows)
             }
         };
         // A rule refused for its steps excuses nothing, so it warns of no result either.
@@ -1297,25 +1369,33 @@ impl<'a> Judged<'a> {
             let targets: BTreeSet<ItemRef> = of().map(|e| e.target).collect();
             sources[row].targets = targets.len();
         }
-        let judge = |events: &[&Ev]| -> Option<Verdict> {
-            def.outcome.as_ref()?;
-            let o: Vec<Verdict> = events.iter().filter_map(|e| e.outcome).collect();
-            Some(if o.contains(&Verdict::Fail) {
-                Verdict::Fail
-            } else if o.contains(&Verdict::Pass) {
-                Verdict::Pass
-            } else {
-                Verdict::NotConcluded
-            })
+        let links = def.outcome.as_ref().map_or(&[][..], |o| &o.through);
+        let vias: Vec<external::Via> = (links.iter())
+            .map(|l| external::Via::new(&self.world, model, def, l))
+            .collect();
+        // With where a result is missing. Nothing is expected of an obsolete target.
+        let expected = |r: ItemRef, ev: &[&Ev]| match self.world.item(r).obsolete {
+            true => (runs::verdict_of(ev), runs::InRuns::default()),
+            false => runs.judge(&scope, r, &self.judged_items(r, &vias), ev),
         };
-        let outcomes: HashMap<ItemRef, Option<Verdict>> =
-            (by_target.iter()).map(|(r, ev)| (*r, judge(ev))).collect();
+        let judged: HashMap<ItemRef, (Verdict, runs::InRuns)> = match def.outcome {
+            None => HashMap::new(),
+            Some(_) => (by_target.iter())
+                .map(|(r, ev)| (*r, expected(*r, ev)))
+                .collect(),
+        };
+        let outcomes: HashMap<ItemRef, Option<Verdict>> = (by_target.keys())
+            .map(|r| (*r, judged.get(r).map(|j| j.0)))
+            .collect();
         let mut targets: Vec<TargetRow> = (by_target.iter())
             .map(|(r, ev)| TargetRow {
                 item: self.ws.summary_ref(*r),
                 outcome: outcomes[r],
-                changed_since: match outcomes[r] {
-                    Some(Verdict::Pass) => (self.since(*r, None, ev)).unwrap_or_default().commits,
+                missing_in: (judged.get(r)).map_or(Vec::new(), |j| runs.names(&j.1.missing)),
+                changed_since: match judged.get(r) {
+                    Some((Verdict::Pass, i)) => {
+                        self.since_in(&runs, &i.needed, *r, None, ev).commits
+                    }
                     _ => Vec::new(),
                 },
                 events: (ev.iter())
@@ -1341,12 +1421,13 @@ impl<'a> Judged<'a> {
         let through = match &def.outcome {
             None => Vec::new(),
             Some(o) => (o.through.iter())
-                .map(|link| self.through(def, link, &outcomes, &by_target, &scope))
+                .map(|link| self.through(def, link, &outcomes, &by_target, (&scope, &runs)))
                 .collect(),
         };
         let without_result = (def.outcome.as_ref())
-            .and_then(|o| self.without_result(def, &o.through, &outcomes, &scope));
-        found.extend(self.out_of_their_scope(def, &by_target, &index, &scope));
+            .and_then(|_| self.without_result(def, &vias, &outcomes, (&scope, &runs)));
+        let in_runs = self.count_runs(def, &mut runs, &by_target, &vias, &scope);
+        found.extend(self.out_of_their_scope(def, &by_target, &index, &mut scope));
         let section = TypeSection {
             event_type: def.name.clone(),
             label: def.label.clone(),
@@ -1362,10 +1443,11 @@ impl<'a> Judged<'a> {
                     .flat_map(|t| t.items.iter())
                     .filter_map(|i| i.out_of_scope.map(|r| (i.item.id.clone(), r)))
                     .collect();
-                scope.count(&self.world, def, &judged, &statuses);
+                scope.count(&self.world, def, &judged, &statuses, &in_runs);
                 scope.rules
             },
             sources,
+            runs: runs.rows,
             targets,
             matching: None,
             groups: Vec::new(),

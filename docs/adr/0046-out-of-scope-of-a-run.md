@@ -22,6 +22,9 @@ not verified, not to leave it out.
   every source read excuses it; a target with an event is judged as always; an item's
   status becomes `out of scope` only where it would have been partly, none or no link.
   A failure always stands.
+- **Where runs are expected** (ADR 0055, 2026-12), a rule excuses an item run by run, by the
+  same test as below, also in a run that no file came from; an item is out of scope when it is
+  in every one of them.
 - **A result of what is out of scope is a warning** (`event-out-of-scope`, amended 2026-12):
   a passed or failed event of a target that a rule naming `sources` excuses for the event's
   own source, or whose every item is excused, one of them by such a rule. It counts, but the

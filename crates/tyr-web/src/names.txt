@@ -488,6 +488,9 @@ RuleCoverage.unavailable
 RuleCoverage.unchecked
 RuleCoverage.uncovered
 RuleCoverage.uncovered_query
+RunRow.counts.none
+RunRow.fields
+RunRow.name
 ScopeInfo.items
 ScopeInfo.paths
 ScopeRule.items

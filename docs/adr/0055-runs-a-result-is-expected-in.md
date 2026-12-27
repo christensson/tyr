@@ -1,0 +1,56 @@
+# ADR 0055: Runs a result is expected in
+
+Status: accepted (2026-12). Adds to ADR 0044 (events) and ADR 0046 (out of scope of a run).
+
+## Context
+
+One pass was enough. With the files of several machines judged together, a test that passed on
+one of them passed, and a machine that stopped halfway, wrote an empty file or never came was
+not missed (KI-13). tyr could not know better: nothing said how many runs there should be.
+
+## Decision
+
+- **The model names what makes runs different**: `expect_each: [machine, variant]` on an event
+  source. A result is expected in each combination of the values. Without the key nothing
+  changes.
+- **Only fields whose values the model fixes** (`enum`, `bool`): a machine that no file names can
+  be missed only if the model names it. At most 100 runs, so that a list of the missing ones can
+  be read.
+- **Judged within each run as before** (one pass is enough, a rerun counts), and over the runs a
+  target passes only when it passed in each. A failure counts wherever it happened. A target
+  that passed in some is `partly`, and the runs without a result are named.
+- **`out_of_scope` says which runs need no result.** One mechanism, with its reasons, and one
+  test for both questions: a run is asked for a result of a target exactly when a result there
+  would not be warned of (`event-out-of-scope`), rules without `sources` aside, which excuse and
+  never warn. A run that no file came from is asked as a source that has the named fields and no
+  other. For an item, the runs that it and the target both need count, so a requirement of one
+  edition passes by its test in that edition.
+- **A gate with the key has no gaps**: an event type that expects results is judged though no file
+  has any, and a test without a result fails `--strict` though it links to nothing.
+- **Each project says what it needs.** An event source taken from another project may have its
+  own `expect_each`, in place of that project's. Twenty projects that judge one product's
+  results need different variants of it, and the product's model is not theirs to change. The key
+  takes nothing from the definition itself: which sources are read and what they may say stays.
+- **tyr's own model does not use the key** (ADR 0045): its gate per system judges one system's
+  files, and the tests that run on one system only are the model's `out_of_scope` rules.
+
+## Alternatives turned down
+
+- **The number of files or runs on the command line.** It is not reviewed with the model, and it
+  does not say which run is missing.
+- **Expecting the runs that were there last time.** A machine that was dropped is missed for
+  ever, and one that never came never is.
+- **A key at the event type.** Which fields tell runs apart is a property of the source; two event
+  types of one source would repeat it.
+- **A list of the runs written out.** Clearer for a few, but a new variant is forgotten; the
+  combinations that do not exist are excused by a rule, with a reason.
+- **`required` for the named fields.** A source without the value would be an error at the field;
+  now its passes count for no run and a note says so, and `required` stays the project's choice.
+
+## Consequences
+
+- One machine's file alone never passes `--strict` in a model with the key: the gate is one job
+  over all files, and each machine's own job ends with its test runner's exit status.
+- `--group-by` keeps to the fields of items: a requirement has no machine. The table of the runs is
+  always shown.
+- `tyr report --base` names each way in which fewer runs are expected.
