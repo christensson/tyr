@@ -109,6 +109,7 @@ pub fn place_route(
         q: None,
         view: None,
         sort: None,
+        base: None,
     };
     let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
     let in_doc = |r: &mut Route, item: &str| {
@@ -174,6 +175,7 @@ pub fn place_route(
                 return (r, None, Some(why));
             }
             r.persp = Persp::Impact;
+            r.base.clone_from(base);
             let id = index
                 .find(item)
                 .map_or_else(|| item.clone(), |x| x.id.clone());
@@ -216,8 +218,8 @@ pub fn place_route(
 
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
 /// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
-/// adds what was searched, `&q=…`, and the sort, `&sort=-status`; Model its Source,
-/// `?view=source`.
+/// adds what was searched, `&q=…`, and the sort, `&sort=-status`; Impact the version it
+/// compares with, `?base=v0.9`; Model its Source, `?view=source`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
@@ -230,9 +232,22 @@ pub struct Route {
     pub view: Option<String>,
     /// What Search's matches are sorted by, `-NAME` descending (only in Search).
     pub sort: Option<String>,
+    /// What Impact compares with, if not the last commit (only in Impact).
+    pub base: Option<String>,
 }
 
 impl Route {
+    /// Only Model keeps a view and only Impact a base: the address drops them elsewhere, and
+    /// so does the route.
+    pub fn drop_others(&mut self) {
+        if self.persp != Persp::Model {
+            self.view = None;
+        }
+        if self.persp != Persp::Impact {
+            self.base = None;
+        }
+    }
+
     pub fn url(&self) -> String {
         let path = |p: &str| p.split('/').map(encode).collect::<Vec<_>>().join("/");
         let mut u = format!("/p/{}/{}", path(&self.project), self.persp.slug());
@@ -259,6 +274,12 @@ impl Route {
             u.push_str(&encode(o));
             sep = '&';
         }
+        if let Some(b) = self.base.as_ref().filter(|_| self.persp == Persp::Impact) {
+            u.push(sep);
+            u.push_str("base=");
+            u.push_str(&encode(b));
+            sep = '&';
+        }
         if let Some(v) = self.view.as_ref().filter(|_| self.persp == Persp::Model) {
             u.push(sep);
             u.push_str("view=");
@@ -277,6 +298,7 @@ impl Route {
             q: None,
             view: None,
             sort: None,
+            base: None,
         };
         let param = |name: &str| {
             search
@@ -314,6 +336,9 @@ impl Route {
             }
             if p == Persp::Model {
                 r.view = param("view=");
+            }
+            if p == Persp::Impact {
+                r.base = param("base=");
             }
             if !more.is_empty() {
                 r.file = Some(more.to_string());
@@ -392,6 +417,43 @@ mod tests {
             Route::parse("/p/tyr/brake/browse", "?sort=key", &ids, "x").sort,
             None
         );
+    }
+
+    /// <tyr-item id="bfb97e01-ac83-4a0c-b0de-df23683e791e" type="unittest">
+    /// The version Impact compares with has its place in the address (`?base=v0.9`) and reads
+    /// back the same, also a name with a `/`; without one the address has none, and another
+    /// perspective drops it. A place that names a base opens Impact at an address with it.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_base_in_the_address() {
+        let ids = ["tyr/brake".to_string()];
+        let impact = Route {
+            project: "tyr/brake".into(),
+            persp: Persp::Impact,
+            item: Some("SW-1".into()),
+            base: Some("release/0.9".into()),
+            ..Route::default()
+        };
+        let url = impact.url();
+        assert_eq!(url, "/p/tyr/brake/impact?item=SW-1&base=release%2F0.9");
+        let (path, query) = url.split_at(url.find('?').unwrap());
+        assert_eq!(Route::parse(path, query, &ids, "x"), impact);
+        let browse = Route {
+            persp: Persp::Browse,
+            ..impact.clone()
+        };
+        assert_eq!(browse.url(), "/p/tyr/brake/browse?item=SW-1");
+        let parsed = |path: &str| Route::parse(path, "?base=v1", &ids, "x").base;
+        assert_eq!(parsed("/p/tyr/brake/browse"), None);
+        assert_eq!(parsed("/p/tyr/brake/impact").as_deref(), Some("v1"));
+
+        let place = Place::Change {
+            item: "SW-1".into(),
+            base: Some("v1".into()),
+        };
+        let (route, _, _) = place_route(&place, "tyr/brake", &Index::default(), true, true);
+        assert_eq!(route.url(), "/p/tyr/brake/impact?item=SW-1&base=v1");
     }
 
     /// <tyr-item id="a44e7ec2-a789-47f3-8500-bfab9fa1a230" type="unittest">

@@ -462,6 +462,7 @@ pub fn editor_route(r: &Route, name: &str, shown: bool) -> Option<Route> {
         q: None,
         view: None,
         sort: None,
+        base: None,
         ..r.clone()
     })
 }
@@ -2642,6 +2643,7 @@ mod tests {
                 q: None,
                 view: None,
                 sort: None,
+                base: None,
             };
             match editor_route(&r, "REQ-2", true) {
                 None => assert!(matches!(p, Persp::Browse | Persp::Document | Persp::Search)),
@@ -2682,6 +2684,7 @@ mod tests {
             q: Some("widget".into()),
             view: None,
             sort: None,
+            base: None,
         };
         assert_eq!(editor_route(&search, "REQ-1", true), None);
         // Focused but not chosen: Browse, on the item.

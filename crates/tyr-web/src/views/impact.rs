@@ -181,8 +181,22 @@ pub fn reaches(v: &Value) -> Option<String> {
 
 pub(super) fn impact() -> AnyView {
     let s = store();
-    let base = RwSignal::new(String::new());
-    let typed = RwSignal::new(String::new());
+    // The version compared with, as the address has it (back, forward, a bookmark); not once
+    // the address has gone on to another perspective.
+    let in_address = move |r: &crate::state::Route| {
+        (r.persp == Persp::Impact).then(|| r.base.clone().unwrap_or_default())
+    };
+    let first = s.route.with_untracked(in_address).unwrap_or_default();
+    let base = RwSignal::new(first.clone());
+    let typed = RwSignal::new(first);
+    crate::effects::effect(move || {
+        if let Some(b) = s.route.with(in_address)
+            && base.with_untracked(|now| *now != b)
+        {
+            typed.set(b.clone());
+            base.set(b);
+        }
+    });
     let res = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let b = base.get();
@@ -315,6 +329,13 @@ pub(super) fn impact() -> AnyView {
         scroll_active("impact-list");
         true
     });
+    // Read again also with the same base.
+    let compare = move |b: String| {
+        base.set(b.clone());
+        let mut r = s.route.get_untracked();
+        r.base = Some(b).filter(|b| !b.is_empty());
+        s.go(r);
+    };
     // No row chosen yet as the address's item waits for the project's items.
     let waiting = Signal::derive(move || {
         chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
@@ -332,7 +353,7 @@ pub(super) fn impact() -> AnyView {
     view! {
         <div class="split" style=crate::panes::Share::Impact.style()>
             <div class="pad list-pane" id="impact-list" tabindex="0" role="region" aria-label="Changes">
-                <form class="base" on:submit=move |ev| { ev.prevent_default(); by_user(); base.set(typed.get_untracked().trim().to_string()); }>
+                <form class="base" on:submit=move |ev| { ev.prevent_default(); by_user(); compare(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
                 </form>

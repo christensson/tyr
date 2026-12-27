@@ -191,6 +191,7 @@ pub(crate) fn review_at(project: &str, item: String) -> crate::state::Route {
         q: None,
         view: None,
         sort: None,
+        base: None,
     }
 }
 

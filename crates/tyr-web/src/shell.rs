@@ -380,6 +380,7 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
         q: None,
         view: None,
         sort: None,
+        base: None,
     }
 }
 
