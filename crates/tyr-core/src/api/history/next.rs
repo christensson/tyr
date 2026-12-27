@@ -15,6 +15,8 @@ pub(super) struct Next {
     /// An item's log: the files the item was in as far as it was read, which it is followed
     /// in from there though the item moved since.
     pub(super) paths: Vec<String>,
+    /// And how many of the commits found together there were listed ([`super::Place`]).
+    pub(super) given: usize,
 }
 
 /// Where the log of an external project stopped, and its commits listed already though
@@ -165,7 +167,8 @@ impl NextReader<'_> {
     fn position(&mut self) -> Option<vcs::Position> {
         Some(vcs::Position {
             start: self.id()?,
-            read: self.number()?,
+            // More than git can skip was never written.
+            read: self.number().filter(|n| i32::try_from(*n).is_ok())?,
         })
     }
 
@@ -189,6 +192,7 @@ impl Next {
         if self.after.is_some() || !self.ext.is_empty() || !self.paths.is_empty() {
             after(&mut w, &self.after);
             w.list(&self.paths, |w, p| w.text(p));
+            w.number(self.given);
             w.list(&self.ext, |w, e| {
                 w.text(&e.p);
                 w.position(&e.at);
@@ -212,6 +216,7 @@ impl Next {
         if !r.0.is_empty() {
             next.after = r.list(NextReader::id)?.pop();
             next.paths = r.list(NextReader::text)?;
+            next.given = r.number()?;
             next.ext = r.list(|r| {
                 Some(ExternalNext {
                     p: r.text()?,
@@ -272,12 +277,13 @@ mod tests {
         };
         let item = Next {
             paths: vec!["reqs/a.md".into(), "reqs/ö.md".into()],
+            given: 2,
             after: Some(id("9")),
             ..project.clone()
         };
         let external = Next {
             // Another backend's position is any text.
-            own: at("r-17".into(), usize::MAX),
+            own: at("r-17".into(), i32::MAX as usize),
             ext: vec![ExternalNext {
                 p: "lib".into(),
                 at: at("e".repeat(64), 3),
@@ -302,7 +308,17 @@ mod tests {
         let e = Next::decode(&project.encode(), other).unwrap_err();
         assert!(e.message.contains("another log"), "{}", e.message);
         let v1 = b64_encode(br#"{"v":1,"of":"abc","own":{"start":"f","read":7}}"#);
-        for bad in ["nonsense!", "", &v1, &b64_encode(&[2, 1])] {
+        let too_far = Next {
+            own: at(id("f"), i32::MAX as usize + 1),
+            ..project.clone()
+        };
+        for bad in [
+            "nonsense!",
+            "",
+            &v1,
+            &b64_encode(&[2, 1]),
+            &too_far.encode(),
+        ] {
             let e = Next::decode(bad, of).unwrap_err();
             assert_eq!(e.kind, crate::ErrorKind::InvalidInput);
             assert!(e.message.contains("without `--next`"), "{}", e.message);

@@ -1077,7 +1077,7 @@ mod tests {
     /// history read from there (its last change at or before it, also when that commit
     /// changed it); a link whose fingerprint no commit wrote is looked up from the last
     /// commit, however many changes back. The commits of a file are listed once per start,
-    /// for all the targets in it.
+    /// for all the targets in it, and what is not committed yet is asked of git once.
     /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1197,6 +1197,17 @@ mod tests {
                 (first.trim(), ".")
             ]
         );
+        // Not committed yet in another file: what git says of that is read once too.
+        std::fs::rename(dir.join("t.md"), dir.join("u.md")).unwrap();
+        let _ = crate::vcs::take_runs();
+        let mut ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let r = run(&mut ws, &list).unwrap();
+        let versions: Vec<String> = (r.links.iter())
+            .filter_map(|l| Some(l.reviewed_version.as_ref()?.summary.clone()))
+            .collect();
+        assert_eq!(versions, want.map(|(_, _, v)| v));
+        let runs = crate::vcs::take_runs();
+        assert_eq!(runs.iter().filter(|r| r[0] == "diff").count(), 1);
     }
 
     /// <tyr-item id="6a7ef424-6f14-452e-8afb-84bad2d7503d" type="unittest">

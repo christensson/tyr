@@ -78,13 +78,19 @@ commits or named wrong ones; "uncommitted changes", the last change that `tyr di
 and the version a link was reviewed against came from the same lines.
 
 Compared by id, none of them differs from the project's log, nor do the items of random
-histories with moves, renames and merges. It is no slower than `-L`, which reads each version
-of the file too: `tyr log ITEM` in tyr's repository takes about 0.2 s either way, and in one
-document of 5,000 items 0.7 s, not 1.5 s. What costs is reading the versions, so:
+histories with moves, renames and merges (but for the order named below). `-L` reads each
+version of the file too: in tyr's repository `tyr log ITEM` takes 0.08 to 0.27 s, where it
+took 0.07 to 0.15 s, and in one document of 5,000 items 0.7 s, not 1.5 s (4.3 s, not 3.8 s,
+when 1,500 commits changed that document). What costs is reading the versions, so:
 
 - A quick look over each version's text (the lines of each `<tyr-item`, hashed) tells most
   commits that leave the item alone; a file is parsed only where these lines differ. The look
-  takes an item's lines rather too long than too short: it may only ever say "unchanged".
+  takes an item's lines rather too long than too short, and looks for the tags where the
+  parser does, not in code and strings: it may only ever say "unchanged".
+- When the item turns out to come from another file, the commits passed already are looked at
+  again if they touched that file: a side branch may have gone on with the item there. Such a
+  commit is listed with the one that led to the file, so it can stand below an older one
+  that was listed before.
 - `tyr review --list` shares what it read between its links: 150 suspect links to items of
   that document take 0.7 s, not 34 s, with one list of commits per start and file.
 

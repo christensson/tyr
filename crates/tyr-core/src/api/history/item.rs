@@ -3,7 +3,7 @@
 //! log. When it was not in these files before, it is looked for in all the commit changed,
 //! and followed into the file it came from (ADR 0007).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -25,6 +25,8 @@ pub(in crate::api) struct ItemReads {
     open: Vec<Listed>,
     /// By content handle, and whether it was read as Markdown.
     slices: HashMap<(String, bool), Rc<Slices>>,
+    /// The one item that is followed (hashed), whose slices are enough to keep.
+    only: Option<u64>,
     scans: ScanCache,
     /// All that commits changed ([`whole`]), by id.
     wholes: HashMap<String, Rc<CommitChanges>>,
@@ -53,6 +55,14 @@ struct Listing {
 }
 
 impl ItemReads {
+    /// For the history of item `id` alone.
+    pub(super) fn of(id: &str) -> ItemReads {
+        ItemReads {
+            only: Some(hash(id)),
+            ..ItemReads::default()
+        }
+    }
+
     /// Commit `n` of the listing `key`, which is read from its commit `from` on.
     fn commit(
         &mut self,
@@ -124,16 +134,10 @@ impl ItemReads {
             Some(s) => s.clone(),
             None => {
                 let text = vcs.read_content(handle)?.unwrap_or_default();
-                let s = if !text.contains("<tyr-item") {
-                    Vec::new()
-                } else if ft.is_markdown() {
-                    // Without the tags in code: cheap here, while in source files it costs
-                    // more than all the rest.
-                    slices(&text, &ft.format.views(&text).scan)
-                } else {
-                    slices(&text, &text)
-                };
-                let s = Rc::new(s);
+                let s = Rc::new(match text.contains("<tyr-item") {
+                    true => slices(&text, &ft.format.views(&text).scan, self.only),
+                    false => Vec::new(),
+                });
                 self.slices.insert(key, s.clone());
                 s
             }
@@ -208,15 +212,18 @@ fn hash(x: impl Hash) -> u64 {
     h.finish()
 }
 
-/// The slices of `text`, whose tags are looked for in `scan` (as long as it): without a
-/// parse, so taken rather too long than too short, and for a tag that may be none too.
+/// The slices of `text`, whose tags are looked for in `scan`, its view without the tags in
+/// code and strings (as long as it): without a parse, so taken rather too long than too
+/// short, and for a tag that may be none too.
 /// - The id is any `id="…"` up to the next item tag, whatever stands between (a long tag in
 ///   a comment has the comment's marks between its attributes).
 /// - It ends at the last closing tag before the next opening tag that begins a line, since
 ///   an item's text may name either tag.
 /// - It starts with the comment the tag is in, or the line before (a code fence), and ends
 ///   with the line after.
-fn slices(text: &str, scan: &str) -> Slices {
+///
+/// With `only`, the slices of that id.
+fn slices(text: &str, scan: &str, only: Option<u64>) -> Slices {
     let (t, s) = (text.as_bytes(), scan.as_bytes());
     let line_start = |i: usize| memchr::memrchr(b'\n', &t[..i]).map_or(0, |n| n + 1);
     let line_end = |i: usize| memchr::memchr(b'\n', &t[i..]).map_or(t.len(), |n| i + n + 1);
@@ -236,7 +243,8 @@ fn slices(text: &str, scan: &str) -> Slices {
         .map(|(o, _)| *o)
         .collect();
     let mut out = Slices::new();
-    for (&open, ids) in opens.iter().zip(ids) {
+    for (&open, mut ids) in opens.iter().zip(ids) {
+        ids.retain(|id| only.is_none_or(|only| *id == only));
         if ids.is_empty() {
             continue;
         }
@@ -335,6 +343,17 @@ fn whole(vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
 /// The item in one version of the files a commit changed, with its file parsed.
 type Found = Option<(Item, Rc<Scanned>)>;
 
+/// Where a walk is, for a later one to go on from.
+#[derive(Clone)]
+pub(super) struct Place {
+    pub(super) at: Position,
+    /// The files the item was in so far.
+    pub(super) paths: Vec<String>,
+    /// How many of the commits found when the next one is read were given already
+    /// ([`ItemWalk::learn`]).
+    pub(super) given: usize,
+}
+
 /// The commits that changed an item, newest first ([`ItemWalk::next`]).
 pub(in crate::api) struct ItemWalk<'a> {
     model: &'a Model,
@@ -350,6 +369,12 @@ pub(in crate::api) struct ItemWalk<'a> {
     /// The commit of the listing it began with.
     from: usize,
     after: Option<String>,
+    /// Commits found together, to be given one by one ([`ItemWalk::learn`]).
+    found: VecDeque<ItemCommit>,
+    /// Where they were found, while some are left.
+    found_at: Option<Place>,
+    /// How many of the first ones found together an earlier walk gave.
+    given: usize,
 }
 
 impl<'a> ItemWalk<'a> {
@@ -366,7 +391,12 @@ impl<'a> ItemWalk<'a> {
             start: start.unwrap_or_default().to_string(),
             read: 0,
         };
-        ItemWalk::from((model, vcs), reads, id, paths, at, None)
+        let place = Place {
+            at,
+            paths,
+            given: 0,
+        };
+        ItemWalk::from((model, vcs), reads, id, place, None)
     }
 
     /// [`ItemWalk::new`] from a position an earlier walk reached ([`ItemWalk::position`]);
@@ -375,10 +405,14 @@ impl<'a> ItemWalk<'a> {
         (model, vcs): (&'a Model, &'a dyn Vcs),
         reads: &'a mut ItemReads,
         id: &'a str,
-        mut paths: Vec<String>,
-        at: Position,
+        place: Place,
         after: Option<String>,
     ) -> ItemWalk<'a> {
+        let Place {
+            at,
+            mut paths,
+            given,
+        } = place;
         paths.sort();
         paths.dedup();
         ItemWalk {
@@ -392,12 +426,19 @@ impl<'a> ItemWalk<'a> {
             from: at.read,
             at,
             after,
+            found: VecDeque::new(),
+            found_at: None,
+            given,
         }
     }
 
-    /// Where it is, and the files a later walk reads on in from there.
-    pub(super) fn position(&self) -> (Position, Vec<String>) {
-        (self.at.clone(), self.paths.clone())
+    /// Where a later walk goes on from.
+    pub(super) fn position(&self) -> Place {
+        self.found_at.clone().unwrap_or_else(|| Place {
+            at: self.at.clone(),
+            paths: self.paths.clone(),
+            given: self.given,
+        })
     }
 
     /// Commit `n` of those that touched the item's files.
@@ -412,34 +453,73 @@ impl<'a> ItemWalk<'a> {
 
     /// The next older commit that changed the item; `None` at the end of its history.
     pub(in crate::api) fn next(&mut self) -> Result<Option<ItemCommit>> {
-        while let Some(c) = self.commit(self.at.read)? {
+        loop {
+            if let Some(found) = self.found.pop_front() {
+                match &mut self.found_at {
+                    Some(place) if !self.found.is_empty() => place.given += 1,
+                    place => *place = None,
+                }
+                return Ok(Some(found));
+            }
+            let place = self.position();
+            let Some(c) = self.commit(self.at.read)? else {
+                return Ok(None);
+            };
             self.at.read += 1;
             let mut learnt = Vec::new();
             let found = self.compare(&c, &mut learnt)?;
             learnt.retain(|p| !self.paths.contains(p));
             if !learnt.is_empty() {
-                // The same start with more files: what comes before this commit there was
-                // passed, or is no commit of the item, which was in the files known.
-                self.paths.append(&mut learnt);
-                self.paths.sort();
-                self.paths.dedup();
-                self.start.clone_from(&self.at.start);
-                (self.from, self.at.read) = (0, 0);
-                loop {
-                    let Some(passed) = self.commit(self.at.read)? else {
-                        return Err(err!(Internal, "commit {} is lost", c.commit.id));
-                    };
-                    self.at.read += 1;
-                    if passed.commit.id == c.commit.id {
-                        break;
-                    }
+                self.learn(&c.commit.id, learnt)?;
+            }
+            self.found.extend(found);
+            let given = std::mem::take(&mut self.given).min(self.found.len());
+            self.found.drain(..given);
+            self.found_at = (!self.found.is_empty()).then_some(Place { given, ..place });
+        }
+    }
+
+    /// Go on after commit `c` with the files `learnt` there too. The commits before `c`
+    /// that touched them were not read, and one may have changed the item in a branch that
+    /// still had it there: these go into `found`. What the files known before showed was
+    /// given already.
+    fn learn(&mut self, c: &str, mut learnt: Vec<String>) -> Result<()> {
+        let known = self.paths.clone();
+        self.start.clone_from(&self.at.start);
+        while !learnt.is_empty() {
+            self.paths.append(&mut learnt);
+            self.paths.sort();
+            self.paths.dedup();
+            (self.from, self.at.read) = (0, 0);
+            self.found.clear();
+            loop {
+                let Some(passed) = self.commit(self.at.read)? else {
+                    return Err(err!(Internal, "commit {c} is lost"));
+                };
+                self.at.read += 1;
+                if passed.commit.id == c {
+                    break;
+                }
+                let mut files = std::iter::once(&passed.files)
+                    .chain(&passed.other_sides)
+                    .flatten();
+                if files.all(|f| known.contains(&f.path)) {
+                    continue;
+                }
+                let Some(found) = self.compare(&passed, &mut learnt)? else {
+                    continue;
+                };
+                let mut before = CommitChanges::clone(&passed);
+                for side in std::iter::once(&mut before.files).chain(&mut before.other_sides) {
+                    side.retain(|f| known.contains(&f.path));
+                }
+                if self.compare(&Rc::new(before), &mut Vec::new())?.is_none() {
+                    self.found.push_back(found);
                 }
             }
-            if found.is_some() {
-                return Ok(found);
-            }
+            learnt.retain(|p| !self.paths.contains(p));
         }
-        Ok(None)
+        Ok(())
     }
 
     /// What commit `c` did to the item: `None` when it is the same as before. A merge
@@ -622,6 +702,9 @@ mod tests {
     /// Make `steps` the history of `dir`, a minute apart, the last one checked out.
     fn make(dir: &Path, steps: &[Step]) {
         git(dir, &["init", "-q"]);
+        // What a user may have set changes no log.
+        git(dir, &["config", "log.follow", "true"]);
+        git(dir, &["config", "log.diffMerges", "none"]);
         let mut s = String::new();
         for (n, (summary, before, files)) in steps.iter().enumerate() {
             s += &format!(
@@ -767,6 +850,27 @@ mod tests {
                 false,
             ),
             (
+                "to another file on main, deleted on a side that went on in the old one",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("move", vec![0], rs(&bc, &[('a', "old")])),
+                    ("edit a (side)", vec![0], r(&bac("new"))),
+                    ("edit a again (side)", vec![2], r(&bac("newer"))),
+                    ("delete (side)", vec![3], r(&bc)),
+                    ("Merge", vec![1, 4], rs(&bc, &[('a', "old")])),
+                    ("edit in s", vec![5], rs(&bc, &[('a', "last")])),
+                ],
+                vec![
+                    "edit in s",
+                    "delete (side)",
+                    "edit a again (side)",
+                    "edit a (side)",
+                    "move",
+                    "start",
+                ],
+                false,
+            ),
+            (
                 "to two files on two branches, one of them kept",
                 vec![
                     ("start", vec![], r(&bac("old"))),
@@ -797,14 +901,14 @@ mod tests {
                     ("take out of s", vec![4], r(&bac("main"))),
                 ],
                 vec![
+                    "take out of s",
                     "Merge",
                     "edit in r",
                     "edit in s (side)",
                     "move (side)",
                     "start",
                 ],
-                // The item is still in r: only the project's log names the last commit.
-                true,
+                false,
             ),
             (
                 "picked onto main, then its branch merged",
@@ -924,9 +1028,9 @@ mod tests {
     /// An item's log names the commits that changed the item and no other, the same as the
     /// project's log names with it, in documents and in source comments: after a chapter
     /// moved, a move to another file, a file split or renamed, on both sides of a merge
-    /// (moved on one and edited on the other, moved on both, left twice, picked onto the
-    /// other, not kept, edited in the merge itself), and deleted and put back. An item
-    /// copied in one commit and deleted in another, or the other way round, begins at the
+    /// (moved on one and edited or deleted on the other, moved on both, left twice, picked
+    /// onto the other, not kept, edited in the merge itself), and deleted and put back,
+    /// whatever the user's git settings say of logs. An item copied in one commit and deleted in another, or the other way round, begins at the
     /// later one.
     /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
     /// </tyr-item>
@@ -1126,6 +1230,56 @@ mod tests {
         assert_eq!(of_the_project(&ws), want);
     }
 
+    /// <tyr-item id="ab2226e0-8b16-419c-a98e-a864e90c580d" type="unittest">
+    /// An item in source comments that a fence or a string put around it hides is gone until
+    /// that is taken away, and a change after tags in a fenced example in its text counts.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tags_in_code_are_none_in_source_comments() {
+        if !has_git() {
+            return;
+        }
+        let item = |c: char, text: &str| {
+            format!(
+                "# <tyr-item id=\"{}\" type=\"test\">\n# {text}\n# </tyr-item>\n",
+                id(c)
+            )
+        };
+        let three = format!("{}{}{}", item('b', "B."), item('a', "A."), item('c', "C."));
+        let example = |last: &str| {
+            let tags = format!("{}{}", item('b', "B."), item('c', "C."));
+            item('a', &format!("A.\n# ```text\n{tags}# ```\n# {last}"))
+        };
+        for (hidden, shown) in [
+            (format!("# ````text\n{three}# ````\n"), three.clone()),
+            (format!("S = \"\"\"\n{three}\"\"\"\n"), three.clone()),
+            (example("One."), example("Two.")),
+        ] {
+            let steps: Vec<Step> = [("start", &shown), ("hide", &hidden), ("show", &shown)]
+                .into_iter()
+                .enumerate()
+                .map(|(n, (summary, text))| {
+                    let files = vec![
+                        ("tyr-model.yaml".to_string(), MODEL.to_string()),
+                        ("r.py".to_string(), text.clone()),
+                    ];
+                    (summary, n.checked_sub(1).into_iter().collect(), files)
+                })
+                .collect();
+            let d = tempfile::tempdir().unwrap();
+            make(d.path(), &steps);
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let want = ["show", "hide", "start"];
+            assert_eq!(of_the_project(&ws), want, "{hidden}");
+            assert_eq!(
+                summaries(&item_log(&ws, LogArgs::default())),
+                want,
+                "{hidden}"
+            );
+        }
+    }
+
     /// <tyr-item id="7118349b-b3ff-4e1c-b9ce-8180f5f23cf3" type="unittest">
     /// An item's log runs `git log` once, and once more for each file the item came from
     /// (with one run for all that the commit which moved it changed); it parses a file only
@@ -1251,7 +1405,7 @@ mod tests {
     #[test]
     fn slices_hold_the_whole_item() {
         let of = |text: &str, c: char| -> Vec<u64> {
-            (slices(text, text).iter())
+            (slices(text, text, None).iter())
                 .filter(|(k, _)| *k == hash(id(c)))
                 .map(|(_, lines)| *lines)
                 .collect()

@@ -279,6 +279,10 @@ impl Git {
                 "color.ui=never",
                 "-c",
                 "log.showSignature=false",
+                "-c",
+                "log.follow=false",
+                "-c",
+                "log.diffMerges=separate",
             ])
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")

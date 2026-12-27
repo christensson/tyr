@@ -23,6 +23,7 @@ use crate::{Result, bail};
 mod item;
 mod model;
 mod next;
+use item::Place;
 pub(super) use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
@@ -517,6 +518,10 @@ pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn
     }
 }
 
+/// The versions of files that are not committed yet, before or after (`true`) the change,
+/// by path: git names no content for these.
+type UncommittedVersions = HashMap<(String, bool), Option<Rc<Scanned>>>;
+
 /// What [`reviewed_version`] read, for the next lookup in the same project (one per
 /// project: its files are read with its model, its commits from its history).
 #[derive(Default)]
@@ -526,6 +531,10 @@ pub(super) struct ReviewedCache {
     reads: ItemReads,
     /// Each file at a commit, by commit and path: the handle of its content.
     at: HashMap<(String, String), Option<String>>,
+    /// What is not committed yet (`None` in it: git could not tell), and the versions of
+    /// these files.
+    changed: OnceCell<Option<Vec<FileChange>>>,
+    versions: UncommittedVersions,
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
@@ -556,7 +565,13 @@ pub(super) fn reviewed_version(
     if it.raw_id.is_none() || it.id.is_empty() {
         return Ok(None);
     }
-    let ReviewedCache { vcs, reads, at } = cache;
+    let ReviewedCache {
+        vcs,
+        reads,
+        at,
+        changed,
+        versions,
+    } = cache;
     if vcs.get().is_none() {
         let opened = if t.is_local() {
             // Its own version control fails loudly; without one, the home repository's
@@ -596,7 +611,10 @@ pub(super) fn reviewed_version(
     let there = head.is_some_and(|v| v.items.iter().any(|v| v.id == it.id));
     let paths = match there {
         true => vec![it.file.clone()],
-        false => committed(model, vcs, it, vcs.changed(vcs.head(), None).as_deref())?.1,
+        false => {
+            let changed = changed.get_or_init(|| vcs.changed(vcs.head(), None).ok());
+            committed(model, vcs, it, changed.as_deref().ok_or(()), versions)?.1
+        }
     };
     first_with(reads, None, paths)
 }
@@ -617,7 +635,7 @@ pub(super) fn last_change(model: &Model, vcs: &dyn Vcs, it: &Item) -> Option<Com
     if it.raw_id.is_none() || it.id.is_empty() {
         return None;
     }
-    let mut reads = ItemReads::default();
+    let mut reads = ItemReads::of(&it.id);
     let paths = vec![it.file.clone()];
     let mut walk = ItemWalk::new((model, vcs), &mut reads, &it.id, paths, None);
     walk.next().ok().flatten().map(|c| c.commit)
@@ -631,6 +649,7 @@ fn committed<E>(
     vcs: &dyn Vcs,
     it: &Item,
     changes: std::result::Result<&[FileChange], E>,
+    versions: &mut UncommittedVersions,
 ) -> Result<(bool, Vec<String>)> {
     let own = || vec![it.file.clone()];
     let Ok(changes) = changes else {
@@ -639,13 +658,18 @@ fn committed<E>(
     let Some(change) = changes.iter().find(|c| c.path == it.file) else {
         return Ok((false, own()));
     };
-    let mut cache = ScanCache::default();
     let mut read = |c: &FileChange, new: bool| -> Result<Option<(Item, Rc<Scanned>)>> {
         let (handle, at) = match new {
             true => (&c.new, At::WorkingTree),
             false => (&c.old, At::Rev(vcs.head())),
         };
-        let v = version(model, vcs, &mut cache, handle.as_deref(), at, &c.path)?;
+        let key = (c.path.clone(), new);
+        if !versions.contains_key(&key) {
+            let mut once = ScanCache::default();
+            let v = version(model, vcs, &mut once, handle.as_deref(), at, &c.path)?;
+            versions.insert(key.clone(), v);
+        }
+        let v = versions[&key].clone();
         let find = |v: &Rc<Scanned>| v.items.iter().find(|x| x.id == it.id).cloned();
         Ok(v.and_then(|v| Some((find(&v)?, v))))
     };
@@ -1417,9 +1441,13 @@ fn item_log_each(
         })))? {
             return Ok(());
         }
-        let (after, paths) = (from.after.clone(), from.paths.clone());
-        let at = from.own.clone();
-        return item_log_commits(ws, vcs.as_ref(), args, &it.id, (at, paths), after, of, on);
+        let after = from.after.clone();
+        let place = Place {
+            at: from.own.clone(),
+            paths: from.paths.clone(),
+            given: from.given,
+        };
+        return item_log_commits(ws, vcs.as_ref(), args, &it.id, place, after, of, on);
     }
     let since = (args.since.as_deref())
         .map(|s| since_commit(vcs.as_ref(), s))
@@ -1427,7 +1455,10 @@ fn item_log_each(
 
     let changes = vcs.changed(vcs.head(), None);
     let model = &ws.project().model;
-    let (mut uncommitted, paths) = committed(model, vcs.as_ref(), it, changes.as_deref())?;
+    let (mut uncommitted, paths) = {
+        let mut versions = UncommittedVersions::new();
+        committed(model, vcs.as_ref(), it, changes.as_deref(), &mut versions)?
+    };
     let mut working_tree_diffs = Vec::new();
     if diffs && let Ok(changes) = changes {
         let at = (At::Rev(vcs.head()), At::WorkingTree);
@@ -1450,8 +1481,12 @@ fn item_log_each(
     }
 
     let after = since.map(|c| c.id);
-    let at = vcs::Position::default();
-    item_log_commits(ws, vcs.as_ref(), args, &it.id, (at, paths), after, of, on)
+    let place = Place {
+        at: vcs::Position::default(),
+        paths,
+        given: 0,
+    };
+    item_log_commits(ws, vcs.as_ref(), args, &it.id, place, after, of, on)
 }
 
 /// The commit that `since` names: the last one by that date, or the version. Which one it
@@ -1494,7 +1529,7 @@ fn item_log_commits(
     vcs: &dyn Vcs,
     args: &LogArgs,
     id: &str,
-    (at, paths): (vcs::Position, Vec<String>),
+    place: Place,
     after: Option<String>,
     of: [u8; 8],
     mut on: impl FnMut(LogEvent) -> Result<bool>,
@@ -1502,15 +1537,15 @@ fn item_log_commits(
     let model = &ws.project().model;
     let limit = args.limit.unwrap_or(20).max(1);
     let depth = args.depth();
-    let mut reads = ItemReads::default();
-    let mut walk = ItemWalk::from((model, vcs), &mut reads, id, paths, at, after.clone());
+    let mut reads = ItemReads::of(id);
+    let mut walk = ItemWalk::from((model, vcs), &mut reads, id, place, after.clone());
     let mut cache = ScanCache::default();
     let mut end = LogEnd::default();
     let mut found = 0;
     loop {
         // One more than listed tells whether the history goes on: no `next` for an empty
         // answer.
-        let (own, paths) = walk.position();
+        let place = walk.position();
         let Some(c) = walk.next()? else {
             break;
         };
@@ -1518,12 +1553,13 @@ fn item_log_commits(
             let next = Next {
                 of,
                 own: vcs::Position {
-                    start: walk.position().0.start,
-                    ..own
+                    start: walk.position().at.start,
+                    ..place.at
                 },
                 after,
                 ext: Vec::new(),
-                paths,
+                paths: place.paths,
+                given: place.given,
             };
             end.next = Some(next.encode());
             break;
@@ -1945,7 +1981,7 @@ pub fn project_log_each(
             },
             after: own_after,
             ext,
-            paths: Vec::new(),
+            ..Next::default()
         }
         .encode()
     });
