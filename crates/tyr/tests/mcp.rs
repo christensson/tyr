@@ -2240,7 +2240,8 @@ fn set_many_over_mcp() {
 
 /// <tyr-item id="2712a3a8-0ccc-4c66-9d02-27a75bacfa37" type="integrationtest">
 /// `tyr_report` gives what `tyr report --format json` gives, and its text is the Markdown
-/// report; `summary` keeps the answer small.
+/// report; `summary` keeps the answer small. A result file given as a path beside `events`
+/// is refused, with the arguments that read it.
 /// <tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2257,6 +2258,19 @@ fn report_over_mcp_as_on_the_command_line() {
     assert!(s.to_string().len() < 3000, "{s}");
     let wrong = c.call("tyr_report", json!({"since": "HEAD"}));
     assert_eq!(wrong["isError"], true, "{wrong}");
+    let left = c.call(
+        "tyr_report",
+        json!({"events": ["test-results/run.log"], "paths": ["test-results/hil.xml"]}),
+    );
+    assert_eq!(left["isError"], true, "{left}");
+    let text = left["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("test-results/hil.xml holds no item to report on")
+            && text.contains(
+                "`tyr_report (events: test-results/run.log, events: test-results/hil.xml)`"
+            ),
+        "{text}"
+    );
 }
 
 /// <tyr-item id="0ae4c04c-faf1-4fab-99a2-0441488f1824" type="integrationtest">

@@ -272,12 +272,13 @@ The last line of `tyr report --events` was the verdict of the check alone, so it
 <tyr-item id="4573dcb9-8c80-479e-956f-efde823c8b0f" type="known-issue"
   found_in="0.2.0"
   kind="malfunction"
-  uses="U5, U7">
+  uses="U5, U7"
+  fixed_in="0.2.0">
 ```
 
 ### `tyr report --events a b` read only `a`
 
-`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file.
+`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file. Fixed: beside `--events`, a file that holds no item is refused (exit status 2), with the commands that read it too.
 
 ```xml tyr
 <tyr-field name="key">KI-16</tyr-field>

@@ -158,7 +158,7 @@ Without `--base`, the report holds:
 `--since REV` adds the items added, changed, retired and removed since then, those affected,
 and the model's changes.
 
-`--events PATH` (repeatable, globs allowed) adds what a run's events say, as
+`--events PATH` (repeatable; quote a glob) adds what a run's events say, as
 [`tyr events`](events.md) gives it: their verdict with each event type's counts, a section
 per event type headed by its label, and each file with its SHA-256 in the manifest.
 `--group-by` adds the table of `tyr events --group-by` to each.

@@ -725,7 +725,8 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     if !args.events.is_empty() && mode == Mode::Change {
         bail!(
             InvalidInput,
-            "--events adds a run's events to a baseline report, not to a change report (--base)"
+            "--events adds a run's results to a baseline report: to see them beside what changed, \
+             give --since REV instead of --base REV"
         );
     }
     if args.sections.contains(&Section::Events) && args.events.is_empty() {
@@ -755,6 +756,9 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         );
     }
     super::diff::check_fields(&ws.project().model, &args.fields)?;
+    if let (Some(first), Some(left)) = (args.events.last(), left_out_result(ws, &args.paths)) {
+        bail!(InvalidInput, "{}", take_as_events(first, left));
+    }
     let scope = Scope::resolve(ws, &args.paths)?;
     let size = Size {
         summary: args.summary,
@@ -789,6 +793,49 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,
     }
     Ok(r)
+}
+
+/// Of the paths a report with `events` is limited to, a file that holds no item: one that a
+/// shell made of an unquoted pattern after `--events`, which would be left out of the
+/// results and, as the only place reported on, leave out every item too. A directory or a
+/// pattern is a scope, whatever is there.
+fn left_out_result<'a>(ws: &Workspace, paths: &'a [String]) -> Option<&'a str> {
+    let bases = ws.bases();
+    paths.iter().map(|p| p.trim()).find(|p| {
+        !p.is_empty()
+            && (bases.iter().map(|b| b.join(p)))
+                .find(|f| crate::store::exists(f))
+                .is_some_and(|f| crate::store::is_file(&f))
+            // Outside the project no file holds an item of it.
+            && Scope::resolve(ws, &[p.to_string()]).map_or(true, |s| {
+                !ws.project().items.iter().any(|it| s.contains(&it.file))
+            })
+    })
+}
+
+/// The refusal of `left`, a file without items given beside the events of `first`, with the
+/// commands that read both.
+fn take_as_events(first: &str, left: &str) -> String {
+    let word = super::command_word;
+    // The pattern a shell may have made both of: one directory, one extension.
+    let parts = |p: &str| {
+        let (dir, name) = p.split_at(p.rfind(['/', '\\']).map_or(0, |i| i + 1));
+        let ext = name.rfind('.').map(|i| name[i..].to_string())?;
+        Some((dir.to_string(), ext))
+    };
+    let pattern = match (parts(first), parts(left)) {
+        (Some(a), Some(b)) if a == b => {
+            let all = word(&format!("{}*{}", a.0, a.1));
+            format!("give the pattern in quotes (`tyr report --events {all}`), or ")
+        }
+        _ => String::new(),
+    };
+    format!(
+        "{left} holds no item to report on. To read it as events too, {pattern}give each file \
+         by itself (`tyr report --events {} --events {}`)",
+        word(first),
+        word(left)
+    )
 }
 
 /// What a version's check, coverage and links to review are.

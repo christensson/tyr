@@ -1918,12 +1918,13 @@
         "SW-EVT-7",
         "SW-REP-1"
       ],
+      "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "ea2ba96cce7c1c77",
+      "hash": "65daaf9a42b26294",
       "id": "4573dcb9-8c80-479e-956f-efde823c8b0f",
       "key": "KI-16",
       "kind": "malfunction",
-      "text": "`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file.",
+      "text": "`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file. Fixed: beside `--events`, a file that holds no item is refused (exit status 2), with the commands that read it too.",
       "title": "`tyr report --events a b` read only `a`",
       "uses": [
         "U5",
@@ -2522,7 +2523,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "2a778a45cd3c77f7",
+      "hash": "677860b95a797602",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",

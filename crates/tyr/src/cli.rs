@@ -901,9 +901,9 @@ pub struct ReportCli {
     #[arg(long, value_name = "N")]
     pub diff_limit: Option<usize>,
     /// A baseline: add what the events in these files say, a section per event type as
-    /// `tyr events` gives it, and each file's SHA-256 in the manifest (repeatable; globs
-    /// allowed).
-    #[arg(long, value_name = "PATH", conflicts_with = "base", value_hint = ValueHint::AnyPath)]
+    /// `tyr events` gives it, and each file's SHA-256 in the manifest (one file, or a glob
+    /// in quotes; repeatable).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
     /// With --events: before each event type's lists, its counts per value of these fields
     /// (comma-separated; `type` too), as in `tyr events --group-by`.

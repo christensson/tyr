@@ -140,6 +140,77 @@ fn report_with_events() {
         ],
     );
     assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("give --since REV instead of --base REV"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="852f0aa9-36e3-40ca-a2c6-c3eac6cec3cc" type="integrationtest">
+/// Of two result files that a shell made of an unquoted pattern after `--events`, `tyr
+/// report` refuses the second, which holds no item, with exit status 2 and commands that
+/// read both, which do; so for a file of another name or outside the project. The pattern
+/// itself, which a shell on Windows hands over as it is, is read whole, and a directory, a
+/// file with items and a pattern stay what the report is limited to.
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_refuses_a_result_file_as_its_scope() {
+    let d = example();
+    let p = d.path();
+    let log = read(p, "test-results/run.log");
+    write_file(p, "logs/a.log", &log);
+    write_file(p, "logs/b 2.log", &log);
+    let r = tyr(p, &["report", "--events", "logs/a.log", "logs/b 2.log"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert_eq!(
+        r.stderr,
+        "error: logs/b 2.log holds no item to report on. To read it as events too, give the \
+         pattern in quotes (`tyr report --events \"logs/*.log\"`), or give each file by itself \
+         (`tyr report --events logs/a.log --events \"logs/b 2.log\"`)\n"
+    );
+    let files = |args: &[&str]| {
+        let mut all = vec!["report", "--format", "json", "--events"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        let j = r.json();
+        let n = j["manifest"]["event_files"].as_array().unwrap().len();
+        (n, j["scope"].clone())
+    };
+    // What the refusal says, and an unexpanded pattern.
+    assert_eq!(files(&["logs/*.log"]), (2, json!(null)));
+    assert_eq!(
+        files(&["logs/a.log", "--events", "logs/b 2.log"]),
+        (2, json!(null))
+    );
+    // A scope that holds items, and a pattern, stay one.
+    for (scope, label) in [
+        ("requirements", "requirements/"),
+        (
+            "requirements/system/brake.md",
+            "requirements/system/brake.md",
+        ),
+        ("requirements/**/*.md", "requirements/**/*.md"),
+    ] {
+        assert_eq!(files(&["logs/*.log", scope]), (2, json!([label])));
+    }
+    // Another name, and a file outside the project: no pattern to offer.
+    let outside = d.path().parent().unwrap().join("tyr-outside.txt");
+    std::fs::write(&outside, &log).unwrap();
+    for left in ["test-results/hil.xml", outside.to_str().unwrap()] {
+        let r = tyr(p, &["report", "--events", "logs/a.log", left]);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(
+            r.stderr.contains(&format!("{left} holds no item"))
+                && r.stderr.contains("too, give each file by itself"),
+            "{}",
+            r.stderr
+        );
+    }
+    // Without --events a file is a scope as before.
+    assert_eq!(tyr(p, &["report", "logs/a.log"]).code, 0);
 }
 
 /// <tyr-item id="5de684b2-aef4-4c7e-85ca-fceaa074cead" type="integrationtest">
