@@ -162,9 +162,16 @@ impl App {
             return Action::None;
         };
         // Moved to with no time to read it: nothing of it was shown.
-        let Some(read) = r.target_hash.clone() else {
-            self.status = tyr_core::api::review::STILL_READING.into();
-            return Action::Load;
+        let read = match r.target_hash.clone() {
+            Some(Ok(read)) => read,
+            Some(Err(e)) => {
+                self.status = e;
+                return Action::None;
+            }
+            None => {
+                self.status = tyr_core::api::review::STILL_READING.into();
+                return Action::Load;
+            }
         };
         let before = r.links.len();
         let args = tyr_core::api::review::ReviewArgs {

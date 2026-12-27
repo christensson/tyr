@@ -216,6 +216,7 @@ reviewed (with `vcs:`; else the target as it is now, with a note saying why).
 `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET --link TYPE` does, and
 moves to the next one. It marks only what you were shown: if the target changed meanwhile,
 nothing is written, the status line says so and the new text is shown; look again, then `R`.
+When the change cannot be compared, the target is shown as it is now under the reason.
 `Enter` goes to the item, `d` opens the target's log with the
 reviewed version marked (for an item of another project, says where its log is, or that it
 has none), and the diff takes the Log's keys. `Space` opens the actions for the item, as

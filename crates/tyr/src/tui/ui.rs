@@ -2252,7 +2252,10 @@ fn draw_review_target(
             Style::new().fg(Color::Yellow),
         ),
         why => Line::styled(
-            why.unwrap_or_default().to_string(),
+            match &r.diff_error {
+                Some(e) => format!("cannot show what changed: {e}"),
+                None => why.unwrap_or_default().to_string(),
+            },
             Style::new().fg(Color::Yellow),
         ),
     };
@@ -3818,8 +3821,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                link, new child or sibling, mark obsolete or bring back, move\n",
             "                it (m) to a place in its document or in another; turn it back\n",
             "                into text (b), refer to an item the text mentions or list one,\n",
-            "                list or tabulate the items a query finds (tyr ref), open Review on\n",
-            "                its links (review: true in the model), open in the editor,\n",
+            "                list or tabulate the items a query finds (tyr ref), show its\n",
+            "                links in Review (review: true in the model), open in the editor,\n",
             "                copy its key or id; what cannot be done says why. Each has its\n",
             "                key; a, c, n, e, u, y and Y also work without space. On a\n",
             "                heading or a document: a new item there, a new chapter (h),\n",

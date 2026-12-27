@@ -54,8 +54,11 @@ pub struct ReviewView {
     /// That link, when the list read does not have it: nothing was chosen in its place.
     pub missed: Option<(String, String, String)>,
     /// The hash of the selected link's target as it was before what is shown of it was read
-    /// (`read_target`): what `R` confirms.
-    pub target_hash: Option<String>,
+    /// (`read_target`): what `R` confirms. An error when it has none, such as an id two items
+    /// share; `None` while it is not read.
+    pub target_hash: Option<Result<String, String>>,
+    /// Why the selected link's target could not be compared: it is shown as it is now.
+    pub diff_error: Option<String>,
     /// The links other projects write to this one's items that wait for review there.
     pub elsewhere: Vec<ReviewElsewhere>,
     /// The links whose reviewed version was looked up since the list was read: the list
@@ -90,6 +93,7 @@ impl ReviewView {
             want_link: None,
             missed: None,
             target_hash: None,
+            diff_error: None,
             elsewhere: Vec::new(),
             looked: HashSet::new(),
             version_pending: false,
@@ -285,6 +289,7 @@ impl ReviewView {
         self.target_scroll = 0;
         self.version_error = None;
         self.target_hash = None;
+        self.diff_error = None;
         self.version_pending = self.current().is_some_and(|l| {
             l.state == "suspect"
                 && l.history == Some(true)
@@ -319,15 +324,18 @@ impl ReviewView {
         if self.target_hash.is_none()
             && let Some(l) = self.current()
         {
-            let r = ws.resolve_any(&target(l)).ok();
-            self.target_hash = r.map(|r| ws.item_ref(r).hash());
+            let read = match ws.resolve_any(&target(l)) {
+                Ok(r) => Ok(ws.item_ref(r).hash()),
+                Err(e) => Err(e.message),
+            };
+            self.target_hash = Some(read);
         }
     }
 
     /// Why the target is shown as it is now, when it is: `None` when its change is shown,
     /// and while its reviewed version is looked for.
     pub fn no_diff_reason(&self) -> Option<&'static str> {
-        if self.version_pending || self.version_error.is_some() {
+        if self.version_pending || self.version_error.is_some() || self.diff_error.is_some() {
             return None;
         }
         self.current()?.no_diff_reason()

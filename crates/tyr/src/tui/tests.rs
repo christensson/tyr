@@ -4020,6 +4020,69 @@ fn a_pointed_link_that_waits_no_more_opens_in_browse() {
     }
 }
 
+/// <tyr-item id="5f9c0e2d-c21f-4eaa-ad60-4bd419618158" type="unittest">
+/// Review comes to rest on a link whose target cannot be read or compared: with an id two items
+/// share nothing is read again and again, and `R` gives the reason, marking nothing; where the
+/// comparison fails, the target is shown as it is now under the reason, and `R` marks that.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_rests_where_a_target_cannot_be_read() {
+    let (d, mut app) = example();
+    let sys = "requirements/system/brake.md";
+    let sw = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&sw).unwrap();
+    edit_later(
+        &d,
+        sys,
+        "when the driver presses",
+        "once the driver presses",
+    );
+    let copy = format!("<tyr-item id=\"{SYS_1}\" type=\"sys_req\">\nA copy.\n</tyr-item>\n");
+    std::fs::write(d.path().join("requirements/system/copy.md"), copy).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('5'));
+    assert_eq!(rev(&app).current().unwrap().target.id, SYS_1);
+    assert!(!app.pending(), "{}", app.status);
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status.contains("is the id of 2 items"),
+        "{}",
+        app.status
+    );
+    assert!(!app.pending());
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let sw = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&sw).unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    app.handle_key(key(KeyCode::Char('5')));
+    app.load();
+    let r = app.rev.as_mut().unwrap();
+    r.follow();
+    let v = super::diff::Versions::Range {
+        base: "no-such-version".into(),
+        head: None,
+    };
+    r.diff = Some(super::diff::DiffView::new(Some(SYS_1.into()), v));
+    app.load();
+    assert!(!app.pending());
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("cannot show what changed:"), "{s}");
+    assert!(s.contains("once the driver presses"), "{s}");
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status.starts_with("reviewed SW-BRK-1"),
+        "{}",
+        app.status
+    );
+    assert_ne!(std::fs::read_to_string(&sw).unwrap(), before);
+}
+
 /// <tyr-item id="cb3d9779-22e8-4251-a336-8524053abdd4" type="unittest">
 /// A file without tags that another program rewrites in place to hold `SW-BRK-3`, with
 /// no walk due, is read before a write: a key `SW-BRK-#` given in the TUI becomes

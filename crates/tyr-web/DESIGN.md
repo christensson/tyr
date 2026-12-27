@@ -320,7 +320,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its
   place is chosen, `row_for`'s `prev`, as soon as the write answers: the link leaves the
   list then (`without_link`), before the list is read again). It is marked with the hash of
-  the target as read before its diff (`to_mark`, `hash_shown`), which the diff's arguments
+  the target as read before its diff, once that is drawn (`to_mark`, `hash_to_mark`), which the diff's arguments
   hold too (`diff_args`' `read`), so that no older diff stands beside it; a target changed
   since is refused with a notice, and the card reads again. A link pointed at that waits no
   more goes to its item in Browse; no other row is chosen for it. A separator between the cards

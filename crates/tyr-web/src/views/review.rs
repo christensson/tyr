@@ -69,6 +69,30 @@ pub fn diff_args(l: &Value, hash: Option<&str>) -> Value {
     a
 }
 
+/// The hash link `l`, as shown, may be marked with: that of its target as it is drawn. `None`
+/// while it is not. `drawn` are the arguments of the diff on the screen ([`diff_args`]): one of
+/// another link, or of an older text, does not count. Where the target is shown in place of a
+/// diff, `held` says that the project's items hold it: then `detail` is the hash of the text
+/// drawn, else that text is the one read with the link's hash.
+pub fn hash_to_mark(
+    l: &Value,
+    drawn: Option<&Value>,
+    held: bool,
+    detail: Option<String>,
+) -> Option<String> {
+    let read = l["read"].as_str();
+    if no_diff_why(l).is_none() {
+        return read
+            .filter(|h| drawn == Some(&diff_args(l, Some(h))))
+            .map(str::to_string);
+    }
+    if held {
+        detail
+    } else {
+        read.map(str::to_string)
+    }
+}
+
 /// The read that looks up the version link `l` (as `review --list` gives it, without
 /// versions) was reviewed against: the link alone, with its version. `None` for a link
 /// that is not suspect, or whose target's history cannot be read.
@@ -250,6 +274,11 @@ pub(super) fn review() -> AnyView {
         else {
             return;
         };
+        // Another project's items and list, just after a switch: wait for this one's.
+        s.index.track();
+        if !s.index_here() {
+            return chosen.set(None);
+        }
         let v = match list.get() {
             Some(Ok(v)) => v,
             // Not to be chosen the next time Review opens.
@@ -272,10 +301,10 @@ pub(super) fn review() -> AnyView {
                 })
                 .cloned()
         });
-        // Not found while the items are behind the project: wait for them.
-        let behind = s
-            .served()
-            .is_some_and(|p| s.index.with(|i| i.revision) < p.revision);
+        // Not found while the items are behind the project, or the list behind the items:
+        // wait for them.
+        let at = s.index.with(|i| i.revision);
+        let behind = s.served().is_some_and(|p| at < p.revision) || s.review_rev.get_value() < at;
         if found.is_none() && behind {
             // No other link meanwhile, ready to be marked.
             return chosen.set(None);
@@ -425,9 +454,11 @@ pub(super) fn review() -> AnyView {
                     Some(Ok(v)) => with_version(&l, v),
                     _ => l.clone(),
                 };
-                match (target, version) {
-                    (Err(e), _) | (_, Some(Err(e))) => l["lookup_error"] = json!(e.message),
-                    (Ok(t), _) => l["read"] = t["hash"].clone(),
+                if let Ok(t) = target {
+                    l["read"] = t["hash"].clone();
+                }
+                if let (Err(e), _) | (_, Some(Err(e))) = (target, version) {
+                    l["lookup_error"] = json!(e.message);
                 }
                 Some(l)
             }
@@ -449,10 +480,10 @@ pub(super) fn review() -> AnyView {
     });
     // The target as it is now: in place of a diff with no change, else folded under it.
     // Taken from the arguments the diff was read with, so the two always match.
-    let compared = RwSignal::new(None::<String>);
+    let compared = RwSignal::new(None::<Value>);
     let target_shown = move |a: &Value, d: &Value| {
         // Drawn now: what `R` may mark.
-        compared.set(a["read"].as_str().map(str::to_string));
+        compared.set(Some(a.clone()));
         let body = target_now(a["item"].as_str().unwrap_or("").to_string());
         if d.is_null() {
             Some(view! { <p class="muted">"The target as it is now:"</p>{body} }.into_any())
@@ -481,15 +512,11 @@ pub(super) fn review() -> AnyView {
     let hash_shown = move || {
         untrack(|| {
             let l = shown.get()?;
-            let read = l["read"].as_str().map(str::to_string);
-            if no_diff_why(&l).is_none() {
-                return read.filter(|h| compared.get().as_ref() == Some(h));
-            }
             let t = l["target"]["id"].as_str()?;
-            match s.index.with(|i| i.find(t).is_some()) {
-                true => s.detail(t).map(|d| d.hash),
-                false => read,
-            }
+            let held = s.index.with(|i| i.find(t).is_some());
+            let detail = || s.detail(t).map(|d| d.hash);
+            let of_text = (held && no_diff_why(&l).is_some()).then(detail).flatten();
+            compared.with(|c| hash_to_mark(&l, c.as_ref(), held, of_text))
         })
     };
     let row = move |l: Value| {
@@ -593,14 +620,18 @@ pub(super) fn review() -> AnyView {
                                     on:click=move |_| {
                                         if busy.get_untracked() { return; }
                                         let Some(hash) = hash_shown() else {
-                                            return s.toast(sentence(tyr_core::api::review::STILL_READING), false);
+                                            // Nothing of the target could be read, or not yet.
+                                            return match failed.get_untracked() {
+                                                Some(e) => s.toast(e, true),
+                                                None => s.toast(sentence(tyr_core::api::review::STILL_READING), false),
+                                            };
                                         };
                                         busy.set(true);
-                                        let l = link.clone();
-                                        crate::edit::mark_reviewed(to_mark(&l, &hash), name_of(&l["target"]), move |marked| {
+                                        let (l, marked_link) = (link.clone(), link.clone());
+                                        crate::edit::mark_reviewed(to_mark(&l, &hash), &l, move |marked| {
                                             busy.try_set(false);
                                             if marked {
-                                                marked_reviewed(&l)
+                                                marked_reviewed(&marked_link)
                                             } else {
                                                 again.try_update(|n| *n += 1);
                                             }
@@ -626,7 +657,11 @@ pub(super) fn review() -> AnyView {
                     <div class="rcard-body" tabindex="0">{move || if finding.get() {
                         crate::shell::loading_block("Finding the version reviewed…")
                     } else if let Some(e) = failed.get() {
-                        view! { <p class="error-text">{crate::shell::said(&format!("Cannot find the version reviewed: {e}"))}</p> }.into_any()
+                        let t = why.get().map(|(_, t)| t);
+                        view! {
+                            <p class="error-text">{crate::shell::said(&format!("Cannot find the version reviewed: {e}"))}</p>
+                            {t.map(|t| view! { <p class="muted">"The target as it is now:"</p>{target_beside(t, target_read)} })}
+                        }.into_any()
                     } else { match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>
@@ -714,7 +749,8 @@ fn target_beside(id: String, read: Memo<Option<Value>>) -> AnyView {
         {move || match (held.get(), read.get()) {
             (true, _) => target_now(id.clone()),
             (false, Some(v)) => as_shown(&v),
-            (false, None) => crate::shell::loading_block("Loading…"),
+            // Not read (the reason stands above).
+            (false, None) => ().into_any(),
         }}
     }
     .into_any()

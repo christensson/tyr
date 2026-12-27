@@ -2343,14 +2343,35 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
     .into_any()
 }
 
-/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE --expected HASH), given as
-/// `review` takes it (`views::to_mark`); refused when its target, `name`, changed since
-/// `expected` was read. `then` learns whether the write answered that it was marked.
-pub fn mark_reviewed(args: Value, name: String, then: impl FnOnce(bool) + 'static) {
+/// Mark `link` reviewed (tyr review ITEM --to TARGET --link TYPE --expected HASH), `args` as
+/// `review` takes it (`views::to_mark`); refused when its target changed since `expected` was
+/// read. `then` learns whether the write answered that it was marked.
+pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'static) {
+    use tyr_core::api::review::{changed_while_read, not_waiting};
+    let (project, link) = (store().project(), link.clone());
+    // The link alone, as the list has it now.
+    let mut still = args.clone();
+    still["list"] = json!(true);
+    still["reviewed_version"] = json!(false);
+    still.as_object_mut().map(|o| o.remove("expected"));
     write_in_form("review", args, "Marked reviewed", move |r| {
-        if let Err(e) = &r {
-            let said = tyr_core::api::review::changed_while_read(&name, &e.kind, &e.message);
-            store().toast(said.unwrap_or_else(|| e.message.clone()), true);
+        if let Err(e) = r.as_ref().map_err(Clone::clone) {
+            let target = crate::views::name_of(&link["target"]);
+            spawn_local(async move {
+                let said = match changed_while_read(&target, &e.kind, &e.message) {
+                    None => e.message,
+                    // Changed back to what was reviewed: nothing to look at again.
+                    Some(said) => match api::read(&project, "review", still).await {
+                        Ok(v) if v["links"].as_array().is_some_and(Vec::is_empty) => {
+                            let item = crate::views::name_of(&link["item"]);
+                            let ty = link["type"].as_str().unwrap_or("");
+                            not_waiting(&format!("{item} {ty} → {target}"), true)
+                        }
+                        _ => said,
+                    },
+                };
+                store().toast(said, true);
+            });
         }
         then(r.is_ok_and(|v| v["reviewed"] == true))
     });

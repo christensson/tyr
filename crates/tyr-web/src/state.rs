@@ -123,6 +123,8 @@ pub struct Store {
     asking: StoredValue<HashSet<String>>,
     /// The links to review, as `review --list` last gave them (None: not read yet).
     pub review: RwSignal<Option<Result<Value, api::ApiError>>>,
+    /// The project's revision that list was read at.
+    pub review_rev: StoredValue<u64>,
     /// What is to be read again, and whether a read is on its way.
     queue: StoredValue<Queue>,
     /// The last read of the whole project: the tree, while empty, says so.
@@ -347,6 +349,7 @@ impl Store {
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),
             review: RwSignal::new(None),
+            review_rev: StoredValue::new(0),
             queue: StoredValue::new(Queue::default()),
             reading: RwSignal::new(Wait::Done),
             checked: RwSignal::new((String::new(), Wait::Reading)),
@@ -1238,18 +1241,19 @@ impl Store {
             let p = project.to_string();
             spawn_local(async move {
                 // Without the reviewed versions: Review looks up the chosen link's.
-                let r = api::read(
+                let r = api::op(
                     &p,
                     "review",
                     json!({"list": true, "reviewed_version": false}),
                 )
                 .await;
                 if s.project() == p && s.check_asked.get_value() == n {
-                    if let Ok(v) = &r {
+                    if let Ok((v, rev)) = &r {
+                        s.review_rev.set_value(*rev);
                         s.review_count
                             .set(v["links"].as_array().map_or(0, Vec::len));
                     }
-                    s.review.set(Some(r));
+                    s.review.set(Some(r.map(|(v, _)| v)));
                 }
             });
         }

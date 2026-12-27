@@ -601,6 +601,10 @@ mod tests {
         let gone = &pick[pick.find("None => {\n").unwrap()..];
         assert!(gone.contains("r.persp = Persp::Browse;\n                s.go_replace(r);"));
         assert!(pick.contains("return chosen.set(None);"));
+        // Nor while the items or the list are another project's, or behind.
+        let wait = pick.find("if !s.index_here() {").unwrap();
+        assert!(wait < pick.find("let v = match list.get()").unwrap());
+        assert!(pick.contains("s.review_rev.get_value() < at"));
         assert!(pick.contains("matches!(s.pick.get(), Some(Pick::Link { .. }))"));
     }
 
@@ -702,9 +706,32 @@ mod tests {
         assert!(at("\"show\", json!({\"item\": r.0})).await") < at("\"review\", v.clone()).await"));
         assert!(body.contains("mark_reviewed(to_mark(&l, &hash)"));
         assert!(body.contains("diff_panel_with(args.into(),"));
-        // Only a diff that is drawn counts as read, not one still compared.
-        assert!(body.contains("compared.set(a[\"read\"]"));
-        assert!(body.contains("read.filter(|h| compared.get().as_ref() == Some(h))"));
+        // Only a diff that is drawn counts, not one still compared: of this link (another may
+        // have the same target, reviewed at another version) and of this text.
+        assert!(body.contains("compared.set(Some(a.clone()))"));
+        let mut l = l;
+        l["history"] = json!(true);
+        l["state"] = json!("suspect");
+        l["read"] = json!("h1");
+        let drawn = |l: &Value, h: &str| hash_to_mark(l, Some(&diff_args(l, Some(h))), true, None);
+        assert_eq!(drawn(&l, "h1"), Some("h1".into()));
+        assert_eq!(drawn(&l, "h0"), None);
+        assert_eq!(hash_to_mark(&l, None, true, Some("h1".into())), None);
+        let mut other = l.clone();
+        other["reviewed_version"]["id"] = json!("def");
+        let of_other = diff_args(&other, Some("h1"));
+        assert_eq!(hash_to_mark(&l, Some(&of_other), true, None), None);
+        // Without a diff, the text drawn: the project's item, or the one read with the link.
+        l["reviewed_version"] = json!(null);
+        assert!(no_diff_why(&l).is_some());
+        assert_eq!(
+            hash_to_mark(&l, None, true, Some("h2".into())),
+            Some("h2".into())
+        );
+        assert_eq!(hash_to_mark(&l, None, true, None), None);
+        assert_eq!(hash_to_mark(&l, None, false, None), Some("h1".into()));
+        l["read"] = json!(null);
+        assert_eq!(hash_to_mark(&l, None, false, None), None);
     }
 
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">

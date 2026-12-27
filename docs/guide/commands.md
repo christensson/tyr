@@ -440,7 +440,8 @@ another's were, every file written is put back.
 
 `--expected HASH`, with one ITEM and `--to`, confirms only what you read: HASH is the target's
 `hash` from `tyr show TARGET --format json`, read before you judged the change. If the target
-changed since, nothing is marked (exit status 2): read it again.
+changed since, nothing is marked (exit status 2): read it again. An empty HASH counts as none,
+as in the other commands.
 
 The list has the suspect and unreviewed links, then counts those external projects write to
 items here, reviewed there. A link the model does not allow, or one to an obsolete item, is

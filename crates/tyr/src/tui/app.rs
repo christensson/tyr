@@ -2339,13 +2339,13 @@ impl App {
         if let Some(r) = &mut self.rev {
             r.read_target(&self.ws);
         }
-        let Some(d) = self.rev.as_mut().and_then(|r| r.diff.as_mut()) else {
-            return;
-        };
-        if d.loading
+        let Some(r) = &mut self.rev else { return };
+        if let Some(d) = r.diff.as_mut().filter(|d| d.loading)
             && let Err(e) = d.load(&self.ws)
         {
-            d.note = e.message.clone();
+            // The target as it is now instead, under the reason: `R` marks what is shown.
+            r.diff = None;
+            r.diff_error = Some(e.message.clone());
             self.status = e.message;
         }
     }
