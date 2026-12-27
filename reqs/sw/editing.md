@@ -199,7 +199,7 @@ The core shall decide in which order a new item downstream of another is offered
 
 First a type whose link the item lacks, one that is required before one the model only wants, an item excused from the link lacking none; then the type that most items directly downstream of items of the same type have; then the model's order. Each type and link type stands once, though the model has several rules of one name.
 
-The file first is that of the item's last item of the type downstream of it, else of the one downstream of the item nearest to it; then come the files that hold the type, the one with most items of it first, and then the others. Obsolete items do not count. The order shall stay as it is while a list is open or a form is asked in, whatever is written meanwhile.
+The file first is that of the item's last item of the type downstream of it, else of the one downstream of the item nearest to it; then come the files that hold the type, the one with most items of it first, and then the others. Obsolete items do not count, nor does a file the model does not allow the type in. Where no file holds the type, none is the likely one: the terminal UI then starts on the item's own file (SW-TUI-3), the web UI leaves the file as it is. The order shall stay as it is while a list is open or a form is asked in, whatever is written meanwhile.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-14</tyr-field>

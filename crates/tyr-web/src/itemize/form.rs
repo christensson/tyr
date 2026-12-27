@@ -828,7 +828,7 @@ fn body() -> AnyView {
                     n.as_ref().map(|n| ty.with(|t| n.down_file(t))).unwrap_or_default()
                 });
                 let files = s.index.with_untracked(|i| {
-                    more.with(|more| ty.with(|t| new_item::files_for(i, t, &first, more)))
+                    more.with(|more| ty.with(|t| model.with_value(|m| new_item::files_for(i, m, t, &first, more))))
                 });
                 (files.iter())
                     .map(|f| format!("<option value=\"{}\">", escape(f)))

@@ -821,7 +821,7 @@ pub struct FieldEdit {
 
 /// What [`App::edited`] compares with.
 pub struct BeforeEdit {
-    ws: Workspace,
+    pub(super) ws: Workspace,
     path: PathBuf,
     text: Option<Vec<u8>>,
 }
@@ -1521,7 +1521,12 @@ impl App {
                     true => "no change".to_string(),
                     false => {
                         let model = &self.ws.project().model;
-                        format!("changed {}", model.rel_path(&before.path))
+                        // One of another project by its whole path.
+                        let file = match before.path.starts_with(&model.root) {
+                            true => model.rel_path(&before.path),
+                            false => before.path.display().to_string(),
+                        };
+                        format!("changed {file}")
                     }
                 });
         Ok(with_findings(done, &e.findings))

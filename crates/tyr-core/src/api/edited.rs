@@ -1,7 +1,7 @@
 //! What an edit made outside tyr, in the user's editor, did: the terminal UI's answer after
 //! `e`, in the words of a write (what changed, and what `check` now says that it did not).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::delta::Delta;
 use super::{Workspace, new_findings};
@@ -25,12 +25,12 @@ pub struct Edited {
 pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
     let delta = Delta::between(before.snapshot(), now.snapshot());
     let names = |ids: &[String]| {
-        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let mut names: Vec<String> = ([now, before].iter())
-            .flat_map(|ws| ws.named(&ids))
-            .map(|(_, name)| name)
-            .collect();
-        names.truncate(ids.len());
+        let named = |ws: &Workspace| names_in_order(ws, ids);
+        // Removed items by the name they had.
+        let mut names = match named(now) {
+            names if names.is_empty() => named(before),
+            names => names,
+        };
         if names.len() > NAMED {
             let more = names.split_off(NAMED).len();
             names.push(format!("{more} more"));
@@ -45,16 +45,33 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
             &delta.files,
         )
     });
+    // An item with another key now is the same one: what was said of it is known.
+    let renamed: Vec<(String, String)> = {
+        let was: HashMap<&str, String> = names_by_id(before).collect();
+        (names_by_id(now))
+            .filter_map(|(id, name)| Some((was.get(id)?.clone(), name)))
+            .filter(|(was, name)| was != name)
+            .collect()
+    };
     // The links to the items changed and the text out of date, as every write tells them.
     let ids: Vec<&str> = delta.changed.iter().map(String::as_str).collect();
     let as_writes = |ws: &Workspace| -> Result<Vec<String>> {
         let (each, mut lines) = ws.findings_each(&ids, true, false)?;
-        let suspect = each.into_iter().flatten();
-        lines.extend(suspect.filter(|l| l.starts_with(SUSPECT)));
+        // Not the items' own links: `told` has them.
+        let to_them = |l: &String| l.starts_with(SUSPECT) && l.contains(" suspect now");
+        lines.extend(each.into_iter().flatten().filter(to_them));
         Ok(lines)
     };
-    let counted = new_findings(&as_writes(before)?, as_writes(now)?);
-    let suspect = counted.iter().any(|l| l.starts_with(SUSPECT));
+    let known: Vec<String> = (as_writes(before)?.iter())
+        .map(|l| with_names(l, &renamed))
+        .collect();
+    let counted = new_findings(&known, as_writes(now)?);
+    let changed_ids: HashSet<&str> = ids.iter().copied().collect();
+    let told_already: HashSet<(&str, usize, usize)> = (now.project().items.iter())
+        .flat_map(|it| it.links.iter().map(move |l| (it, l)))
+        .filter(|(_, l)| changed_ids.contains(l.target.as_str()))
+        .map(|(it, l)| (it.file.as_str(), l.line, l.col))
+        .collect();
     // The rest of the check, wherever it is. What is about another item than the one
     // changed names it.
     let only = match (&delta.changed[..], &delta.added[..]) {
@@ -65,25 +82,33 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
         let scope = super::scope::Scope::resolve(ws, &[])?;
         Ok(super::check::diagnostics(ws, &scope, true, false))
     };
-    let line = |d: &Diagnostic| match &d.item {
-        Some(i) if Some(i) == only.as_ref() => line_after_write(d),
-        Some(i) => format!("{i}: {}", line_after_write(d)),
-        None => format!("{}: {}", d.file, line_after_write(d)),
+    let full = |d: &Diagnostic| {
+        let about = d.item.as_ref().unwrap_or(&d.file);
+        format!("{about}: {}", line_after_write(d))
     };
-    let was: HashSet<String> = (told(before)?.iter()).map(|d| no_lines(&line(d))).collect();
+    let was: HashSet<String> = (told(before)?.iter())
+        .map(|d| no_lines(&with_names(&full(d), &renamed)))
+        .collect();
     let (mut errors, mut rest) = (Vec::new(), Vec::new());
     for d in told(now)? {
         let counted = match d.code {
             Code::StaleRef | Code::StaleQuery | Code::StaleTable => true,
-            Code::SuspectLink => suspect,
+            Code::SuspectLink => told_already.contains(&(d.file.as_str(), d.line, d.col)),
             _ => false,
         };
+        let full = full(&d);
+        if counted || was.contains(&no_lines(&full)) {
+            continue;
+        }
         let to = match d.severity {
             Severity::Error => &mut errors,
             Severity::Warning => &mut rest,
         };
-        let line = line(&d);
-        if !counted && !was.contains(&no_lines(&line)) && !to.contains(&line) {
+        let line = match d.item.is_some() && d.item == only {
+            true => line_after_write(&d),
+            false => full,
+        };
+        if !to.contains(&line) {
             to.push(line);
         }
     }
@@ -96,12 +121,57 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
     })
 }
 
-/// `line` without the numbers of lines in it (`a.md:12`): text added above a problem known
-/// before makes no new one.
+/// The items of `ws` that have an id, each with its name, in the project's order.
+fn names_by_id(ws: &Workspace) -> impl Iterator<Item = (&str, String)> {
+    let p = ws.project();
+    (p.items.iter())
+        .filter(|it| !it.id.is_empty())
+        .map(|it| (it.id.as_str(), crate::graph::key_or_short(p, it)))
+}
+
+fn names_in_order(ws: &Workspace, ids: &[String]) -> Vec<String> {
+    let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    (names_by_id(ws))
+        .filter(|(id, _)| ids.contains(id))
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// `line` with the items `renamed` (from, to) by their new names, whole words only: `SW-1`
+/// is not in `SW-12`.
+fn with_names(line: &str, renamed: &[(String, String)]) -> String {
+    if !renamed.iter().any(|(was, _)| line.contains(was.as_str())) {
+        return line.to_string();
+    }
+    let in_name = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let mut out = String::with_capacity(line.len());
+    let mut left = line;
+    while let Some(c) = left.chars().next() {
+        let starts = !out.ends_with(in_name);
+        let found = renamed.iter().find(|(was, _)| {
+            let after = left.strip_prefix(was.as_str());
+            starts && after.is_some_and(|a| !a.starts_with(in_name))
+        });
+        match found {
+            Some((was, name)) => {
+                out.push_str(name);
+                left = &left[was.len()..];
+            }
+            None => {
+                out.push(c);
+                left = &left[c.len_utf8()..];
+            }
+        }
+    }
+    out
+}
+
+/// `line` without the numbers of lines in it (`a.md:12`, `line 12`): text added above a
+/// problem known before makes no new one.
 fn no_lines(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     for c in line.chars() {
-        if !(c.is_ascii_digit() && out.ends_with(':')) {
+        if !(c.is_ascii_digit() && (out.ends_with(':') || out.ends_with("line "))) {
             out.push(c);
         }
     }
@@ -110,3 +180,28 @@ fn no_lines(line: &str) -> String {
 
 /// How [`Workspace::findings`] says that links to an item are suspect.
 const SUSPECT: &str = "warning[suspect-link]: ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="fa104e34-7b8b-4ecf-96c3-a64e80697676" type="unittest">
+    /// What the check said before an edit is known again when the item it names has another
+    /// key now, a longer key that starts with it left alone, and when only a line number in
+    /// it moved.
+    /// <tyr-link type="verifies" target="14604f34-d425-4d96-bcc7-a04fc99494fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_known_problem_is_known_again() {
+        let renamed = [("SW-1".to_string(), "SW-7".to_string())];
+        assert_eq!(
+            with_names("SW-1: the link from T-1 to SW-1 (SW-12, XSW-1)", &renamed),
+            "SW-7: the link from T-1 to SW-7 (SW-12, XSW-1)"
+        );
+        assert_eq!(
+            no_lines("a.md:12: opened at line 3, ends"),
+            no_lines("a.md:9: opened at line 14, ends")
+        );
+        assert_ne!(no_lines("asil 4"), no_lines("asil 5"));
+    }
+}

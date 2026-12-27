@@ -328,8 +328,8 @@ fn the_focus_stays_on_an_item_the_tree_shows() {
 /// After your editor the status says what the edit did, as after every other write: the item
 /// changed and the links to it that are suspect now, by the command that reviews them; an
 /// error it caused elsewhere, naming where; text between items by its file; and "no
-/// change" when nothing was saved. What the check said before, on another line too, is not
-/// said again.
+/// change" when nothing was saved. What the check said before, on another line or under
+/// the item's old key too, is not said again; a link whose two ends changed is told once.
 /// <tyr-link type="verifies" target="14604f34-d425-4d96-bcc7-a04fc99494fa"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -364,5 +364,43 @@ fn an_edit_in_the_editor_says_what_it_changed() {
     assert!(
         said.contains(" · requirements/overview.md: error[dangling-ref]: "),
         "{said}"
+    );
+
+    // Another key: what the check said of the item before is not said again.
+    let (_d2, mut app) = example();
+    let root = app.ws.project().model.root.clone();
+    let file = root.join("requirements/software/brake-sw.md");
+    let edit = |app: &mut App, changes: &[(&Path, &str, &str)]| {
+        let before = app.before_edit(&file);
+        for (file, from, to) in changes {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(text.contains(from), "{from}");
+            write_later(file, &text.replacen(from, to, 1));
+        }
+        app.edited(&before).unwrap()
+    };
+    let said = edit(&mut app, &[(&file, "asil=\"B\"", "asil=\"X\"")]);
+    assert!(said.contains("error[invalid-field-value]"), "{said}");
+    let said = edit(&mut app, &[(&file, ">SW-BRK-2<", ">SW-BRK-7<")]);
+    assert!(said.starts_with("changed SW-BRK-7"), "{said}");
+    assert!(!said.contains("invalid-field-value"), "{said}");
+    // An item and the one it links to, both changed: the link between them is told once.
+    let sys = root.join("requirements/system/brake.md");
+    let before = app.before_edit(&file);
+    edit(
+        &mut app,
+        &[
+            (&file, "10 ms", "12 ms"),
+            (&sys, "asil=\"D\"", "asil=\"C\""),
+        ],
+    );
+    let e = tyr_core::api::edited::edited(&before.ws, &app.ws).unwrap();
+    let suspect: Vec<&String> = (e.findings.iter())
+        .filter(|l| l.contains("[suspect-link]"))
+        .collect();
+    assert_eq!(suspect.len(), 2, "{suspect:?}");
+    assert!(
+        suspect.iter().all(|l| l.contains("suspect now")),
+        "{suspect:?}"
     );
 }

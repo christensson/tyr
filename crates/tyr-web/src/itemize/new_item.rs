@@ -1260,10 +1260,11 @@ pub fn ways(ty: &str) -> Vec<(String, String)> {
     (store().model).with_untracked(|m| crate::edit::downstream_choices(m, ty))
 }
 
-/// The files to offer a new item of type `t`: `first`, those that hold items of it, most
-/// first, then the project's others and `more`, which hold none.
+/// The files to offer a new item of type `t`: `first`, those that hold items of it and may
+/// by the model `m`, most first, then the project's others and `more`, which hold none.
 pub(super) fn files_for(
     i: &crate::state::Index,
+    m: &Value,
     t: &str,
     first: &str,
     more: &[String],
@@ -1272,6 +1273,7 @@ pub(super) fn files_for(
     let held = held.map(|r| r.file.as_str());
     let mut files: Vec<String> = tyr_core::api::downstream::by_most(held, Some(first))
         .into_iter()
+        .filter(|f| types_for(m, f).iter().any(|(x, _)| x == t))
         .map(str::to_string)
         .collect();
     let listed: std::collections::HashSet<String> = files.iter().cloned().collect();
@@ -2254,7 +2256,7 @@ mod tests {
     /// New downstream offers the types in the order the server gave as the form was opened,
     /// also after a change on disk, with those the model got since last; each type starts in
     /// the file given for it, none without one. The files are offered with that one first,
-    /// then those that hold the type, most items first, then the others.
+    /// then those that hold the type and may, most items first, then the others.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
     /// </tyr-item>
@@ -2299,6 +2301,8 @@ mod tests {
             ("sw", "c.md", false),
             ("sw", "d.md", true),
             ("sw", "sw.md", false),
+            ("sw", "z.cpp", false),
+            ("sw", "z.cpp", false),
         ];
         let rows: Vec<Value> = (rows.iter().enumerate())
             .map(|(k, (t, f, old))| {
@@ -2322,9 +2326,13 @@ mod tests {
         }))
         .unwrap();
         let i = crate::state::Index::new(sel.into_rows(), Default::default(), 1);
+        let m = json!({
+            "files": [{"name": "markdown", "extensions": [".md"]}],
+            "items": [{"name": "sw", "files": [], "paths": []}],
+        });
         assert_eq!(
-            files_for(&i, "sw", "sw.md", &["new.md".to_string()]),
-            ["sw.md", "c.md", "a.md", "b.md", "d.md", "new.md"]
+            files_for(&i, &m, "sw", "sw.md", &["new.md".to_string()]),
+            ["sw.md", "c.md", "a.md", "b.md", "d.md", "z.cpp", "new.md"]
         );
     }
 }

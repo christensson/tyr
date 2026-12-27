@@ -723,7 +723,7 @@ A write of the terminal UI that answers a question about a value shall be made o
 
 ### What an edit in the editor changed
 
-When the user's editor closes that `e` opened on an item, a heading or a document, the terminal UI shall read the project again and say in the status line what is different from before, as after a write of its own: the items added, changed and removed by name (three of each, then how many more), else the file whose text changed, else "no change"; then the first line of what `tyr check --strict` says now and did not say before, and how many more there are: errors first, then the links that are suspect now with the command that reviews them, then other warnings, and references, lists and tables out of date last. A line about another item than the one changed shall name it. A problem known before shall not be said again, also when its line moved.
+When the user's editor closes that `e` opened on an item, a heading or a document, the terminal UI shall read the project again and say in the status line what is different from before, as after a write of its own: the items added, changed and removed by name (three of each, then how many more), else the file whose text changed, else "no change"; then the first line of what `tyr check --strict` says now and did not say before, and how many more there are: errors first, then the links that are suspect now with the command that reviews them, then other warnings, and references, lists and tables out of date last. A line about another item than the one changed shall name it. A problem known before shall not be said again, also when its line moved or its item has another key now.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-57</tyr-field>
