@@ -474,3 +474,35 @@ fn no_link_is_written_that_nobody_chose() {
     assert!(label.starts_with("SYS-BRK-2 "), "{label}");
     assert!(aside == "as SW-BRK-2" && unchosen, "{aside}");
 }
+
+/// <tyr-item id="b78c3fc9-f3b4-4b02-b756-6a590b1d1414" type="unittest">
+/// `c` lists the types a new item may have with the one whose required link the item lacks
+/// first, then the one most such items have below them; nothing is chosen by that: Esc
+/// leaves without a word written.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_type_an_item_lacks_is_offered_first() {
+    let labels = |app: &App| -> Vec<String> {
+        (picker(app).options.iter())
+            .map(|o| o.search.clone())
+            .collect()
+    };
+    let (d, mut app) = example();
+    // Nothing verifies SYS-BRK-2 now; a test verifies SYS-BRK-1.
+    let rust = d.path().join("src/lib.rs");
+    let text = std::fs::read_to_string(&rust).unwrap();
+    let left: Vec<&str> = (text.lines())
+        .filter(|l| !l.contains("90d90628-8b5a-426d-8caf-9f707e50f4ff"))
+        .collect();
+    std::fs::write(&rust, left.join("\n")).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SYS-BRK-2");
+    press(&mut app, KeyCode::Char('c'));
+    assert_eq!(labels(&app), ["test verifies", "sw_req refines"]);
+    press(&mut app, KeyCode::Esc);
+    app.focus_key_for_test("SYS-BRK-1");
+    press(&mut app, KeyCode::Char('c'));
+    assert_eq!(labels(&app), ["sw_req refines", "test verifies"]);
+}

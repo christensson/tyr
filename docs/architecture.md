@@ -402,7 +402,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   (table above). `ops/places` answers likewise with a document's places for an item
   (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)),
   `ops/chapter` with what `edit_doc` would do to a chapter, nothing written
-  (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)), and
+  (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)),
+  `ops/downstream` with what a new item downstream of one may be, the likeliest first
+  (`api::downstream`), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:

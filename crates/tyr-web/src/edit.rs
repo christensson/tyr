@@ -1988,34 +1988,6 @@ pub fn downstream_choices(m: &Value, ty: &str) -> Vec<(String, String)> {
     choices
 }
 
-/// The file a new item of type `t` downstream of `parent` (an id) goes in: that of the
-/// parent's last item of that type, else of the one linked to the item nearest to the parent
-/// in the project's order (its neighbours' tests), else the first file holding that type.
-pub fn downstream_file(rows: &[Row], parent: &str, t: &str) -> String {
-    let of_type = || rows.iter().enumerate().filter(|(_, r)| r.ty == t);
-    let places: std::collections::HashMap<&str, usize> = rows
-        .iter()
-        .enumerate()
-        .map(|(k, r)| (r.id.as_str(), k))
-        .collect();
-    let near = places.get(parent).and_then(|&own| {
-        let far = |r: &Row| {
-            let local = r.links.iter().filter(|l| l.project.is_none());
-            local
-                .filter_map(|l| places.get(l.target.as_str()))
-                .map(|k| k.abs_diff(own))
-                .min()
-        };
-        of_type()
-            .filter_map(|(k, r)| Some((far(r)?, std::cmp::Reverse(k))))
-            .min()
-    });
-    match near {
-        Some((_, std::cmp::Reverse(k))) => rows[k].file.clone(),
-        None => (of_type().next()).map_or_else(String::new, |(_, r)| r.file.clone()),
-    }
-}
-
 /// [`text_editor`] once the item's text is read (at once when it has been): built once,
 /// with "Loading…" until then.
 pub fn text_editor_read(
@@ -2743,13 +2715,11 @@ mod tests {
 
     /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">
     /// With two rules of one link type name (one for coverage), "New downstream" offers
-    /// each type once and "Add link" the link type once, reaching the types of both; a new
-    /// item goes to the file of the parent's last item of its type, else to that of the
-    /// nearest item with one, else to the first file of the type.
+    /// each type once and "Add link" the link type once, reaching the types of both.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn create_offers_each_choice_once_by_the_neighbours() {
+    fn create_offers_each_choice_once() {
         let m = json!({"links": [
             {"name": "refines", "from": ["sw"], "to": ["stk"]},
             {"name": "refines", "from": ["sw"], "to": ["stk", "sys"]},
@@ -2766,29 +2736,6 @@ mod tests {
                 vec!["stk".to_string(), "sys".to_string()]
             )]
         );
-        let sel: crate::state::Selected = serde_json::from_value(json!({
-            "columns": ["id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids"],
-            "rows": [
-                ["aaaa-1", "STK-1", "stk", "Top", "stk.md", 3, 5, false, "h", []],
-                ["aaaa-2", "STK-2", "stk", "Other", "stk.md", 9, 11, false, "h", []],
-                ["bbbb-1", "SW-ARCH-1", "sw", "A", "arch.md", 1, 2, false, "h", ["refines aaaa-2"]],
-                ["bbbb-2", "SW-EXP-1", "sw", "E", "export.md", 1, 2, false, "h", ["refines aaaa-1"]],
-                ["bbbb-3", "SW-EXP-2", "sw", "F", "export.md", 4, 5, false, "h", ["refines aaaa-1"]],
-            ],
-        }))
-        .unwrap();
-        let rows = sel.into_rows();
-        assert_eq!(downstream_file(&rows, "aaaa-1", "sw"), "export.md");
-        assert_eq!(downstream_file(&rows, "aaaa-9", "sw"), "arch.md");
-        // STK-3 has none yet: beside STK-1's, whose neighbour it is, not in the first file.
-        let mut rows = rows;
-        let new = Row {
-            id: "aaaa-3".into(),
-            links: Vec::new(),
-            ..rows[0].clone()
-        };
-        rows.insert(0, new);
-        assert_eq!(downstream_file(&rows, "aaaa-3", "sw"), "export.md");
     }
 
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">

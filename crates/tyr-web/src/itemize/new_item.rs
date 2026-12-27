@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tyr_core::api::ItemSummary;
 pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, is_title, told_apart};
-use tyr_core::api::wire::PlacesArgs;
+use tyr_core::api::wire::{DownstreamArgs, PlacesArgs, Way};
 
 /// A heading of the document drawn, of any level.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +143,10 @@ pub(super) struct New {
     pub gone: Option<String>,
     /// `None` until chosen again, once the one chosen is gone.
     pub at: Option<Spot>,
+    /// Downstream: what it may be, the likeliest first, as the server said when the form was
+    /// opened. Kept while it is open, so that no choice moves away under the pointer.
+    #[serde(default)]
+    pub ways: Vec<Way>,
 }
 
 impl New {
@@ -157,7 +161,26 @@ impl New {
             file,
             gone: None,
             at,
+            ways: Vec::new(),
         }
+    }
+
+    /// The types it may have downstream, each with its link: `may`, the model's, in the order
+    /// the form was opened with, those the model got since last.
+    pub fn in_order(&self, mut may: Vec<(String, String)>) -> Vec<(String, String)> {
+        let place = |(t, l): &(String, String)| {
+            let is = |w: &Way| w.item_type == *t && w.link == *l && !w.down;
+            self.ways.iter().position(is).unwrap_or(usize::MAX)
+        };
+        may.sort_by_key(place);
+        may
+    }
+
+    /// The file an item of type `t` downstream most likely goes in, empty when no file holds
+    /// one.
+    pub fn down_file(&self, t: &str) -> String {
+        let way = self.ways.iter().find(|w| w.item_type == t);
+        way.and_then(|w| w.file.clone()).unwrap_or_default()
     }
 
     /// The form's title.
@@ -306,6 +329,7 @@ impl New {
         };
         let mut new = New {
             gone,
+            ways: self.ways.clone(),
             ..New::open(now, ask)
         };
         let first = new.at.take();
@@ -680,38 +704,73 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
         return;
     };
     let (project, name) = (s.project(), name.to_string());
-    let way = down.then(|| ways(&row.ty).into_iter().next()).flatten();
-    if down && way.is_none() {
+    let may = match down {
+        true => ways(&row.ty),
+        false => Vec::new(),
+    };
+    if down && may.is_empty() {
         return;
     }
-    let file = match &way {
-        Some((t, _)) => down_file(&row.id, t),
-        None => row.file.clone(),
+    let read = match down {
+        true => below(project.clone(), row.id.clone(), name, may),
+        false => {
+            let id = row.id.clone();
+            let ask = Ask::After { id, name };
+            places(&row.file).map(|r| r.map(|file| New::open(file, ask)))
+        }
     };
-    OPENS.with(Clone::clone).ask(0, places(&file), move |read| {
-        let read = match read {
-            Ok(o) => o,
+    OPENS.with(Clone::clone).ask(0, read, move |new| {
+        let new = match new {
+            Ok(new) => new,
             Err(e) => return s.toast(e.message, true),
         };
         if opened_now() {
             return;
         }
         let page = row.name();
-        let id = row.id;
-        let (ask, opener) = match way {
-            Some((_, link)) => (Ask::Down { id, name, link }, "down"),
-            None => (Ask::After { id, name }, "after"),
-        };
+        let opener = if down { "down" } else { "after" };
+        let file = new.file.file.clone();
         let shown = s.route.with_untracked(|r| {
             r.persp == crate::state::Persp::Document && r.file.as_deref() == Some(&file)
         });
-        let new = New::open(read, ask);
         let here = shown
             && drawn(&project, &file)
             && DRAWN.with(|d| stand_of(&d.borrow(), &new).is_some());
         let page = (!here).then_some(page);
         open_or_go_on(new, format!(".inspector [data-new={opener}]"), page);
     });
+}
+
+/// The form for a new item downstream of the item `id` named `name`, of one of the types it
+/// `may` have by the model: the likeliest first, as the server says, in the file it names.
+fn below(
+    project: String,
+    id: String,
+    name: String,
+    may: Vec<(String, String)>,
+) -> Question<Result<New, crate::api::ApiError>> {
+    let args = DownstreamArgs { item: id.clone() };
+    let args = serde_json::to_value(args).unwrap_or_default();
+    let asked = Question::new(async move {
+        let ways = crate::api::op_as(&project, "downstream", args).await;
+        ways.map(|(ways, _)| ways)
+    });
+    asked.then(move |ways| {
+        let ways = match ways {
+            Ok(ways) => ways,
+            Err(e) => return Question::new(std::future::ready(Err(e))),
+        };
+        let link = String::new();
+        let mut new = New {
+            ways,
+            ..New::open(Places::default(), Ask::Down { id, name, link })
+        };
+        let (ty, first) = new.in_order(may).into_iter().next().unwrap_or_default();
+        if let Ask::Down { link, .. } = &mut new.ask {
+            *link = first;
+        }
+        places(&new.down_file(&ty)).map(|r| r.map(|file| New { file, ..new }))
+    })
 }
 
 /// Whether a new item can be started in a document to be named: some type may be in one,
@@ -1201,9 +1260,24 @@ pub fn ways(ty: &str) -> Vec<(String, String)> {
     (store().model).with_untracked(|m| crate::edit::downstream_choices(m, ty))
 }
 
-/// The file a new item of type `t` downstream of `parent` starts with.
-pub(super) fn down_file(parent: &str, t: &str) -> String {
-    (store().index).with_untracked(|i| crate::edit::downstream_file(&i.rows, parent, t))
+/// The files to offer a new item of type `t`: `first`, those that hold items of it, most
+/// first, then the project's others and `more`, which hold none.
+pub(super) fn files_for(
+    i: &crate::state::Index,
+    t: &str,
+    first: &str,
+    more: &[String],
+) -> Vec<String> {
+    let held = i.rows.iter().filter(|r| r.ty == t && !r.obsolete);
+    let held = held.map(|r| r.file.as_str());
+    let mut files: Vec<String> = tyr_core::api::downstream::by_most(held, Some(first))
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let listed: std::collections::HashSet<String> = files.iter().cloned().collect();
+    let rest = i.files().into_iter().chain(more.iter().cloned());
+    files.extend(rest.filter(|f| !listed.contains(f)));
+    files
 }
 
 /// A Markdown file no `paths` are asked of, to find the types a document may hold.
@@ -2174,5 +2248,83 @@ mod tests {
         let n = New::open(code, ask);
         assert_eq!(words(&n), ["at the end of a.rs"]);
         assert_eq!(n.follow(new, None).at, Some(Spot::End));
+    }
+
+    /// <tyr-item id="e620ae7e-31c7-46bd-a555-022c4a25663b" type="unittest">
+    /// New downstream offers the types in the order the server gave as the form was opened,
+    /// also after a change on disk, with those the model got since last; each type starts in
+    /// the file given for it, none without one. The files are offered with that one first,
+    /// then those that hold the type, most items first, then the others.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_downstream_offers_the_likeliest_first() {
+        let ask = Ask::Down {
+            id: "id-S-1".into(),
+            name: "S-1".into(),
+            link: "verifies".into(),
+        };
+        let way = |t: &str, l: &str, file: Option<&str>| Way {
+            item_type: t.into(),
+            link: l.into(),
+            down: false,
+            file: file.map(str::to_string),
+        };
+        let n = New {
+            ways: vec![
+                way("test", "verifies", Some("t.py")),
+                way("sw", "refines", Some("sw.md")),
+                way("record", "reviews", None),
+            ],
+            ..New::open(file(outline(&[])), ask)
+        };
+        let pair = |t: &str, l: &str| (t.to_string(), l.to_string());
+        let may = vec![
+            pair("record", "reviews"),
+            pair("decision", "decides"),
+            pair("sw", "refines"),
+            pair("test", "verifies"),
+        ];
+        let n = n.follow(file(outline(&[(2, "Limits", 5, &["R-1"])])), None);
+        let types: Vec<String> = n.in_order(may).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(types, ["test", "sw", "record", "decision"]);
+        assert_eq!(n.down_file("sw"), "sw.md");
+        assert_eq!(n.down_file("record"), "");
+        assert_eq!(n.down_file("decision"), "");
+        let rows = [
+            ("sw", "a.md", false),
+            ("sys", "b.md", false),
+            ("sw", "c.md", false),
+            ("sw", "c.md", false),
+            ("sw", "d.md", true),
+            ("sw", "sw.md", false),
+        ];
+        let rows: Vec<Value> = (rows.iter().enumerate())
+            .map(|(k, (t, f, old))| {
+                json!([
+                    format!("id-{k}"),
+                    null,
+                    t,
+                    "T",
+                    f,
+                    k + 1,
+                    k + 1,
+                    old,
+                    "h",
+                    []
+                ])
+            })
+            .collect();
+        let sel: crate::state::Selected = serde_json::from_value(json!({
+            "columns": ["id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids"],
+            "rows": rows,
+        }))
+        .unwrap();
+        let i = crate::state::Index::new(sel.into_rows(), Default::default(), 1);
+        assert_eq!(
+            files_for(&i, "sw", "sw.md", &["new.md".to_string()]),
+            ["sw.md", "c.md", "a.md", "b.md", "d.md", "new.md"]
+        );
     }
 }

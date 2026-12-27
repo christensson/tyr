@@ -25,7 +25,7 @@ use tyr_core::api::create::{CreateArgs, KeyAt};
 use tyr_core::api::link::LinkOne;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
-use tyr_core::api::{Workspace, create, link, obsolete, set};
+use tyr_core::api::{Workspace, create, downstream, link, obsolete, set};
 use tyr_core::disk::DiskState;
 use tyr_core::graph::{ItemRef, item_key};
 use tyr_core::model::{Direction, FieldKind};

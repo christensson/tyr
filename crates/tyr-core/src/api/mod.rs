@@ -18,6 +18,7 @@ pub mod delete;
 pub mod delta;
 pub mod diff;
 pub mod document;
+pub mod downstream;
 pub mod edit_model;
 pub mod events;
 pub mod find;

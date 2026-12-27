@@ -670,6 +670,9 @@ pre-release and builds from source.
   only while that line reads as it was read; else it is refused with what stands there now and
   the line that code is on. The web UI's **New downstream** sends it: a test put above a function
   while the file changed could go above another one.
+- A new item downstream (`c`, the web UI's **New downstream**) offers the likeliest type first, the
+  same in both UIs: one whose link the item lacks, then the one most such items have below them.
+  It was the model's order, so that a type just added to the model came first for everyone.
 
 ### Fixed
 

@@ -624,7 +624,8 @@ shows its error and a link to the Source.
   `hover: none`. Its accessible name is `New item under Limits`. The document bar has New
   item (`sm`), and an empty document "Nothing here yet." with the button.
   New after and New downstream (the item pane) open the same form. The form is the one
-  above with its title, the file (downstream or without a document: a text field with the project's files), the
+  above with its title, the file (downstream or without a document: a text field with the project's files,
+  those that hold the type first), the
   place (a select of the core's words; plain text when there is one), type (when there is a
   choice), title and text, which are set once, so that another type keeps them, then the key,
   the required fields in the model's order and the links, and last **More fields (3)**, a

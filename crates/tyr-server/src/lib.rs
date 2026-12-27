@@ -28,7 +28,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
-    ChapterSays, ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source,
+    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -233,6 +233,10 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
                 .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
+                .route(
+                    "/api/v1/projects/{project}/ops/downstream",
+                    post(downstream),
+                )
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
@@ -511,6 +515,27 @@ async fn places(
             .map_err(|e| tyr_core::err!(InvalidInput, "places: {e}"))?;
         let outline = tyr_core::api::place::outline(ws, &args.file)?;
         serde_json::to_value(outline).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/downstream`: what a new item downstream of one may be, the likeliest first
+/// ([`DownstreamArgs`]), for the web UI's form.
+async fn downstream(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: DownstreamArgs = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "downstream: {e}"))?;
+        let ways = tyr_core::api::downstream::likely(ws, &args.item)?;
+        serde_json::to_value(ways).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

@@ -23,6 +23,16 @@ impl<A> Question<A> {
 }
 
 impl<A: 'static> Question<A> {
+    /// What `next` makes of the answer.
+    pub fn map<B>(self, next: impl FnOnce(A) -> B + 'static) -> Question<B> {
+        Question::new(async move { next(self.0.await) })
+    }
+
+    /// The question `next` makes of the answer, asked right after: they are one question.
+    pub fn then<B>(self, next: impl FnOnce(A) -> Question<B> + 'static) -> Question<B> {
+        Question::new(async move { next(self.0.await).0.await })
+    }
+
     /// Both at once, for a place that needs two answers: they are taken together.
     pub fn and<B: 'static>(self, other: Option<Question<B>>) -> Question<(A, Option<B>)> {
         Question::new(async move {

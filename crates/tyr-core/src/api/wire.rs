@@ -33,6 +33,30 @@ pub struct PlacesArgs {
     pub file: String,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/downstream` takes: a read for the web UI alone as
+/// `places` is. It answers with the item's [`Way`]s, the likeliest first
+/// ([`super::downstream::likely`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownstreamArgs {
+    /// The item a new one is to be downstream of: its id or key.
+    pub item: String,
+}
+
+/// What a new item downstream of another may be.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Way {
+    #[serde(rename = "type")]
+    pub item_type: String,
+    /// Its link to the item, or (`down`) the item's to it.
+    pub link: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub down: bool,
+    /// The file it most likely goes in; none where no file holds such an item yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
 /// What `POST /api/v1/projects/{project}/ops/chapter` answers, a read for the web UI alone as
 /// `places` is: it takes `edit_doc`'s arguments
 /// ([`ChapterArgs`](super::place::ChapterArgs) for a move). A

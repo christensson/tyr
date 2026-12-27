@@ -434,6 +434,64 @@ async fn a_documents_places_are_read() {
     assert!(tyr_core::api::ops::find("places").is_err());
 }
 
+/// <tyr-item id="6b59f5a2-05dc-464e-8a60-38eb877ad00b" type="unittest">
+/// The web UI reads what a new item downstream of one may be as an operation: the types with
+/// their links, first the one whose required link the item lacks, each with its likeliest
+/// file. An item that is not there and arguments without one are refused with the
+/// operations' kinds. It is in no registry.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_likely_items_downstream_are_read() {
+    use tyr_core::api::wire::Way;
+    let (_d, root) = example();
+    // Nothing verifies SYS-BRK-2 now; a software requirement refines it.
+    let rust = root.join("src/lib.rs");
+    let text = std::fs::read_to_string(&rust).unwrap();
+    let left: Vec<&str> = (text.lines())
+        .filter(|l| !l.contains("90d90628-8b5a-426d-8caf-9f707e50f4ff"))
+        .collect();
+    std::fs::write(&rust, left.join("\n")).unwrap();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/downstream",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let r = ask(r#"{"item":"SYS-BRK-2"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let ways: Vec<Way> = serde_json::from_value(v["result"].clone()).unwrap();
+    let said: Vec<(&str, &str, Option<&str>)> = (ways.iter())
+        .map(|w| (w.item_type.as_str(), w.link.as_str(), w.file.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("test", "verifies", Some("tests/test_latency.cpp")),
+            (
+                "sw_req",
+                "refines",
+                Some("requirements/software/brake-sw.md")
+            )
+        ]
+    );
+    let r = ask(r#"{"item":"SYS-BRK-99"}"#).await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    let r = ask("{}").await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("downstream").is_err());
+}
+
 /// <tyr-item id="b87cebad-309e-4f42-baf3-975d0ef71b8c" type="unittest">
 /// The web UI finds an item to link to as an operation, in the project and those its model
 /// lists; words of no item find none, and arguments it does not know are refused. It is in

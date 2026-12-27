@@ -344,8 +344,9 @@ the write at the last one, where `Enter` tries again. An empty title is written 
 `TODO: title`, for you to fill in. `Backspace`, where nothing is typed, goes back to the
 question before. `Esc` cancels everything: nothing is written.
 
-`c` asks for the file too: it lists those the type may be in, the likely one chosen, and
-last **another file…**, whose path you type; a path the model does not allow is refused with
+`c` lists the types with the likeliest first: one whose link the item lacks (`! missing:`),
+then the one that most such items have below them. It asks for the file too: it lists those the
+type may be in, the likely one chosen, and last **another file…**, whose path you type; a path the model does not allow is refused with
 the ones it does. When the item that `n` was pressed on is deleted while you answer, the
 question says so and where the new item goes instead: the end of that item's chapter.
 

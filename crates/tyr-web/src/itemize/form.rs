@@ -134,7 +134,11 @@ fn body() -> AnyView {
         _ => None,
     });
     let from = (down.as_ref()).and_then(|id| s.index.with_untracked(|i| i.find(id).cloned()));
-    let ways = StoredValue::new(from.as_ref().map(|r| ways(&r.ty)).unwrap_or_default());
+    let ways = from.as_ref().map(|r| ways(&r.ty)).unwrap_or_default();
+    let ways = StoredValue::new(new.with_untracked(|n| match n {
+        Some(n) => n.in_order(ways),
+        None => ways,
+    }));
     if down.is_some() {
         types = ways.with_value(|w| w.iter().map(|(t, _)| (t.clone(), Vec::new())).collect());
     }
@@ -378,7 +382,7 @@ fn body() -> AnyView {
                     *l = link;
                 }
                 let to = match &parent {
-                    Some(p) => new_item::down_file(p, &t),
+                    Some(_) => n.down_file(&t),
                     None => new_item::start_file(&t),
                 };
                 if !untrack(|| st().file_typed.get())
@@ -817,21 +821,25 @@ fn body() -> AnyView {
         // Another item goes in the file of the place chosen.
         let asks_file = named || down.with_value(Option::is_some);
         let file_row = asks_file.then(|| {
-            let files: String = s.index.with_untracked(|i| i.files()).iter()
-                .map(|f| format!("<option value=\"{}\">", escape(f)))
-                .collect();
-            let now = escape(&file_now.get_untracked());
-            let row = format!("<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-file list=\"new-item-files\" aria-describedby=\"new-item-file-note\" required placeholder=\"reqs/new.md\" value=\"{now}\"></label><datalist id=\"new-item-files\">{files}</datalist>", label("file"));
             // Those without items yet come later.
+            let more = RwSignal::new(Vec::<String>::new());
+            let files = move || -> String {
+                let first = (st().new).with_untracked(|n| {
+                    n.as_ref().map(|n| ty.with(|t| n.down_file(t))).unwrap_or_default()
+                });
+                let files = s.index.with_untracked(|i| {
+                    more.with(|more| ty.with(|t| new_item::files_for(i, t, &first, more)))
+                });
+                (files.iter())
+                    .map(|f| format!("<option value=\"{}\">", escape(f)))
+                    .collect()
+            };
+            let now = escape(&file_now.get_untracked());
+            let row = format!("<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-file list=\"new-item-files\" aria-describedby=\"new-item-file-note\" required placeholder=\"reqs/new.md\" value=\"{now}\"></label>", label("file"));
             let project = s.project();
             leptos::task::spawn_local(async move {
-                let more = crate::shell::unitemized_files(&project).await;
-                let list = doc().and_then(|d| d.get_element_by_id("new-item-files"));
-                if let (Some(more), Some(list)) = (more, list) {
-                    let more: String = (more.iter())
-                        .map(|f| format!("<option value=\"{}\">", escape(f)))
-                        .collect();
-                    let _ = list.insert_adjacent_html("beforeend", &more);
+                if let Some(files) = crate::shell::unitemized_files(&project).await {
+                    more.try_set(files);
                 }
             });
             crate::effects::effect(move || {
@@ -857,6 +865,7 @@ fn body() -> AnyView {
             };
             view! {
                 <div class="asked" inner_html=row></div>
+                <datalist id="new-item-files" inner_html=files></datalist>
                 <div class="asked" id="new-item-file-note" role="status" inner_html=note></div>
                 <div class="asked" inner_html=title></div>
             }

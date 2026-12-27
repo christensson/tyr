@@ -944,12 +944,12 @@ impl App {
         }
     }
 
-    /// Options for a new child: (item type, link, which side writes the link).
+    /// Options for a new child, the likeliest first ([`downstream::ways`]): (item type, link,
+    /// which side writes the link).
     /// Value: "type\tlink\tup" (new item links to the focused one) or "type\tlink\tdown"
     /// (the focused item links to the new one).
     fn child_choices(&self, w: &Wizard) -> Vec<Opt> {
         let model = &self.ws.project().model;
-        let mut out = Vec::new();
         let Some(o) = self.origin(w) else {
             // No focus (empty project): any type, no link.
             return model
@@ -963,44 +963,20 @@ impl App {
                 })
                 .collect();
         };
-        let ot = &self.ws.item(o).item_type;
-        // Each choice once, though the model has several rules of one name (one for
-        // coverage, say).
-        let mut push = |o: Opt| {
-            if !out.iter().any(|x: &Opt| x.value == o.value) {
-                out.push(o);
-            }
-        };
-        for rule in &model.links {
-            match rule.direction {
-                Direction::Up if rule.allows_to(ot) => {
-                    for t in &model.items {
-                        if rule.allows_from(&t.name) && !rule.from.is_empty() {
-                            push(Opt {
-                                aside: String::new(),
-                                label: format!("{}  —{}→  this", t.name, rule.name),
-                                search: format!("{} {}", t.name, rule.name),
-                                value: format!("{}\t{}\tup", t.name, rule.name),
-                            });
-                        }
-                    }
+        (downstream::ways(&self.ws, o).into_iter())
+            .map(|w| {
+                let (link, side) = match w.down {
+                    false => (format!("—{}→", w.link), "up"),
+                    true => (format!("←{}—", w.link), "down"),
+                };
+                Opt {
+                    aside: String::new(),
+                    label: format!("{}  {link}  this", w.item_type),
+                    search: format!("{} {}", w.item_type, w.link),
+                    value: format!("{}\t{}\t{side}", w.item_type, w.link),
                 }
-                Direction::Down if rule.allows_from(ot) => {
-                    for t in &model.items {
-                        if rule.allows_to(&t.name) && !rule.to.is_empty() {
-                            push(Opt {
-                                aside: String::new(),
-                                label: format!("{}  ←{}—  this", t.name, rule.name),
-                                search: format!("{} {}", t.name, rule.name),
-                                value: format!("{}\t{}\tdown", t.name, rule.name),
-                            });
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        out
+            })
+            .collect()
     }
 
     /// File for a new child: next to the last existing child of that type, else the focused
