@@ -306,6 +306,13 @@ pre-release and builds from source.
   reviews are as before. New case `report-change-reviewed`; `report-change-findings` and
   `report-change-input` changed: the item affected is marked; `report-change-base-model` changed:
   the item that changed itself is counted.
+- U2, U3, U5, U7: a query that takes too many steps is refused: 10 million, and 1,000 more
+  for each item asked, a step being an element that `exists`, `all`, `filter` or `map` looks
+  at. `check` reports `invalid-query` for such a `<tyr-query>`, `except` or `out_of_scope`
+  (the rule then excuses nothing) and `derive-failed` for a derived value of more than 100,000
+  steps, where it computed for minutes before. Only lists inside lists come near it: ask
+  with fewer of them, one inside the other. The limit counts steps, not time, so the verdict
+  is the same on every machine. No case changed, and none is new: one would take a minute.
 
 ### Added
 

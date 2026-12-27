@@ -20,7 +20,7 @@
 
 ### Query language
 
-`tyr list` shall accept a CEL expression over each item's properties, fields and links, the item text as read as `text` (a reference as its text, without tags, ids or link addresses) and as written as `data`, string tests including regular expressions (`matches`), and functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error that lists the variables and functions there are. `check` shall warn (`invalid-query`) about a `<tyr-query>` that looks for a tyr tag in `text`, which never holds one, and say to use `data`.
+`tyr list` shall accept a CEL expression over each item's properties, fields and links, the item text as read as `text` (a reference as its text, without tags, ids or link addresses) and as written as `data`, string tests including regular expressions (`matches`), and functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error that lists the variables and functions there are. `check` shall warn (`invalid-query`) about a `<tyr-query>` that looks for a tyr tag in `text`, which never holds one, and say to use `data`. A query that takes more steps (elements that `exists`, `all`, `filter` or `map` looks at) than a fixed number, the same on every machine and growing with the number of items asked, shall be refused as such, never answered in part: by `check` too, where a document or a rule of the model holds it, and such a rule excuses nothing.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-2</tyr-field>

@@ -14,7 +14,7 @@ use super::{ScopeRule, SourceRow};
 use crate::diagnostic::Severity;
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, ItemType, Model, split_qualified};
-use crate::query::{Query, ValueExpr};
+use crate::query::{Query, ValueExpr, refused_for_steps};
 
 /// The rules of one event type in one run.
 pub(super) struct Scope {
@@ -49,10 +49,11 @@ impl Scope {
         let mut holds: Vec<Vec<bool>> = Vec::new();
         let mistakes = mistakes(world, def);
         for (r, rule) in def.out_of_scope.iter().enumerate() {
-            // A rule with a typo may match the wrong items: it excuses none.
+            // A rule with a typo may match the wrong items, and one whose query is refused for
+            // its steps gave no answer: it excuses none, and `problems` says so.
             matched.push(match mistakes.contains_key(&r) {
                 true => HashSet::new(),
-                false => matching(world, &members, &rule.items),
+                false => matching(world, &members, &rule.items).unwrap_or_default(),
             });
             holds.push(match &rule.sources {
                 None => vec![true; sources.len()],
@@ -199,29 +200,43 @@ fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String
     out
 }
 
-/// [`mistakes`] of `defs` in words, for `tyr check` and `tyr events`.
+/// [`mistakes`] of `defs` in words, and their rules whose query takes too many steps, for
+/// `tyr check` and `tyr events`.
 pub(crate) fn problems<'a>(
     world: &World,
     defs: impl IntoIterator<Item = &'a EventType>,
 ) -> Vec<(Severity, String)> {
-    (defs.into_iter())
-        .flat_map(|def| {
-            (mistakes(world, def).into_iter()).map(|(r, (severity, m))| {
-                let (name, rule) = (&def.name, super::letter(r));
-                let m = format!("events '{name}': out_of_scope ({rule}): items: {m}");
-                (severity, m)
-            })
-        })
-        .collect()
+    let model = &world.own().project.model;
+    let mut out = Vec::new();
+    for def in defs {
+        let mut wrong = mistakes(world, def);
+        for (r, rule) in def.out_of_scope.iter().enumerate() {
+            // Asked again only of a query that can take many steps: the others cost a pass.
+            if wrong.contains_key(&r) || !Query::compile(&rule.items).is_ok_and(|q| q.loops()) {
+                continue;
+            }
+            let (members, _) = judged_projects(world, model, def);
+            if let Err(e) = matching(world, &members, &rule.items) {
+                let m = format!("{}; the rule excuses nothing", e.message);
+                wrong.insert(r, (Severity::Error, m));
+            }
+        }
+        out.extend(wrong.into_iter().map(|(r, (severity, m))| {
+            let (name, rule) = (&def.name, super::letter(r));
+            let m = format!("events '{name}': out_of_scope ({rule}): items: {m}");
+            (severity, m)
+        }));
+    }
+    out
 }
 
 /// The items of `members` that the query `items` matches, obsolete ones and copies
 /// aside. An item without a value for a field the query reads, also one of several values,
 /// does not match, and a query that fails over a project matches nothing there: the items
-/// stay in scope, the safe side.
-fn matching(world: &World, members: &[usize], items: &str) -> HashSet<ItemRef> {
+/// stay in scope, the safe side. An error when it takes too many steps in one of them.
+fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<HashSet<ItemRef>> {
     let Ok(q) = Query::compile(items) else {
-        return HashSet::new();
+        return Ok(HashSet::new());
     };
     let mut out = HashSet::new();
     for &k in members {
@@ -229,11 +244,15 @@ fn matching(world: &World, members: &[usize], items: &str) -> HashSet<ItemRef> {
         let candidates: Vec<usize> = (0..m.project.items.len())
             .filter(|&i| !m.project.items[i].obsolete && !m.graph.is_copy(i))
             .collect();
-        if let Ok((found, None)) = q.filter_with_values(world, k, m.graph, &candidates) {
-            out.extend(found.into_iter().map(|item| ItemRef { project: k, item }));
+        match q.filter_with_values(world, k, m.graph, &candidates) {
+            Ok((found, None)) => {
+                out.extend(found.into_iter().map(|item| ItemRef { project: k, item }));
+            }
+            Err(e) if refused_for_steps(&e) => return Err(e),
+            Ok((_, Some(_))) | Err(_) => {}
         }
     }
-    out
+    Ok(out)
 }
 
 /// Whether the expression `x` holds for each source: true only when it gives `true`. A
@@ -693,7 +712,7 @@ mod tests {
             ),
             ("title == \"T18\" ? impacts(\"nothing\") : true", &[]),
         ] {
-            let mut found: Vec<&str> = (super::matching(&world, &[0], q).into_iter())
+            let mut found: Vec<&str> = (super::matching(&world, &[0], q).unwrap().into_iter())
                 .map(|x| world.item(x).title.as_str())
                 .collect();
             found.sort();

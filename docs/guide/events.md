@@ -507,7 +507,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `events-other-commit` | The source's commit is not the project's (a warning) |
-| `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have; the rule excuses nothing |
+| `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |
 | `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named (a warning; [Product lines](product-lines.md#when-the-product-changes)) |

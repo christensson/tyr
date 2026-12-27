@@ -23,6 +23,9 @@ use crate::graph::{Graph, ItemRef, World, key_or_short};
 use crate::model::ItemType;
 use crate::scan::Project;
 
+mod steps;
+use steps::Steps;
+pub(crate) use steps::refused as refused_for_steps;
 mod names;
 pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
 mod selection;
@@ -361,6 +364,12 @@ impl Query {
         self.program.references().has_function(name)
     }
 
+    /// Whether the query may look at lists element by element, all that counts as steps
+    /// ([`steps`]): by its words, so also when one stands in a string.
+    pub(crate) fn loops(&self) -> bool {
+        (["all", "exists", "filter", "map"].iter()).any(|w| self.source.contains(w))
+    }
+
     /// The selection types the query names in `selected("TYPE")`, as written; `None` for
     /// an argument that is no string literal.
     pub fn selected_names(&self) -> Vec<Option<String>> {
@@ -518,12 +527,14 @@ impl Query {
         let has_value = |v: &serde_json::Value| {
             given != Given::Values || v.as_array().is_none_or(|l| !l.is_empty())
         };
+        let steps = Steps::of_query(candidates.len());
         for &i in candidates {
             let it = &project.items[i];
             let mut fails = |e: String| {
                 problem.get_or_insert_with(|| format!("{e} (on {})", key_or_short(project, it)));
             };
             let mut ctx = Context::with_env(self.env.clone());
+            ctx.set_interrupt(&steps);
             if id {
                 ctx.add_variable_from_value("id", it.id.clone());
             }
@@ -647,6 +658,8 @@ impl Query {
                     }
                     fails(e.to_string());
                 }
+                // Not an answer about this item: none is given at all, whatever `given` says.
+                Err(ExecutionError::Interrupted) => return Err(steps.refusal()),
                 // A field of another project the rule or query spans: no value here.
                 Err(ExecutionError::UndeclaredReference(name))
                     if matches!(given, Given::Values | Given::Across)
@@ -714,9 +727,11 @@ impl Query {
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
+        let steps = Steps::of_query(candidates.len());
         for &i in candidates {
             let doc = &project.docs[i];
             let mut ctx = Context::with_env(self.env.clone());
+            ctx.set_interrupt(&steps);
             for name in ["id", "type", "file", "title", "key", "name", "dir"] {
                 if let Some(v) = doc.value(name) {
                     ctx.add_variable_from_value(name, json_to_cel(&v));
@@ -741,6 +756,7 @@ impl Query {
                         "the query must evaluate to true or false, but gave {other:?}"
                     ));
                 }
+                Err(ExecutionError::Interrupted) => return Err(steps.refusal()),
                 Err(ExecutionError::UndeclaredReference(name)) => {
                     if !field_names.contains(name.as_str()) {
                         let (e, known) = unknown_variable(&name, &[def], true);
@@ -1441,7 +1457,9 @@ impl ValueExpr {
         &self,
         get: &dyn Fn(&str) -> Option<serde_json::Value>,
     ) -> std::result::Result<Option<serde_json::Value>, String> {
+        let steps = Steps::of_value();
         let mut ctx = Context::with_env(self.env.clone());
+        ctx.set_interrupt(&steps);
         for name in &self.vars {
             let Some(v) = get(name) else {
                 return Ok(None);
@@ -1483,6 +1501,9 @@ impl ValueExpr {
         }
         match self.program.execute(&ctx) {
             Ok(v) => cel_to_json(&v),
+            Err(ExecutionError::Interrupted) => {
+                Err(format!("it takes too many steps {}", steps.why()))
+            }
             Err(ExecutionError::UndeclaredReference(_) | ExecutionError::NoSuchKey(_)) => Ok(None),
             Err(ExecutionError::DivisionByZero(_) | ExecutionError::RemainderByZero(_)) => {
                 Err("division by zero".into())

@@ -633,6 +633,12 @@ An item that lacks a field used in the query does not match; a multiple field it
 empty list, so `"uk" in market` is false for it. A name that is neither a built-in variable
 nor a field of the model is an error, so typos are caught.
 
+Lists inside lists multiply: `links.exists(a, links.exists(b, …))` looks at every pair. A query
+that takes too many steps (each element that `exists`, `all`, `filter` or `map` looks at is
+one) is refused instead of keeping tyr busy for minutes. The limit is 10 million steps and
+1,000 more for each item asked, the same on every machine, so `tyr check` says the same
+everywhere; a query over a list of the item itself stays far below it.
+
 A list can answer with less than whole items, which keeps an answer short for a script or an
 assistant: `--select key,title,priority` gives only those columns (`links` gives the
 outgoing links as `type KEY`, `link_ids` the same with the target's whole id, `linked_from`

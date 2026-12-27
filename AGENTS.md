@@ -76,8 +76,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
-  fields and enum values; `query/selection.rs` `selected()`,
-  ADR 0047), `query_builder.rs` (Search's builder; ADR 0025),
+  fields and enum values; `query/steps.rs` the limit on a query's steps;
+  `query/selection.rs` `selected()`, ADR 0047), `query_builder.rs` (Search's builder; ADR 0025),
   `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`
   serve every front end; ADR 0015),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
@@ -298,7 +298,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   `PrattParser` (feature `parser_pratt`), which a release may change or remove. Run
   `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
-  parser is gone or differs, use the fallback named at `check_syntax`.
+  parser is gone or differs, use the fallback named at `check_syntax`. `query/steps.rs`
+  uses its `Interrupt` and `ExecutionError::Interrupted`, which are public: polled at each
+  element a macro looks at, and never swallowed by `||` (its tests hold both).
 - The wasm budgets are for CI's build: on CI's Rust, after `wasm-opt -Oz` of the binaryen
   CI pins. Without it the file is 8 % larger, and another Rust or wasm-opt differs by tens
   of kB, so `verify --web --full` builds on CI's Rust (`crates/tyr-web/target/pinned`) and
