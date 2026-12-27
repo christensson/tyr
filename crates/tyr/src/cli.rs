@@ -345,7 +345,8 @@ pub enum Command {
     /// under its label: the sources, each target with its outcome (fail when one of its
     /// events fails, pass when one passes and none fails, else not concluded) and its
     /// events, and through the outcome's links each item's status (pass only when every
-    /// target linking to it passed), fail first. The model's `out_of_scope` rules, shown
+    /// target linking to it passed), fail first. A pass whose link is suspect, or whose item
+    /// or test changed since the run, is an outdated pass. The model's `out_of_scope` rules, shown
     /// with their reasons, say what the run is not meant to judge: a missing result they
     /// excuse is out of scope. An item without a target that the link's own rules except
     /// reads no link needed. Exits with status 1 on an error in the events, and with

@@ -1637,6 +1637,48 @@ Malfunction it reveals: A list that is not set read as an empty one, so that a t
 ```
 
 ```xml tyr
+<tyr-item id="f92c706c-2fd3-4d53-8199-69631681f8d3" type="case">
+```
+
+### A pass over a suspect link is no pass
+
+Fault: `T-1` and `T-2` verify `R-1` and passed, but `R-1` was reworded after the link of `T-2` was reviewed: that link is suspect, so `T-2` may test what `R-1` said before.
+
+Near miss: the link of `T-4` to `R-3` was never reviewed, which says nothing of a change; the link of `T-5` to `R-4` is suspect, but `T-5` failed; the link of `T-6` to `R-5` is suspect, but a rule puts `R-5` out of scope; the link of `T-3` to `R-2` is reviewed.
+
+Expected: `R-1` is `outdated_pass`, `T-2` marked `suspect` at it and still `pass` itself; `R-4` fails, `R-5` is `out_of_scope`, `R-2` and `R-3` pass; `all_pass` is false.
+
+Malfunction it reveals: a requirement that counts as passed though it was reworded and nobody judged whether the test still fits; or a failure softened by it.
+
+```xml tyr
+<tyr-field name="case">events-outdated</tyr-field>
+<tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="dd7c4c97-f76f-470a-bdae-5c90a0f4f80a" type="case">
+```
+
+### The gate (`--strict`) refuses a pass over a suspect link
+
+Fault: With `--strict`, every test passed and the only thing wrong is the suspect link of `T-2` to `R-1`.
+
+Near miss: the link of `T-4` was never reviewed, and `R-5`, whose link is suspect too, is out of scope: neither fails the gate.
+
+Expected: `events --strict` is not ok, without an error or a warning in the events: `R-1` is `outdated_pass`, `R-5` `out_of_scope`, and every other status `pass`.
+
+Malfunction it reveals: a release gate that passes on results from before a requirement was reworded.
+
+```xml tyr
+<tyr-field name="case">events-outdated-strict</tyr-field>
+<tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="58ffcf72-0e03-4fc8-98d1-622f630d8d40" type="case">
 ```
 

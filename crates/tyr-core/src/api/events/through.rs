@@ -1,7 +1,7 @@
 //! The status of each item the targets of an event type link to, from their outcomes: the
 //! links of `outcome.through`, followed one step (ADR 0044).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::scope::Scope;
 use super::{
@@ -9,6 +9,7 @@ use super::{
 };
 use crate::graph::ItemRef;
 use crate::model::EventType;
+use crate::review::{LinkReview, edge_review};
 
 impl Judged<'_> {
     /// The status of each item the targets of `def` link to with `link`, and of each item
@@ -26,6 +27,8 @@ impl Judged<'_> {
         // it is of: this one, or for `PROJECT:LINK` that project's (ADR 0047).
         let via = external::Via::new(w, &ws.project().model, def, link);
         let mut linking: BTreeMap<ItemRef, Vec<ItemRef>> = BTreeMap::new();
+        // The suspect links, by their ends, as `check` finds them.
+        let mut suspect: HashSet<(ItemRef, ItemRef)> = HashSet::new();
         for (k, m) in w.members.iter().enumerate() {
             let Some(m) = m else { continue };
             for (i, it) in m.project.items.iter().enumerate() {
@@ -41,6 +44,9 @@ impl Judged<'_> {
                         let list = linking.entry(e.other).or_default();
                         if !list.contains(&r) {
                             list.push(r);
+                        }
+                        if edge_review(w, r, e) == Some(LinkReview::Suspect) {
+                            suspect.insert((r, e.other));
                         }
                     }
                 }
@@ -94,6 +100,7 @@ impl Judged<'_> {
                             true => None,
                             false => scope.rule(t),
                         },
+                        suspect: suspect.contains(&(t, x)),
                     })
                     .collect();
                 targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
@@ -107,7 +114,10 @@ impl Judged<'_> {
                 } else if has(Verdict::Fail) {
                     Status::Fail
                 } else if judged.iter().all(|t| t.outcome == Verdict::Pass) {
-                    Status::Pass
+                    match judged.iter().any(|t| t.outdated()) {
+                        true => Status::OutdatedPass,
+                        false => Status::Pass,
+                    }
                 } else if has(Verdict::NotConcluded) {
                     Status::NotConcluded
                 } else if has(Verdict::Pass) {
@@ -115,14 +125,19 @@ impl Judged<'_> {
                 } else {
                     Status::None
                 };
-                // Out of scope only where nothing was judged to pass or fail (ADR 0046).
+                // Out of scope only where nothing was judged to pass, as it reads now, or fail
+                // (ADR 0046).
                 let own = scope.rule(x);
                 let excused = own.is_some() || (!targets.is_empty() && judged.is_empty());
                 // An exception holds in every run, so it is said before the run's rules.
                 let exception = excepted.of(x).filter(|_| status == Status::NoLink);
                 let status = match status {
                     Status::NoLink if exception.is_some() => Status::NoLinkNeeded,
-                    Status::Partly | Status::None | Status::NoLink if excused => Status::OutOfScope,
+                    Status::Partly | Status::None | Status::NoLink | Status::OutdatedPass
+                        if excused =>
+                    {
+                        Status::OutOfScope
+                    }
                     s => s,
                 };
                 let status = match status {
@@ -133,6 +148,7 @@ impl Judged<'_> {
                             at: t,
                             outcome: Verdict::None,
                             out_of_scope: None,
+                            suspect: false,
                         }));
                         match targets.is_empty() {
                             true => Status::NoLink,

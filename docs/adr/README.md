@@ -59,5 +59,6 @@ whether it holds and which later decision amends or replaces it.
 - [0051: Items under a heading](0051-items-under-a-heading.md)
 - [0052: Many items in one change](0052-many-items-in-one-change.md)
 - [0053: Chapters move with their level](0053-chapters-move-with-their-level.md)
+- [0054: Outdated passes](0054-outdated-passes.md)
 
 <!-- End of the generated list -->

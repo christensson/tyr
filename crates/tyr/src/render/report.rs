@@ -1268,10 +1268,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             for i in &x.items {
                 let letter = tyr_core::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
-                    .map(|l| match l.out_of_scope {
-                        Some(r) => format!("{} out of scope ({})", cell(&l.name), letter(r)),
-                        None => format!("{} {}", cell(&l.name), l.outcome.word()),
-                    })
+                    .map(|l| super::events::linking_words(l, &cell(&l.name)))
                     .collect();
                 let status = match i.excused_by() {
                     Some(r) => format!("{} ({})", i.status.word(), letter(r)),

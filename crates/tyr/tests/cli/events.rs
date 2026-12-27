@@ -337,9 +337,7 @@ fn report_ends_with_the_worst_verdict() {
         "failed: check ok (0 errors, 0 warnings); events failed (1 error, 0 warnings)",
     );
     // The check's own failure is not hidden by a run that passes.
-    let brake = "requirements/system/brake.md";
-    let text = read(p, brake);
-    write_file(p, brake, &text.replacen("asil=\"", "asil=\"no ", 1));
+    write_file(p, "requirements/more.md", "A misspelt <tyr-itme>.\n");
     let out = run(&["--events", "pass.log"]);
     let last = out.lines().last().unwrap();
     assert!(

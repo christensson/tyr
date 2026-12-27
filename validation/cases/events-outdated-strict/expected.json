@@ -1,0 +1,986 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "T-2",
+        "line": 38,
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-2 --to R-1`)",
+        "severity": "warning"
+      },
+      {
+        "code": "unreviewed-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "T-4",
+        "line": 48,
+        "message": "'verifies' link to R-3 has not been reviewed: read both items, then confirm it (`tyr review T-4 --to R-3`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "T-6",
+        "line": 58,
+        "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed. See what changed (`tyr review --list --to R-5`); if the link still holds, confirm it (`tyr review T-6 --to R-5`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "hint": "2 suspect links: items further down may need a look too (`tyr trace KEY --down` for T-2, T-6)",
+    "items": 11,
+    "links": 6,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 3
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 5,
+        "file": "run.log",
+        "sha256": "6178c05cdca1881b794728ef5dbd975b183c5b7d55805d32772fd9952516ba53",
+        "sources": 1
+      }
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 5
+        },
+        "events": 5,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && key == \"R-5\"",
+            "items_out": 1,
+            "reason": "No run is judged for this one."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 5,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 5,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 34,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 31,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The test T-1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 39,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 36,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "The test T-2.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 44,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 41,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "The test T-3.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 5,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 49,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+              "key": "T-4",
+              "line": 46,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+              "title": "The test T-4.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 6,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 54,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+              "key": "T-5",
+              "line": 51,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000e",
+              "title": "The test T-5.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "out_of_scope": 1,
+              "outdated_pass": 1,
+              "pass": 3
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 5,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Two tests, one of whose links was reviewed before this text said 5 s.",
+                  "type": "req"
+                },
+                "status": "outdated_pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  },
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "pass",
+                    "suspect": true
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 29,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "key": "R-5",
+                  "line": 25,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "title": "Out of scope of every run; the link of its one test was reviewed before this text said 5 s.",
+                  "type": "req"
+                },
+                "out_of_scope": 0,
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+                    "name": "T-6",
+                    "outcome": "none",
+                    "suspect": true
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 7,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "One test, its link reviewed as this reads now.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 17,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "One test, its link never reviewed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                    "name": "T-4",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 23,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 19,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "One test, which passed; its link was reviewed as this reads now.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+                    "name": "T-5",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 3
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 11,
+    "items_by_type": {
+      "req": 5,
+      "test": 6
+    },
+    "links": 6,
+    "links_by_type": {
+      "verifies": 6
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 2,
+      "unreviewed": 1
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 5,
+          "file": "run.log",
+          "sha256": "6178c05cdca1881b794728ef5dbd975b183c5b7d55805d32772fd9952516ba53",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 5
+          },
+          "events": 5,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && key == \"R-5\"",
+              "items_out": 1,
+              "reason": "No run is judged for this one."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 5,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 5,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 34,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 31,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The test T-1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 39,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 36,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "The test T-2.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 44,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 41,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "The test T-3.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 49,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                "key": "T-4",
+                "line": 46,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                "title": "The test T-4.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 6,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 54,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+                "key": "T-5",
+                "line": 51,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000e",
+                "title": "The test T-5.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "out_of_scope": 1,
+                "outdated_pass": 1,
+                "pass": 3
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 5,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Two tests, one of whose links was reviewed before this text said 5 s.",
+                    "type": "req"
+                  },
+                  "status": "outdated_pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "pass",
+                      "suspect": true
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 29,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "key": "R-5",
+                    "line": 25,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "title": "Out of scope of every run; the link of its one test was reviewed before this text said 5 s.",
+                    "type": "req"
+                  },
+                  "out_of_scope": 0,
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+                      "name": "T-6",
+                      "outcome": "none",
+                      "suspect": true
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 7,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "One test, its link reviewed as this reads now.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 17,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "One test, its link never reviewed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                      "name": "T-4",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 23,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 19,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "One test, which passed; its link was reviewed as this reads now.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+                      "name": "T-5",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 11,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "c27a9a13206ef390",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Two tests, one of whose links was reviewed before this text said 5 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "319a683cde670ff5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "One test, its link reviewed as this reads now.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "3c21007f82e8cba9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 13,
+          "title": "One test, its link never reviewed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "943ac96cf24f384d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 19,
+          "title": "One test, which passed; its link was reviewed as this reads now.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5394cc993f7efed9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 25,
+          "title": "Out of scope of every run; the link of its one test was reviewed before this text said 5 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "06d86d71f5a8308e",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 31,
+          "title": "The test T-1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "c33dedf11e8d97c0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 36,
+          "title": "The test T-2.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "3878a189fe633461",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 41,
+          "title": "The test T-3.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "0bbd4b8972116799",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "T-4",
+          "line": 46,
+          "title": "The test T-4.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "41a51361ae03b230",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+          "key": "T-5",
+          "line": 51,
+          "title": "The test T-5.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "07c0cd38159423de",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "key": "T-6",
+          "line": 56,
+          "title": "The test T-6.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "6178c05cdca1881b794728ef5dbd975b183c5b7d55805d32772fd9952516ba53"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "0d6ac249d2819096e74a2de23f5114c38ed0a378385f5e6a689bf8d0aa1629a9"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "T-2",
+            "line": 38,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-2 --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "T-4",
+            "line": 48,
+            "message": "'verifies' link to R-3 has not been reviewed: read both items, then confirm it (`tyr review T-4 --to R-3`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "T-6",
+            "line": 58,
+            "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed. See what changed (`tyr review --list --to R-5`); if the link still holds, confirm it (`tyr review T-6 --to R-5`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 3,
+        "rows": [
+          {
+            "item": "T-2",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "T-4",
+            "reason": "never reviewed",
+            "state": "unreviewed",
+            "target": "R-3",
+            "type": "verifies"
+          },
+          {
+            "item": "T-6",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-5",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 3
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 5,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 5
+            },
+            "targets": 5,
+            "through": {
+              "verifies": {
+                "out_of_scope": 1,
+                "outdated_pass": 1,
+                "pass": 3
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      },
+      "suspect": 2,
+      "unreviewed": 1
+    }
+  },
+  "review": {
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 39,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 36,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "title": "The test T-2.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 5,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "title": "Two tests, one of whose links was reviewed before this text said 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 49,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "T-4",
+          "line": 46,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "title": "The test T-4.",
+          "type": "test"
+        },
+        "state": "unreviewed",
+        "target": {
+          "end_line": 17,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 13,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "title": "One test, its link never reviewed.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 59,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "key": "T-6",
+          "line": 56,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "title": "The test T-6.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 29,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 25,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "title": "Out of scope of every run; the link of its one test was reviewed before this text said 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12). Keeps ADR 0038 (a check reads only the project), ADR 0010
 (ids) and ADR 0003 (one operation, every front end); adds a classified use, U7.
-Extended by ADR 0046 (out of scope of a run) and ADR 0050 (looking at part of a run).
+Extended by ADR 0046 (out of scope of a run), ADR 0050 (looking at part of a run) and ADR 0054
+(outdated passes).
 
 ## Context
 
@@ -66,5 +67,6 @@ statement about an item in one run: it belongs to the run's files, not to the pr
 
 - `tyr events` and `tyr_events` judge a run; `tyr report --events` archives it with each
   file's SHA-256 in the manifest.
-- The TUI and the web UI do not show events yet; roll-up over `refines`, fingerprints of
-  the target per event and importing results without tags are left for later.
+- The TUI and the web UI do not show events yet; roll-up over `refines` and importing
+  results without tags are left for later. What a pass is of, the present wording or an
+  earlier one, came with ADR 0054.

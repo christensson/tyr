@@ -331,6 +331,15 @@ pre-release and builds from source.
   `events-query-strict`, `events-query-tests`, `events-query-value`, `events-query`,
   `events-selection-stale`, `events-selection`, `events-shared-own`, `events-shared`,
   `events-strict`, `events-xml-forms` and `invalid-out-of-scope-external`.
+- U4, U7: **`tyr events --strict` can fail now for a run it passed.** A requirement that every
+  test passed is an `outdated pass` (`outdated_pass` in JSON) where one of the tests' links is
+  suspect, that is where the requirement was reworded after the link was reviewed: the test may
+  still check what it said before (KI-14). This concerns models with `review: true` on the link;
+  a pipeline that also runs `tyr check --strict` was red for the same link before. When it turns
+  red: judge the test against the new wording, change it if it no longer fits, confirm the link
+  with the command `tyr events` gives (`tyr review TEST --to ITEM`), and run the test again if it
+  changed. A link never reviewed, and a failure, are as before. New cases `events-outdated` and
+  `events-outdated-strict`; no other case changed.
 
 ### Added
 

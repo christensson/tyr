@@ -777,6 +777,26 @@
       ]
     },
     {
+      "case": "events-outdated",
+      "hash": "3643a9cb93707373",
+      "id": "f92c706c-2fd3-4d53-8199-69631681f8d3",
+      "title": "A pass over a suspect link is no pass",
+      "verifies": [
+        "SW-EVT-15",
+        "SW-EVT-4"
+      ]
+    },
+    {
+      "case": "events-outdated-strict",
+      "hash": "b200b8d77b8e7efc",
+      "id": "dd7c4c97-f76f-470a-bdae-5c90a0f4f80a",
+      "title": "The gate (`--strict`) refuses a pass over a suspect link",
+      "verifies": [
+        "SW-EVT-15",
+        "SW-EVT-6"
+      ]
+    },
+    {
       "case": "events-query",
       "hash": "ee83e6ebff30ee1e",
       "id": "121e9371-53ae-4c55-8457-f99a7cacfde9",
@@ -2619,9 +2639,10 @@
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
         "events-outcomes",
+        "events-outdated",
         "events-strict"
       ],
-      "hash": "f2733c019bb83114",
+      "hash": "5b71820abbf070c4",
       "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
       "key": "SW-EVT-4",
       "title": "The status of an item through links",
@@ -2654,6 +2675,7 @@
     {
       "cases": [
         "events-outcomes",
+        "events-outdated-strict",
         "events-strict"
       ],
       "hash": "6116877360827cb6",
@@ -2676,7 +2698,7 @@
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type"
       ],
-      "hash": "808e9f4f54122ee7",
+      "hash": "bd4b98a7dd289d43",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",
@@ -2756,6 +2778,20 @@
       "title": "The counts of a run per value of a field",
       "uses": [
         "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-outdated",
+        "events-outdated-strict"
+      ],
+      "hash": "d96037cdf14947e2",
+      "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
+      "key": "SW-EVT-15",
+      "title": "A pass older than its item",
+      "uses": [
+        "U4",
         "U7"
       ]
     },
@@ -3578,6 +3614,7 @@
         "SW-CHECK-9",
         "SW-CHECK-21",
         "SW-CLI-14",
+        "SW-EVT-15",
         "SW-MODEL-8",
         "SW-PARSE-8",
         "SW-PROJ-9"
@@ -3619,6 +3656,7 @@
         "SW-EVT-12",
         "SW-EVT-13",
         "SW-EVT-14",
+        "SW-EVT-15",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-29",

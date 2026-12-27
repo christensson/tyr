@@ -80,8 +80,10 @@ impl Verdict {
 
 /// The status of an item that targets link to (`outcome.through`), from their outcomes:
 /// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event),
-/// `none` (no target has an event), `no_link` (no target links to it), `out_of_scope`
-/// (it would be partly, none or no link, and a model rule says the run is not meant to
+/// `none` (no target has an event), `no_link` (no target links to it), `outdated_pass`
+/// (every target linking to it passed, but one of those passes is of another wording: its
+/// link is suspect; ADR 0054), `out_of_scope`
+/// (it would be partly, none, no link or an outdated pass, and a model rule says the run is not meant to
 /// judge it or every target linking to it without an event; ADR 0046), `no_link_needed`
 /// (no target links to it, and an exception of the link's rule says it needs none; ADR
 /// 0049), `pass` (every target linking to it passed). In that order, the worst first.
@@ -95,18 +97,20 @@ pub enum Status {
     Partly,
     None,
     NoLink,
+    OutdatedPass,
     OutOfScope,
     NoLinkNeeded,
     Pass,
 }
 
 impl Status {
-    pub const ALL: [Status; 8] = [
+    pub const ALL: [Status; 9] = [
         Status::Fail,
         Status::NotConcluded,
         Status::Partly,
         Status::None,
         Status::NoLink,
+        Status::OutdatedPass,
         Status::OutOfScope,
         Status::NoLinkNeeded,
         Status::Pass,
@@ -121,6 +125,7 @@ impl Status {
             Status::Partly => "partly",
             Status::None => "none",
             Status::NoLink => "no link",
+            Status::OutdatedPass => "outdated pass",
             Status::OutOfScope => "out of scope",
             Status::NoLinkNeeded => "no link needed",
         }
@@ -218,6 +223,22 @@ pub struct Linking {
     /// section's `out_of_scope`): left out of the item's status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_of_scope: Option<usize>,
+    /// Its link is suspect: the item changed since the link was reviewed, so its pass is of
+    /// another wording.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suspect: bool,
+}
+
+impl Linking {
+    /// Whether it passed, but not the present wording.
+    pub fn outdated(&self) -> bool {
+        self.outcome == Verdict::Pass && self.suspect
+    }
+
+    /// Whether the target is the opened project's own, where its links are reviewed.
+    pub fn is_local(&self) -> bool {
+        self.at.is_local()
+    }
 }
 
 /// An item that targets link to, with its status.

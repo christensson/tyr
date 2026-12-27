@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
-    CountGroup, EventsResult, Overall, ScopeRule, SourceRow, Status, StatusRow, Through,
+    CountGroup, EventsResult, Linking, Overall, ScopeRule, SourceRow, Status, StatusRow, Through,
     TypeSection, Verdict, letter,
 };
 
@@ -56,6 +56,47 @@ fn status_word(s: &Styles, i: &StatusRow) -> String {
         Some(r) => format!("{} ({})", status(s, i.status), letter(r)),
         None => status(s, i.status),
     }
+}
+
+/// A target linking to an item, with its outcome and why its pass is outdated: "T-1 pass
+/// (link suspect)"; `name` as the output writes it.
+pub fn linking_words(l: &Linking, name: &str) -> String {
+    let said = match l.out_of_scope {
+        Some(r) => format!("{name} out of scope ({})", letter(r)),
+        None => format!("{name} {}", l.outcome.word()),
+    };
+    match l.suspect {
+        true => format!("{said} (link suspect)"),
+        false => said,
+    }
+}
+
+/// What to do about the outdated passes listed: a line per reason, the first one named.
+pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
+    let rows = (t.through.iter())
+        .flat_map(|x| x.items.iter())
+        .filter(|i| i.status == Status::OutdatedPass);
+    let suspect: Vec<(String, &Linking)> = rows
+        .flat_map(|i| i.targets.iter().map(move |l| (qualified(&i.item), l)))
+        .filter(|(_, l)| l.outdated())
+        .collect();
+    let more = |n: usize| match n {
+        0 | 1 => String::new(),
+        n => format!(" (and {} more)", n - 1),
+    };
+    let mut out = Vec::new();
+    if let Some((item, l)) = suspect.first() {
+        let test = &l.name;
+        let how = match l.is_local() {
+            true => format!(" (`tyr review {test} --to {item}`)"),
+            false => ", in the test's project".to_string(),
+        };
+        out.push(format!(
+            "outdated: judge {test} against {item} again{how}, then run it again if it changed{}",
+            more(suspect.len())
+        ));
+    }
+    out
 }
 
 /// A rule of `out_of_scope`: lettered, in words, its reason, the sources it holds for and
@@ -497,10 +538,7 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         }
         for i in &x.items {
             let from: Vec<String> = (i.targets.iter())
-                .map(|l| match l.out_of_scope {
-                    Some(r) => format!("{} out of scope ({})", l.name, letter(r)),
-                    None => format!("{} {}", l.name, l.outcome.word()),
-                })
+                .map(|l| linking_words(l, &l.name))
                 .collect();
             let from = if from.is_empty() {
                 String::new()
@@ -532,6 +570,9 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
             }
         }
         None => out.push_str(&format!("  {}\n", section_counts(t))),
+    }
+    for l in outdated_lines(t) {
+        out.push_str(&format!("  {}\n", s.warn(&s.cmd(&l))));
     }
 }
 

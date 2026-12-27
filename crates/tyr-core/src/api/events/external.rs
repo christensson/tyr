@@ -260,6 +260,40 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="a8cdff53-fd42-452b-8bd8-3be626f4e8b5" type="unittest">
+    /// Through `PROJECT:LINK`, of a link type which that project reviews, a requirement is an
+    /// outdated pass when its test's link is suspect there, and passes when the link is
+    /// reviewed or never was.
+    /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_suspect_link_of_the_external() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let (dir, ext) = setup(&top);
+        let model = EXT.replace("to: req}", "to: req, review: true}");
+        std::fs::write(ext.join("tyr-model.yaml"), model).unwrap();
+        let log = [
+            "<tyr-event-source type=\"rig\"/>\n",
+            &event(0x11, "passed"),
+            &event(0x12, "passed"),
+        ]
+        .concat();
+        let status = |r: &EventsResult, title: &str| {
+            let items = &r.types[0].through[0].items;
+            items.iter().find(|i| i.item.title == title).unwrap().status
+        };
+        assert_eq!(status(&judge(&dir, &log), "R1"), Status::Pass, "unreviewed");
+        let link = format!("target=\"{}\"/>", id(1));
+        let reviewed = link.replace("/>", " reviewed=\"v2:sha256:0123456789abcdef\"/>");
+        let text = ext_items().replacen(&link, &reviewed, 1);
+        std::fs::write(ext.join("e.md"), text).unwrap();
+        let r = judge(&dir, &log);
+        assert_eq!(status(&r, "R1"), Status::OutdatedPass);
+        assert_eq!(status(&r, "R2"), Status::Pass);
+        assert!(!r.all_pass);
+    }
+
     /// <tyr-item id="c4a7e2b9-1d6f-4c38-9e05-8b3f6a2d7c14" type="unittest">
     /// `through: [PROJECT:LINK]` is accepted with a target type of that project, and
     /// refused for a project not listed under externals, a name that is no link name, and

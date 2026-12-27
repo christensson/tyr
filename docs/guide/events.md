@@ -184,19 +184,40 @@ type does not list; a malformed tag in its file); a failure in it still stands.
 An item's status through a link comes from the targets that link to it (obsolete ones
 left out):
 
-| Status | When |
-|---|---|
-| `fail` | A target that links to it failed |
-| `not concluded` | None failed, and one is not concluded |
-| `partly` | Some passed, the others have no event |
-| `none` | No target that links to it has an event |
-| `pass` | Every target that links to it passed |
-| `no link` | No target links to it: the coverage gap of that rule |
-| `no link needed` | No target links to it, and the link's own rules [except it](model.md#coverage) |
-| `out of scope` | A result is missing, and a model rule says the run is not meant to judge the item ([Out of scope of a run](#out-of-scope-of-a-run)) |
+| Status | In JSON | When |
+|---|---|---|
+| `fail` | `fail` | A target that links to it failed |
+| `not concluded` | `not_concluded` | None failed, and one is not concluded |
+| `partly` | `partly` | Some passed, the others have no event |
+| `none` | `none` | No target that links to it has an event |
+| `no link` | `no_link` | No target links to it: the coverage gap of that rule |
+| `outdated pass` | `outdated_pass` | Every target that links to it passed, but not what is written now ([Outdated passes](#outdated-passes)) |
+| `out of scope` | `out_of_scope` | A result is missing, and a model rule says the run is not meant to judge the item ([Out of scope of a run](#out-of-scope-of-a-run)) |
+| `no link needed` | `no_link_needed` | No target links to it, and the link's own rules [except it](model.md#coverage) |
+| `pass` | `pass` | Every target that links to it passed |
 
 The status goes one step: a system requirement that software requirements refine gets no
 status from their tests.
+
+### Outdated passes
+
+A test that passed before its requirement was reworded has not shown that what is written now
+holds. Where every test passed, but one of those passes is from before a change, the
+requirement is an `outdated pass`, which `--strict` does not accept. A failure stays a failure.
+
+**A suspect link.** With `review: true` on the link type, a link whose item changed since the
+link was reviewed is [suspect](review-and-history.md#reviewed-links), and a pass over it is outdated:
+
+```text
+    outdated pass  SW-1 53f01fb8 sw_req  Warn in time  ← T-1 pass (link suspect)
+  …
+  outdated: judge T-1 against SW-1 again (`tyr review T-1 --to SW-1`), then run it again if it changed
+```
+
+A link that was never reviewed is no such mark: it says nothing of a change. `tyr check
+--strict` reports both.
+
+The test itself still reads `pass`: it did pass. `suspect` marks it at the item in JSON.
 
 ### Exit status and gates
 
