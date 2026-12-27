@@ -70,7 +70,7 @@ pub fn row_value(
         "title" => SortValue::Text(row.title()),
         "type" => SortValue::Text(row.ty.clone()),
         "status" => {
-            let v = row.status.as_deref()?;
+            let v = row.listed_status()?;
             match statuses.get(&row.ty) {
                 Some(values) => SortValue::ranked(values, v),
                 None => SortValue::Text(v.to_string()),

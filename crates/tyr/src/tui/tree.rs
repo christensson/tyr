@@ -1030,7 +1030,7 @@ impl Tree {
 
     /// Where item `r` is in the tree: each group from the top down (a parent row's key, or a
     /// top level) with its row on the way, the item's row last. By trace along the first
-    /// upstream link at each step; `None` when that does not reach a root.
+    /// upstream link at each step that leads to a root; `None` when none does.
     fn path(&self, ws: &Workspace, r: ItemRef) -> Option<Vec<(String, String)>> {
         let prefix = self.prefixes.get(r.project).cloned().unwrap_or_default();
         let mut out = Vec::new();
@@ -1041,14 +1041,17 @@ impl Tree {
         match self.mode {
             TreeMode::Trace => {
                 let mut chain = vec![r];
-                let mut cur = r;
-                while !self.roots.contains(&cur) {
-                    let next = project_neighbours(ws, cur, Direction::Up)
+                let mut seen = HashSet::from([r]);
+                // Back a step where every link upstream goes round in a circle.
+                while !self.roots.contains(chain.last()?) {
+                    let next = project_neighbours(ws, *chain.last()?, Direction::Up)
                         .into_iter()
                         .map(|e| e.item)
-                        .find(|u| !chain.contains(u) && self.shows(*u))?;
-                    chain.push(next);
-                    cur = next;
+                        .find(|u| self.shows(*u) && seen.insert(*u));
+                    match next {
+                        Some(u) => chain.push(u),
+                        None => drop(chain.pop()),
+                    }
                 }
                 chain.reverse();
                 group = format!("{prefix}t:");

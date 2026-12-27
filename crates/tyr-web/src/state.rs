@@ -1995,7 +1995,14 @@ mod tests {
         }))
         .unwrap();
         let read: Vec<_> = (sel.into_rows().into_iter())
-            .map(|r| (r.status.unwrap_or_default(), r.names.concat()))
+            .map(|r| {
+                // Search's column `status` is the field so spelled, as in `tyr list`.
+                assert_eq!(
+                    r.listed_status(),
+                    r.status.as_deref().filter(|s| *s == "open")
+                );
+                (r.status.unwrap_or_default(), r.names.concat())
+            })
             .collect();
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(

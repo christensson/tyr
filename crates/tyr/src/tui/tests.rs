@@ -10591,7 +10591,8 @@ fn small(model: &str, file: &str, text: &str) -> (tempfile::TempDir, App) {
 /// <tyr-item id="a509d3b6-e75a-4813-b6cd-35dab25ce6b5" type="unittest">
 /// Items that link in a circle are in the tree by trace, with obsolete items shown and
 /// hidden, as in the web UI: the first of the circle is a root, and an item that only hangs
-/// below it is none, though it is written before it.
+/// below it is none, though it is written before it. An item is unfolded to also where its
+/// first link upstream leads round in the circle and only the next to a root.
 /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -10646,6 +10647,20 @@ fn circles_are_in_the_tree() {
             row(3, "R-3")
         ]
     );
+    // R-1 ↔ R-2 ↔ R-3, R-4 below R-2, whose first link leads to R-3 and no further.
+    let text = [
+        item(1, &[2], ""),
+        item(2, &[3, 1], ""),
+        item(3, &[2], ""),
+        item(4, &[2], ""),
+    ]
+    .concat();
+    let (_d, mut app) = small(model, "a.md", &text);
+    assert_eq!(tree(&app)[0], row(0, "R-1"));
+    app.focus_key_for_test("R-4");
+    app.load();
+    let selected = app.tree.selected().and_then(|r| r.item()).unwrap();
+    assert_eq!(app.ws.project().items[selected.item].fields["key"], "R-4");
 }
 
 const PEDALS: &str = concat!(

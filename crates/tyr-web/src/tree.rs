@@ -282,52 +282,60 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
     let Some(&target) = idx.by_id.get(&row.id) else {
         return Vec::new();
     };
+    if !obsolete && idx.rows[target].obsolete {
+        return Vec::new();
+    }
     let ch = idx.children();
-    // The items the target is below, the only ones on a way to it.
+    // How far below each item the target is at least: the ones on a way to it.
     let mut up = vec![Vec::new(); ch.len()];
     for (p, c) in ch.iter().enumerate() {
         if obsolete || !idx.rows[p].obsolete {
             c.iter().for_each(|&c| up[c].push(p));
         }
     }
-    let mut above = vec![false; ch.len()];
-    above[target] = obsolete || !idx.rows[target].obsolete;
+    let mut far = vec![None; ch.len()];
+    far[target] = Some(0);
     let mut next = vec![target];
-    while let Some(i) = next.pop() {
+    let mut at = 0;
+    while let Some(&i) = next.get(at) {
+        at += 1;
         for &p in &up[i] {
-            if !std::mem::replace(&mut above[p], true) {
+            if far[p].is_none() {
+                far[p] = far[i].map(|n: usize| n + 1);
                 next.push(p);
             }
         }
     }
     /// Whether the way from `i` leads to the target; `end`: the first way cut by the depth.
+    /// Once there is one, only ways short enough are tried: all of them can be millions.
     fn find(
         i: usize,
         target: usize,
         ch: &[Vec<usize>],
-        above: &[bool],
+        far: &[Option<usize>],
         stack: &mut Vec<usize>,
         end: &mut Vec<usize>,
     ) -> bool {
-        if !above[i] || stack.contains(&i) {
+        let Some(n) = far[i].filter(|_| !stack.contains(&i)) else {
+            return false;
+        };
+        if !end.is_empty() && stack.len() + n > MAX_DEPTH {
             return false;
         }
         if stack.len() > MAX_DEPTH {
-            if end.is_empty() {
-                end.clone_from(stack);
-            }
+            end.clone_from(stack);
             return false;
         }
         stack.push(i);
-        if i == target || (ch[i].iter()).any(|&c| find(c, target, ch, above, stack, end)) {
+        if i == target || (ch[i].iter()).any(|&c| find(c, target, ch, far, stack, end)) {
             return true;
         }
         stack.pop();
         false
     }
     let (mut stack, mut end) = (Vec::new(), Vec::new());
-    let found = (roots(idx, obsolete).into_iter())
-        .any(|r| find(r, target, ch, &above, &mut stack, &mut end));
+    let found =
+        (roots(idx, obsolete).into_iter()).any(|r| find(r, target, ch, &far, &mut stack, &mut end));
     let way = if found { stack } else { end };
     let ids: Vec<String> = way.iter().map(|&i| idx.rows[i].id.clone()).collect();
     path_of_chain(&ids)
@@ -371,7 +379,9 @@ pub fn path_of_row(rows: &[NavRow], at: usize) -> Vec<(String, String)> {
 }
 
 /// The row of item `id` the tree keeps: the one at place `kept` (from [`path_of_row`],
-/// the row clicked or stepped to) when it is still shown, else the item's first row.
+/// the row clicked or stepped to) when it is still shown, else the item's first row; for
+/// an item deeper than the tree unfolds, the row that says so at the end of `kept`, the
+/// path to it.
 pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) -> Option<usize> {
     let want = (kept.and_then(<[_]>::last))
         .filter(|(_, x)| x == id)
@@ -386,7 +396,16 @@ pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) ->
         }
         first = first.or(Some(i));
     }
-    first
+    first.or_else(|| {
+        let (group, last) = kept?.last()?;
+        let end = deeper_place(&place_in(group, last));
+        rows.iter().position(|r| r.place == end)
+    })
+}
+
+/// The place of the row below the one at `place`, saying that the tree ends there.
+fn deeper_place(place: &str) -> String {
+    format!("deeper:{place}")
 }
 
 /// Whether place `kept` is shown among `rows`.
@@ -399,14 +418,21 @@ pub fn keeps(rows: &[NavRow], kept: &[(String, String)]) -> bool {
 }
 
 /// The item row ↓ (`down`) or ↑ goes to from row `at`: the next item row or the one
-/// before, as [`crate::views::stepped`] steps a list.
+/// before, as [`crate::views::stepped`] steps a list; `at` may be a row between items.
 pub fn step_rows(rows: &[NavRow], at: Option<usize>, down: bool) -> Option<usize> {
     let items: Vec<usize> = (rows.iter().enumerate())
         .filter(|(_, r)| matches!(r.kind, NavKind::Item { .. }))
         .map(|(i, _)| i)
         .collect();
-    let pos = at.and_then(|a| items.iter().position(|&i| i == a));
-    crate::views::stepped(items.len(), pos, down).map(|k| items[k])
+    let pos = at.and_then(|a| {
+        // The item row at `a`, or the last one above it, which ↑ from between them goes to.
+        let k = items.iter().rposition(|&i| i <= a)?;
+        Some(k + usize::from(items[k] != a && !down))
+    });
+    match pos {
+        Some(k) if k == items.len() => items.last().copied(),
+        _ => crate::views::stepped(items.len(), pos, down).map(|k| items[k]),
+    }
 }
 
 /// What a key does in the tree, from [`key_step`].
@@ -693,8 +719,8 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
         });
         if depth == MAX_DEPTH && !kids.is_empty() {
             out.push(NavRow {
-                id: format!("deeper:{place}"),
-                place: format!("deeper:{place}"),
+                id: deeper_place(&place),
+                place: deeper_place(&place),
                 depth: depth + 1,
                 kind: NavKind::Deeper { item: r.id.clone() },
                 dim: true,
@@ -876,7 +902,8 @@ mod tests {
     /// A chain of 14 items: the tree unfolds 13 levels, and a row below the last says that
     /// there is more, also under a filter that only the 14th matches; a chain of 13 has no
     /// such row. The path to the 14th leads to the row the tree ends at, and that to one
-    /// reached by a shorter way too leads there.
+    /// reached by a shorter way too leads there; the row stands for the 14th when the keys
+    /// step on. Among millions of ways the path is found at once.
     /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -911,10 +938,32 @@ mod tests {
         assert_eq!(way(&chain(14, false), 13), (13, id(13)));
         assert_eq!(way(&chain(14, false), 14), (13, id(13)));
         assert_eq!(way(&chain(14, true), 14), (3, id(14)));
+        // The 14th hidden as obsolete is not in the tree, and has no path.
+        let mut old = chain(14, false);
+        old.rows[13].obsolete = true;
+        assert!(path_to(&old, false, false, &id(14)).is_empty());
         // Revealed, the row that says so is there.
         let mut f = Folds::default();
         f.reveal(&path_to(&chain(14, false), false, true, "R-14"));
         assert_eq!(rows(&chain(14, false), false, None, &f), whole);
+        // 14 layers of 6 items, each below all of the layer before.
+        let name = |layer: usize, k: usize| format!("L{layer:02}-{k}");
+        let layers = Index::new(
+            (0..14 * 6)
+                .map(|n| {
+                    let up: Vec<String> = match n / 6 {
+                        0 => Vec::new(),
+                        l => (0..6).map(|k| name(l - 1, k)).collect(),
+                    };
+                    let links: Vec<_> = up.iter().map(|u| ("refines", u.as_str())).collect();
+                    let id = name(n / 6, n % 6);
+                    Row::test(&id, &id, "a.md", n + 1, &links)
+                })
+                .collect(),
+            Default::default(),
+            1,
+        );
+        assert_eq!(path_to(&layers, false, true, &name(13, 0)).len(), 13);
         // Enter and Space choose that row: it is no group.
         let all = |_: &Row| true;
         let shown = Shown {
@@ -924,6 +973,11 @@ mod tests {
             obsolete: true,
         };
         let built = nav_rows(&chain(14, false), &shown, &open);
+        // It is the 14th's row, for the keys and the scrolling: ↑ goes to the 13th item.
+        let kept = path_to(&chain(14, false), false, true, &id(14));
+        assert_eq!(place_of(&built, Some(&kept), &id(14)), Some(13));
+        assert_eq!(step_rows(&built, Some(13), false), Some(12));
+        assert_eq!(step_rows(&built, Some(13), true), Some(12));
         for key in ["Enter", " "] {
             assert_eq!(key_step(&built, Some(13), key, 9), Some(Step::Choose(13)));
         }

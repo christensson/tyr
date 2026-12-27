@@ -1863,6 +1863,7 @@ mod tests {
             line: 1,
             end_line: None,
             status: None,
+            status_otherwise: false,
             links: (to.into_iter())
                 .map(|t| RowLink {
                     ty: "refines".into(),

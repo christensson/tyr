@@ -14,6 +14,8 @@ pub struct Row {
     pub end_line: Option<usize>,
     /// Its status: its field of that name in any case ([`is_status`]), as the TUI takes it.
     pub status: Option<String>,
+    /// Its status is spelled otherwise (`Status`): not the field, column and sort `status`.
+    pub status_otherwise: bool,
     pub links: Vec<RowLink>,
     pub hash: String,
     pub obsolete: bool,
@@ -134,7 +136,10 @@ impl Selected {
                         })
                     })
                     .collect();
+                let st = (status.iter()).find_map(|&i| Some((i, r.get(i)?.as_str()?)));
                 Row {
+                    status: st.map(|(_, v)| v.to_string()),
+                    status_otherwise: st.is_some_and(|(i, _)| self.columns[i] != "status"),
                     key,
                     ty: text(r, 2).unwrap_or_default(),
                     title: text(r, 3).filter(|t| !t.is_empty()),
@@ -146,9 +151,6 @@ impl Selected {
                         .unwrap_or(false),
                     hash: text(r, 8).unwrap_or_default(),
                     links,
-                    status: (status.iter())
-                        .find_map(|&i| r.get(i)?.as_str())
-                        .map(str::to_string),
                     names: (extra.iter().map(|&i| r.get(i)))
                         .map(|v| match v {
                             None | Some(Value::Null) => String::new(),
@@ -175,6 +177,7 @@ impl Row {
             line,
             end_line: None,
             status: None,
+            status_otherwise: false,
             links: (links.iter())
                 .map(|(t, to)| RowLink {
                     ty: t.to_string(),
@@ -215,6 +218,10 @@ impl Row {
     /// The key, else the short id: how tyr names an item.
     pub fn name(&self) -> String {
         self.key.clone().unwrap_or_else(|| self.id[..8].to_string())
+    }
+    /// The value of its field spelled `status`.
+    pub fn listed_status(&self) -> Option<&str> {
+        self.status.as_deref().filter(|_| !self.status_otherwise)
     }
     pub fn title(&self) -> String {
         self.title.clone().unwrap_or_default()

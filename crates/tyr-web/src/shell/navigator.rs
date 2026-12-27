@@ -392,16 +392,12 @@ pub(super) fn Navigator() -> impl IntoView {
             changed
         });
         let Some(id) = id else { return p };
-        let end = path.last().map(|(_, x)| x.clone());
         // Once the rows are built anew.
         let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
             let Some(t) = tree.get_untracked() else {
                 return;
             };
-            // An item deeper than the tree unfolds: the row it ends at above the item.
-            let pos = rows.with_untracked(|r| {
-                kept_row(r, &id).or_else(|| end.as_deref().and_then(|e| kept_row(r, e)))
-            });
+            let pos = rows.with_untracked(|r| kept_row(r, &id));
             if let Some(pos) = pos {
                 // The tree's top padding lies above the first row.
                 let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
@@ -700,7 +696,9 @@ pub(super) fn Navigator() -> impl IntoView {
                             }.into_any(),
                             // The deepest level: what is below shows in the item's own trace.
                             NavKind::Deeper { item } => view! {
-                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
+                                // Less far in where the tree is narrow, so that its words fit.
+                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem"
+                                    style=format!("top:{}px;padding-left:min({}px, calc(100% - 200px))", i * ROW_H, 8 + row.depth * 14)
                                     {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
                                     title=format!("The tree ends at level {}: Current shows what is below this item", crate::tree::MAX_DEPTH + 1)
                                     on:click=move |_| rows.with_untracked(|r| trace_of(r, i, &item))>

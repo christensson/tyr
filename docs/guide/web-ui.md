@@ -83,7 +83,7 @@ directory and document stays listed, folded.
 
 The filter box (`f`) takes text, found in keys and titles as you type it (`Brake (front)`,
 `v1.2`), or a query as in `tyr list` (`risk > 3`, `!obsolete`), told apart as in
-[Search](#search).
+[Search](#search), except that `risk>3`, without spaces, is a query here.
 
 **Problems** (⚠) and **New since you looked** (●) at the right end of the filter box filter the
 tree to the items with a problem, or those an agent or a change on disk touched since you

@@ -405,7 +405,7 @@ pub fn visible(top: f64, height: f64, n: usize) -> (usize, usize) {
 fn column_value(row: &Row, col: &str, read: Option<&HashMap<String, Value>>) -> Option<Value> {
     match col {
         "type" => Some(Value::from(row.ty.clone())),
-        "status" => row.status.clone().map(Value::from),
+        "status" => row.listed_status().map(Value::from),
         "file" => Some(Value::from(row.file.clone())),
         "line" => Some(Value::from(row.line)),
         "obsolete" => Some(Value::from(row.obsolete)),

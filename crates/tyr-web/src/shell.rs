@@ -769,7 +769,7 @@ fn keep_row(rows: &[NavRow], at: usize) {
     KEPT.with(|k| *k.borrow_mut() = Some(place));
 }
 
-/// The tree's row of item `id`: the one kept, else its first.
+/// The tree's row of item `id`: the one kept, else its first (`tree::place_of`).
 fn kept_row(rows: &[NavRow], id: &str) -> Option<usize> {
     KEPT.with(|k| crate::tree::place_of(rows, k.borrow().as_deref(), id))
 }
