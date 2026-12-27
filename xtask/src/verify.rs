@@ -777,15 +777,18 @@ impl Env {
     }
 }
 
+/// The Rust of each `dtolnay/rust-toolchain@…` in the text of a workflow.
+fn toolchains(workflow: &str) -> impl Iterator<Item = &str> {
+    (workflow.split("dtolnay/rust-toolchain@").skip(1))
+        .map(|s| s.split_whitespace().next().unwrap_or(""))
+}
+
 /// The Rust version CI pins (its workflow's first `dtolnay/rust-toolchain@1.x.y`), if
 /// rustup has its clippy; otherwise says why its lints are left out. Its clippy can flag
 /// what a newer one no longer does.
 fn pinned_rust(root: &Path) -> Option<String> {
     let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).ok()?;
-    let v = ci
-        .split("dtolnay/rust-toolchain@")
-        .skip(1)
-        .map(|s| s.split_whitespace().next().unwrap_or(""))
+    let v = toolchains(&ci)
         .find(|v| v.starts_with(|c: char| c.is_ascii_digit()))?
         .to_string();
     let installed = Command::new("rustup")
@@ -1317,6 +1320,75 @@ mod tests {
                 .collect();
             assert_eq!(limits, [budget], "{limit}");
         }
+    }
+
+    /// <tyr-item id="5edc8b70-4094-48f2-a831-13a1a2f606f9" type="unittest">
+    /// Every workflow uses the Rust CI pins (except CI's one `canary` job, on `stable`),
+    /// which is of the `rust-version` of the three workspaces, and those that take
+    /// wasm-opt take the same version with the same checksum.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_workflows_pin_the_same_versions() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+        let mut workflows: Vec<(String, String)> =
+            std::fs::read_dir(root.join(".github/workflows"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .map(|name| (name.clone(), read(&format!(".github/workflows/{name}"))))
+                .collect();
+        workflows.sort();
+
+        let mut rust: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (name, text) in &workflows {
+            for version in toolchains(text) {
+                rust.entry(version).or_default().push(name);
+            }
+        }
+        assert_eq!(
+            rust.remove("stable"),
+            Some(vec!["ci.yml"]),
+            "the canary job"
+        );
+        assert_eq!(rust.len(), 1, "one Rust in every workflow: {rust:?}");
+        let (pin, files) = rust.pop_first().unwrap();
+        for name in ["build.yml", "ci.yml", "release.yml"] {
+            assert!(files.contains(&name), "{name} pins no Rust: {files:?}");
+        }
+        for toml in [
+            "Cargo.toml",
+            "crates/tyr-web/Cargo.toml",
+            "xtask/Cargo.toml",
+        ] {
+            let text = read(toml);
+            let oldest = (text.lines())
+                .find_map(|l| l.strip_prefix("rust-version = \""))
+                .and_then(|v| v.strip_suffix('"'))
+                .unwrap_or_else(|| panic!("{toml} has no rust-version"));
+            assert!(
+                pin == oldest || pin.starts_with(&format!("{oldest}.")),
+                "{toml}: rust-version {oldest}, the workflows' Rust {pin}"
+            );
+        }
+
+        // The step's `v=123`, and the checksum its `echo "… | sha256sum -c -` compares.
+        let wasm_opt: Vec<(&str, &str, &str)> = (workflows.iter())
+            .filter_map(|(name, text)| {
+                let step = &text[text.find("- name: binaryen")?..];
+                let line = |start: &str| {
+                    let rest = step.lines().find_map(|l| l.trim().strip_prefix(start));
+                    rest.and_then(|l| l.split_whitespace().next())
+                        .unwrap_or_else(|| panic!("{name}: no {start} in the binaryen step"))
+                };
+                Some((name.as_str(), line("v="), line("echo \"")))
+            })
+            .collect();
+        let [("build.yml", version, sum), ("ci.yml", ci_version, ci_sum)] = wasm_opt[..] else {
+            panic!("wasm-opt in build.yml and ci.yml: {wasm_opt:?}");
+        };
+        assert_eq!((version, sum), (ci_version, ci_sum));
+        assert!(sum.len() == 64, "a sha256: {sum}");
     }
 
     /// <tyr-item id="23fee2eb-7097-4ecc-b4ac-3f1b11295487" type="unittest">
