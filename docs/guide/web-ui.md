@@ -530,7 +530,8 @@ Shift+Tab moves it out; Enter on an empty item or Backspace at an item's start m
 too, and at the top level ends the list with a paragraph. In a quote, Enter starts another
 paragraph and Enter on an empty one leaves the quote; **Quote** pressed again takes the text
 out of it. Shift+Enter breaks the line within a paragraph, written as a backslash at the
-line's end. Ctrl+Z takes back what was typed or changed since the editor opened, a pause's
+line's end. A triple click selects a paragraph: what you type, paste or press then changes that
+paragraph alone, never the block after it. Ctrl+Z takes back what was typed or changed since the editor opened, a pause's
 typing at once, Ctrl+Shift+Z or Ctrl+Y brings it back.
 
 What you paste, from a web page, a word processor or a spreadsheet, becomes what Markdown

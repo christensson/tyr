@@ -822,6 +822,10 @@ shows its error and a link to the Source.
 - **Typed marks** (`wysiwyg/mark.rs`): the closing mark of `**x**` or `` `x` `` makes the
   element, the caret after it in a text of its own (a zero-width space, which Backspace steps
   over). `*x*` stays: it would close on the first `*` of `**x**`'s last two.
+- **A paragraph selected whole is changed alone** (`wysiwyg/select.rs`): a triple click's
+  selection ends at the start of the next block, so before anything replaces it (`trim`, in
+  every key, paste, cut and tool) its end goes back to the end of the last line it holds text
+  of. The break between two lines selected alone stays, and so does Ctrl+A.
 - **Undo is the editor's own** (`wysiwyg/history.rs`): a step is the content after a change
   and the caret before it, 100 of them, a pause's (1 s) typing in one block joined; a rule
   (`- `, `# `, `**x**`) is a step after its marker. A block's source keeps its text area's undo.

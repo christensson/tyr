@@ -565,6 +565,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- In the browser's rich text, a paragraph selected with a triple click is changed alone. What was
+  typed or pasted over it went into the list, quote or paragraph after it, or, before a table or
+  a code block, into the paragraph above; **Quote** took the next block along and **Inline
+  code** did nothing.
 - In the browser an answer that comes late no longer replaces a newer one. When the project
   changed while the tree's filter was being answered, the tree could keep the items of the
   older answer; pins read as another window pinned, or two pins made at once, could hide the

@@ -28,6 +28,7 @@ mod mark;
 mod paste;
 mod quote;
 mod read;
+mod select;
 
 use read::{el, is_atom, is_block, read_back, unnest};
 
@@ -946,6 +947,12 @@ pub fn rich_editor(
             steps.update_value(|s| s.stand(history::place(&r)));
         }
     };
+    // What is about to change is the paragraph selected, not the next one too.
+    let trim = move |puts: bool| {
+        if let Some(r) = root.get_untracked() {
+            select::trim(&r, puts);
+        }
+    };
     // Undo (`back`) or redo.
     let go = move |back: bool| {
         let Some(r) = root.get_untracked() else {
@@ -964,6 +971,7 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
+        trim(true);
         range.set_value(saved_range().map(|x| x.clone_range()));
         // Below the caret's line, in the box that holds the toolbar too.
         let rect = wrap.get_untracked().map_or_else(
@@ -1160,7 +1168,16 @@ pub fn rich_editor(
         }
         if !ev.is_composing() {
             stand();
-            if ev.key() == "Backspace" {
+            // A dead key too, before it composes: no selection is moved after that.
+            let k = ev.key();
+            let puts = k == "Enter"
+                || matches!(k.as_str(), "Dead" | "Process")
+                || k.chars().count() == 1 && (!ctrl || ev.alt_key());
+            let takes = matches!(k.as_str(), "Backspace" | "Delete");
+            if puts || takes || ctrl && k.eq_ignore_ascii_case("x") {
+                trim(puts);
+            }
+            if k == "Backspace" {
                 mark::step_back();
             }
         }
@@ -1578,7 +1595,7 @@ pub fn rich_editor(
             restore(&rg);
         }
     });
-    // Undo from the browser's own menu.
+    // From the browser's own menu.
     let on_before = move |ev: web_sys::InputEvent| {
         let k = ev.input_type();
         let in_source = (ev.target().and_then(|t| t.dyn_into::<Element>().ok()))
@@ -1586,6 +1603,9 @@ pub fn rich_editor(
         if !in_source && k.starts_with("history") {
             ev.prevent_default();
             go(k == "historyUndo");
+        } else if !in_source && k.starts_with("delete") && k != "deleteByDrag" {
+            // Cut or Delete of the browser's own menu.
+            trim(false);
         }
     };
     // Everything pasted goes through Markdown ([`paste`]); one line of plain text is the
@@ -1598,6 +1618,9 @@ pub fn rich_editor(
         let (Some(dt), Some(r)) = (dt, root.get_untracked()) else {
             return;
         };
+        if !in_source && at.is_none() {
+            trim(true);
+        }
         let html = dt.get_data("text/html").unwrap_or_default();
         let plain = dt.get_data("text/plain").unwrap_or_default();
         if in_source || html.is_empty() && !plain.is_empty() && !plain.contains('\n') {
@@ -1677,6 +1700,7 @@ pub fn rich_editor(
                 on:mousedown=move |ev| ev.prevent_default()
                 on:click=move |_| {
                     stand();
+                    trim(true);
                     match cmd {
                         "code" => {
                             if let Some(rg) = saved_range()
