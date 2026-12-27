@@ -2082,11 +2082,11 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "d4ba884bc61f0b6b",
+      "hash": "2af89f0cbbfa0301",
       "id": "c59b618b-6017-408c-9329-7afee58217d3",
       "key": "KI-21",
       "kind": "malfunction",
-      "text": "A `\u003ctyr-query>` such as `key in [\"N-7\", \"N-8\"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`\u003ctyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item.",
+      "text": "A `\u003ctyr-query>` such as `key in [\"N-7\", \"N-8\"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`\u003ctyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item because their query names the old key. A list by a prefix (`key.startsWith(\"N-\")`) still follows the keys, as it says.",
       "title": "A list lost an item whose key changed",
       "uses": [
         "U2",

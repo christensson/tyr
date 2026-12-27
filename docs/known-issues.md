@@ -368,7 +368,7 @@ A link into another project is checked against the copy of that project that tyr
 
 ### A list lost an item whose key changed
 
-A `<tyr-query>` such as `key in ["N-7", "N-8"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`<tyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item.
+A `<tyr-query>` such as `key in ["N-7", "N-8"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`<tyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item because their query names the old key. A list by a prefix (`key.startsWith("N-")`) still follows the keys, as it says.
 
 ```xml tyr
 <tyr-field name="key">KI-21</tyr-field>

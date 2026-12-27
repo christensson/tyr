@@ -7,7 +7,7 @@
         "col": 1,
         "file": "r.md",
         "line": 3,
-        "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out of the query",
+        "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out (the whole query, if it asks for nothing else)",
         "severity": "warning"
       },
       {
@@ -15,7 +15,7 @@
         "col": 1,
         "file": "r.md",
         "line": 13,
-        "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out of the query",
+        "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out (the whole query, if it asks for nothing else)",
         "severity": "warning"
       },
       {
@@ -128,7 +128,7 @@
             "col": 1,
             "file": "r.md",
             "line": 3,
-            "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out of the query",
+            "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out (the whole query, if it asks for nothing else)",
             "severity": "warning"
           },
           {
@@ -136,7 +136,7 @@
             "col": 1,
             "file": "r.md",
             "line": 13,
-            "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out of the query",
+            "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out (the whole query, if it asks for nothing else)",
             "severity": "warning"
           },
           {

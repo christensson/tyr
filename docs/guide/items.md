@@ -372,7 +372,7 @@ a query that fails, or that [can never match](commands.md#queries), as an error
 
 A query that names items by key (`key in ["SW-BRK-1", "SW-BRK-2"]`) loses an item whose key
 changes, since tyr never rewrites a query. `tyr check` warns of a key that no item has
-(`unknown-key`): write the present key, or take it out of the query. To list certain items
+(`unknown-key`): write the present key, or take it out. To list certain items
 whatever their keys become, use `<tyr-ref>`s, which name the id.
 
 With `write_results: false` in the model, or on the file type (which wins), the text stays

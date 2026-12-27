@@ -15,7 +15,7 @@ use crate::{Result, scan::Item};
 
 /// A text tyr writes from a key: its file and its place there among those of its kind, as
 /// [`crate::refs::fixes`] and the others count them.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Place {
     /// The item it is in, and its place among that item's links.
     Link(String, String, usize),
@@ -61,6 +61,8 @@ pub(super) struct Outcome {
     pub stale: BTreeSet<Place>,
     /// The queries whose list held an item with a new key, and holds it no more.
     pub dropped: BTreeSet<Place>,
+    /// Where things stand after the write, in the files it changed.
+    pub now: super::names::Lines,
 }
 
 /// The queries of the project whose list holds one of the items `ids`, each with the item.
@@ -348,10 +350,12 @@ pub(super) fn write(
     let dropped = (listed.difference(&listing(ws, &ids)))
         .map(|(place, _)| place.clone())
         .collect();
+    let now = super::names::Lines::now(ws, changed, &done);
     Ok(Outcome {
         done,
         stale,
         dropped,
+        now,
     })
 }
 

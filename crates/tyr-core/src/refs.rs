@@ -921,32 +921,42 @@ fn gone_keys(
         true => last,
         false => format!("{} or {last}", words.join(", ")),
     };
-    let (present, them) = match gone.len() {
-        1 => ("key", "it"),
-        _ => ("keys", "them"),
+    let present = match gone.len() {
+        1 => "Write the present key, or take it out (the whole query, if it asks for nothing else)",
+        _ => {
+            "Write the present keys, or take them out (the whole query, if it asks for nothing else)"
+        }
     };
     if let Some(p) = pid {
         return Some(format!(
             "no item of project '{p}' as found here has the key {which}. Is that copy up to \
-             date (`tyr projects` shows where it is and its commit)? If it is, write the \
-             present {present}, or take {them} out of the query"
+             date (`tyr projects` shows where it is and its commit)? If it is: {}{}",
+            present[..1].to_lowercase(),
+            &present[1..]
         ));
     }
-    // Written without the project that has them all.
+    // Written without the project that has them.
     for x in &w.own().project.model.externals {
-        if let Some(j) = w.index_of(&x.id)
-            && lacks(j).is_some_and(|l| l.is_empty())
-        {
+        let Some(lacks) = w.index_of(&x.id).and_then(&mut lacks) else {
+            continue;
+        };
+        if gone.iter().all(|g| !lacks.contains(g)) {
+            let how = match lacks.is_empty() {
+                true => format!("add project=\"{}\" to the query's tag", x.id),
+                false => format!(
+                    "take it out here and list it with a query of its own, with project=\"{}\"",
+                    x.id
+                ),
+            };
             return Some(format!(
-                "no item here has the key {which}, but project {0} does: add project=\"{0}\" \
-                 to the query's tag",
+                "no item here has the key {which}, but project {} does: {how}",
                 x.id
             ));
         }
     }
     Some(format!(
         "no item has the key {which}: the key was changed, the item deleted, or it never was \
-         there. Write the present {present}, or take {them} out of the query"
+         there. {present}"
     ))
 }
 
@@ -997,6 +1007,7 @@ pub fn check_queries(
                 continue;
             }
         };
+        let cannot_match = refused.is_some();
         if let Some(m) = refused {
             out.push(d(
                 Severity::Error,
@@ -1004,7 +1015,8 @@ pub fn check_queries(
                 format!("<tyr-query q='{}'>: {m}", q.spec.q),
             ));
         }
-        if let Ok(k) = query_project(w, 0, q.spec.project.as_deref())
+        if !cannot_match
+            && let Ok(k) = query_project(w, 0, q.spec.project.as_deref())
             && let Some(m) = gone_keys(w, k, &q.spec, &mut keys, &conflicts)
         {
             out.push(d(

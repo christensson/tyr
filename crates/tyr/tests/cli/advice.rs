@@ -609,12 +609,38 @@ fn a_query_naming_a_key_nobody_has() {
     assert!(
         said[0].ends_with(
             "no item has the key N-8: the key was changed, the item deleted, or it never was \
-             there. Write the present key, or take it out of the query"
+             there. Write the present key, or take it out (the whole query, if it asks for \
+             nothing else)"
         ),
         "{said:?}"
     );
     assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
     assert_eq!(tyr(p, &["list", "-q", "key == \"N-8\""]).code, 0);
+
+    // Each list that lost a row moved what is below it: the lines are those of the file now.
+    let two =
+        "\n<tyr-list>\n\n<tyr-query q='key in [\"N-7\", \"N-9\"]'/>\n\n</tyr-list>\n\nAs N-7 is.\n";
+    let was = read(p, "cr.md");
+    write_file(p, "two.md", &two.repeat(2));
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    let said = tyr(p, &["set", "N-7", "N-9", "key=M-#"]).stdout;
+    let text = read(p, "two.md");
+    for (what, needle) in [
+        ("(write the new one there)", "<tyr-query"),
+        ("plain words", "As N-7"),
+    ] {
+        let at: Vec<String> = (text.lines().enumerate())
+            .filter(|(_, l)| l.contains(needle))
+            .map(|(n, _)| format!("two.md:{}", n + 1))
+            .collect();
+        let line = said.lines().find(|l| l.contains(what)).unwrap();
+        assert!(line.ends_with(&at.join(", ")), "{at:?}: {said}");
+    }
+    std::fs::remove_file(p.join("two.md")).unwrap();
+    for (from, to) in [("M-1", "N-7"), ("M-2", "N-9")] {
+        assert_eq!(tyr(p, &["set", from, &format!("key={to}")]).code, 0);
+    }
+    write_file(p, "cr.md", &was);
 
     // The present key, as asked.
     let asked = read(p, "cr.md").replace("\"N-7\", \"N-8\"", "\"N-7\", \"N-9\"");
@@ -652,8 +678,9 @@ fn a_query_naming_a_key_nobody_has() {
 /// <tyr-item id="7d8984fd-8551-448b-ae17-1e96facdbd6b" type="integrationtest">
 /// A query's keys are looked for in the project it queries: one missing in another project
 /// asks first whether its copy is up to date, and checking out the right one ends it; keys
-/// that only another project has ask for `project="…"`, which ends it too; of a project that
-/// is not available nothing is said.
+/// that only another project has ask for `project="…"`, on the query or on one of its own,
+/// which ends it too; of a project that is not available nothing is said, nor of a query
+/// refused as an error.
 /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -691,13 +718,27 @@ fn a_query_naming_a_key_of_another_project() {
     list(query);
     assert!(unknown_keys(&app).is_empty());
 
-    // Of both projects: neither has them all.
+    // Of both projects: a query for each.
     list("<tyr-query q='key in [\"A-1\", \"L-2\"]'/>");
     let said = unknown_keys(&app);
     assert!(
-        said.len() == 1 && said[0].contains("no item has the key L-2: the key was changed"),
+        said.len() == 1
+            && said[0].ends_with(
+                "no item here has the key L-2, but project demo/lib does: take it out here and \
+                 list it with a query of its own, with project=\"demo/lib\""
+            ),
         "{said:?}"
     );
+    list(&format!(
+        "<tyr-query q='key in [\"A-1\"]'/>\n{}",
+        query.replace("\"L-1\", ", "")
+    ));
+    assert!(unknown_keys(&app).is_empty());
+
+    // Refused as asking for what cannot be there: said once.
+    list("<tyr-query q='type == \"tyr-doc\" && key == \"a1.md\"'/>");
+    assert!(tyr(&app, &["check"]).stdout.contains("[invalid-query]"));
+    assert!(unknown_keys(&app).is_empty());
 
     std::fs::rename(&lib, d.path().join("away")).unwrap();
     list("<tyr-query project=\"demo/lib\" q='key == \"L-9\"'/>");

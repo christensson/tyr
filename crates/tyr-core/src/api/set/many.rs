@@ -74,7 +74,7 @@ pub fn look(ws: &Workspace, args: &SetArgs) -> Result<SetManyResult> {
     out.checked = true;
     if !change.rekeyed.is_empty() {
         let rewritten = ws.tried(|ws| change.write_keys(ws))?;
-        out.names = Some(super::names::of(ws, &change.rekeyed).after(&rewritten));
+        out.names = Some(super::names::of(ws, &change.rekeyed).after(&rewritten, true));
     }
     Ok(out)
 }
@@ -102,7 +102,7 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
         });
         done.map_err(|e| crate::edit::nothing_changed("", e))
     })?;
-    out.names = Some(names.after(&rewritten));
+    out.names = Some(names.after(&rewritten, false));
     out.findings = now.new_since(&before);
     Ok(out)
 }

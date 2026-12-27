@@ -166,6 +166,72 @@ fn shown<'k>(ws: &Workspace, k: usize, keys: &Keys<'k>) -> Vec<(Place, usize, &'
     out
 }
 
+/// The lines of what a write of keys may have moved: a list that gets shorter moves all
+/// below it.
+#[derive(Default)]
+pub(super) struct Lines {
+    places: HashMap<Place, usize>,
+    /// The old keys in plain words, by file, in order.
+    texts: HashMap<String, Vec<usize>>,
+}
+
+impl Lines {
+    /// As they are in `ws`, of the files of `done`.
+    pub fn now(ws: &Workspace, changed: &[Changed], done: &BTreeSet<Place>) -> Lines {
+        let project = ws.project();
+        let files: BTreeSet<&str> = done.iter().map(Place::file).collect();
+        let mut places: HashMap<Place, usize> = HashMap::new();
+        let mut nth = counter();
+        for r in &project.refs {
+            places.insert(Place::Ref(r.file.clone(), nth(&r.file)), r.line);
+        }
+        let mut nth = counter();
+        for q in &project.queries {
+            places.insert(Place::Query(q.file.clone(), nth(&q.file)), q.line);
+        }
+        let mut nth = counter();
+        for l in &project.lists {
+            places.insert(Place::Table(l.file.clone(), nth(&l.file)), l.line);
+        }
+        for it in &project.items {
+            for l in &it.links {
+                let place = Place::Link(it.file.clone(), it.id.clone(), l.nth);
+                places.entry(place).or_insert(l.line);
+            }
+        }
+        places.retain(|p, _| files.contains(p.file()));
+        let keys = old_keys(changed);
+        let texts = (files.into_iter())
+            .map(|f| (f.to_string(), plain(ws, f, &keys)))
+            .map(|(f, found)| (f, found.into_iter().map(|(line, _)| line).collect()))
+            .collect();
+        Lines { places, texts }
+    }
+}
+
+/// The old keys of `changed`, each with its item.
+fn old_keys(changed: &[Changed]) -> Keys<'_> {
+    (changed.iter())
+        .filter_map(|c| Some((c.old.as_deref()?.trim(), c.item)))
+        .collect()
+}
+
+/// Where `file` of the project has one of `keys` in plain words: the lines, in order, each
+/// with the key. No item is left out: a key in its own item's text is a word like any other.
+fn plain(ws: &Workspace, file: &str, keys: &Keys) -> Vec<(usize, String)> {
+    let project = ws.project();
+    let keys: HashMap<&str, &str> = keys.keys().map(|k| (*k, "")).collect();
+    let path = project.model.root.join(file);
+    let found = match project.parses.get(file).and_then(|p| p.text()) {
+        Some(text) => crate::edit::plain_keys_of(&project.model, &path, text, &keys),
+        None => crate::edit::plain_keys(&project.model, &path, &keys),
+    };
+    // A file that cannot be read now is reported by the scan.
+    (found.unwrap_or_default().into_iter())
+        .map(|p| (p.line, p.key))
+        .collect()
+}
+
 /// Where keys about to change are named, read before the write.
 pub(super) struct Named {
     /// Each place, with what a rewrite calls it when it can be one.
@@ -176,8 +242,12 @@ pub(super) struct Named {
 }
 
 impl Named {
-    /// What became of the places, given what the write did.
-    pub fn after(self, outcome: &Outcome) -> KeyNames {
+    /// What became of the places, given what the write did, or with `checked` would do: then
+    /// their lines are as they are.
+    pub fn after(mut self, outcome: &Outcome, checked: bool) -> KeyNames {
+        if !checked {
+            self.move_to(&outcome.now);
+        }
         let rewritten = &outcome.done;
         let files: BTreeSet<&str> = rewritten.iter().map(Place::file).collect();
         // Text that only happens to hold the word, such as a title in a row, is current.
@@ -216,12 +286,34 @@ impl Named {
     }
 }
 
+impl Named {
+    /// Give the places the lines they have `now`.
+    fn move_to(&mut self, now: &Lines) {
+        let queries = self.queries.iter_mut().map(|(p, at)| (&*p, at));
+        let others = (self.places.iter_mut()).filter_map(|(p, at)| Some((p.as_ref()?, at)));
+        for (p, at) in queries.chain(others) {
+            if let Some(line) = now.places.get(p) {
+                at.line = *line;
+            }
+        }
+        for (file, lines) in &now.texts {
+            let texts: Vec<&mut KeyPlace> = (self.places.iter_mut())
+                .map(|(_, at)| at)
+                .filter(|at| at.kind == "text" && at.file == *file)
+                .collect();
+            if texts.len() == lines.len() {
+                for (at, line) in texts.into_iter().zip(lines) {
+                    at.line = *line;
+                }
+            }
+        }
+    }
+}
+
 /// Where the old keys of `changed` are named.
 pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
     let project = ws.project();
-    let keys: Keys = (changed.iter())
-        .filter_map(|c| Some((c.old.as_deref()?.trim(), c.item)))
-        .collect();
+    let keys = old_keys(changed);
     let mut out = Named {
         places: Vec::new(),
         queries: Vec::new(),
@@ -245,17 +337,9 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
         let file = at.file().to_string();
         place(Some(at), &file, line, key, "stale");
     }
-    // No item is left out: a key in its own item's text is a word like any other.
-    let plain: HashMap<&str, &str> = keys.keys().map(|k| (*k, "")).collect();
     for file in project.documents() {
-        let path = project.model.root.join(file);
-        let found = match project.parses.get(file).and_then(|p| p.text()) {
-            Some(text) => crate::edit::plain_keys_of(&project.model, &path, text, &plain),
-            None => crate::edit::plain_keys(&project.model, &path, &plain),
-        };
-        // A file that cannot be read now is reported by the scan.
-        for p in found.unwrap_or_default() {
-            place(None, file, p.line, &p.key, "text");
+        for (line, key) in plain(ws, file, &keys) {
+            place(None, file, line, &key, "text");
         }
     }
     let w = ws.snapshot().world();

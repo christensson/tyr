@@ -704,7 +704,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         }
         let named = match rekeyed.is_empty() {
             true => None,
-            false => Some(names::of(ws, &rekeyed).after(&ws.tried(write_key)?)),
+            false => Some(names::of(ws, &rekeyed).after(&ws.tried(write_key)?, true)),
         };
         return Ok(SetResult {
             item: ws.summary(i),
@@ -726,7 +726,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if !rekeyed.is_empty() {
         let names = names::of(ws, &rekeyed);
         let rewritten = write_key(ws).map_err(|e| crate::edit::nothing_changed("", e))?;
-        named = Some(names.after(&rewritten));
+        named = Some(names.after(&rewritten, false));
         written = rekeyed.into_iter().flat_map(|c| c.fields).collect();
         // Its own text may have shown the key.
         it = ws.item(ws.resolve(&it.id)?).clone();
