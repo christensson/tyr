@@ -86,3 +86,18 @@ The server shall run `pins`, `pin` and `unpin` for the web UI on the project's w
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="de1bb4bc-60d4-4a50-8bc8-e608134b5634" type="sw-req" status="implemented">
+```
+
+### A read ends with its client
+
+The server shall stop a read whose client is gone (its request dropped, or cancelled over MCP, over HTTP as on standard input), at the next item, commit or version of a file it looks at, or after a thousand steps of a query, so that it holds up no other read; reads still running 2 s after the server was told to stop shall be stopped too and answered as `busy` (`tyr is stopping`). A read stopped shall leave nothing in the state its server keeps, so that the next one answers as if it had not been. A write shall never be stopped: one whose client is gone is finished and published.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-7</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

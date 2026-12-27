@@ -538,6 +538,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     let mut histories: HashMap<usize, bool> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
     for p in &pending {
+        crate::stop::here();
         let link = &ws.item(p.item).links[p.link];
         let reviewed_version = match &link.reviewed {
             Some(recorded) if versions && p.state == LinkReview::Suspect => {

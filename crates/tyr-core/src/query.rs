@@ -529,6 +529,7 @@ impl Query {
         };
         let steps = Steps::of_query(candidates.len());
         for &i in candidates {
+            crate::stop::here();
             let it = &project.items[i];
             let mut fails = |e: String| {
                 problem.get_or_insert_with(|| format!("{e} (on {})", key_or_short(project, it)));
@@ -729,6 +730,7 @@ impl Query {
         let mut errors = 0;
         let steps = Steps::of_query(candidates.len());
         for &i in candidates {
+            crate::stop::here();
             let doc = &project.docs[i];
             let mut ctx = Context::with_env(self.env.clone());
             ctx.set_interrupt(&steps);

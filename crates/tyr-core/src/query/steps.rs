@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 use crate::{Error, ErrorKind};
 
-/// The steps a query may take whatever it is asked over: about 3 s.
+/// The steps a query may take whatever it is asked over: some seconds.
 const A_QUERY: u64 = 10_000_000;
 /// And for each item asked.
 const AN_ITEM: u64 = 1_000;
 /// The steps of one hole of a derived field, for one item. Not counted over the items: they
 /// are shared out over threads, and what is derived never depends on another item.
 const A_VALUE: u64 = 100_000;
+
+/// After how many steps an evaluation looks whether its read is to stop.
+const LOOK_EVERY: u64 = 1_000;
 
 /// How the refusal starts, by which [`refused`] knows it.
 const TOO_MANY: &str = "the query takes too many steps";
@@ -49,15 +52,19 @@ impl Steps {
 
     /// Why the query is refused.
     pub(super) fn refusal(&self) -> Error {
-        debug_assert!(self.tripped.load(Relaxed));
         Error {
             kind: ErrorKind::InvalidInput,
             message: format!("{TOO_MANY} {}", self.why()),
         }
     }
 
-    /// The limit, and what goes past it.
+    /// The limit, and what goes past it. A read that is to stop ends here instead, after cel
+    /// returned.
     pub(super) fn why(&self) -> String {
+        if !self.tripped.load(Relaxed) {
+            crate::stop::here();
+        }
+        debug_assert!(self.tripped.load(Relaxed));
         format!("(over {}): lists inside lists multiply", words(self.limit))
     }
 }
@@ -69,6 +76,8 @@ impl cel::Interrupt for Steps {
                 self.tripped.store(true, Relaxed);
                 true
             }
+            // A look at every step would cost more than the step.
+            n if n.is_multiple_of(LOOK_EVERY) && crate::stop::asked() => true,
             n => {
                 self.left.store(n - 1, Relaxed);
                 false

@@ -29,6 +29,11 @@ long-running frontend is built (see "Long-running frontends" in `docs/architectu
   template files as they are when it runs (with `plain_keys`, the documents' prose as
   the scan read it, when it kept it): a template edited alone shows at the next
   snapshot, and a rescan that reads a template again makes one.
+- Nothing unfinished is kept in a snapshot. A frontend may end a read that nobody waits for
+  (`tyr_core::stop`): the read looks at a flag at each item, commit and version of a file,
+  and unwinds. Not as an error: what a snapshot keeps for all its readers (its check, its
+  queries' answers) keeps an error too, and `check` makes a finding of one. Only a read on
+  one thread runs under a flag, never a write or a scan of a kept snapshot.
 - No async runtime in `tyr-core`.
 - Item indices (`usize`) are valid only within one snapshot. A stable `ItemId` type is
   deferred until a frontend keeps references across refreshes.

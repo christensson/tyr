@@ -335,6 +335,13 @@ impl Operation {
         super::pins::PERSONAL.contains(&self.name)
     }
 
+    /// Whether this call may be stopped before it ends ([`crate::stop`]): one that writes
+    /// nothing, neither the project's files nor the user's, nor in memory to look at what a
+    /// write would do (`set` with `check`).
+    pub fn stoppable(&self, args: &Value) -> bool {
+        self.kind == Kind::Read || (self.name == "review" && !self.writes(args))
+    }
+
     /// Whether this call may write the project: a write operation, unless its arguments
     /// only read (`review` with `list`, or without `items`; `edit_model` and `set` with
     /// `check`), or

@@ -58,6 +58,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
+  `stop.rs` (a read that a server ends: `stop::here()` in every long loop of a read, the only
+  file that unwinds; never a write),
   `store.rs` (project file I/O: reads, writes, looks, walks; `in_memory`, for
   `Workspace::all_or_nothing`; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a

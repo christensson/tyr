@@ -322,6 +322,7 @@ fn version(
     at: At,
     rel: &str,
 ) -> Result<Option<Rc<Scanned>>> {
+    crate::stop::here();
     if let Some(h) = handle {
         let key = (h.to_string(), rel.to_string());
         if let Some(s) = cache.current.get(&key) {

@@ -633,6 +633,7 @@ impl WriteLock {
     /// [`ErrorKind::Busy`](crate::ErrorKind::Busy). Once it holds the lock it writes
     /// itself down, so that the next writer can say whom it waits for.
     pub fn wait(root: &Path, limit: Duration, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
+        debug_assert!(!crate::stop::may_stop(), "a write in a read that may stop");
         let root = real_root(root);
         let key = tracing().then(|| root_key(&root));
         if let Some(k) = &key {

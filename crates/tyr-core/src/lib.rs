@@ -37,6 +37,7 @@ pub mod refs;
 pub mod resolver;
 pub mod review;
 pub mod scan;
+pub mod stop;
 pub mod store;
 pub mod template;
 pub mod users;
@@ -45,7 +46,7 @@ pub mod vcs;
 pub use error::{Context, Error, ErrorKind, Result};
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// <tyr-item id="ab2d58bf-2014-45c5-be75-c3a0eb08469b" type="unittest">
     /// The core library depends on no command-line, terminal, MCP or async-runtime crate.
     /// <tyr-link type="verifies" target="31769c08-a089-4af4-a364-45b8131b458c"></tyr-link>
@@ -177,7 +178,7 @@ mod tests {
 
     /// The core's source files outside the test-only modules, each up to its last
     /// `#[cfg(test)]` line, as (path below `src` with `/`, text).
-    fn core_sources() -> Vec<(String, String)> {
+    pub(crate) fn core_sources() -> Vec<(String, String)> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = Vec::new();
         let mut dirs = vec![src.clone()];

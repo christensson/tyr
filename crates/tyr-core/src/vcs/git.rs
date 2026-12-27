@@ -123,6 +123,7 @@ impl Iterator for LogStream {
     type Item = Result<CommitChanges>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        crate::stop::here();
         let (parents, mut commit) = match self.record()? {
             Ok(r) => r,
             Err(e) => return Some(Err(e)),

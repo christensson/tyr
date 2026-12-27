@@ -1,0 +1,262 @@
+//! Stopping a read that nobody waits for any more (ADR 0020): a server sets a flag, and the
+//! read ends at the next place that looks at it ([`here`]).
+//!
+//! The read ends by unwinding, not by an error. An error would pass places that keep it (the
+//! answers of a snapshot's queries, its check), that turn it into a finding or that leave it
+//! out, and what they made of it would be given to every other reader. Unwinding passes them
+//! all: what is computed once and kept stays not computed, and the next reader computes it.
+//! This is the only file that unwinds on purpose (a test holds the others to it).
+//!
+//! Only a read is ever run under a flag, on the one thread that runs it: never a write, a
+//! scan of a served project or a rescan, which would leave half of their work behind.
+
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+/// Set by whoever may stop the read, and never cleared.
+pub type Flag = Arc<AtomicBool>;
+
+thread_local! {
+    static FLAG: RefCell<Option<Flag>> = const { RefCell::new(None) };
+}
+
+/// What a stopped read unwinds with.
+struct Stopped;
+
+/// What the read `f` gives; `None` when `flag` was set before it ended. Any other panic
+/// goes on.
+pub fn with<T>(flag: &Flag, f: impl FnOnce() -> T) -> Option<T> {
+    struct Back(Option<Flag>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            FLAG.set(self.0.take());
+        }
+    }
+    if flag.load(Relaxed) {
+        return None;
+    }
+    let _back = Back(FLAG.replace(Some(flag.clone())));
+    // Safe to go on after: a snapshot is immutable but for what is computed once, and its
+    // locks are taken also after a panic.
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(out) => Some(out),
+        Err(e) if e.is::<Stopped>() => None,
+        Err(e) => resume_unwind(e),
+    }
+}
+
+/// End this thread's read when it is to stop. Without a flag this costs next to nothing.
+pub(crate) fn here() {
+    if asked() {
+        resume_unwind(Box::new(Stopped));
+    }
+}
+
+/// Whether this thread's read is to stop: for code that may not be unwound through, which
+/// returns to where [`here`] can be called.
+pub(crate) fn asked() -> bool {
+    #[cfg(test)]
+    tests::look();
+    FLAG.with_borrow(|f| f.as_ref().is_some_and(|f| f.load(Relaxed)))
+}
+
+/// Whether this thread runs something that may be stopped: no write may start there.
+pub(crate) fn may_stop() -> bool {
+    FLAG.with_borrow(Option::is_some)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::panic::catch_unwind;
+
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::api::{Access, Workspace, ops};
+
+    thread_local! {
+        /// At which look, counted down, the flag of this thread's read is set.
+        static LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// One look at the flag: sets it when it is the one to.
+    pub(super) fn look() {
+        let left = LOOKS.get();
+        LOOKS.set(left.saturating_sub(1));
+        if left == 1 {
+            FLAG.with_borrow(|f| f.iter().for_each(|f| f.store(true, Relaxed)));
+        }
+    }
+
+    const MODEL: &str = concat!(
+        "vcs: git\n",
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n",
+        "  - {name: test}\n",
+        "links:\n  - name: verifies\n    from: test\n    to: req\n    review: true\n",
+        "    require_incoming: {severity: warn, except: [{items: 'title == \"R3\"', reason: R.}]}\n",
+        "event_sources:\n  - {name: run, default_event: result}\n",
+        "events:\n  - name: result\n    targets: test\n",
+        "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+        "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+        "    out_of_scope:\n      - {items: 'links.exists(l, l.type == \"x\")', reason: O.}\n",
+    );
+
+    /// A project in git: requirements of which a test verifies one, reviewed as it was
+    /// before its text changed, and a list a query writes.
+    fn project() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+        let id = |n: usize| format!("{n:08x}-0000-4000-8000-000000000000");
+        let git = |args: &[&str]| {
+            let out = crate::vcs::command_outside_repository("git")
+                .args(["-c", "user.name=A", "-c", "user.email=a@example.com"])
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git(&["init", "-q"]);
+        for version in 1..=3 {
+            let mut doc = String::from(
+                "# R\n\n<tyr-list>\n<tyr-query q='links.all(l, l.type != \"x\") && type == \"req\"'/>\n</tyr-list>\n\n",
+            );
+            for n in 1..=3 {
+                doc += &format!(
+                    "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\nR{n}\n\nIn version {version}.\n</tyr-item>\n\n",
+                    id(n)
+                );
+            }
+            doc += &format!(
+                "<tyr-item id=\"{}\" type=\"test\">\nT\n<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n",
+                id(9),
+                id(1)
+            );
+            std::fs::write(dir.join("r.md"), doc).unwrap();
+            if version == 1 {
+                let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+                let args = json!({"items": [id(9)]});
+                ops::find("review").unwrap().run(&mut ws, args).unwrap();
+            }
+            git(&["add", "-A"]);
+            git(&["commit", "-qm", &format!("Version {version}")]);
+        }
+        std::fs::write(
+            dir.join("run.log"),
+            format!(
+                "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" status=\"passed\"/>\n",
+                id(9)
+            ),
+        )
+        .unwrap();
+        d
+    }
+
+    /// <tyr-item id="5da41666-dfed-4371-97d3-b1f4defa5e4b" type="unittest">
+    /// A read stopped at any of the places where it looks gives nothing, and leaves nothing
+    /// in the snapshot: it answers the same read then as one never stopped. So for `check`, `coverage`, `list` with a query and
+    /// with words, `doc` with a query's list, `events`, `log`, `diff`, `impact` and
+    /// `review` with `list`, each of which looks at least once.
+    /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_stopped_read_leaves_nothing() {
+        let d = project();
+        let open = || Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let reads: [(&str, Value); 11] = [
+            ("check", json!({})),
+            ("coverage", json!({})),
+            (
+                "list",
+                json!({"query": "links.exists(l, l.type == 'verifies')"}),
+            ),
+            (
+                "list",
+                json!({"type": ["tyr-doc"], "query": "name == 'r.md'"}),
+            ),
+            ("list", json!({"search": "version"})),
+            ("doc", json!({"file": "r.md"})),
+            ("events", json!({"paths": ["run.log"]})),
+            ("log", json!({"patch": true})),
+            ("diff", json!({"base": "HEAD~2"})),
+            ("impact", json!({"base": "HEAD~1"})),
+            ("review", json!({"list": true})),
+        ];
+        for (name, args) in reads {
+            let op = ops::find(name).unwrap();
+            assert!(op.stoppable(&args), "{name}");
+            let ask = |ws: &Workspace, look: usize| {
+                let mut ws = ws.clone();
+                LOOKS.set(look);
+                let out = with(&Flag::default(), || op.run(&mut ws, args.clone()));
+                LOOKS.set(0);
+                out.map(|o| o.unwrap().to_json())
+            };
+            let want = ask(&open(), 0).unwrap();
+            let mut stopped = 0;
+            loop {
+                let ws = open();
+                if ask(&ws, stopped + 1).is_some() {
+                    break;
+                }
+                stopped += 1;
+                assert_eq!(ask(&ws, 0).unwrap(), want, "{name} after look {stopped}");
+            }
+            assert!(stopped > 0, "{name} never looks");
+        }
+    }
+
+    /// <tyr-item id="eb50bff6-3bdf-44fd-833f-684e42586133" type="unittest">
+    /// A read is stopped only under its own flag: one whose flag is set already doesn't
+    /// start, without a flag nothing stops, a panic goes through as it was, and after each
+    /// the thread is as before. An operation that writes, or looks at what a write would do,
+    /// is none that may be stopped, and a file written in one that may is a fault that
+    /// debug builds refuse. Only this file unwinds on purpose.
+    /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_reads_are_stopped() {
+        let set = Flag::new(true.into());
+        assert_eq!(with(&set, || panic!("started")), None::<()>);
+        here();
+        let flag = Flag::default();
+        assert_eq!(with(&flag, || (may_stop(), asked())), Some((true, false)));
+        let stopped = with(&flag, || {
+            flag.store(true, Relaxed);
+            here();
+        });
+        assert_eq!((stopped, may_stop()), (None, false));
+        let e = catch_unwind(|| with(&Flag::default(), || std::panic::panic_any(7))).unwrap_err();
+        assert_eq!((e.downcast_ref(), may_stop()), (Some(&7), false));
+
+        for op in ops::operations() {
+            let reads = matches!(op.kind, ops::Kind::Read);
+            assert_eq!(
+                op.stoppable(&json!({})),
+                reads || op.name == "review",
+                "{}",
+                op.name
+            );
+        }
+        let stoppable = |name: &str, args: Value| ops::find(name).unwrap().stoppable(&args);
+        assert!(!stoppable("review", json!({"items": ["R-1"]})));
+        assert!(!stoppable("set", json!({"items": ["R-1"], "check": true})));
+
+        if cfg!(debug_assertions) {
+            let d = tempfile::tempdir().unwrap();
+            let f = d.path().join("f");
+            let write = || with(&Flag::default(), || crate::store::replace_atomic(&f, b"x"));
+            assert!(catch_unwind(AssertUnwindSafe(write)).is_err());
+            assert!(!f.exists());
+        }
+        for (rel, text) in crate::tests::core_sources() {
+            let unwinds = text.contains("resume_unwind") || text.contains("catch_unwind");
+            assert_eq!(unwinds, rel == "stop.rs", "{rel}");
+        }
+    }
+}

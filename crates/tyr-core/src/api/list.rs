@@ -401,6 +401,7 @@ fn matching(
     let mut rank: HashMap<usize, u8> = HashMap::new();
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
+            crate::stop::here();
             let it = &p.items[i];
             (with_obsolete || !it.obsolete)
                 && (k != 0 || scope.contains(&it.file))

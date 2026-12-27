@@ -216,6 +216,7 @@ pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
 /// [`replace_atomic`], the file getting the permissions `mode`; without, those of the file it
 /// replaces.
 pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) -> Result<()> {
+    debug_assert!(!crate::stop::may_stop(), "a write in a read that may stop");
     if keep(path, text)? {
         return Ok(());
     }
@@ -265,6 +266,7 @@ pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) ->
 /// Remove the file `path`, without recording it ([`crate::edit::remove_file`] records it).
 #[inline]
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
+    debug_assert!(!crate::stop::may_stop(), "a write in a read that may stop");
     std::fs::remove_file(path)
 }
 
