@@ -81,6 +81,10 @@ item: only the rows leading to it stay, each group's others behind a row **N mor
 them again; by files the documents sit in their directories, as in the terminal UI, and every
 directory and document stays listed, folded.
 
+The filter box (`f`) takes text, found in keys and titles as you type it (`Brake (front)`,
+`v1.2`), or a query as in `tyr list` (`risk > 3`, `!obsolete`), told apart as in
+[Search](#search).
+
 **Problems** (⚠) and **Changed** at the right end of the filter box filter the tree to the
 items with a problem or changed since you looked, each with how many it keeps; the box shows
 the one chosen as a chip (× or **Esc** removes it, typing replaces it).

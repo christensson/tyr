@@ -1175,6 +1175,42 @@ mod tests {
         assert!(css.contains(".quick { position: absolute; right: 3px;"));
     }
 
+    /// <tyr-item id="c765f816-c6c8-499c-a1a2-269d187753c1" type="unittest">
+    /// The tree's filter tells text from a query as Search does: brackets, a dot or `&` in
+    /// words do not make them a query; a comparison without spaces is one, when it is a
+    /// query by its grammar.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_filter_tells_words_from_a_query() {
+        for words in [
+            "",
+            " ",
+            "brake",
+            "Brake (front)",
+            "v1.2",
+            "R&D",
+            "STK-5",
+            "a -> b",
+            "risk>",
+            "<b>",
+        ] {
+            assert!(!is_query(words), "{words:?}");
+        }
+        for query in [
+            r#"type == "sw""#,
+            "risk>3",
+            "risk<3",
+            "risk > 3",
+            "!obsolete",
+            "obsolete",
+            r#"title.contains("x")"#,
+            r#"reaches("SYS-1")"#,
+        ] {
+            assert!(is_query(query), "{query:?}");
+        }
+    }
+
     /// <tyr-item id="ac04bc32-69a6-4adc-a721-f10135ec4f9c" type="unittest">
     /// The tree builds only the rows in view and some on either side, never past the
     /// ends: a few dozen of 6000 wherever it is scrolled.
@@ -1729,7 +1765,6 @@ mod tests {
             tree_note(true, true, &Wait::Done),
             Note::Loading("Reading…")
         );
-        assert!(is_query(r#"type == "sw""#) && !is_query("brake") && !is_query(" "));
         assert_eq!(check_note(&Wait::Reading), Some(Note::Loading("Checking…")));
         assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
         assert_eq!(check_note(&Wait::Done), None);

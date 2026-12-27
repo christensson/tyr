@@ -189,7 +189,8 @@ pub enum QueryMode {
 /// `<=`, `>=`, `<`, `>` between spaces, `&&`, `||`, `in [`), a quote, a call (`size(`,
 /// `title.contains(`) or is a negated name (`!obsolete`), or is `obsolete`. Words with
 /// brackets or a dash (`Brake (front)`, `STK-5`) stay words. The search boxes of both UIs
-/// decide by this.
+/// decide by this, and so does the filter of the web UI's tree, which also takes a
+/// comparison without spaces (`risk>3`) for a query.
 pub fn classify(text: &str) -> QueryMode {
     let t = text.trim();
     if t.is_empty() {

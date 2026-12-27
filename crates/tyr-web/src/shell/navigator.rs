@@ -1,9 +1,16 @@
+use tyr_core::query::{QueryMode, check_syntax, classify};
+
 use super::*;
 
 /// Whether the tree's filter `f` is a query, run as `tyr list --query`, rather than text
-/// matched against keys and titles.
+/// matched against keys and titles: as Search tells them apart ([`classify`]), and also a
+/// comparison without spaces (`risk>3`) when it is a query by its grammar.
 pub fn is_query(f: &str) -> bool {
-    !f.trim().is_empty() && f.contains(|c| "=<>(\"!&|.".contains(c))
+    match classify(f) {
+        QueryMode::Empty => false,
+        QueryMode::Cel => true,
+        QueryMode::Text => f.contains(['<', '>']) && check_syntax(f).is_ok(),
+    }
 }
 
 /// What the empty tree says: that it is reading, that it failed, or that there is
