@@ -31,8 +31,8 @@ mod change;
 mod version;
 mod weakened;
 
-use change::change;
 pub use change::without_places;
+use change::{change, only_reviewed};
 use weakened::{exceptions_changed, weakened};
 
 // A part of the report that can be asked for on its own (`sections`).
@@ -296,6 +296,9 @@ pub struct ChangeVerdict {
     pub gaps_closed: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
+    /// Items whose only change is a review: under the reviews done, not the changed items.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub only_reviewed: usize,
     pub model_changed: bool,
     pub inputs_changed: bool,
     /// External projects whose version at the base is not known: each is taken as it is now
@@ -542,6 +545,9 @@ pub struct ModelChanges {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Since {
     pub changed: Rows<SinceItem>,
+    /// How many of `changed` have a review as their only change.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub only_reviewed: usize,
     pub affected: Rows<Affected>,
     /// Upstream items with a link of their own to a changed item of another project;
     /// left out when there is none.
@@ -681,6 +687,9 @@ pub struct ReportResult {
     pub model: Option<ModelChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<Input>>,
+    /// With `changed`, for text output: the verdict's `only_reviewed`.
+    #[serde(skip)]
+    pub only_reviewed: usize,
     /// With `inputs`, for text output: the verdict's `inputs_unknown`.
     #[serde(skip)]
     pub inputs_unknown: Vec<String>,
@@ -796,6 +805,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         reviews: None,
         model: None,
         inputs: None,
+        only_reviewed: 0,
         inputs_unknown: Vec::new(),
         notes: Vec::new(),
         marks: args.diff_marks,
@@ -1101,6 +1111,7 @@ fn baseline(
                 paths: args.paths.clone(),
             },
         )?;
+        let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
         let changed: Vec<SinceItem> = (d.items.iter())
             .filter_map(|i| {
                 let change = change_of(i.change, &i.fields)?;
@@ -1140,6 +1151,7 @@ fn baseline(
         });
         r.since = Some(Since {
             changed: Rows::new(changed, size),
+            only_reviewed,
             affected: Rows::new(affected(&impact.affected), size),
             upstream: upstream(&impact, size),
             model: model_changes(ws, &*vcs, &ws.project().model, since, None, &base_model)?,

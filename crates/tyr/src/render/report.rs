@@ -863,9 +863,13 @@ impl Text for ReportResult {
             section(
                 &mut out,
                 &format!(
-                    "Since {} ({} changed, {} affected{})",
+                    "Since {} ({} changed{}, {} affected{})",
                     self.base.as_ref().map_or("", |b| b.rev.as_str()),
-                    count(s.changed.count, "item"),
+                    count(s.changed.count - s.only_reviewed, "item"),
+                    match s.only_reviewed {
+                        0 => String::new(),
+                        n => format!(" and {n} with only a review"),
+                    },
                     s.affected.count,
                     if s.model.changed {
                         ", the model changed"
@@ -883,7 +887,15 @@ impl Text for ReportResult {
                 t.push('\n');
             }
             t.push_str(&more(c));
-            section(&mut out, &format!("Changed items ({})", c.count), &t);
+            let reviewed = match self.only_reviewed {
+                0 => String::new(),
+                n => format!(", and {n} with only a review"),
+            };
+            section(
+                &mut out,
+                &format!("Changed items ({}{reviewed})", c.count),
+                &t,
+            );
         }
         if let Some(i) = &self.impact {
             let mut t = affected_text(&i.affected, i.upstream.as_ref());

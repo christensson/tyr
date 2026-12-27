@@ -1318,3 +1318,30 @@ fn a_check_over_nothing_does_not_pass() {
         r.stdout
     );
 }
+
+/// <tyr-item id="c50847fa-01ec-48ec-aa7c-7c4993c9c56f" type="integrationtest">
+/// The last line of `check` says how many of the items it counts are obsolete, of those in
+/// the paths given only, and nothing where none is; JSON has the number as `obsolete`.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_counts_obsolete_items() {
+    let d = example();
+    let p = d.path();
+    let last = |args: &[&str]| {
+        let r = tyr(p, args);
+        r.stdout.lines().last().unwrap_or_default().to_string()
+    };
+    assert!(!last(&["check"]).contains("obsolete"));
+    let before = tyr(p, &["check", "--format", "json"]).json();
+    assert!(before.get("obsolete").is_none(), "{before}");
+    let r = tyr(p, &["obsolete", "SW-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v = tyr(p, &["check", "--format", "json"]).json();
+    assert_eq!((&v["items"], &v["obsolete"]), (&before["items"], &1.into()));
+    let line = last(&["check"]);
+    let want = format!(": {} items (1 obsolete), ", v["items"]);
+    assert!(line.contains(&want), "{line}");
+    let line = last(&["check", "requirements/system"]);
+    assert!(!line.contains("obsolete"), "{line}");
+}

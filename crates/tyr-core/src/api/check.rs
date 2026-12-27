@@ -109,6 +109,9 @@ pub struct CheckResult {
     pub ok: bool,
     pub files_scanned: usize,
     pub items: usize,
+    /// How many of `items` are obsolete.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub obsolete: usize,
     pub links: usize,
     /// References (`<tyr-ref>`) in the files checked.
     #[serde(skip_serializing_if = "is_zero")]
@@ -977,6 +980,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             .items
             .iter()
             .filter(|i| scope.contains(&i.file))
+            .count(),
+        obsolete: (ws.project().items.iter())
+            .filter(|i| i.obsolete && scope.contains(&i.file))
             .count(),
         links: ws
             .project()

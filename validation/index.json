@@ -1336,7 +1336,7 @@
     },
     {
       "case": "report-change-findings",
-      "hash": "eb0938a8e8dca89c",
+      "hash": "5300d2eac6c3247d",
       "id": "52275c55-5eb1-4f77-8b72-c1af29f425b3",
       "title": "A change's findings, gaps, suspect links and reviews",
       "verifies": [
@@ -2021,7 +2021,7 @@
         "unknown-item-type",
         "unknown-link-type"
       ],
-      "hash": "be1287686b2f1256",
+      "hash": "c7024bdfa5e26904",
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
       "title": "Validation",
@@ -3194,7 +3194,7 @@
       "cases": [
         "report-change-findings"
       ],
-      "hash": "1c13aca4b354378f",
+      "hash": "bc8c9bb7ea73bdaf",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
       "key": "SW-REP-3",
       "title": "Changes since a baseline",
@@ -3206,7 +3206,7 @@
       "cases": [
         "report-change-findings"
       ],
-      "hash": "dbd3a60466649343",
+      "hash": "84d3fa56c1ca9525",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
       "key": "SW-REP-4",
       "title": "Change report",

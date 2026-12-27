@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::api::diff::LinkChange;
+use crate::api::diff::{ItemDiff, LinkChange};
 
 /// A finding's identity across two versions: its code, its item (by id, else its name as
 /// given) or its file, and its message without places (`FILE:LINE` and `line N`). Of a
@@ -236,17 +236,11 @@ pub(super) fn change(
         },
     )?;
     let limit = args.diff_limit.unwrap_or(DIFF_LIMIT);
+    let reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
     let mut changed: Vec<ChangedItem> = (d.items.iter())
         .filter_map(|i| {
             let change = change_of(i.change, &i.fields)?;
-            // Only reviews written: those are under reviews done.
-            let reviews_only = change == Change::Modified
-                && i.fields.is_empty()
-                && i.text.is_none()
-                && i.moved.is_none()
-                && !i.links.is_empty()
-                && i.links.iter().all(|l| l.change == LinkChange::Reviewed);
-            if reviews_only {
+            if only_reviewed(i) {
                 return None;
             }
             let text = (i.text.as_ref())
@@ -397,6 +391,7 @@ pub(super) fn change(
             gaps_closed: gaps_count(|g| g.closed.count),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
+            only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
             inputs_unknown: unknown.clone(),
@@ -405,6 +400,7 @@ pub(super) fn change(
     }
     if wants(Section::Changed) {
         r.changed = Some(Rows::new(changed, size));
+        r.only_reviewed = reviewed;
     }
     if wants(Section::Impact) {
         r.impact = Some(Impact {
@@ -774,6 +770,17 @@ fn unknown_inputs(
         .filter(|e| inputs.iter().all(|i| i.id != e.id))
         .map(|e| e.id.clone())
         .collect()
+}
+
+/// Whether all that changed in an item is that links of it were reviewed: a change report has
+/// it under the reviews done.
+pub(super) fn only_reviewed(i: &ItemDiff) -> bool {
+    change_of(i.change, &i.fields) == Some(Change::Modified)
+        && i.fields.is_empty()
+        && i.text.is_none()
+        && i.moved.is_none()
+        && !i.links.is_empty()
+        && i.links.iter().all(|l| l.change == LinkChange::Reviewed)
 }
 
 fn sorted(mut v: Vec<Named>) -> Vec<Named> {

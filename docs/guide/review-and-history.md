@@ -156,7 +156,8 @@ Without `--base`, the report holds:
   none).
 
 `--since REV` adds the items added, changed, retired and removed since then, those affected,
-and the model's changes.
+and the model's changes. An item whose only change is a review is counted apart, there and in
+a change report (`67 items changed and 3 with only a review`).
 
 `--events PATH` (repeatable; quote a glob) adds what a run's events say, as
 [`tyr events`](events.md) gives it: their verdict with each event type's counts, a section

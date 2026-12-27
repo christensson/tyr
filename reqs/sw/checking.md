@@ -6,7 +6,7 @@
 
 ### Validation
 
-`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first, and only so: it shall be no coverage rule's subject (SW-CHECK-3).
+`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. Its last line shall count the items and links it checked, and say how many of the items are obsolete when any is (`102 items (1 obsolete)`; `obsolete` in JSON). A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first, and only so: it shall be no coverage rule's subject (SW-CHECK-3).
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-1</tyr-field>

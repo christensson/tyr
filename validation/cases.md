@@ -2881,7 +2881,7 @@ Fault: Between the base (in `base/`, committed at run time) and the head, `R-1`'
 
 Near miss: `T-4`, whose only change is the review, is not among the changed items; the findings that stay are not listed as introduced or closed.
 
-Expected: `report --base HEAD` gives the three changed items with their word diffs, `T-1` affected and its link made suspect, the findings on `R-3` and `T-1` introduced and those on `R-2` and `T-4` closed, the rule's gap on `R-3` introduced and on `R-2` closed (2 of 3 before, 3 of 4 after), and two reviews done; `report --since HEAD` lists the four items changed and `T-1` affected.
+Expected: `report --base HEAD` gives the three changed items with their word diffs, `T-1` affected and its link made suspect, the findings on `R-3` and `T-1` introduced and those on `R-2` and `T-4` closed, the rule's gap on `R-3` introduced and on `R-2` closed (2 of 3 before, 3 of 4 after), and two reviews done; `report --since HEAD` lists the four items changed, of which one with only a review, and `T-1` affected.
 
 Malfunction it reveals: A finding of the base taken for one of the head (or the other way round), a review counted as a change of the text, or a gap compared across rules.
 

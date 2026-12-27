@@ -282,6 +282,7 @@
         "inputs_changed": false,
         "made_suspect": 1,
         "model_changed": false,
+        "only_reviewed": 1,
         "reviews_done": 2
       },
       "check": {
@@ -514,7 +515,8 @@
       },
       "model": {
         "changed": false
-      }
+      },
+      "only_reviewed": 1
     },
     "trace": [
       {

@@ -504,3 +504,61 @@ fn report_lists_exceptions_changed_apart() {
     assert!(md.contains(want), "{md}");
     assert!(!md.contains("Rules weakened"), "{md}");
 }
+
+/// <tyr-item id="ef37862d-c1df-4b45-a31b-8a6abed246c1" type="integrationtest">
+/// An item whose only change is a review is counted alike by both reports of one change,
+/// apart from the items changed: `Changed items (1, and 1 with only a review)`, and `Since
+/// REV (1 item changed and 1 with only a review`, whose list and count in JSON have both.
+/// Before the review neither names one.
+/// <tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn reports_count_an_item_with_only_a_review_apart() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "vcs: git\nitems:\n  - name: req\n  - name: test\nlinks:\n  - {name: verifies, from: test, to: req, review: true}\n",
+    );
+    let item = |k: usize, ty: &str, link: &str| {
+        format!(
+            "<tyr-item id=\"0000000{k}-0000-4000-8000-000000000000\" type=\"{ty}\">\nText {k}.\n{link}</tyr-item>\n\n"
+        )
+    };
+    let link = "<tyr-link type=\"verifies\" target=\"00000001-0000-4000-8000-000000000000\"/>\n";
+    let items = [
+        item(1, "req", ""),
+        item(2, "req", ""),
+        item(3, "test", link),
+    ];
+    write_file(p, "r.md", &items.concat());
+    assert!(git(p, &["init", "-q"]) && git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-qm", "First"]));
+    replace(p, "r.md", "Text 2.", "Other text.");
+    let heads = || (["--base", "--since"]).map(|by| tyr(p, &["report", by, "HEAD"]).stdout);
+    let [base, since] = heads();
+    assert!(
+        base.contains("<summary>Changed items (1)</summary>"),
+        "{base}"
+    );
+    assert!(
+        since.contains("<summary>Since HEAD (1 item changed, "),
+        "{since}"
+    );
+    let r = tyr(p, &["review", "00000003"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let [base, since] = heads();
+    let want = "<summary>Changed items (1, and 1 with only a review)</summary>";
+    assert!(base.contains(want), "{base}");
+    let want = "<summary>Since HEAD (1 item changed and 1 with only a review, ";
+    assert!(since.contains(want), "{since}");
+    let v = tyr(p, &["report", "--since", "HEAD", "--format", "json"]).json();
+    assert_eq!(v["since"]["changed"]["count"], 2, "{v}");
+    assert_eq!(v["since"]["only_reviewed"], 1, "{v}");
+}

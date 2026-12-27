@@ -48,6 +48,14 @@ pre-release and builds from source.
   whose query changed is no longer called weaker, which it was also when made narrower: how
   many more and fewer items it excuses is said apart (`exceptions_changed` in JSON). New cases
   `report-change-event-rules` and `report-change-exceptions`; no other case changed.
+- U5: reports of one project count its items alike. The last line of `tyr check` says how many of
+  its items are obsolete (`102 items (1 obsolete)`, `obsolete` in JSON), and
+  `tyr report --base` and `--since` both count an item whose only change is a review apart
+  (`67 items changed and 3 with only a review`, `only_reviewed` in JSON): `--since` counted
+  it as changed and `--base` left it out. The counts that JSON had are as before. Cases
+  `coverage-obsolete-ends`, `coverage-obsolete-target`, `event-target-obsolete`,
+  `invalid-obsolete`, `link-to-obsolete`, `ref-to-obsolete` (`obsolete`) and
+  `report-change-findings` (`only_reviewed`) changed accordingly, by a number added.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer

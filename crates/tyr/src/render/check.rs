@@ -210,8 +210,12 @@ impl Text for CheckResult {
         } else {
             String::new()
         };
+        let obsolete = match self.obsolete {
+            0 => String::new(),
+            n => format!(" ({n} obsolete)"),
+        };
         out.push_str(&format!(
-            "{status}: {} item{}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}\n",
+            "{status}: {} item{}{obsolete}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}\n",
             self.items,
             plural(self.items),
             self.links,
