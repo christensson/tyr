@@ -819,6 +819,13 @@ pub struct FieldEdit {
     pub value: String,
 }
 
+/// What [`App::edited`] compares with.
+pub struct BeforeEdit {
+    ws: Workspace,
+    path: PathBuf,
+    text: Option<Vec<u8>>,
+}
+
 /// Something the event loop must do outside the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -1491,6 +1498,33 @@ impl App {
     /// focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
         self.reread(false, Reread::All).map(drop)
+    }
+
+    /// The project and the file at `path` as they are before your editor opens it.
+    pub fn before_edit(&self, path: &std::path::Path) -> BeforeEdit {
+        BeforeEdit {
+            ws: self.ws.clone(),
+            path: path.to_path_buf(),
+            text: std::fs::read(path).ok(),
+        }
+    }
+
+    /// Rescan after your editor had the file open: which items changed since `before`, and
+    /// what the check says now that it did not, as after every other write. Nothing is
+    /// written here: the editor did that.
+    pub fn edited(&mut self, before: &BeforeEdit) -> Result<String> {
+        self.reload()?;
+        let e = tyr_core::api::edited::edited(&before.ws, &self.ws)?;
+        let done =
+            e.changed
+                .unwrap_or_else(|| match std::fs::read(&before.path).ok() == before.text {
+                    true => "no change".to_string(),
+                    false => {
+                        let model = &self.ws.project().model;
+                        format!("changed {}", model.rel_path(&before.path))
+                    }
+                });
+        Ok(with_findings(done, &e.findings))
     }
 
     /// After a write made here under [`App::write_lock`]: the files it wrote are read again

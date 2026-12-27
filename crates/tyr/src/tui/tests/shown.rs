@@ -323,3 +323,46 @@ fn the_focus_stays_on_an_item_the_tree_shows() {
     assert!(app.files_changed());
     assert_eq!(title(&app), "Hold ccc", "{}", app.status);
 }
+
+/// <tyr-item id="cd56854a-1046-44fc-bc8f-be31e6227c6b" type="unittest">
+/// After your editor the status says what the edit did, as after every other write: the item
+/// changed and the links to it that are suspect now, by the command that reviews them; an
+/// error it caused elsewhere, naming where; text between items by its file; and "no
+/// change" when nothing was saved. What the check said before, on another line too, is not
+/// said again.
+/// <tyr-link type="verifies" target="14604f34-d425-4d96-bcc7-a04fc99494fa"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_edit_in_the_editor_says_what_it_changed() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let edit = |app: &mut App, from: &str, to: &str| {
+        let before = app.before_edit(&file);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains(from));
+        write_later(&file, &text.replacen(from, to, 1));
+        app.edited(&before).unwrap()
+    };
+    app.focus_key_for_test("SW-BRK-1");
+    assert_eq!(edit(&mut app, "10 ms", "10 ms"), "no change");
+    assert_eq!(
+        edit(&mut app, "10 ms", "12 ms"),
+        "changed SW-BRK-1 · warning[suspect-link]: the link from 1cb97a70 to SW-BRK-1 is \
+         suspect now (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
+    );
+    // The link is suspect as before.
+    assert_eq!(edit(&mut app, "12 ms", "13 ms"), "changed SW-BRK-1");
+    let said = edit(&mut app, "# ", "Read this first.\n\n# ");
+    assert_eq!(said, "changed requirements/software/brake-sw.md");
+    // SW-BRK-2 is gone: what names it is left with nothing.
+    let text = std::fs::read_to_string(&file).unwrap();
+    let before = app.before_edit(&file);
+    write_later(&file, &without(&text, "SW-BRK-2"));
+    let said = app.edited(&before).unwrap();
+    assert!(said.starts_with("removed SW-BRK-2 · "), "{said}");
+    // The first of the errors names the document it is in, or the item.
+    assert!(
+        said.contains(" · requirements/overview.md: error[dangling-ref]: "),
+        "{said}"
+    );
+}

@@ -20,6 +20,7 @@ pub mod diff;
 pub mod document;
 pub mod downstream;
 pub mod edit_model;
+pub mod edited;
 pub mod events;
 pub mod find;
 pub mod from_text;

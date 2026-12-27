@@ -36,7 +36,7 @@ is in `docs/architecture.md` and `docs/adr/`.
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `downstream.rs` what a new item downstream most likely is, in order, for both
-  UIs (`ops/downstream`);
+  UIs (`ops/downstream`); `edited.rs` what an edit in the user's editor changed;
   `history.rs` log and impact (`history/item.rs` an item's commits,
   by its id; `history/next.rs` where a log stopped; `history/reach.rs` what a change
   reaches), `document.rs` doc and edit_doc, `reference.rs` ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it

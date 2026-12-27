@@ -473,7 +473,9 @@ The actions under `space`:
 - review its links ([Review changed links](#review-changed-links));
 - open it in your editor, or copy its key or id.
 
-`e` opens the item in your editor at its line: that is how its text is changed.
+`e` opens the item in your editor at its line: that is how its text is changed. When you close
+the editor, the status line says what changed and what `tyr check` says now that it did not
+before: `changed SW-3 · warning[suspect-link]: the link from T-7 to SW-3 is suspect now …`.
 
 An answer that is refused, such as a value or a query, stays in its question, with the
 reason. `Backspace`, where nothing is typed, goes back to the question before.

@@ -426,13 +426,14 @@ fn event_loop(
             Action::Edit(path, line, col) => {
                 // Changes made outside before are theirs, not put down to your editing.
                 app.files_changed();
+                let before = app.before_edit(&path);
                 set_mouse(false);
                 ratatui::restore();
                 let r = crate::editor::open(&path, line, col);
                 *terminal = ratatui::init();
                 set_mouse(app.mouse);
-                app.status = match r.and_then(|_| app.reload()) {
-                    Ok(()) => "rescanned after editing".into(),
+                app.status = match r.and_then(|_| app.edited(&before)) {
+                    Ok(said) => said,
                     Err(e) => format!("error: {e:#}"),
                 };
             }

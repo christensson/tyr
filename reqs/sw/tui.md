@@ -718,6 +718,20 @@ A write of the terminal UI that answers a question about a value shall be made o
 ```
 
 ```xml tyr
+<tyr-item id="14604f34-d425-4d96-bcc7-a04fc99494fa" type="sw-req" status="implemented">
+```
+
+### What an edit in the editor changed
+
+When the user's editor closes that `e` opened on an item, a heading or a document, the terminal UI shall read the project again and say in the status line what is different from before, as after a write of its own: the items added, changed and removed by name (three of each, then how many more), else the file whose text changed, else "no change"; then the first line of what `tyr check --strict` says now and did not say before, and how many more there are: errors first, then the links that are suspect now with the command that reviews them, then other warnings, and references, lists and tables out of date last. A line about another item than the one changed shall name it. A problem known before shall not be said again, also when its line moved.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-57</tyr-field>
+<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2c32202a-4f0c-4cc0-b896-36ed45f9e9b0" type="sw-req" status="implemented">
 ```
 

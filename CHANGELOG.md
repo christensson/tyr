@@ -676,6 +676,9 @@ pre-release and builds from source.
 - `c` in the terminal UI starts on the file that holds the type, as the web UI does, where it
   started on the item's own file until a first item of the type stood below it; the files with
   most items of the type are listed first, in the web UI too.
+- After `e` the terminal UI says what the edit changed and what `tyr check` says now that it did
+  not before (`changed SW-3 · warning[suspect-link]: the link from T-7 to SW-3 is suspect now …`),
+  or "no change". It said "rescanned after editing", whatever had happened.
 
 ### Fixed
 

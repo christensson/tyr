@@ -217,7 +217,7 @@ As an engineer working in one area of a large project, I need to list, count, sh
 
 ### Edit items in my own editor
 
-As an engineer, I need tyr to open an item in the editor I use, at the line where the item starts, from the command line and from the terminal UI, on Linux, macOS, Windows and WSL, so that writing the text of a requirement happens where I am fastest.
+As an engineer, I need tyr to open an item in the editor I use, at the line where the item starts, from the command line and from the terminal UI, on Linux, macOS, Windows and WSL, and to be told, back in the terminal UI, what my edit changed and which links and checks it touched, so that writing the text of a requirement happens where I am fastest and I see at once what follows from it.
 
 ```xml tyr
 <tyr-field name="key">STK-17</tyr-field>
