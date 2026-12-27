@@ -194,6 +194,18 @@ fn row(i: &ItemSummary) -> Choice {
     }
 }
 
+/// The rows for `items`, the one offered `first` on top, once, with what is said of it.
+fn rows_of(items: &[ItemSummary], first: Option<&(ItemSummary, String)>) -> Vec<Choice> {
+    let top = first.map(|(i, said)| {
+        let mut r = row(i);
+        r.shown.push_str(said);
+        r
+    });
+    let others = items.iter().map(row);
+    let others = others.filter(|r| top.as_ref().is_none_or(|t| t.value != r.value));
+    top.iter().cloned().chain(others).collect()
+}
+
 /// A combobox named `label` for choosing an item to link or refer to, here or in another
 /// project: `ask` says which ([`FindArgs::words`] is what is typed), `current` is the
 /// [`value`] of the one chosen, empty for none.
@@ -201,6 +213,18 @@ pub fn target_box(
     label: &str,
     ask: Signal<FindArgs>,
     current: Signal<String>,
+    on_pick: Callback<ItemSummary>,
+) -> AnyView {
+    target_box_with(label, ask, current, Signal::stored(None), on_pick)
+}
+
+/// [`target_box`] with an item offered `first` until something is typed, and what is said
+/// after its title.
+pub fn target_box_with(
+    label: &str,
+    ask: Signal<FindArgs>,
+    current: Signal<String>,
+    first: Signal<Option<(ItemSummary, String)>>,
     on_pick: Callback<ItemSummary>,
 ) -> AnyView {
     let needle = RwSignal::new(String::new());
@@ -212,7 +236,10 @@ pub fn target_box(
         })
     });
     let found = finder(args.into());
-    let rows = crate::effects::memo(move || found.with(|f| f.items.iter().map(row).collect()));
+    let rows = crate::effects::memo(move || {
+        let first = first.get().filter(|_| needle.with(|n| n.trim().is_empty()));
+        found.with(|f| rows_of(&f.items, first.as_ref()))
+    });
     let face = crate::effects::memo(move || known(&current.get()).as_ref().map(row));
     let notes = crate::effects::memo(move || found.with(Found::notes));
     combobox(Combo {
@@ -229,7 +256,8 @@ pub fn target_box(
         placeholder: "Key or words",
         on_pick: Callback::new(move |c: Choice| {
             let i = found.with_untracked(|f| f.items.iter().find(|i| value(i) == c.value).cloned());
-            if let Some(i) = i {
+            let first = || first.get_untracked().map(|(i, _)| i);
+            if let Some(i) = i.or_else(|| first().filter(|i| value(i) == c.value)) {
                 on_pick.run(i);
             }
         }),
@@ -244,7 +272,7 @@ mod tests {
     /// Under the items found stands how many more there are, or that there is none, and the
     /// projects that could not be looked in. An item of another project is named and sent
     /// with its project, its row says it, and an answer to anything but the last question is
-    /// dropped, while Enter waits for that one.
+    /// dropped, while Enter waits for that one. One offered first stands on top once.
     /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -273,6 +301,15 @@ mod tests {
             (r.shown.as_str(), r.project.as_deref()),
             ("PRD-1 Flow", Some("demo/pump"))
         );
+
+        // What the neighbour links to comes first, once, saying so.
+        let near = (far.clone(), " (as R-2)".to_string());
+        let shown = |first| -> Vec<String> {
+            let rows = rows_of(&[item(None), far.clone()], first);
+            rows.into_iter().map(|r| r.shown).collect()
+        };
+        assert_eq!(shown(Some(&near)), ["PRD-1 Flow (as R-2)", "PRD-1 Flow"]);
+        assert_eq!(shown(None).len(), 2);
 
         let mut f = Found {
             busy: true,

@@ -578,9 +578,8 @@ pre-release and builds from source.
   below the item in Browse instead of in the item pane: with the place to choose, the text
   written in the item editor (rich text or Markdown) and the command shown. What is typed is
   kept when the project changes meanwhile, also when the item it was opened from goes.
-- The web UI's Make items starts a required link on the target the nearest item of the type
-  in the document has, else on nothing chosen: before, an unrelated item could be linked
-  unnoticed. Escape and Cancel ask once more when something was given in the form.
+- In the web UI's Make items Escape and Cancel ask once more when something was given in the
+  form.
 - README is an overview of tyr; the user guide is in `docs/guide/`, and the release
   archives carry it.
 - `tyr link` refuses a link from an item to itself; it was written and then reported as a
@@ -592,6 +591,11 @@ pre-release and builds from source.
 - In the web UI's rich text, `**x**` and `` `x` `` become bold and code as you type the closing
   mark; Ctrl+Z gives back what was typed.
 - The title of an item whose text starts with a list entry is shown without its bullet (`- `, `+ `).
+- A new item in the web UI, and items made of a document's text there, start without a link that
+  nobody chose: what the nearest item of the type links to is first in the list and says so
+  (`N-1 Show the time (as R-2)`), and **Create** waits for the choice. It was chosen already, so
+  that a requirement counted as traced to a need its author had not looked at. **New
+  downstream** still starts on the item it was asked for from.
 
 ### Fixed
 

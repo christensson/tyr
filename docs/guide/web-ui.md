@@ -381,8 +381,10 @@ the item. The cursor is in its title. **Place** says where in the words `tyr cre
 answers with (`under Limits, after SW-PED-1`) and offers the other places there, such as
 first under the heading, above its text, and before its first item; then the type, title,
 text, key (filled in with the [next free one](model.md#keys); one the type leaves
-optional may be emptied) and the fields and links the type requires, nothing chosen for you
-but a link the nearest item of that type in the document has. **More fields** unfolds the
+optional may be emptied) and the fields and links the type requires, nothing chosen for you:
+what the nearest item of that type in the document links to stands first in the list and says
+so (`N-1 Show the time (as R-2)`). Only **New downstream** starts on a link, to the item you
+asked for it from. **More fields** unfolds the
 type's other fields, which you may leave empty; the form remembers whether you had them open.
 
 `Enter` or `Tab` in the title goes on to the text, which is written in the same editor as an
@@ -583,8 +585,8 @@ it; Shift+click, Shift+↑ ↓ or a longer selection chooses more.
 **Make items…** (or `c`) opens a form right after the chosen text: one item, one per
 section, one per paragraph or one per list entry (each with its count), the type, the key
 once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with
-nothing chosen (**Make** waits until every one is), the required links on the target the
-nearest item of the type in the document has, else with nothing chosen, and a preview with a
+nothing chosen (**Make** waits until every one is), the required links likewise, what the
+nearest item of the type in the document links to first in the list, and a preview with a
 row per item, its title and the values it needs; **Make** runs one `tyr create`, the command
 shown, and selects the first item made.
 

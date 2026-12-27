@@ -74,7 +74,7 @@ As an engineer, I need to find items by type, field values, text and relations, 
 
 ### Author items from templates
 
-As a requirements author, I need new items created from per-type templates with ids assigned for me, so that items are consistent and I never hand-write ids.
+As a requirements author, I need new items created from per-type templates with ids assigned for me, and no link or value in one that I did not choose, what its neighbour has being offered only, so that items are consistent, I never hand-write ids, and no trace is there that nobody meant.
 
 ```xml tyr
 <tyr-field name="key">STK-6</tyr-field>

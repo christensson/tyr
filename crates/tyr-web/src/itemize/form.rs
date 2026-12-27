@@ -205,8 +205,9 @@ pub fn form_body() -> AnyView {
             None => key,
         }
     };
-    // Each required link: what it may reach, and the target the nearest item of the type has
-    // for it, first; without one nothing is chosen (a wrong trace is worse than a question).
+    // Each required link: what it may reach, the target the nearest item of the type has for
+    // it first. Nothing is chosen but the item a downstream one was asked for from: a wrong
+    // trace is worse than a question.
     let link_choices = move |t: &str| -> Vec<LinkChoice> {
         let mut rules = model.with_value(|m| link_rules(m, t));
         // Downstream: the link to the item it was asked for from, required or not.
@@ -240,23 +241,18 @@ pub fn form_body() -> AnyView {
         })
     };
     // Of the links that may go to other projects: those with nothing to choose, and the
-    // projects that could not be looked in. The index holds this project's items only, so
-    // the server is asked, and with `suggest` whether the target the nearest item has there
-    // can still be linked to.
+    // projects that could not be looked in; and those whose first choice, the target the
+    // nearest item has, can still be linked to. The index holds this project's items only,
+    // so the server is asked.
     let nothing = RwSignal::new(Vec::<(String, Vec<String>)>::new());
-    // The links the user chose or left out while the server was asked: a suggestion that
-    // comes late does not undo that.
-    let touched = StoredValue::new(Vec::<String>::new());
-    let look = move |t: String, suggest: bool| {
-        if suggest {
-            touched.set_value(Vec::new());
-        }
+    let near_far = RwSignal::new(Vec::<(String, Near)>::new());
+    let look = move |t: String| {
         let far: Vec<LinkChoice> = (link_choices(&t).into_iter()).filter(|l| l.far).collect();
         nothing.set(Vec::new());
+        near_far.set(Vec::new());
         let form = st().gone.get_untracked();
         leptos::task::spawn_local(async move {
             for l in far {
-                let near = l.near.filter(|n| suggest && n.contains(':'));
                 let ask = |words: String| FindArgs {
                     words,
                     from: Some(t.clone()),
@@ -265,8 +261,8 @@ pub fn form_body() -> AnyView {
                     ..Default::default()
                 };
                 let any = crate::finder::ask(ask(String::new())).await;
-                let found = match &near {
-                    Some(n) => crate::finder::ask(ask(n.clone())).await.ok(),
+                let found = match &l.near {
+                    Some(n) => crate::finder::ask(ask(n.target.clone())).await.ok(),
                     None => None,
                 };
                 // Another type or another form meanwhile, or none.
@@ -279,17 +275,10 @@ pub fn form_body() -> AnyView {
                 {
                     nothing.try_update(|n| n.push((l.name.clone(), any.unavailable)));
                 }
-                if let (Some(n), Some(f)) = (near, found)
-                    && f.items
-                        .first()
-                        .is_some_and(|i| crate::finder::value(i) == n)
+                if let (Some(n), Some(f)) = (l.near, found)
+                    && (f.items.first()).is_some_and(|i| crate::finder::value(i) == n.target)
                 {
-                    let left = touched.with_value(|x| x.contains(&l.name));
-                    links.try_update(|x| {
-                        if !left && !x.iter().any(|(m, _)| *m == l.name) {
-                            x.push((l.name.clone(), n));
-                        }
-                    });
+                    near_far.try_update(|x| x.push((l.name, n)));
                 }
             }
         });
@@ -320,8 +309,8 @@ pub fn form_body() -> AnyView {
         way.or_else(|| chosen.with_value(|(_, _, types)| types.iter().position(|(x, _)| *x == t)))
             .unwrap_or(0)
     };
-    // The type `k` taken (the first, or chosen): its key offered, its choices unchosen, its
-    // links' suggested targets. What was answered before and still fits it stays.
+    // The type `k` taken (the first, or chosen): its key offered, its choices and links
+    // unchosen. What was answered before and still fits it stays.
     let take = move |k: usize| {
         let t = chosen.with_value(|(_, _, types)| types[k].0.clone());
         let way = ways.with_value(|w| w.get(k).map(|(_, l)| l.clone()));
@@ -360,15 +349,13 @@ pub fn form_body() -> AnyView {
                 .into_iter()
                 .filter_map(|l| {
                     let kept = had.iter().find(|(n, x)| *n == l.name && l.reaches(x));
-                    let to = kept.map(|(_, x)| x.clone());
-                    // One in another project is suggested once it is found there (`look`).
-                    let to = to.or(l.near.filter(|n| !n.contains(':')))?;
+                    let to = kept.map(|(_, x)| x.clone()).or(l.start)?;
                     Some((l.name, to))
                 })
                 .collect(),
         );
         ty.set(t.clone());
-        look(t, true);
+        look(t);
     };
     let known = |t: &str| chosen.with_value(|(_, _, types)| types.iter().any(|(x, _)| x == t));
     match ty.get_untracked() {
@@ -382,7 +369,7 @@ pub fn form_body() -> AnyView {
                 |(n, x): &(String, String)| (asks.iter()).any(|f| f.name == *n && f.takes(x));
             values.update(|v| v.retain(kept));
             per_item.update(|p| p.iter_mut().for_each(|v| v.retain(kept)));
-            look(t, false)
+            look(t)
         }
     }
     // A link's target deleted or made obsolete meanwhile: to be chosen again.
@@ -885,7 +872,6 @@ pub fn form_body() -> AnyView {
         h
     };
     let set_link = move |name: &str, to: Option<String>| {
-        touched.update_value(|t| t.push(name.to_string()));
         armed.set(false);
         st().said.set(String::new());
         st().answered.set(true);
@@ -903,6 +889,7 @@ pub fn form_body() -> AnyView {
                 &t,
                 l,
                 nothing,
+                near_far,
                 links,
                 Callback::new(move |(n, to): (String, _)| set_link(&n, to)),
             )
@@ -1228,13 +1215,31 @@ fn nearest(items: &[(String, String, usize)], k: usize) -> (Vec<(String, String)
     )
 }
 
-/// A link a new item needs: its type, the items it may reach (id, shown), and the one to
-/// start on, if any.
+/// What the nearest item of a new item's type links to: offered first, never chosen.
+#[derive(Clone, Debug, PartialEq)]
+struct Near {
+    /// Its id, `PROJECT:ID` in another project.
+    target: String,
+    /// The name of the item that links to it.
+    of: String,
+}
+
+impl Near {
+    /// `shown`, the target's name and title, with where it is from.
+    fn said(&self, shown: &str) -> String {
+        format!("{shown} (as {})", self.of)
+    }
+}
+
+/// A link a new item needs: its type, the items it may reach (id, shown), and what is first
+/// among them.
 #[derive(Debug, PartialEq)]
 struct LinkChoice {
     name: String,
     targets: Vec<(String, String)>,
-    near: Option<String>,
+    near: Option<Near>,
+    /// Chosen when the form opens: the item a downstream one was asked for from.
+    start: Option<String>,
     /// The types it may reach.
     to: Vec<String>,
     /// Some of them are another project's: the server finds the targets (`targets` is
@@ -1265,11 +1270,10 @@ impl LinkChoice {
     /// Start on the target `id`, first, where the link may reach it.
     fn prefer(&mut self, id: &str) {
         if self.far {
-            self.near = Some(id.to_string());
+            self.start = Some(id.to_string());
         } else if let Some(k) = self.targets.iter().position(|(t, _)| t == id) {
-            let one = self.targets.remove(k);
-            self.targets.insert(0, one);
-            self.near = Some(id.to_string());
+            self.targets[..=k].rotate_right(1);
+            self.start = Some(id.to_string());
         }
     }
 }
@@ -1306,8 +1310,8 @@ fn link_rules(m: &Value, t: &str) -> Vec<LinkRule> {
 }
 
 /// What each of `rules` ([`link_rules`]) may reach in `idx`; of one that may go to another
-/// project, only the suggestion. One is suggested, and first, only where an item of type
-/// `t` in the document has it (`near`: the document's items, nearest first).
+/// project, only what is offered first: the target that the nearest item of type `t` with
+/// such a link has (`near`: the document's items, nearest first).
 fn link_choices_in(
     idx: &crate::state::Index,
     near: &[(String, String)],
@@ -1319,15 +1323,23 @@ fn link_choices_in(
         if far {
             let near = (near.iter().filter(|(_, x)| x == t))
                 .filter_map(|(id, _)| idx.find(id))
-                .flat_map(|r| r.links.iter().filter(|l| l.ty == name))
-                .find_map(|l| match &l.project {
-                    Some(p) => Some(format!("{p}:{}", l.target)),
-                    None => (idx.find(&l.target).filter(|r| !r.obsolete)).map(|r| r.id.clone()),
+                .flat_map(|r| r.links.iter().map(move |l| (r, l)))
+                .filter(|(_, l)| l.ty == name)
+                .find_map(|(r, l)| {
+                    let target = match &l.project {
+                        Some(p) => format!("{p}:{}", l.target),
+                        None => idx.find(&l.target).filter(|r| !r.obsolete)?.id.clone(),
+                    };
+                    Some(Near {
+                        target,
+                        of: r.name(),
+                    })
                 });
             return LinkChoice {
                 name,
                 targets: Vec::new(),
                 near,
+                start: None,
                 to,
                 far,
                 optional,
@@ -1340,23 +1352,23 @@ fn link_choices_in(
                 (r.id.clone(), format!("{} {title}", r.name()))
             })
             .collect();
-        let suggested = (near.iter().filter(|(_, x)| x == t))
+        let first = (near.iter().filter(|(_, x)| x == t))
             .filter_map(|(id, _)| idx.find(id))
-            .flat_map(|r| {
-                r.links
-                    .iter()
-                    .filter(|l| l.ty == name && l.project.is_none())
-            })
-            .find_map(|l| targets.iter().position(|(id, _)| *id == l.target));
-        let near = suggested.map(|k| {
-            let one = targets.remove(k);
-            targets.insert(0, one);
-            targets[0].0.clone()
+            .flat_map(|r| r.links.iter().map(move |l| (r, l)))
+            .filter(|(_, l)| l.ty == name && l.project.is_none())
+            .find_map(|(r, l)| Some((r, targets.iter().position(|(id, _)| *id == l.target)?)));
+        let near = first.map(|(r, k)| {
+            targets[..=k].rotate_right(1);
+            Near {
+                target: targets[0].0.clone(),
+                of: r.name(),
+            }
         });
         LinkChoice {
             name,
             targets,
             near,
+            start: None,
             to,
             far,
             optional,
@@ -1371,6 +1383,7 @@ fn far_row(
     t: &str,
     l: LinkChoice,
     nothing: RwSignal<Vec<(String, Vec<String>)>>,
+    near: RwSignal<Vec<(String, Near)>>,
     links: RwSignal<Vec<(String, String)>>,
     set: Callback<(String, Option<String>)>,
 ) -> AnyView {
@@ -1395,6 +1408,12 @@ fn far_row(
                 .map(|(_, u)| none_to_link(u))
         })
     });
+    let first = crate::effects::memo(move || {
+        let n = name.get_value();
+        let near = near.with(|x| x.iter().find(|(m, _)| *m == n).map(|(_, n)| n.clone()))?;
+        let i = crate::finder::known(&near.target)?;
+        Some((i, near.said("")))
+    });
     let pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
         set.run((name.get_value(), Some(crate::finder::value(&i))));
     });
@@ -1405,7 +1424,7 @@ fn far_row(
             {move || match none.get() {
                 Some(none) => view! { <span class="muted">{none}</span> }.into_any(),
                 None => view! {
-                    {crate::finder::target_box(&label, ask, now.into(), pick)}
+                    {crate::finder::target_box_with(&label, ask, now.into(), first.into(), pick)}
                     {optional.then(|| view! {
                         {move || now.with(|n| !n.is_empty()).then(|| view! {
                             <button type="button" class="icon sm" title="Leave the link out" aria-label="Leave the link out"
@@ -1443,11 +1462,13 @@ fn link_row(l: &LinkChoice, now: Option<&str>) -> String {
     }
     let mut opts = String::new();
     for (id, label) in &l.targets {
+        let near = l.near.as_ref().filter(|n| n.target == *id);
+        let label = near.map_or_else(|| label.clone(), |n| n.said(label));
         opts.push_str(&format!(
             "<option value=\"{}\"{}>{}</option>",
             escape(id),
             if now == Some(id) { " selected" } else { "" },
-            escape(label)
+            escape(&label)
         ));
     }
     if l.optional {
@@ -1857,9 +1878,10 @@ mod tests {
     }
 
     /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">
-    /// A required link starts on the target the nearest item of the type in the document has
-    /// for it; without such an item, or none with that link, on nothing chosen, never on an
-    /// unrelated item, nor an obsolete one. One with nothing to link to says so instead of asking.
+    /// A required link starts on nothing chosen, the target that the nearest item of the type
+    /// in the document has first, once and named as that item's; without such an item, or none
+    /// with that link, the targets as they are, never an obsolete one. Asked for downstream it
+    /// starts on that item. One with nothing to link to says so instead of asking.
     /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
@@ -1893,6 +1915,7 @@ mod tests {
             row("r1", "req", Some("s1")),
             row("r2", "req", Some("s2")),
             row("r3", "req", None),
+            row("r4", "req", Some("s3")),
             Row {
                 obsolete: true,
                 ..row("s3", "sys", None)
@@ -1916,11 +1939,45 @@ mod tests {
             c.remove(0)
         };
         let c = near(&[("s1", "sys"), ("r3", "req"), ("r2", "req"), ("r1", "req")]);
-        assert_eq!(c.near.as_deref(), Some("s2"));
-        assert_eq!(c.targets[0], ("s2".to_string(), "S2 T".to_string()));
-        assert!(!link_row(&c, c.near.as_deref()).contains("unchosen"));
-        for none in [near(&[]), near(&[("r3", "req")]), near(&[("s1", "sys")])] {
-            assert_eq!((none.near.as_deref(), none.targets.len()), (None, 2));
+        let as_r2 = Near {
+            target: "s2".into(),
+            of: "R2".into(),
+        };
+        assert_eq!((c.near.as_ref(), &c.start), (Some(&as_r2), &None));
+        let ids = |c: &LinkChoice| -> Vec<String> {
+            c.targets.iter().map(|(id, _)| id.clone()).collect()
+        };
+        assert_eq!(ids(&c), ["s2", "s1"]);
+        let row = link_row(&c, c.start.as_deref());
+        assert!(
+            row.contains("selected disabled>Choose…</option><option value=\"s2\">S2 T (as R2)<"),
+            "{row}"
+        );
+        assert_eq!(row.matches("(as ").count(), 1);
+        // Downstream: the item it was asked for from, chosen; the neighbour's after it.
+        let mut down = near(&[("r2", "req")]);
+        down.prefer("s1");
+        assert_eq!(
+            (down.start.as_deref(), ids(&down)[0].as_str()),
+            (Some("s1"), "s1")
+        );
+        let row = link_row(&down, down.start.as_deref());
+        assert!(!row.contains("unchosen") && row.contains("value=\"s1\" selected>S1 T<"));
+        // One the link may not reach is not chosen.
+        down.prefer("s3");
+        assert_eq!(down.start.as_deref(), Some("s1"));
+        // Only that is ever chosen for the user.
+        let code = include_str!("form.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("kept.map(|(_, x)| x.clone()).or(l.start)?;"));
+        let ids = [("r3", "req"), ("s1", "sys"), ("r4", "req")];
+        for none in [
+            near(&[]),
+            near(&ids[..1]),
+            near(&ids[1..2]),
+            near(&ids[2..]),
+        ] {
+            assert_eq!((none.near.as_ref(), none.targets.len()), (None, 2));
             let row = link_row(&none, None);
             assert!(
                 row.contains("unchosen") && row.contains("selected disabled>Choose…"),
@@ -1938,8 +1995,8 @@ mod tests {
 
     /// <tyr-item id="d8e13b12-7a16-48a1-93c8-50692d371f50" type="unittest">
     /// A required link whose rule reaches another project's types is asked for with a box
-    /// that finds its items there, starting on what the nearest item of the type links to,
-    /// its project kept; a rule that excuses some items is offered and may stay empty. A
+    /// that finds its items there, what the nearest item of the type links to first, its
+    /// project kept, and nothing chosen; a rule that excuses some items is offered and may stay empty. A
     /// target in another project is not taken for a deleted one, and where none can be
     /// found the form says why.
     /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
@@ -1973,8 +2030,12 @@ mod tests {
         let near = [("r1", "req"), ("r2", "req")].map(|(i, t)| (i.to_string(), t.to_string()));
         let c = link_choices_in(&idx, &near, "req", link_rules(&m, "req"));
         let short: Vec<(&str, bool, bool, Option<&str>)> = (c.iter())
-            .map(|l| (l.name.as_str(), l.far, l.optional, l.near.as_deref()))
+            .map(|l| {
+                let near = l.near.as_ref().map(|n| n.target.as_str());
+                (l.name.as_str(), l.far, l.optional, near)
+            })
             .collect();
+        assert!(c.iter().all(|l| l.start.is_none()));
         assert_eq!(
             short,
             [

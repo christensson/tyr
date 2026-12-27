@@ -603,8 +603,9 @@ shows its error and a link to the Source.
   rows of label | control: the split as a segmented control with counts (`.seg`), the
   type, a title for one item without a heading, the key once, each required choice as a
   select starting on a disabled "Choose…" (`.unchosen`: `--warn` border), the required
-  links alike, starting on the target the nearest item of the type in the document has,
-  if any, then the preview (`.items-preview`: #, title with its mark in `--warn`, first
+  links alike, the target the nearest item of the type in the document has first and named
+  so ("N-1 Show the time (as R-2)"), never chosen: a wrong trace is worse than a question;
+  then the preview (`.items-preview`: #, title with its mark in `--warn`, first
   line faint, an input per value each item needs) and the command (`pre.cmd`). **Make** is
   disabled, its tooltip and a note naming what is still to give, until every choice,
   value and link is there; Ctrl+Enter makes, Esc closes. Its state lives in reference-counted
