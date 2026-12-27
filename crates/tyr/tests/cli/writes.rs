@@ -2396,3 +2396,78 @@ fn a_junction_is_not_written_through() {
         }
     }
 }
+
+/// Mark `file` read-only; returns its permissions before.
+fn set_read_only(file: &std::path::Path) -> std::fs::Permissions {
+    let was = std::fs::metadata(file).unwrap().permissions();
+    let mut now = was.clone();
+    now.set_readonly(true);
+    std::fs::set_permissions(file, now).unwrap();
+    was
+}
+
+/// <tyr-item id="773b1179-9fa5-4e78-9b6d-1aa5cabb4d4d" type="integrationtest">
+/// A file whose permissions mark it read-only is not changed, moved out of or into, or removed:
+/// each command is refused with exit status 2, naming the file, and no file changes, also where
+/// it is the last of the three files that `tyr set --query` changes. A model that is read-only is
+/// neither edited nor replaced by `init --force`. Made writable, the file is changed again.
+/// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+/// </tyr-item>
+#[test]
+fn read_only_files_are_refused() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let more = "requirements/software/more.md";
+    let last = "requirements/software/zz.md";
+    for (file, key) in [(more, "SW-BRK-7"), (last, "SW-BRK-8")] {
+        let key = format!("key={key}");
+        let args = [
+            "create", "sw_req", file, "--title", "T", "-f", &key, "-f", "asil=B",
+        ];
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let all = |args: &[&str], file: &str| {
+        let before = all_under(p);
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+        let why = format!("'{file}' is read-only (its file permissions); make it writable");
+        assert!(r.stderr.contains(&why), "{args:?}: {}", r.stderr);
+        assert!(before == all_under(p), "{args:?}");
+    };
+    let was = set_read_only(&p.join(last));
+    let by_query = ["set", "--query", "type == 'sw_req'", "status=review"];
+    for args in [
+        &["set", "SW-BRK-8", "--title", "X"][..],
+        &by_query,
+        &["obsolete", "SW-BRK-8"],
+        &["delete", "SW-BRK-8"],
+        &["delete", "SW-BRK-7", "SW-BRK-8"],
+        &["move", "SW-BRK-8", "--to", sw],
+        &["move", "SW-BRK-7", "--to", last],
+        &["create", "note", last, "--title", "N"],
+        &["doc", last, "--add", "Text."],
+        &["doc", last, "--move", "T", "--to", more],
+    ] {
+        all(args, last);
+    }
+    std::fs::set_permissions(p.join(last), was).unwrap();
+    let r = tyr(p, &by_query);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, last).contains("status=\"review\""));
+
+    let model = p.join("tyr-model.yaml");
+    let was = set_read_only(&model);
+    let args = [
+        "model",
+        "--replace",
+        "name: Brake controller",
+        "--with",
+        "name: X",
+    ];
+    all(&args, "tyr-model.yaml");
+    all(&["init", "--force"], "tyr-model.yaml");
+    std::fs::set_permissions(&model, was).unwrap();
+    assert_eq!(tyr(p, &args).code, 0);
+}

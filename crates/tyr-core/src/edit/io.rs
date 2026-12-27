@@ -244,6 +244,9 @@ pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<
 /// written: people keep such files elsewhere, linked to where a program looks.
 pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
     let path = &crate::store::led_to(path);
+    if let Some(crate::store::Stands::File { read_only: true }) = crate::store::stands(path) {
+        return Err(read_only(&path.display().to_string()));
+    }
     unchanged(&path.display().to_string(), path, was)?;
     record(path);
     if let Was::Absent = was {
@@ -304,7 +307,8 @@ pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
 
 /// Refuse to write or remove `path` where that would not change a file of the project: `path`
 /// lies outside it, or it or a folder of its path below the root is a link, which the scan does
-/// not follow (ADR 0038); a folder; where nothing stands yet, a new file is welcome. The root
+/// not follow (ADR 0038); a folder; or a file its permissions mark read-only. Where nothing
+/// stands yet, a new file is welcome. The root
 /// itself may be reached through a link. [`write_atomic`] and [`remove_file`] ask; an operation
 /// also asks before its first change, for a refusal before any work.
 pub fn writable(model: &Model, path: &Path) -> Result<()> {
@@ -336,10 +340,20 @@ pub(crate) fn writable_in(root: &Path, path: &Path) -> Result<()> {
             Some(Stands::Folder) if rest.as_os_str().is_empty() => {
                 bail!(InvalidInput, "'{shown}' is a folder, not a file")
             }
-            Some(Stands::Folder | Stands::File) => {}
+            Some(Stands::File { read_only: true }) => return Err(read_only(&format!("'{shown}'"))),
+            Some(Stands::Folder | Stands::File { .. }) => {}
         }
     }
     Ok(())
+}
+
+/// Why the file `shown`, whose permissions let nobody write it, is not replaced: renaming a new
+/// file over it asks only for the right to write its folder.
+fn read_only(shown: &str) -> crate::Error {
+    err!(
+        NotAllowed,
+        "{shown} is read-only (its file permissions); make it writable to change it"
+    )
 }
 
 /// Why the file `shown` is not written: `link` below the project's `root` is a link, the file

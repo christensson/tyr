@@ -54,6 +54,8 @@ items) another program's save was lost, without a word and with exit status 0.
   removes one) is told what the edit read, compares the file with it just before the rename,
   and refuses with `FILE changed meanwhile` (kind `conflict`). An edit that was not told is an
   internal error, never a write without the comparison.
+- **A read-only file is refused.** The rename asks only for the right to write the folder, so
+  a file marked read-only was replaced all the same. `edit::writable` refuses it, by name.
 - **What was not written is not undone.** An operation of several writes that is refused puts
   back only the files it wrote itself, so the save it met stays.
 - **What is left.** The time between the comparison and the rename, well under 1 ms, cannot be

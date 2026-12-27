@@ -506,6 +506,70 @@ fn a_typed_text_is_not_lost() {
     }
 }
 
+/// <tyr-item id="cfcfe7b5-175c-449a-8bec-4fd151c59bfb" type="unittest">
+/// Where the document's file is read-only, the menu says so and `i` opens no editor. A file made so
+/// while a text or a field's value is typed is not changed, the status line names it, and what
+/// was typed is kept: with the file writable again, `i` goes on with the text and writes it.
+/// <tyr-link type="verifies" target="1ff38e6d-96c3-4b8e-a040-31fbbed9ab39"></tyr-link>
+/// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_text_for_a_read_only_file_is_kept() {
+    let (d, mut app) = project("\n");
+    let file = d.path().join(KETTLE);
+    let was = std::fs::metadata(&file).unwrap().permissions();
+    let locked = || {
+        let mut now = was.clone();
+        now.set_readonly(true);
+        std::fs::set_permissions(&file, now).unwrap();
+    };
+    let why = format!("'{KETTLE}' is read-only (its file permissions)");
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    on(&mut app, "Heating", 0);
+    locked();
+    let a = choose(&mut app, 'i');
+    assert!(matches!(a, app::Action::None), "{a:?}");
+    assert!(app.status.contains(&why), "{}", app.status);
+    press(&mut app, KeyCode::Esc);
+
+    std::fs::set_permissions(&file, was.clone()).unwrap();
+    let a = choose(&mut app, 'i');
+    locked();
+    let said = write(&mut app, a, "Of the heating.");
+    assert!(said.starts_with(&format!("error: {why}")), "{said}");
+    assert!(
+        said.contains("space i at Heating goes on with it"),
+        "{said}"
+    );
+    assert_eq!(read(&d, KETTLE), kettle());
+
+    let it = (app.ws.project().items.iter()).find(|it| it.file == KETTLE);
+    let it = it.unwrap();
+    let e = app::FieldEdit {
+        item: it.id.clone(),
+        name: "It".into(),
+        field: "key".into(),
+        markdown: false,
+        value: String::new(),
+        hash: it.hash().to_string(),
+    };
+    let said = app.write_field(&e, "typed", Some(std::path::Path::new("kept.txt")));
+    assert!(
+        said.contains(&why) && said.contains("your text is kept in kept.txt"),
+        "{said}"
+    );
+
+    std::fs::set_permissions(&file, was).unwrap();
+    let a = choose(&mut app, 'i');
+    assert_eq!(
+        std::fs::read_to_string(kept(&a).unwrap()).unwrap(),
+        "Of the heating."
+    );
+    let said = write(&mut app, a, "Of the heating.");
+    assert!(read(&d, KETTLE).contains("Of the heating."), "{said}");
+}
+
 /// <tyr-item id="b03d169f-dfc9-4cb1-a25b-7388bbf626b3" type="unittest">
 /// The entries for headings and text stay in the menu where they cannot be used, saying why: a
 /// document without a title, a read-only session, another project's document.

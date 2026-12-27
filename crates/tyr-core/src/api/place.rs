@@ -13,11 +13,19 @@ use crate::{Error, ErrorKind, Result, bail};
 
 /// The document or source file `file` (as an argument names it) as the places an item can go
 /// to: its headings with what stands under each, or its code with the items above it, their
-/// words, and [`Outline::places`].
+/// words, and [`Outline::places`]. Refused where nothing can go: a file that is not written
+/// ([`crate::edit::writable`]).
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
-    let (path, rel) = super::document::rel_file(ws, file)?;
-    // No place in a file that is not written.
+    let (path, _) = super::document::rel_file(ws, file)?;
     crate::edit::writable(&ws.project().model, &path)?;
+    outline_now(ws, file)
+}
+
+/// [`outline`] to find a place chosen before: also of a file that is not written any more, so
+/// that the write says why, not that the place is gone.
+pub fn outline_now(ws: &Workspace, file: &str) -> Result<Outline> {
+    let (path, rel) = super::document::rel_file(ws, file)?;
+    // Refused as `doc` refuses it: a link to a file outside the project.
     super::document::read(ws.project(), &rel)?;
     crate::edit::places::outline(&ws.project().model, &path)
 }

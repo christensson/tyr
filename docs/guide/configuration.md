@@ -108,6 +108,9 @@ refused and names the real file, `'reqs/l.md' is a link to 'reqs/b.md': change t
 instead`. That holds for `tyr-model.yaml` too. The project's own folder may be reached through
 a link, and `tyr-projects.yml` may be one: the file it leads to is written.
 
+A file whose permissions mark it read-only is not changed or removed either: `'reqs/a.md' is
+read-only (its file permissions); make it writable to change it`.
+
 Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the
 project, so two writers never take the same key. Editors ignore that lock; for them,

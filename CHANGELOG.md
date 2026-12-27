@@ -442,6 +442,9 @@ pre-release and builds from source.
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
   already; run it again.
+- A file whose permissions mark it read-only was replaced all the same. Changing, moving or
+  deleting something in it is now refused, naming the file; so is `tyr check --fix` where it
+  would change such a file. On Windows it was refused already, but as held by another program.
 - A write to a file that is a link, or behind a linked folder, replaced the link by a file (the
   items of a linked document then stood twice) or changed a file outside the project that no
   scan reads. It is now refused, naming the real file: documents, source files, `tyr-model.yaml`

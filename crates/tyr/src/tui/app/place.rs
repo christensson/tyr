@@ -23,6 +23,11 @@ pub(super) fn read_outline(ws: &Workspace, file: &str) -> tyr_core::Result<Outli
     place::outline(ws, &in_root(ws, file).to_string_lossy())
 }
 
+/// [`read_outline`] to find a place chosen before, also where the file is not written any more.
+fn outline_now(ws: &Workspace, file: &str) -> tyr_core::Result<Outline> {
+    place::outline_now(ws, &in_root(ws, file).to_string_lossy())
+}
+
 /// A row selected that is no item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::tui) enum NonItem {
@@ -180,7 +185,7 @@ impl Spot {
 
     /// The document read again: its heading by its words, on whatever line it now stands.
     pub(super) fn read_again(&mut self, ws: &Workspace) {
-        if let (Ok(now), Ok(at)) = (read_outline(ws, &self.file), self.found(ws)) {
+        if let (Ok(now), Ok(at)) = (outline_now(ws, &self.file), self.found(ws)) {
             self.outline = Some(Rc::new(now));
             self.at = at;
         }
@@ -189,7 +194,7 @@ impl Spot {
     /// The place in the document as it is on disk now.
     pub(super) fn found(&self, ws: &Workspace) -> Result<At> {
         if let (At::Line(line), Some(was)) = (&self.at, &self.outline) {
-            let now = read_outline(ws, &self.file)?;
+            let now = outline_now(ws, &self.file)?;
             let line = now.same_code(was, *line).ok_or_else(|| {
                 anyhow::anyhow!(
                     "the place {} is gone from {}: choose another",
@@ -205,7 +210,7 @@ impl Spot {
         let Some(h) = was.headings().find(|h| h.line == *line) else {
             return Ok(self.at.clone());
         };
-        let now = read_outline(ws, &self.file)?;
+        let now = outline_now(ws, &self.file)?;
         let line = match &h.apart {
             None => match equals(&now, h).as_slice() {
                 [one] => *one,
@@ -245,7 +250,7 @@ impl Spot {
     pub(super) fn equals_now(&self, ws: &Workspace) -> usize {
         let h = (self.outline.as_ref().zip(self.heading_line()))
             .and_then(|(o, line)| o.headings().find(|h| h.line == line));
-        (h.zip(read_outline(ws, &self.file).ok())).map_or(0, |(h, now)| equals(&now, h).len())
+        (h.zip(outline_now(ws, &self.file).ok())).map_or(0, |(h, now)| equals(&now, h).len())
     }
 
     /// The arguments of `create` and `move` for this place in the document as it is now.
@@ -267,7 +272,7 @@ impl Spot {
             At::Under { .. } | At::Line(_) | At::End => {}
         }
         let at = self.found(ws)?;
-        let now = read_outline(ws, &self.file).ok();
+        let now = outline_now(ws, &self.file).ok();
         Ok(now.and_then(|o| o.args(&at)).unwrap_or_default())
     }
 

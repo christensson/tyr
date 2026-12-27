@@ -299,16 +299,22 @@ pub(crate) enum Stands {
     /// A symbolic link, wherever it leads; on Windows a junction too, which `std` counts as one.
     Link,
     Folder,
-    File,
+    /// `read_only`: no write permission for anybody on Unix, the read-only attribute on Windows.
+    File {
+        read_only: bool,
+    },
 }
 
 /// What stands at `path` itself; `None` when nothing does, or it cannot be looked at.
 pub(crate) fn stands(path: &Path) -> Option<Stands> {
-    let kind = path.symlink_metadata().ok()?.file_type();
+    let meta = path.symlink_metadata().ok()?;
+    let kind = meta.file_type();
     Some(match (kind.is_symlink(), kind.is_dir()) {
         (true, _) => Stands::Link,
         (_, true) => Stands::Folder,
-        _ => Stands::File,
+        _ => Stands::File {
+            read_only: meta.permissions().readonly(),
+        },
     })
 }
 
