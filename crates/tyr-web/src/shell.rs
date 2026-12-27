@@ -1168,7 +1168,7 @@ mod tests {
         assert!(tree_head.contains("Show obsolete items"));
         let filter = &nav[at(r#"<label class="field-icon""#)..at("</label>")];
         assert!(filter.contains(r#"<input id="filter""#));
-        assert!(filter.contains(r#"<span class="quick""#) && filter.contains("Quick::Changed"));
+        assert!(filter.contains(r#"<span class="quick""#) && filter.contains("Quick::New"));
         assert!(!nav.contains(r#">"All"</button>"#));
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(".nav-head-row { height: 28px; flex: none;"));
@@ -1922,7 +1922,7 @@ mod tests {
         let shell = crate::shell::SOURCE;
         assert!(shell.contains("\"The last {ACTIVITY_KEPT} changes since this page opened\""));
         assert!(shell.contains("title=\"Empty the list (the ● marks stay)\""));
-        assert!(shell.contains("the Changed filter lists them."));
+        assert!(shell.contains("the filter New since you looked lists them."));
         let css = include_str!("../static/tyr.css");
         let narrow = css
             .split("@media (max-width: 759.98px) {")

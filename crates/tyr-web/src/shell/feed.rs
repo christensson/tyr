@@ -56,8 +56,8 @@ pub(super) fn Feed() -> impl IntoView {
                 <Show when=move || !s.activity.with(|f| f.rows.is_empty()) fallback=move || if cleared.get() {
                     let still = match s.activity.with(|f| f.fresh.len()) {
                         0 => String::new(),
-                        1 => " 1 item is still marked ●: the Changed filter lists it.".to_string(),
-                        n => format!(" {n} items are still marked ●: the Changed filter lists them."),
+                        1 => " 1 item is still marked ●: the filter New since you looked lists it.".to_string(),
+                        n => format!(" {n} items are still marked ●: the filter New since you looked lists them."),
                     };
                     empty_state(Icon::ListX, "Cleared", format!("New changes show here.{still}")).into_any()
                 } else {

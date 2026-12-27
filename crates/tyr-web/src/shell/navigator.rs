@@ -211,14 +211,14 @@ pub(super) fn Navigator() -> impl IntoView {
     let quick_ids = move |which: Quick| -> HashSet<String> {
         match which {
             Quick::Problems => s.problems.with(|p| p.keys().cloned().collect()),
-            Quick::Changed => {
+            Quick::New => {
                 let named: Vec<String> = s.activity.with(|f| f.fresh.iter().cloned().collect());
                 s.index.with(|i| quick_set(i, named))
             }
         }
     };
     let problems = crate::effects::memo(move || s.problems.with(HashMap::len));
-    // Problems follows the check, as the TUI's quick filter does at each rescan; Changed
+    // Problems follows the check, as the TUI's quick filter does at each rescan; New
     // keeps the items it had when chosen, or looking at one would take it out of the tree.
     crate::effects::effect(move || {
         s.problems.track();
@@ -233,7 +233,7 @@ pub(super) fn Navigator() -> impl IntoView {
             });
         }
     });
-    let changed = crate::effects::memo(move || quick_ids(Quick::Changed).len());
+    let changed = crate::effects::memo(move || quick_ids(Quick::New).len());
     // The chip's width, for the text typed after it.
     let chip: NodeRef<leptos::html::Span> = NodeRef::new();
     let chip_w = RwSignal::new(None::<i32>);
@@ -279,7 +279,9 @@ pub(super) fn Navigator() -> impl IntoView {
                 s.toast(
                     match which {
                         Quick::Problems => "No item has a problem",
-                        Quick::Changed => "Nothing changed by an agent or on disk since you looked",
+                        Quick::New => {
+                            "Nothing new since you looked: no change by an agent or on disk"
+                        }
                     },
                     false,
                 );
@@ -587,9 +589,9 @@ pub(super) fn Navigator() -> impl IntoView {
                         <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
                             aria-label=move || format!("Problems: {} items", problems.get())
                             title=move || format!("Problems: {} items with a problem", problems.get())>{icon(Icon::Warning)}<span class="n">{move || problems.get()}</span></button>
-                        <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
-                            aria-label=move || format!("Changed: {} items", changed.get())
-                            title=move || format!("Changed: {} items changed by agents or on disk since you looked", changed.get())>{icon(Icon::Changed)}<span class="n">{move || changed.get()}</span></button>
+                        <button on:click=quick(Quick::New) aria-pressed=move || pressed(Quick::New).to_string() class:active=move || pressed(Quick::New)
+                            aria-label=move || format!("New since you looked: {} items", changed.get())
+                            title=move || format!("New since you looked: {} items changed by an agent or on disk", changed.get())>{icon(Icon::Changed)}<span class="n">{move || changed.get()}</span></button>
                     </span>
                 </label>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{said(&e)}</div> })}

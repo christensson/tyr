@@ -198,18 +198,19 @@ impl Folds {
 }
 
 /// A ready-made filter of the tree, as the TUI's quick filters: the items with a problem,
-/// or those changed by an agent or on disk since the user looked.
+/// or those changed by an agent or on disk since the user looked (the TUI's "Changed
+/// since …" is another: since a version).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quick {
     Problems,
-    Changed,
+    New,
 }
 
 impl Quick {
     pub fn name(self) -> &'static str {
         match self {
             Quick::Problems => "Problems",
-            Quick::Changed => "Changed",
+            Quick::New => "New since you looked",
         }
     }
 }
@@ -1122,7 +1123,7 @@ mod tests {
     }
 
     /// <tyr-item id="478bd6d6-74ce-41f0-b9b2-6e32ad7be8bd" type="unittest">
-    /// A ready-made filter (Problems, Changed) is the set of items it keeps, by id, each
+    /// A ready-made filter (Problems, New since you looked) is the set of items it keeps, by id, each
     /// once, what is not in the project left out, and counted so: the tree is filtered by
     /// it as it is built, with no query written or run.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
@@ -1145,6 +1146,7 @@ mod tests {
             ["STK-1", "  SYS-1", "    SW-2"]
         );
         assert_eq!(Quick::Problems.name(), "Problems");
+        assert_eq!(Quick::New.name(), "New since you looked");
         let shell = crate::shell::SOURCE;
         assert!(!shell.contains("id in ["));
         assert!(shell.contains("Quick::Problems => s.problems"));

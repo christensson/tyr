@@ -85,9 +85,11 @@ The filter box (`f`) takes text, found in keys and titles as you type it (`Brake
 `v1.2`), or a query as in `tyr list` (`risk > 3`, `!obsolete`), told apart as in
 [Search](#search).
 
-**Problems** (⚠) and **Changed** at the right end of the filter box filter the tree to the
-items with a problem or changed since you looked, each with how many it keeps; the box shows
-the one chosen as a chip (× or **Esc** removes it, typing replaces it).
+**Problems** (⚠) and **New since you looked** (●) at the right end of the filter box filter the
+tree to the items with a problem, or those an agent or a change on disk touched since you
+looked, each with how many it keeps; the box shows the one chosen as a chip (× or **Esc**
+removes it, typing replaces it). The items changed since a version are in [Impact](#impact);
+the terminal UI's filter **Changed since …** keeps those.
 
 The tree by files lists every document, also one without items.
 

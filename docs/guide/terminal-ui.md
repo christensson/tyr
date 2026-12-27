@@ -92,8 +92,10 @@ or after the text as a block under its name.
 
 ### Narrow the tree
 
-`f` filters the tree: by type, by status, items with a problem, items changed, links to
+`f` filters the tree: by type, by status, items with a problem, items changed since the
+version [Impact](#impact) compares with (**Changed since the last commit**), links to
 review, or a CEL query you write (the query language of `tyr list`). `F` removes the filter.
+The web UI's **New since you looked** is another: the items marked `●` here.
 
 ### Small terminals and the mouse
 

@@ -726,10 +726,11 @@ shows its error and a link to the Source.
   links `tabindex=-1`): `tree::key_step` maps ↑ ↓ (j k), Home, End, PgUp, PgDn, ← →,
   Enter and Space to a row to go to, fold or choose; an item row reached focuses its
   item (as j k elsewhere), a file or "N more" row is kept by its place (`cursor`).
-- **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
+- **Ready-made filters are sets.** Problems and New since you looked (as the TUI's quick filters;
+  its "Changed since …" is another, since a version) keep the
   ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
   tree is built: no query is written or run. Problems follows the check as it changes;
-  Changed keeps its items until let go (looking at one would take it out of the tree). Each button shows how many items it keeps
+  New since you looked keeps its items until let go (looking at one would take it out of the tree). Each button shows how many items it keeps
   and is pressed while chosen (`aria-pressed`, again to let go); the filter box shows a
   chip "Problems · N" with ×, Esc or Backspace in the empty box removing it, typing
   replacing it. A query typed in the box says "Reading…" until it is answered, never
@@ -998,7 +999,7 @@ shows its error and a link to the Source.
   removed item loses its mark, and so do the items of the project shown before. Rows are
   keyed by their number (`For`): opening one or a new change leaves the others, and the
   focus, in place. Clear (Lucide `list-x`, "Empty the list (the ● marks stay)") empties
-  the list and keeps the marks, so that the badge and the Changed filter stay true; then
+  the list and keeps the marks, so that the badge and the filter New since you looked stay true; then
   "Cleared" says how many items are still marked, and the focus moves to Close. The feed
   takes the focus when it opens; Esc closes it. A foot line says what it keeps: the last
   100 changes since the page opened (nothing is saved). Under 760 px the header wraps.
