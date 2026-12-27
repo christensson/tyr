@@ -1190,8 +1190,8 @@ fn a_list_under_a_heading() {
 
 /// <tyr-item id="72cd2ced-251e-4b1a-8459-b446b4e9201a" type="integrationtest">
 /// When the heading that goes before a new item cannot be written, the item is not either: the
-/// document stays as it was, byte for byte, a new one and the folder made for it are not there,
-/// and in a list the items before it stay.
+/// document stays as it was, byte for byte, and a new one and the folder made for it are not
+/// there.
 /// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1217,11 +1217,50 @@ fn an_item_whose_heading_fails_is_not_written() {
         assert_eq!(read(p, "d.md"), text);
         assert!(!p.join("new").exists());
     }
-    let list = serde_json::json!([{"title": "One"}, {"title": "Two", "heading": bad}]);
-    std::fs::write(p.join("list.json"), list.to_string()).unwrap();
-    let r = tyr(p, &["create", "note", "d.md", "--from", "list.json"]);
-    assert_eq!(r.code, 2, "{}", r.stderr);
-    assert!(r.stderr.contains("created before it"), "{}", r.stderr);
-    let now = read(p, "d.md");
-    assert!(now.contains("## One") && !now.contains("Two"), "{now}");
+}
+
+/// <tyr-item id="59990a3b-e84d-4051-bc7f-8eaab24431d9" type="integrationtest">
+/// When an item of a list cannot be written (its heading, a field's value), none of the list is:
+/// the file that was there is as it was, one made for an item before it is gone with its folder,
+/// and the error names the item and says that nothing was changed. The list repaired, all are
+/// created with the keys the first try gave.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_from_a_list_is_all_or_none() {
+    let d = example();
+    let p = d.path();
+    let there = "requirements/software/brake-sw.md";
+    let was = read(p, there);
+    let item = |title: &str| json!({"title": title, "file": there, "fields": {"key": "SW-BRK-#", "asil": "B"}});
+    let new = json!({"title": "Two", "file": "requirements/software/new/two.md",
+                     "fields": {"key": "SW-BRK-#", "asil": "B"}});
+    let create = |last: serde_json::Value| {
+        let list = json!([item("One"), new, last]).to_string();
+        tyr_stdin(p, &["create", "sw_req", "--from", "-"], &list)
+    };
+    let mut heading = item("Three");
+    heading["heading"] = json!("Of a <tyr-item id=\"x\">");
+    let mut value = item("Three");
+    value["fields"]["asil"] = json!("Z");
+    for last in [heading, value] {
+        let r = create(last);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(r.stderr.contains("item 3 of 3: "), "{}", r.stderr);
+        assert_eq!(
+            r.stderr.matches("; nothing was changed").count(),
+            1,
+            "{}",
+            r.stderr
+        );
+        assert_eq!(read(p, there), was);
+        assert!(!p.join("requirements/software/new").exists());
+    }
+    let r = create(item("Three"));
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let now = read(p, there);
+    assert!(
+        now.contains("SW-BRK-3") && now.contains("SW-BRK-5"),
+        "{now}"
+    );
 }

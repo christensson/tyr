@@ -77,7 +77,7 @@ pub struct CreateArgs {
     /// With `prose`: its part's `hash` from `doc`; refused if changed.
     #[serde(default)]
     pub expected: Option<String>,
-    /// Several items, in order; `type`, `file` and the place outside apply to all. A `line`
+    /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
     /// is as before the call.
     #[serde(default)]
     pub items: Vec<CreateArgs>,
@@ -858,7 +858,7 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
 }
 
 /// `create` with `items`: every item in turn, each seeing the ones before it, so that next
-/// free keys count up and links may name them.
+/// free keys count up and links may name them; all of them or none.
 pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResult> {
     if args.items.is_empty() {
         bail!(InvalidInput, "`items` is empty");
@@ -875,7 +875,6 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             "with `items`, give fields, links and headings in each item; only `type`, `file`, `after`, `before`, `under`, `first` and `line` apply to all, and `doc_title` and `intro` to the first"
         );
     }
-    let mut created: Vec<CreateResult> = Vec::new();
     place::check_args(
         args.under.as_deref(),
         args.first,
@@ -899,12 +898,21 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             place::check_args(it.under.as_deref(), it.first, &[])
         };
         bad.map_err(|e| {
-            let of = format!("item {} of {}", n + 1, args.items.len());
-            crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
+            edit::nothing_changed(&format!("item {} of {}", n + 1, args.items.len()), e)
         })?;
     }
     check_names(ws, args)?;
-    let mut lines = Lines::read(ws, args)?;
+    let lines = Lines::read(ws, args)?;
+    ws.together(|ws| create_each(ws, args, lines))
+}
+
+/// The items of [`run_many`], each written once those before it are read.
+fn create_each(
+    ws: &mut Workspace,
+    args: &CreateArgs,
+    mut lines: Lines,
+) -> Result<CreateManyResult> {
+    let mut created: Vec<CreateResult> = Vec::new();
     // After `after`, and after the first at `line` or `under` a heading, each item goes
     // after the one before it.
     let mut after = args.after.clone();
@@ -953,28 +961,13 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         let of = list.as_ref().filter(|_| !placed);
         lines.before(n);
         let mut r = run_in_list(ws, &one, of).map_err(|e| {
-            let done: Vec<String> = created
-                .iter()
-                .map(|c| c.key.clone().unwrap_or_else(|| c.id[..8].to_string()))
-                .collect();
-            let kept = if done.is_empty() {
-                "none was created".to_string()
-            } else {
-                format!("created before it: {}", done.join(", "))
+            // The heading of the item's own entry, else of the flags around them.
+            let own = it.under.is_some() || it.after.is_some() || it.before.is_some();
+            let e = match own {
+                true => crate::Error::new(e.kind, super::flags_as_arguments(&e.message)),
+                false => e,
             };
-            crate::Error::new(
-                e.kind,
-                format!(
-                    "item {} of {}: {}; {kept}",
-                    n + 1,
-                    args.items.len(),
-                    // The heading of the item's own entry, else of the flags around them.
-                    match it.under.is_some() || it.after.is_some() || it.before.is_some() {
-                        true => super::flags_as_arguments(&e.message),
-                        false => e.message,
-                    }
-                ),
-            )
+            edit::nothing_changed(&format!("item {} of {}", n + 1, args.items.len()), e)
         })?;
         if r.file.is_some() {
             settle(ws, &mut r)?;
@@ -1023,11 +1016,8 @@ fn check_names(ws: &Workspace, args: &CreateArgs) -> Result<()> {
             _ => Ok(()),
         }
     };
-    let none = |e: crate::Error, at: String| {
-        crate::Error::new(e.kind, format!("{at}{}; none was created", e.message))
-    };
     for r in args.after.iter().chain(&args.before) {
-        anchor(r).map_err(|e| none(e, String::new()))?;
+        anchor(r).map_err(|e| edit::nothing_changed("", e))?;
     }
     for (n, it) in args.items.iter().enumerate() {
         let anchors = it
@@ -1035,8 +1025,9 @@ fn check_names(ws: &Workspace, args: &CreateArgs) -> Result<()> {
             .iter()
             .chain(&it.before)
             .try_for_each(|r| anchor(r));
-        (anchors.and_then(|()| it.link.iter().try_for_each(|l| target(l))))
-            .map_err(|e| none(e, format!("item {} of {}: ", n + 1, args.items.len())))?;
+        (anchors.and_then(|()| it.link.iter().try_for_each(|l| target(l)))).map_err(|e| {
+            edit::nothing_changed(&format!("item {} of {}", n + 1, args.items.len()), e)
+        })?;
     }
     Ok(())
 }
@@ -1091,8 +1082,7 @@ impl Lines {
                 Ok(path)
             });
             let path = checked.map_err(|e| {
-                let of = format!("item {} of {}", n + 1, args.items.len());
-                crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
+                edit::nothing_changed(&format!("item {} of {}", n + 1, args.items.len()), e)
             })?;
             at.push(LineOf { n, path, line });
         }
@@ -1333,7 +1323,10 @@ mod tests {
             ]});
             let e = call(&mut ws, args).err().unwrap().to_string();
             assert!(e.starts_with("item 2 of 2: line "), "{e}");
-            assert!(e.contains(says) && e.ends_with("; none was created"), "{e}");
+            assert!(
+                e.contains(says) && e.ends_with("; nothing was changed"),
+                "{e}"
+            );
             assert_eq!(
                 std::fs::read_to_string(d.path().join("t.py")).unwrap(),
                 SOURCE

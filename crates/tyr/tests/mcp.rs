@@ -600,7 +600,12 @@ fn create_many_in_one_call() {
     );
     assert_eq!(r["isError"], true, "{r}");
     let msg = r["content"][0]["text"].as_str().unwrap();
-    assert!(msg.contains("item 2 of 2") && msg.contains("R-5"), "{msg}");
+    assert!(
+        msg.contains("item 2 of 2") && msg.ends_with("; nothing was changed"),
+        "{msg}"
+    );
+    let text = std::fs::read_to_string(d.path().join("r.md")).unwrap();
+    assert!(text.contains("Three") && !text.contains("Four"), "{text}");
 
     // A key the pattern cannot number by itself: the message names the PREFIX-# form.
     std::fs::write(

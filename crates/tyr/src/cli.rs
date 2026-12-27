@@ -2155,8 +2155,9 @@ pub struct CreateCli {
     /// operation (title, text, fields, link, type, file, after, before, under, first, line,
     /// prose), from a file or `-` for standard input. TYPE and FILE (or --after, --before,
     /// --under, --line) apply to every item that lacks them; items go in order, and later
-    /// ones may link to earlier ones (after --line or --under, each after the one before it). Items with `prose` are made of
-    /// one file's text in one write, all or nothing, keys counting up down the document.
+    /// ones may link to earlier ones (after --line or --under, each after the one before it).
+    /// All are created or, on an error, none. Items with `prose` are made of one file's text in
+    /// one write, keys counting up down the document.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["title", "field", "text", "link", "edit", "heading", "prose"])]
     pub from: Option<String>,

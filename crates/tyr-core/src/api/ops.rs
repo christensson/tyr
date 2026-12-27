@@ -1837,6 +1837,14 @@ mod tests {
                     {"move": "Chapter", "to": "requirements/deep/er/chapter.md"}]}),
             ),
             (
+                "create",
+                json!({"type": "sw_req", "items": [
+                    {"title": "A", "file": "requirements/software/list/a.md",
+                     "fields": {"key": "SW-BRK-#", "asil": "B"}},
+                    {"title": "B", "file": "requirements/software/list/b.md",
+                     "heading": "B", "fields": {"key": "SW-BRK-#", "asil": "B"}}]}),
+            ),
+            (
                 "move",
                 json!({"items": ["SW-BRK-1", "SW-BRK-2"], "to": "requirements/software/new/all.md"}),
             ),

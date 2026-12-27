@@ -472,6 +472,9 @@ pre-release and builds from source.
 - `tyr move` to another file, killed between its two writes, lost the item: it was in neither
   file. The file it goes to is written first now, so that it is in both at worst, which
   `tyr check` reports as `duplicate-id`.
+- `tyr create --from` (MCP `items`) that failed at an item kept those before it, so that the list,
+  repaired, could not be given again. Now all are created or none:
+  `item 2 of 2: …; nothing was changed`.
 - A write that failed half-way (a full disk) left a temporary file beside the file, and the
   error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or
