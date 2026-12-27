@@ -494,8 +494,10 @@ pub(super) fn run(
         .collect();
     let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
     let checked = ws.findings(&ids, false, false)?;
-    plan.write(&ws.project().model)?;
-    ws.refresh_written()?;
+    ws.together(|ws| {
+        plan.write(&ws.project().model)?;
+        ws.refresh_written()
+    })?;
     let place = text_place(ws, &to_rel, plan.line);
     let findings = super::new_findings(&checked, ws.findings(&ids, false, false)?);
     let removed = plan.now_from.is_none().then(|| rel.clone());

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::{Context, Result, bail, err};
+use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
 use super::link::choose_link_type;
@@ -197,55 +197,11 @@ fn run_in_list(
     {
         edit::writable(&ws.project().model, &p)?;
     }
-    let mut before = None;
-    write_one(ws, args, list, &mut before).map_err(|e| match &before {
-        Some(b) => b.restore(e),
-        None => e,
-    })
+    edit::together(|| write_one(ws, args, list))
 }
 
-/// The file an item is written into, as it was before.
-enum Before {
-    /// Not there: the file, and the folders to make for it, from the innermost.
-    New(PathBuf, Vec<PathBuf>),
-    File(PathBuf, Vec<u8>),
-}
-
-impl Before {
-    fn of(file: &std::path::Path) -> Result<Before> {
-        if crate::store::exists(file) {
-            let bytes = crate::store::read(file)
-                .with_context(|| format!("cannot read {}", file.display()))?;
-            return Ok(Before::File(file.to_path_buf(), bytes));
-        }
-        let folders = (file.ancestors().skip(1))
-            .take_while(|d| !crate::store::exists(d))
-            .map(std::path::Path::to_path_buf);
-        Ok(Before::New(file.to_path_buf(), folders.collect()))
-    }
-
-    /// Put it back after the error `e`, which says so only where that fails.
-    fn restore(&self, e: crate::Error) -> crate::Error {
-        match self {
-            Before::New(file, folders) => {
-                edit::take_back(file, folders);
-                e
-            }
-            Before::File(file, bytes) => {
-                let failed = edit::write_back(&[(file, bytes)]);
-                crate::Error::new(e.kind, format!("{}{failed}", e.message))
-            }
-        }
-    }
-}
-
-/// [`run_in_list`]; `before` gets the file it writes into, just before the first write.
-fn write_one(
-    ws: &Workspace,
-    args: &CreateArgs,
-    list: Option<&UnderList>,
-    before: &mut Option<Before>,
-) -> Result<CreateResult> {
+/// The writes of [`run_in_list`], which undoes them where one fails.
+fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Result<CreateResult> {
     if args.expected.is_some() {
         bail!(
             InvalidInput,
@@ -315,7 +271,6 @@ fn write_one(
         }
     }
     let placement = p.placement.clone();
-    let path = p.path.clone();
     let assigned = p.assigned.clone();
     // Fields of several lines are set once the item is written, in their place (ADR 0027);
     // an item only printed holds them as nodes.
@@ -339,7 +294,6 @@ fn write_one(
             })
         }
         Some(pl) => {
-            *before = path.as_deref().map(Before::of).transpose()?;
             if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
                 let text: Vec<String> = [
                     args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
@@ -888,11 +842,15 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
         prose::run(ws, args)
     } else if args.items.is_empty() {
         let before = ws.findings(&[], false, false)?;
-        let mut r = run(ws, args)?;
-        settle(ws, &mut r)?;
-        if r.file.is_some() {
-            r.findings = super::new_findings(&before, ws.findings(&[r.id.as_str()], false, false)?);
-        }
+        let r = ws.together(|ws| {
+            let mut r = run(ws, args)?;
+            settle(ws, &mut r)?;
+            if r.file.is_some() {
+                let after = ws.findings(&[r.id.as_str()], false, false)?;
+                r.findings = super::new_findings(&before, after);
+            }
+            Ok(r)
+        })?;
         Ok(CreateOutput::One(r))
     } else {
         Ok(CreateOutput::Many(run_many(ws, args)?))

@@ -347,37 +347,12 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     };
     // What each item is now, to compare where it lands.
     let before: Vec<Shape> = set.iter().map(|&i| shape(ws, i)).collect();
-    let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
-    let mut keep = |p: &std::path::Path| -> Result<()> {
-        if !saved.iter().any(|(q, _)| q == p) {
-            let text = if crate::store::exists(p) {
-                Some(crate::store::read_string(p)?)
-            } else {
-                None
-            };
-            saved.push((p.to_path_buf(), text));
-        }
-        Ok(())
-    };
-    keep(&to)?;
-    for &i in &set {
-        keep(&ws.item(i).path.clone())?;
-    }
-    let restore = |ws: &mut Workspace, saved: &[(std::path::PathBuf, Option<String>)]| {
-        for (p, text) in saved {
-            match text {
-                Some(t) => {
-                    let _ = crate::edit::write_back(&[(p, t)]);
-                }
-                None => crate::edit::take_back(p, &[]),
-            }
-        }
-        let _ = ws.refresh_written();
-    };
+    let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
+    // All of it or none: also where an item would not read the same.
+    let (moved, files_removed, findings) = ws.together(|ws| {
     // In order: after the anchor or under the heading, each after the one before; before
     // the anchor, each before it.
     let mut prev = anchor_id.clone();
-    let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
     for (id, from) in ids.iter().zip(&paths) {
         let place = match (&args.before, &prev) {
             (Some(_), _) => MoveTo::Before(anchor_id.clone().expect("an anchor")),
@@ -391,23 +366,16 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                 _ => MoveTo::End,
             },
         };
-        if let Err(e) = crate::edit::move_item(&model, from, id, &to, &place) {
-            restore(ws, &saved);
-            return Err(e);
-        }
+        crate::edit::move_item(&model, from, id, &to, &place)?;
         if args.after.is_some() || args.under.is_some() || args.line.is_some() {
             prev = Some(id.clone());
         }
     }
-    if let Err(e) = ws.refresh_written() {
-        restore(ws, &saved);
-        return Err(e);
-    }
+    ws.refresh_written()?;
     // Each item reads where it lands as it did: text, fields, links, fingerprint.
     for (id, was) in ids.iter().zip(&before) {
         let now = ws.graph().by_id.get(id).copied();
         if now.map(|i| shape(ws, i)).as_ref() != Some(was) {
-            restore(ws, &saved);
             bail!(
                 NotAllowed,
                 "{} would not read the same in {rel} (its text, fields or links would change); move it by editing the files",
@@ -416,13 +384,17 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
     }
     let moved = moved(ws, &model, &ids, &to, &at, listed)?;
-    let files_removed = saved
-        .iter()
-        .filter(|(p, t)| t.is_some() && !crate::store::exists(p))
-        .map(|(p, _)| model.rel_path(p))
-        .collect();
+    let mut files_removed: Vec<String> = Vec::new();
+    for path in paths.iter().filter(|p| !crate::store::exists(p)) {
+        let rel = model.rel_path(path);
+        if !files_removed.contains(&rel) {
+            files_removed.push(rel);
+        }
+    }
     let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
     let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
+    Ok((moved, files_removed, findings))
+    })?;
     Ok(MoveResult {
         moved,
         more,

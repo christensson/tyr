@@ -154,6 +154,11 @@ fn finds(
 
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.require_write("write references")?;
+    // The references, then what a list, query or table of them shows: all of it or none.
+    ws.together(|ws| run_all(ws, args))
+}
+
+fn run_all(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let (host, host_file) = host_of(ws, args)?;
     let before = findings_of(ws, host.as_deref(), &host_file)?;
     let mut out = if args.remove {

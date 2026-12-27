@@ -1024,69 +1024,21 @@ pub(crate) fn check_prose_expected(
     Ok(())
 }
 
-/// The files a list of edits changes, as they were before its first write.
-struct AsTheyWere {
-    /// Each file that is there, with its bytes.
-    there: Vec<(PathBuf, Vec<u8>)>,
-    /// Each file that is not, with the folders to make for it, from the innermost.
-    absent: Vec<(PathBuf, Vec<PathBuf>)>,
-    since: crate::edit::Mark,
-}
-
-impl AsTheyWere {
-    fn new() -> AsTheyWere {
-        AsTheyWere {
-            there: Vec::new(),
-            absent: Vec::new(),
-            since: crate::edit::mark(),
-        }
+/// Refuse a file that a list of edits names and that is there but cannot be read as text, or
+/// that is not written ([`crate::edit::writable`]).
+fn can_change(model: &Model, path: &Path) -> Result<()> {
+    let rel = model.rel_path(path);
+    if crate::store::is_dir(path) {
+        bail!(InvalidInput, "'{rel}' is a folder, not a file");
     }
-
-    /// Keep `path` as it is now, once. Refused when something is there that cannot be read
-    /// as text (only a file that is not there counts as absent, since the undo removes it), or
-    /// that is not written ([`crate::edit::writable`]).
-    fn keep(&mut self, model: &Model, path: &Path) -> Result<()> {
-        if (self.there.iter().any(|(p, _)| p == path)) || self.absent.iter().any(|(p, _)| p == path)
-        {
-            return Ok(());
+    match crate::store::read(path) {
+        Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
+            bail!(InvalidInput, "'{rel}' is not valid UTF-8")
         }
-        let rel = model.rel_path(path);
-        if crate::store::is_dir(path) {
-            bail!(InvalidInput, "'{rel}' is a folder, not a file");
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            bail!(Io, "cannot read '{rel}': {e}")
         }
-        match crate::store::read(path) {
-            Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
-                bail!(InvalidInput, "'{rel}' is not valid UTF-8")
-            }
-            Ok(bytes) => {
-                crate::edit::writable(model, path)?;
-                self.there.push((path.to_path_buf(), bytes))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                crate::edit::writable(model, path)?;
-                let folders = (path.ancestors().skip(1))
-                    .take_while(|d| !crate::store::exists(d))
-                    .map(Path::to_path_buf);
-                self.absent.push((path.to_path_buf(), folders.collect()));
-            }
-            Err(e) => bail!(Io, "cannot read '{rel}': {e}"),
-        }
-        Ok(())
-    }
-
-    /// The error `e` of the edit `what`, once every file written since is as it was; the
-    /// others are left alone, which another program may have changed or made meanwhile.
-    fn restore(&self, what: &str, e: crate::Error) -> crate::Error {
-        let written = crate::edit::written_since(self.since);
-        let ours = |p: &PathBuf| written.as_ref().is_none_or(|w| w.contains(p));
-        for (path, folders) in self.absent.iter().filter(|(p, _)| ours(p)) {
-            crate::edit::take_back(path, folders);
-        }
-        let there: Vec<_> = (self.there.iter())
-            .filter(|(p, _)| ours(p))
-            .map(|(p, bytes)| (p, bytes))
-            .collect();
-        crate::edit::put_back(&there, what, e)
+        _ => crate::edit::writable(model, path),
     }
 }
 
@@ -1149,18 +1101,17 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         })
         .collect();
     let what = |n: usize| format!("edit {} of {}", n + 1, edits.len());
-    let mut were = AsTheyWere::new();
     for (n, p) in edits.iter().enumerate() {
         let kept = (|| {
             for f in p.file.iter().chain(&p.to) {
-                were.keep(&ws.project().model, &rel_file(ws, f)?.0)?;
+                can_change(&ws.project().model, &rel_file(ws, f)?.0)?;
             }
             // An item may get the name used here from an edit before: refused below, if not.
             if p.file.is_none()
                 && let Some(r) = p.before.as_ref().or(p.after.as_ref())
                 && let Ok(i) = ws.resolve_own(r, "add prose next to")
             {
-                were.keep(&ws.project().model, &ws.item(i).path)?;
+                can_change(&ws.project().model, &ws.item(i).path)?;
             }
             Ok(())
         })();
@@ -1171,42 +1122,39 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     let mut findings: Vec<String> = Vec::new();
     let mut moves: Vec<ChapterMove> = Vec::new();
     let mut steps: Vec<Step> = Vec::new();
-    for (n, p) in edits.iter().enumerate() {
-        let outcome = (|| -> Result<(EditDocResult, Option<Step>)> {
-            for path in files_of(ws, p)? {
-                were.keep(&ws.project().model, &path)?;
-            }
-            run_edit_one(ws, p)
-                .map_err(|e| crate::Error::new(e.kind, super::flags_as_arguments(&e.message)))
-        })();
-        match outcome {
-            Ok((r, step)) => {
-                steps.extend(step);
-                moves.extend(r.moved.filter(|_| r.changed));
-                let changed = if r.files.is_empty() {
-                    vec![r.file]
-                } else {
-                    r.files
-                };
-                for f in changed {
-                    if r.changed && !files.contains(&f) {
-                        files.push(f);
-                    }
-                }
-                files_removed.extend(r.files_removed);
-                for f in r.findings {
-                    if !findings.contains(&f) {
-                        findings.push(f);
-                    }
+    ws.together(|ws| {
+        for (n, p) in edits.iter().enumerate() {
+            let outcome = (files_of(ws, p))
+                .and_then(|files| {
+                    (files.iter()).try_for_each(|path| can_change(&ws.project().model, path))
+                })
+                .and_then(|()| {
+                    run_edit_one(ws, p).map_err(|e| {
+                        crate::Error::new(e.kind, super::flags_as_arguments(&e.message))
+                    })
+                });
+            let (r, step) = outcome.map_err(|e| crate::edit::nothing_changed(&what(n), e))?;
+            steps.extend(step);
+            moves.extend(r.moved.filter(|_| r.changed));
+            let changed = if r.files.is_empty() {
+                vec![r.file]
+            } else {
+                r.files
+            };
+            for f in changed {
+                if r.changed && !files.contains(&f) {
+                    files.push(f);
                 }
             }
-            Err(e) => {
-                let e = were.restore(&what(n), e);
-                ws.refresh_written()?;
-                return Err(e);
+            files_removed.extend(r.files_removed);
+            for f in r.findings {
+                if !findings.contains(&f) {
+                    findings.push(f);
+                }
             }
         }
-    }
+        Ok(())
+    })?;
     let links = super::chapter::lost_links(ws, &steps, true);
     Ok(EditDocResult {
         file: files.first().cloned().unwrap_or_default(),
@@ -1723,38 +1671,5 @@ mod tests {
             ),
             "é &lt;tyr-item> `<tyr-doc>` &lt;/tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
         );
-    }
-
-    /// <tyr-item id="3b60af97-1507-40a6-a6f5-87e9eeebeba3" type="unittest">
-    /// A refused list of edits puts back the file it wrote and removes the one it made, and
-    /// leaves alone those it had not come to, which another program changed or made meanwhile.
-    /// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn undo_touches_only_what_was_written() {
-        let d = tempfile::tempdir().unwrap();
-        let at = |f: &str| d.path().join(f);
-        std::fs::write(at("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
-        let model = Model::load(&at("tyr-model.yaml")).unwrap();
-        std::fs::write(at("ours.md"), "was").unwrap();
-        std::fs::write(at("theirs.md"), "was").unwrap();
-        let mut were = AsTheyWere::new();
-        for f in ["ours.md", "theirs.md", "made.md", "new.md"] {
-            were.keep(&model, &at(f)).unwrap();
-        }
-        let write = |f, was| crate::edit::write_atomic(&model, &at(f), was, b"now").unwrap();
-        write("ours.md", crate::edit::Was::Text(b"was"));
-        write("made.md", crate::edit::Was::Absent);
-        std::fs::write(at("theirs.md"), "saved").unwrap();
-        std::fs::write(at("new.md"), "saved").unwrap();
-        let e = were.restore("edit 2 of 3", crate::err!(NotFound, "no"));
-        assert_eq!(e.message, "edit 2 of 3: no; nothing was changed");
-        let read = |f: &str| std::fs::read_to_string(at(f)).unwrap();
-        assert_eq!(read("ours.md"), "was");
-        assert_eq!(
-            (read("theirs.md"), read("new.md")),
-            ("saved".into(), "saved".into())
-        );
-        assert!(!at("made.md").exists());
     }
 }

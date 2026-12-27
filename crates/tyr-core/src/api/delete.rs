@@ -238,12 +238,9 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         })
         .collect();
     let model = ws.project().model.clone();
-    let mut saved: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for (path, ..) in &targets {
-        if !saved.iter().any(|(p, _)| p == path) {
-            crate::edit::writable(&model, path)?;
-            saved.push((path.clone(), crate::store::read_string(path)?));
-        }
+    let paths: std::collections::BTreeSet<_> = targets.iter().map(|(path, ..)| path).collect();
+    for path in paths {
+        crate::edit::writable(&model, path)?;
     }
     // How each stands in its file, said before the first is gone and the lines move.
     if targets.len() > 1 {
@@ -257,43 +254,38 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     // Top down in each file, so that each kept text's lines are where it ends up.
     let mut order: Vec<usize> = (0..targets.len()).collect();
     order.sort_by_key(|&k| (targets[k].2.clone(), deleted[k].line));
-    // How many are gone from each file, which the places of those below count.
-    let mut gone: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for ((path, id, file, nth), s) in order.iter().map(|&k| (&targets[k], &deleted[k])) {
-        let above = gone.entry(file).or_default();
-        let which = Which {
-            id,
-            nth: nth.map(|n| n - *above),
-        };
-        *above += 1;
-        let done = if args.keep_text {
-            crate::edit::unwrap_item(&model, path, which).map(|k| {
-                if let Some((line, end_line, heading)) = k {
-                    kept.push(KeptText {
-                        item: name(s.clone()),
-                        file: file.clone(),
-                        line,
-                        end_line,
-                        heading,
-                    });
-                }
-                false
-            })
-        } else {
-            crate::edit::delete_item(&model, path, which)
-        };
-        match done {
-            Ok(true) => files_removed.push(file.clone()),
-            Ok(false) => {}
-            Err(e) => {
-                // Put every file back, whatever fails, and report the first error.
-                let _ = crate::edit::write_back(&saved);
-                let _ = ws.refresh_written();
-                return Err(e);
+    ws.together(|ws| {
+        // How many are gone from each file, which the places of those below count.
+        let mut gone: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for ((path, id, file, nth), s) in order.iter().map(|&k| (&targets[k], &deleted[k])) {
+            let above = gone.entry(file).or_default();
+            let which = Which {
+                id,
+                nth: nth.map(|n| n - *above),
+            };
+            *above += 1;
+            let done = if args.keep_text {
+                crate::edit::unwrap_item(&model, path, which).map(|k| {
+                    if let Some((line, end_line, heading)) = k {
+                        kept.push(KeptText {
+                            item: name(s.clone()),
+                            file: file.clone(),
+                            line,
+                            end_line,
+                            heading,
+                        });
+                    }
+                    false
+                })
+            } else {
+                crate::edit::delete_item(&model, path, which)
+            };
+            if done? {
+                files_removed.push(file.clone());
             }
         }
-    }
-    ws.refresh_written()?;
+        ws.refresh_written()
+    })?;
     // A document the deletion removed has nothing left to report.
     files.retain(|f| !files_removed.contains(f));
     let mut after = ws.findings_around(&around, &files)?;

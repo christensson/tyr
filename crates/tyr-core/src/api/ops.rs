@@ -1680,6 +1680,29 @@ mod tests {
         ]
     }
 
+    /// The folders under `dir`.
+    fn folders_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                out.extend(folders_under(&p));
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    fn holds_an_empty_folder(dir: &std::path::Path) -> bool {
+        (folders_under(dir).iter()).any(|d| std::fs::read_dir(d).unwrap().next().is_none())
+    }
+
+    /// Remove the empty folders under `dir`, the innermost first.
+    fn remove_empty_folders(dir: &std::path::Path) {
+        for d in folders_under(dir) {
+            let _ = std::fs::remove_dir(d);
+        }
+    }
+
     /// Every file under `dir` with its bytes.
     fn files_under(
         dir: &std::path::Path,
@@ -1786,6 +1809,123 @@ mod tests {
             .collect();
         for name in every {
             assert!(met.contains(name), "{name} wrote nothing");
+        }
+    }
+
+    /// <tyr-item id="301d48f6-67c1-4e6a-8ccf-b9ea91479e15" type="unittest">
+    /// Every write operation of the registry but `assign_ids` (`check --fix`), which fixes each
+    /// file by itself, is made as a whole or not at all: refused at its second write, or any later
+    /// one, because another program saved that file, it leaves every other file as it was, and no
+    /// empty folder. A file
+    /// it had written and that was saved meanwhile too keeps that text, and the error names it.
+    /// <tyr-link type="verifies" target="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn undo_leaves_what_others_wrote() {
+        use crate::store::BEFORE_REPLACE;
+        let (_d, root) = crate::disk::tests::brake();
+        let mut all = writes();
+        let more = [
+            (
+                "set",
+                json!({"query": "type == 'sw_req' || type == 'sys_req'", "fields": ["status=draft"]}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "requirements/software/new.md", "edits": [
+                    {"add": "# New\n\n## Chapter\n\nText."}, {"replace": "Text.", "with": "More."},
+                    {"move": "Chapter", "to": "requirements/deep/er/chapter.md"}]}),
+            ),
+            (
+                "move",
+                json!({"items": ["SW-BRK-1", "SW-BRK-2"], "to": "requirements/software/new/all.md"}),
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "file": "requirements/software/x.md", "doc_title": "X",
+                "title": "X", "fields": {"key": "SW-BRK-71", "asil": "B"}}),
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "file": "requirements/software/y.md", "title": "Y",
+                "heading": "Y", "fields": {"key": "SW-BRK-72", "asil": "B"}}),
+            ),
+            (
+                "delete",
+                json!({"items": ["SW-BRK-71", "SW-BRK-72"], "keep_text": true}),
+            ),
+        ];
+        all.extend(more.map(|(name, args)| (name, args, true)));
+        let mut undone = std::collections::BTreeSet::new();
+        for (name, args, ok) in all {
+            let op = find(name).unwrap();
+            // Which write meets the save, and whether the first file was saved as well.
+            for (at, both) in (2..).flat_map(|n| [(n, false), (n, true)]) {
+                let before = files_under(&root);
+                let met = std::rc::Rc::new(std::cell::RefCell::new((0, Vec::new(), false)));
+                if ok && name != "assign_ids" {
+                    let (hook, was) = (met.clone(), before.clone());
+                    let mut first = None;
+                    BEFORE_REPLACE.set(Some(Box::new(move |p| {
+                        let (n, saved, wrote) = &mut *hook.borrow_mut();
+                        *n += 1;
+                        let first = first.get_or_insert(p.to_path_buf());
+                        if *n != at {
+                            return;
+                        }
+                        *wrote = std::fs::read(&first).ok() != was.get(first).cloned();
+                        for p in std::iter::once(p).chain(both.then_some(first.as_path())) {
+                            if saved.iter().all(|(s, _)| s != p) {
+                                let mut text = std::fs::read(p).unwrap_or_default();
+                                text.extend(b"\nSaved meanwhile.\n");
+                                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                                std::fs::write(p, &text).unwrap();
+                                saved.push((p.to_path_buf(), text));
+                            }
+                        }
+                    })));
+                }
+                let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().at_root();
+                let r = op.run(&mut ws, args.clone());
+                BEFORE_REPLACE.set(None);
+                let (_, saved, wrote) = met.take();
+                if saved.is_empty() {
+                    assert_eq!(r.is_ok(), ok, "{name} {args}: {:?}", r.err());
+                    break;
+                }
+                let e = r.err().unwrap_or_else(|| panic!("{name} {args}: written"));
+                let mut want = before.clone();
+                want.extend(saved.iter().cloned());
+                let now = files_under(&root);
+                let differ: Vec<_> = (want.iter().filter(|(p, t)| now.get(*p) != Some(t)))
+                    .map(|(p, _)| p)
+                    .chain(now.keys().filter(|p| !want.contains_key(*p)))
+                    .collect();
+                assert!(
+                    differ.is_empty(),
+                    "{name} {args} {at} {both}: {differ:?}; {e}"
+                );
+                assert!(!holds_an_empty_folder(&root), "{name} {args}");
+                let model = &ws.project().model;
+                if both && wrote {
+                    let rel = model.rel_path(&saved.last().unwrap().0);
+                    let why = format!(
+                        "; {rel} was changed meanwhile and is left as it is now; every other file is as it was"
+                    );
+                    assert!(e.message.ends_with(&why), "{name} {args}: {e}");
+                    undone.insert(name);
+                }
+                for (path, _) in saved {
+                    match before.get(&path) {
+                        Some(was) => std::fs::write(&path, was).unwrap(),
+                        None => std::fs::remove_file(&path).unwrap(),
+                    }
+                    remove_empty_folders(&root);
+                }
+            }
+        }
+        for name in ["create", "delete", "edit_doc", "move", "set"] {
+            assert!(undone.contains(name), "{name} undid nothing");
         }
     }
 

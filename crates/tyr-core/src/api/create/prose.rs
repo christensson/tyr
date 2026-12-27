@@ -63,10 +63,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     let n = list.len();
     let numbered = |k: usize, e: crate::Error| {
         if many {
-            crate::Error::new(
-                e.kind,
-                format!("item {} of {n}: {}; nothing was created", k + 1, e.message),
-            )
+            edit::nothing_changed(&format!("item {} of {n}", k + 1), e)
         } else {
             e
         }
@@ -220,24 +217,27 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     }
     let ids: Vec<String> = items.iter().map(|p| p.item.id.clone()).collect();
     let before = ws.findings(&[], false, false)?;
-    let lines = prose_to_items(&model, &path, &read, &items)?;
-    drop(items);
-    // Fields of several lines, in their place once the items stand (ADR 0027); the file
-    // goes back as it was when one fails.
-    for (k, fields) in long.iter().enumerate() {
-        for (name, v) in fields {
-            let markdown = model
-                .item_type(&list[k].item_type)
-                .or_else(|| model.item_type(&args.item_type))
-                .and_then(|d| d.field(name))
-                .is_some_and(|f| matches!(f.kind, FieldKind::Markdown));
-            if let Err(e) = edit::set_long_field(&model, &path, &ids[k], name, Some(v), markdown) {
-                let _ = edit::write_back(&[(&path, &read.text)]);
-                let _ = ws.refresh_written();
-                return Err(numbered(k, e));
+    let lines = edit::together(|| {
+        let lines = prose_to_items(&model, &path, &read, &items)?;
+        // Fields of several lines, in their place once the items stand (ADR 0027).
+        for (k, fields) in long.iter().enumerate() {
+            for (name, v) in fields {
+                let markdown = model
+                    .item_type(&list[k].item_type)
+                    .or_else(|| model.item_type(&args.item_type))
+                    .and_then(|d| d.field(name))
+                    .is_some_and(|f| matches!(f.kind, FieldKind::Markdown));
+                edit::set_long_field(&model, &path, &ids[k], name, Some(v), markdown)
+                    .map_err(|e| numbered(k, e))?;
             }
         }
+        Ok(lines)
+    });
+    drop(items);
+    if lines.is_err() {
+        let _ = ws.refresh_written();
     }
+    let lines = lines?;
     let mut created: Vec<CreateResult> = (0..n)
         .map(|k| CreateResult {
             id: ids[k].clone(),
@@ -866,7 +866,11 @@ mod tests {
             "{}",
             e.message
         );
-        assert!(e.message.ends_with("nothing was created"), "{}", e.message);
+        assert!(
+            e.message.ends_with("; nothing was changed"),
+            "{}",
+            e.message
+        );
         let e = make(
             &mut ws,
             serde_json::json!({"items": [item("A note on it."), item("A note on it.\n\n### Parking")]}),

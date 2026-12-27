@@ -51,26 +51,6 @@ thread_local! {
     static JOURNAL: std::cell::RefCell<Journal> = std::cell::RefCell::new(Journal::default());
 }
 
-thread_local! {
-    static STARTED: std::cell::Cell<Option<Mark>> = const { std::cell::Cell::new(None) };
-}
-
-/// While it lives, a write is under way on this thread: undoing it touches only the files it
-/// wrote ([`ours`]). An operation's ([`offer`]), and within it that of a part that undoes its
-/// own writes.
-pub(super) struct Started(Option<Mark>);
-
-/// A write starts here.
-pub(super) fn start_write() -> Started {
-    Started(STARTED.replace(Some(mark())))
-}
-
-impl Drop for Started {
-    fn drop(&mut self) {
-        STARTED.set(self.0);
-    }
-}
-
 /// A point in the files tyr wrote or removed on a thread ([`written_since`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
@@ -296,28 +276,6 @@ impl Note {
 /// The end of the error of an operation of several writes that changed nothing.
 const NOTHING: &str = "; nothing was changed";
 
-/// The error `e` of a part (`what`, prefixed when not empty) of an operation of several
-/// writes that could not be written: every file it wrote put back as it was before its
-/// first write (`files`: each path with its bytes then), atomically and only where it
-/// differs, so that nothing was changed, or, for each file even that fails for, why. The
-/// error keeps `e`'s kind.
-pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
-    files: &[(P, B)],
-    what: &str,
-    e: crate::Error,
-) -> crate::Error {
-    let what = if what.is_empty() {
-        String::new()
-    } else {
-        format!("{what}: ")
-    };
-    // Said once: an inner part may have put the files back already.
-    let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
-    let failed = write_back(files);
-    let end = if failed.is_empty() { NOTHING } else { &failed };
-    crate::Error::new(e.kind, format!("{what}{message}{end}"))
-}
-
 /// The error `e` of a part (`what`, prefixed when not empty) of an operation that changes all it
 /// is asked or nothing: one that wrote nothing yet, or one in [`together`], which corrects the
 /// end where a file is not as it was.
@@ -330,27 +288,6 @@ pub(crate) fn nothing_changed(what: &str, e: crate::Error) -> crate::Error {
     // Said once: an inner part may have said it already.
     let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
     crate::Error::new(e.kind, format!("{what}{message}{NOTHING}"))
-}
-
-/// Write each of `files` back with its bytes, where this write changed it and it differs now:
-/// for each that fails, why, to end an error with; empty when all are back.
-pub(crate) fn write_back<P: AsRef<Path>, B: AsRef<[u8]>>(files: &[(P, B)]) -> String {
-    let ours = ours();
-    (files.iter())
-        .filter_map(|(path, before)| {
-            let (path, before) = (path.as_ref(), before.as_ref());
-            if !ours(path) || crate::store::read(path).is_ok_and(|now| now == before) {
-                return None;
-            }
-            record(path);
-            let w = replace_atomic(path, before).err()?;
-            Some(format!(
-                "; {} could not be put back as it was: {}",
-                path.display(),
-                w.message
-            ))
-        })
-        .collect()
 }
 
 /// What stood at a path when the writer read it.
@@ -438,25 +375,6 @@ pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
     crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))?;
     note_left(path, None);
     Ok(())
-}
-
-/// Whether the write under way on this thread wrote or removed a path, as far as is known:
-/// undoing it leaves every other file alone, which another program may have saved.
-fn ours() -> impl Fn(&Path) -> bool {
-    let written = STARTED.get().and_then(written_since);
-    move |path| (written.as_ref()).is_none_or(|w| w.iter().any(|p| p == path))
-}
-
-/// Take back a file just made, recorded as [`remove_file`] does, and the folders made for it,
-/// from the innermost, while they are empty: a folder holds nothing the project reads.
-pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
-    if ours()(file) {
-        record(file);
-        let _ = crate::store::remove(file);
-    }
-    for dir in folders {
-        let _ = crate::store::remove_empty_dir(dir);
-    }
 }
 
 pub(crate) use crate::store::replace_atomic;

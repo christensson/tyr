@@ -467,6 +467,8 @@ pre-release and builds from source.
   the error names it: `reqs/a.md was changed meanwhile and is left as it is now; every other file
   is as it was`. A file that was emptied and put back also gets its permissions back: one with
   mode 600 became readable by others.
+- `tyr ref --list`, `--query` and `--table` whose second write was refused left the first; a
+  refused `tyr move` left the folders it had made. Now nothing stays of either.
 - A write that failed half-way (a full disk) left a temporary file beside the file, and the
   error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or

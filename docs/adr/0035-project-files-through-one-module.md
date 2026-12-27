@@ -31,6 +31,9 @@ silently not be read back.
   `edit::write_atomic(model, path, was, now)` and removed with
   `edit::remove_file(model, path, was)`, which compare the file with `was`, what the writer
   read (amended 2026-12-27, ADR 0022), record the write and call the store.
+  An operation of several writes runs them in `edit::together` (`Workspace::together`), to
+  which each write tells what it changed: no operation lists its files for an undo, so none
+  can be forgotten. A `together` inside another leaves the undo to the outer one.
   `store::replace_atomic` and `store::remove` write unrecorded, and only `edit::io`, `pins.rs`
   (the user's pins, outside every project) and `api/init.rs` (the project is read whole after
   `init`) call them. `init` writes atomically too: a

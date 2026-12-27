@@ -834,7 +834,6 @@ thread_local! {
 #[must_use]
 pub struct Offered {
     was: Option<Offer>,
-    _started: Started,
 }
 
 impl Drop for Offered {
@@ -850,7 +849,6 @@ impl Drop for Offered {
 pub(crate) fn offer(parses: Offer) -> Offered {
     Offered {
         was: OFFERED.with(|o| o.borrow_mut().replace(parses)),
-        _started: start_write(),
     }
 }
 

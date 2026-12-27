@@ -2516,3 +2516,31 @@ fn fix_leaves_a_read_only_file() {
     assert!(!r.stdout.contains("not fixed"), "{}", r.stdout);
     assert!(!read(p, kept).contains("[Old]"));
 }
+
+/// <tyr-item id="9986b32c-1c96-4175-a6df-7369b8385af3" type="integrationtest" runs_on="linux, macos">
+/// A document with mode 600 that an edit of a list emptied by moving its chapter out is back with
+/// that mode when a later edit is refused, and the file made for the chapter is gone with its
+/// folders.
+/// <tyr-link type="verifies" target="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn undo_gives_back_the_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = example();
+    let p = d.path();
+    let (file, text) = (p.join("own.md"), "## Own\n\nText.\n");
+    std::fs::write(&file, text).unwrap();
+    std::fs::set_permissions(&file, PermissionsExt::from_mode(0o600)).unwrap();
+    let edits = serde_json::json!([
+        {"file": "own.md", "move": "Own", "to": "new/deep/there.md"},
+        {"file": "requirements/overview.md", "replace": "not there", "with": "x"}
+    ]);
+    let r = tyr_stdin(p, &["doc", "--from", "-"], &edits.to_string());
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(r.stderr.contains("edit 2 of 2: ") && r.stderr.contains("; nothing was changed"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let mode = file.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert!(!p.join("new").exists());
+}
