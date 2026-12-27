@@ -43,7 +43,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   new key rewrites (ADR 0015);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
-  both UIs), `events.rs` `tyr events`, `find.rs` the items a
+  both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
+  (`report/weakened.rs` what a change of the model makes weaker), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once;
@@ -68,7 +69,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030),
   `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`
-  holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots), `check.rs` `diagnostic.rs`,
+  holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots),
+  `check.rs` (`check/messages.rs` what it says of links and what to do), `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; ADR 0048),
@@ -92,7 +94,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
   `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
-  (assets gzipped), `point.rs` (point requests, ADR 0023), `tests.rs` (all its tests);
+  (assets gzipped), `address.rs` (where the server is reached), `point.rs` (point requests,
+  ADR 0023), `tests.rs` (all its tests);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
   (store, events; `state/route.rs` routes, `state/index.rs` the index), `shell.rs` (frame,
