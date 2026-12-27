@@ -231,7 +231,7 @@ pub fn model() -> AnyView {
     };
     // The keyboard in the text: on Edit, and after a check or a refused save, whose button
     // loses it while it waits.
-    let typing = || crate::shell::focus_in(None, ".model-editor textarea");
+    let typing = || crate::keyboard::to(&[".model-editor textarea"]);
     // Edit starts from the file as it is now, not as last shown, in the Source.
     let start = move || {
         show_view(true);

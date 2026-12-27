@@ -399,28 +399,15 @@ fn open(ids: &[String], many: bool, path: &str) {
     });
 }
 
-/// The first element `sel` finds, unless it is not shown.
-fn shown(sel: &str) -> Option<web_sys::HtmlElement> {
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.query_selector(sel).ok().flatten())
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-        .filter(|e| e.offset_parent().is_some())
-}
-
-/// The keyboard to the first control `sel` finds, once drawn.
-fn focus(sel: &'static str) {
-    request_animation_frame(move || {
-        if let Some(e) = shown(sel) {
-            let _ = e.focus();
-            whole();
-        }
-    });
+/// The keyboard to the control `sel` finds, and the form in view whole, once drawn.
+fn focus(sel: &str) {
+    crate::keyboard::to(&[sel]);
+    request_animation_frame(whole);
 }
 
 /// The form scrolled into view whole, its buttons too.
 fn whole() {
-    if let Some(f) = shown(".move-item") {
+    if let Some(f) = crate::keyboard::shown(".move-item") {
         let o = web_sys::ScrollIntoViewOptions::new();
         o.set_block(web_sys::ScrollLogicalPosition::Nearest);
         f.scroll_into_view_with_scroll_into_view_options(&o);
@@ -438,24 +425,15 @@ fn close_drawer() -> bool {
 
 /// Whether the keyboard is in the form, or nowhere: its button, disabled, lets it go.
 fn has_keyboard() -> bool {
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element())
-        .is_none_or(|e| e.tag_name() == "BODY" || matches!(e.closest(".move-item"), Ok(Some(_))))
+    crate::keyboard::at().is_none() || crate::keyboard::is_in(".move-item")
 }
 
 /// The form, or one of its lists, is drawn again by a change to the project: the keyboard
 /// stays where it was.
 fn keep_keyboard() {
-    request_animation_frame(|| {
-        let none = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.active_element())
-            .is_none_or(|e| e.tag_name() == "BODY");
-        if let Some(sel) = AT.get().filter(|_| none) {
-            focus(sel);
-        }
-    });
+    if let Some(sel) = AT.get() {
+        crate::keyboard::if_nowhere(&[sel]);
+    }
 }
 
 fn close() {
@@ -469,11 +447,14 @@ fn close() {
             true => ".browse > .item-page",
             false => ".inspector [data-move]",
         };
-        if let Some(e) = from.and_then(|sel| shown(&sel)).or_else(|| shown(sel)) {
+        if let Some(e) = from
+            .and_then(|sel| crate::keyboard::shown(&sel))
+            .or_else(|| crate::keyboard::shown(sel))
+        {
             if e.tag_name() != "BUTTON" {
                 let _ = e.set_attribute("tabindex", "-1");
             }
-            let _ = e.focus();
+            crate::keyboard::give(&e);
         }
     });
 }
@@ -1219,7 +1200,7 @@ mod tests {
         let new = include_str!("itemize/new_item.rs");
         let settle = &new[new.find("pub fn settle()").unwrap()..];
         let waits = settle.find("e.id() != format!(\"l{l}\")").unwrap();
-        assert!(waits < settle.find("e.focus()").unwrap());
+        assert!(waits < settle.find("keyboard::give(&e)").unwrap());
         let code = include_str!("moving.rs");
         let sent = &code[code.find("write_in_form(\"move\"").unwrap()..];
         let other = sent.find("Ok(_) if !ours => {}").unwrap();

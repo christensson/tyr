@@ -567,7 +567,7 @@ pub fn form() -> AnyView {
                         m.go_into(Places::default());
                         m.making = Some(String::new());
                     });
-                    focus(".move-chapter [data-new-file]".into());
+                    crate::keyboard::to(&[".move-chapter [data-new-file]"]);
                 }
             }
         } else if e.has_attribute("data-chapter") {

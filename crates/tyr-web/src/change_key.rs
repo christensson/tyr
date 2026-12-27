@@ -415,7 +415,7 @@ pub fn left_view(project: String, id: String) -> AnyView {
                     <p>"The old key stays here:"</p>
                     {lines_view(&l)}
                     <button type="button" class="sm" on:click=move |ev| {
-                        crate::shell::focus_in(crate::shell::around(&ev, "section"), ".head-action");
+                        crate::keyboard::within(crate::shell::around(&ev, "section"), ".head-action");
                         at.with_value(|at| LEFT.with(|l| l.update(|l| { l.remove(at); })));
                     }>"Done"</button>
                 </div>

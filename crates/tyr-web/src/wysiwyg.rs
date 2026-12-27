@@ -731,7 +731,7 @@ pub fn takes_keys(rich: RwSignal<bool>, wrap: NodeRef<leptos::html::Div>) {
             let e = wrap.try_get_untracked().flatten();
             let e = e.and_then(|w| w.query_selector(".rich, textarea").ok().flatten());
             if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-                let _ = e.focus();
+                crate::keyboard::give(&e);
             }
         };
         set_timeout(focus, std::time::Duration::from_millis(0));
@@ -844,7 +844,7 @@ pub fn rich_editor(
             let area = move || {
                 let e = form.as_ref()?.query_selector("textarea").ok().flatten()?;
                 let e = e.dyn_into::<web_sys::HtmlTextAreaElement>().ok()?;
-                let _ = e.focus();
+                crate::keyboard::give(&e);
                 if let Some((md, at)) = &at {
                     // Its text first: given later, it would take the caret to its end.
                     e.set_value(md);
@@ -992,7 +992,7 @@ pub fn rich_editor(
                     .and_then(|w| w.query_selector(".popup-q").ok().flatten())
                     .and_then(|q| q.dyn_into::<HtmlElement>().ok())
                 {
-                    let _ = q.focus();
+                    crate::keyboard::give(&q);
                 }
             },
             std::time::Duration::from_millis(0),
@@ -1002,7 +1002,7 @@ pub fn rich_editor(
         let p = popup.get_untracked();
         popup.set(None);
         if let Some(r) = root.get_untracked() {
-            let _ = r.focus();
+            crate::keyboard::give(&r);
         }
         if let Some(rg) = range.get_value() {
             restore(&rg);
@@ -1016,7 +1016,7 @@ pub fn rich_editor(
     let pick_item = move |id: String| {
         popup.set(None);
         if let Some(r) = root.get_untracked() {
-            let _ = r.focus();
+            crate::keyboard::give(&r);
         }
         if let (Some(rg), Some(c)) = (range.get_value(), chip(&id)) {
             insert_at(&rg, &c);
@@ -1114,7 +1114,7 @@ pub fn rich_editor(
                             })
                             .and_then(|e| e.dyn_into::<HtmlElement>().ok())
                         {
-                            let _ = i.focus();
+                            crate::keyboard::give(&i);
                         }
                     },
                     std::time::Duration::from_millis(0),
@@ -1420,7 +1420,7 @@ pub fn rich_editor(
                     .flatten()
                     .and_then(|t| t.dyn_into::<HtmlElement>().ok())
                 {
-                    let _ = ta.focus();
+                    crate::keyboard::give(&ta);
                 }
             }
         } else if t.closest("button.atom-done").ok().flatten().is_some() {
@@ -1440,7 +1440,7 @@ pub fn rich_editor(
                 r.append_child(&p).ok()?;
                 Some(p)
             });
-            let _ = r.focus();
+            crate::keyboard::give(&r);
             let sel = web_sys::window().and_then(|w| w.get_selection().ok().flatten());
             if let (Some(sel), Some(next)) = (sel, next) {
                 let _ = sel.collapse_with_offset(Some(&next), 0);
@@ -1485,7 +1485,7 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
-        let _ = r.focus();
+        crate::keyboard::give(&r);
         let kids = r.child_nodes();
         let top = range.get_value().and_then(|rg| {
             let c = rg.start_container().ok()?;
@@ -1566,7 +1566,7 @@ pub fn rich_editor(
     let close_insert = Callback::new(move |()| {
         inserting.set(None);
         if let Some(r) = root.get_untracked() {
-            let _ = r.focus();
+            crate::keyboard::give(&r);
         }
         if let Some(rg) = range.get_value() {
             restore(&rg);
@@ -1599,7 +1599,7 @@ pub fn rich_editor(
         }
         ev.prevent_default();
         if let Some(at) = &at {
-            let _ = r.focus();
+            crate::keyboard::give(&r);
             restore(at);
         }
         let left_out = || {

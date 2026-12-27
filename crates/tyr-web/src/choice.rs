@@ -185,7 +185,7 @@ pub fn combobox(b: Combo) -> AnyView {
         entered.try_set(false);
         needle.try_set(String::new());
         if focus && let Some(Some(b)) = button.try_get_untracked() {
-            let _ = b.focus();
+            crate::keyboard::give(&b);
         }
     };
     let start = move |typed: String| {
@@ -207,7 +207,7 @@ pub fn combobox(b: Combo) -> AnyView {
         place(button, wrap, pos, open);
         request_animation_frame(move || {
             if let Some(Some(i)) = input.try_get_untracked() {
-                let _ = i.focus();
+                crate::keyboard::give(&i);
             }
             scroll_active(wrap);
         });

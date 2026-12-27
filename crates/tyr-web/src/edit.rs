@@ -509,7 +509,7 @@ const WRITING: &str = ".rich, textarea.plain";
 
 /// The keyboard into the editor in `at`, at the start of the text (below its title).
 fn write_in(at: NodeRef<leptos::html::Div>) {
-    crate::shell::focus_in(at.get_untracked().map(Into::into), WRITING);
+    crate::keyboard::within(at.get_untracked().map(Into::into), WRITING);
     set_timeout(
         move || {
             if let Some(Some(e)) = at.try_get_untracked()
@@ -561,7 +561,7 @@ pub fn open_text_editor(id: &str) {
     go_to_edit(id, true);
     if s.text_edit.with_untracked(|e| e.as_deref() == Some(id)) {
         // Open already: only the keyboard goes there.
-        crate::shell::focus_in(None, ".text-editor :is(.rich, textarea.plain)");
+        crate::keyboard::to(&[".text-editor :is(.rich, textarea.plain)"]);
         return;
     }
     OPENED.with(|o| o.set(true));
@@ -994,7 +994,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             .and_then(|w| w.document())
             .and_then(|d| d.active_element());
         if at.is_none_or(|a| a.tag_name() == "BODY" || e.contains(Some(&a))) {
-            crate::shell::focus_in(Some(e), ".head-action");
+            crate::keyboard::within(Some(e), ".head-action");
         }
     };
     let done = move || {
@@ -1129,7 +1129,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         let form = crate::shell::around(&ev, "section");
                         start();
                         set_editing(true);
-                        crate::shell::focus_in(form, FIRST_FIELD);
+                        crate::keyboard::within(form, FIRST_FIELD);
                     } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}{if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}</button>
                 })}
             </h3>
@@ -1202,7 +1202,7 @@ fn refused_view(why: &str) -> AnyView {
 fn to_field(ev: &web_sys::MouseEvent) {
     let field = crate::shell::around(ev, ".field-clash").and_then(|r| r.previous_element_sibling());
     if field.is_some() {
-        crate::shell::focus_in(field, "input, textarea, select, button");
+        crate::keyboard::within(field, "input, textarea, select, button");
     }
 }
 
@@ -1504,7 +1504,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         target.set(crate::finder::value(&i));
         request_animation_frame(move || {
             if let Some(Some(b)) = submit.try_get_untracked() {
-                let _ = b.focus();
+                crate::keyboard::give(&b);
             }
         });
     });
@@ -1535,7 +1535,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 let form = crate::shell::around(&ev, "section");
                 start.with_value(|f| f());
                 of.with_value(|(_, of)| open_form(of, true));
-                crate::shell::focus_in(form, ".edit-form .choice-btn");
+                crate::keyboard::within(form, ".edit-form .choice-btn");
             } title="Add a link (tyr link)">{icon(Icon::Plus)}{if unsaved.get() { "Add link (unfinished)" } else { "Add link" }}</button> }.into_any()
         }}
     }
@@ -1641,7 +1641,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
     let Asking { confirm, retiring } = asking;
     if untrack(|| confirm.get() || retiring.get()) {
-        focus_if_nowhere("[data-keep]");
+        crate::keyboard::if_nowhere(&["[data-keep]"]);
     }
     // The references that name it dangle once it is deleted: the confirm says where, and
     // the delete then goes through (`force`).
@@ -1677,10 +1677,12 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             "Marked obsolete"
         };
         let args = json!({"item": id1, "undo": obsolete, "expected": h1});
-        write("obsolete", args, done, |_| focus_if_nowhere(RETIRE));
+        write("obsolete", args, done, |_| {
+            crate::keyboard::if_nowhere(&[RETIRE])
+        });
     });
     if ACTED.with(|a| js_sys::Date::now() < a.get()) {
-        focus_if_nowhere(RETIRE);
+        crate::keyboard::if_nowhere(&[RETIRE]);
     }
     let no_way = match crate::itemize::ways(&ty).is_empty() {
         true => Some("No link type in the model reaches this item's type from another"),
@@ -1749,27 +1751,7 @@ impl Asking {
     }
 }
 
-/// The keyboard to what `sel` finds, unless it is somewhere else by now.
-fn focus_if_nowhere(sel: &'static str) {
-    // Looked at once the buttons are drawn: until then the ones before may have it.
-    set_timeout(
-        move || {
-            if keyboard_nowhere() {
-                crate::shell::focus_in(None, sel);
-            }
-        },
-        std::time::Duration::from_millis(0),
-    );
-}
-
 const RETIRE: &str = "[data-ask='obsolete']";
-
-/// Whether nothing on the page has the keyboard: what had it is gone, or disabled.
-fn keyboard_nowhere() -> bool {
-    (web_sys::window().and_then(|w| w.document()))
-        .and_then(|d| d.active_element())
-        .is_none_or(|e| e.tag_name() == "BODY")
-}
 
 /// The question of a confirm opened by [`open_confirm`], in place of its button: `yes` runs
 /// `go`; **Keep** or Escape closes it, the keyboard back on that `button` (a selector).
@@ -1783,7 +1765,7 @@ fn confirm_view(
     let label = ask.clone();
     let back = move |around: Option<web_sys::Element>| {
         asking.set(false);
-        crate::shell::focus_in(around, button);
+        crate::keyboard::within(around, button);
     };
     view! {
         <span class="confirm" role="group" aria-label=label
@@ -1804,7 +1786,7 @@ fn confirm_view(
 fn open_confirm(ev: &web_sys::MouseEvent, asking: RwSignal<bool>) {
     let around = crate::shell::around(ev, ".actions");
     asking.set(true);
-    crate::shell::focus_in(around, "[data-keep]");
+    crate::keyboard::within(around, "[data-keep]");
 }
 
 /// What Mark obsolete asks for the item `show` gave as `v`: only while active items link

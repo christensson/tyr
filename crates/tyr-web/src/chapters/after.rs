@@ -108,7 +108,7 @@ pub fn settle() {
         (Some(has), Some(e)) if e.is_same_node(Some(&has)) => return,
         (Some(_), _) => return LAND.set(None),
         (None, Some(e)) => {
-            let _ = e.focus();
+            crate::keyboard::give(&e);
         }
         (None, None) => {}
     }

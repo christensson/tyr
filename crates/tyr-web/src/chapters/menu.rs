@@ -125,7 +125,7 @@ pub fn press(line: usize) {
         },
         entries(line, title)
     ));
-    focus(".chapter-menu [role=menuitem]".into());
+    crate::keyboard::to(&[".chapter-menu [role=menuitem]"]);
 }
 
 /// The menu that is open.
@@ -140,7 +140,7 @@ pub(super) fn close_menu(back: bool) -> Option<usize> {
     if let Some(b) = find(&more(line)) {
         let _ = b.set_attribute("aria-expanded", "false");
         if back {
-            let _ = b.focus();
+            crate::keyboard::give(&b);
         }
     }
     menu.set_inner_html("");
@@ -174,7 +174,7 @@ pub fn menu() -> AnyView {
                     _ => None,
                 });
                 if let Some(e) = to.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-                    let _ = e.focus();
+                    crate::keyboard::give(&e);
                 }
                 // The arrows choose no text.
                 if k == "Escape" || k.starts_with("Arrow") || k == "Home" || k == "End" {

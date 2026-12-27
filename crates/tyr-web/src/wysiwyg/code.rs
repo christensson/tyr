@@ -77,7 +77,7 @@ pub(super) fn focus_source(atom: &Element, at: u32) {
         .flatten()
         .and_then(|t| t.dyn_into::<HtmlTextAreaElement>().ok())
     {
-        let _ = t.focus();
+        crate::keyboard::give(&t);
         let _ = t.set_selection_range(at, at);
     }
 }

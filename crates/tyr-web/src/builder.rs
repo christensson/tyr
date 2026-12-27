@@ -182,25 +182,9 @@ impl Ctx {
 
 /// Gives the keys back to the control named by `focus`, once the panel is drawn again.
 fn refocus(focus: StoredValue<Option<String>>) {
-    set_timeout(
-        move || {
-            let Some(k) = focus.try_get_value().flatten() else {
-                return;
-            };
-            if let Some(el) = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| {
-                    d.query_selector(&format!(".builder [data-k=\"{k}\"]"))
-                        .ok()
-                        .flatten()
-                })
-                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = el.focus();
-            }
-        },
-        std::time::Duration::from_millis(0),
-    );
+    if let Some(k) = focus.try_get_value().flatten() {
+        crate::keyboard::to(&[&format!(".builder [data-k=\"{k}\"]")]);
+    }
 }
 
 /// The builder panel, opened on the text of the search box.
@@ -237,7 +221,7 @@ pub fn panel(
     };
     let b = ctx.b;
     // Opened by the user: the keys go to its first condition.
-    crate::shell::focus_in(None, ".builder .qb-tree [data-k$=\"/field\"]");
+    crate::keyboard::to(&[".builder .qb-tree [data-k$=\"/field\"]"]);
     let cel = crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
     let words =
         crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::describe(c, b))));

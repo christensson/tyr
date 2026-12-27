@@ -18,7 +18,7 @@ use crate::drafts::{self, Of};
 use crate::edit::{FieldSpec, field_input, type_fields_in, write_in_form};
 use crate::itemize::shell_word;
 use crate::md::escape;
-use crate::shell::{counted, focus_in};
+use crate::shell::counted;
 use crate::state::store;
 
 /// What the form does with the items.
@@ -210,18 +210,16 @@ fn open(ids: Vec<String>) {
 
 /// The keyboard to the first thing to give, where there is one, else to the kind of change.
 fn focus_first() {
-    focus_in(None, ".change-form .seg .active");
-    focus_in(None, ".change-form .change-rows .choice-btn");
+    crate::keyboard::to(&[
+        ".change-form .change-rows .choice-btn",
+        ".change-form .seg .active",
+    ]);
 }
 
 /// [`focus_first`] after a write, whose button is off: not from what the user has gone on
 /// to.
 fn focus_after() {
-    let gone = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element())
-        .is_none_or(|e| e.tag_name() == "BODY" || matches!(e.closest(".change-form"), Ok(Some(_))));
-    if gone {
+    if crate::keyboard::at().is_none() || crate::keyboard::is_in(".change-form") {
         focus_first();
     }
 }
@@ -241,7 +239,7 @@ pub fn close() {
     let c = state();
     drafts::drop(&c.project.get_value(), &Of::Many);
     c.put_aside();
-    focus_in(None, ".change-chosen, #search-results");
+    crate::keyboard::to(&[".change-chosen", "#search-results"]);
 }
 
 /// The fields offered for items of several types, and why others are not.
@@ -612,7 +610,7 @@ fn unfinished() -> AnyView {
         <p class="notice left-form">{format!("{what}: not finished, what you gave is kept.")}
             <button class="sm" on:click=move |_| open(k.ids.clone())>"Continue"</button>
             <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
-                true => { drafts::discard(&project, &Of::Many); focus_in(None, "#search-results"); }
+                true => { drafts::discard(&project, &Of::Many); crate::keyboard::to(&["#search-results"]); }
                 false => sure.set(true),
             }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
     }

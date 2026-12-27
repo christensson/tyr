@@ -924,24 +924,11 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
 
 /// Whether the keys go to the rows: nothing has the focus, or the rows have it.
 fn on_grid() -> bool {
-    let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element())
-    else {
-        return true;
-    };
-    el.tag_name().eq_ignore_ascii_case("body")
-        || el.closest("#search-results").ok().flatten().is_some()
+    crate::keyboard::at().is_none() || crate::keyboard::is_in("#search-results")
 }
 
 fn focus_box() {
-    if let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id("search-input"))
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = el.focus();
-    }
+    crate::keyboard::now(&["#search-input"]);
 }
 
 /// Scroll the list so that row `i` is in view.
@@ -1154,13 +1141,7 @@ fn search_bar() -> AnyView {
             if st.results.with_untracked(|r| !r.ids.is_empty()) {
                 let c = st.cursor.get_untracked().unwrap_or(0);
                 choose(c, false, false);
-                if let Some(el) = web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id("search-results"))
-                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-                {
-                    let _ = el.focus();
-                }
+                crate::keyboard::now(&["#search-results"]);
             }
         }
         // Its words go first, as a change of them; then the box is left.
@@ -1522,19 +1503,10 @@ fn columns_menu_at(
 
 /// Close the columns menu (Esc); the focus in it goes back to its button.
 pub fn close_columns_menu() {
-    let doc = web_sys::window().and_then(|w| w.document());
-    let inside = doc
-        .as_ref()
-        .and_then(|d| d.active_element())
-        .and_then(|e| e.closest(".sgrid-menu").ok().flatten())
-        .is_some();
+    let inside = crate::keyboard::is_in(".sgrid-menu");
     state().columns_menu.set(false);
-    if let Some(b) = doc
-        .filter(|_| inside)
-        .and_then(|d| d.query_selector(".sgrid-add button").ok().flatten())
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = b.focus();
+    if inside {
+        crate::keyboard::now(&[".sgrid-add button"]);
     }
 }
 
@@ -1766,22 +1738,10 @@ fn column_choice(c: String, at: Option<(usize, usize)>) -> AnyView {
 /// After the columns menu is drawn again, the focus on element `id`, or on `other` when
 /// that one is disabled.
 fn refocus(id: String, other: Option<String>) {
-    request_animation_frame(move || {
-        let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-            return;
-        };
-        let get = |i: &str| {
-            doc.get_element_by_id(i)
-                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-        };
-        let usable = |e: &web_sys::HtmlElement| !e.has_attribute("disabled");
-        let target = get(&id)
-            .filter(usable)
-            .or_else(|| other.as_deref().and_then(get).filter(usable));
-        if let Some(e) = target {
-            let _ = e.focus();
-        }
-    });
+    let by_id = |i: &str| format!("[id=\"{i}\"]");
+    let (id, other) = (by_id(&id), other.as_deref().map(by_id));
+    let sels = std::iter::once(id.as_str()).chain(other.as_deref());
+    crate::keyboard::to(&sels.collect::<Vec<_>>());
 }
 
 /// Read the added columns' values for the rows in view that lack them, a moment after

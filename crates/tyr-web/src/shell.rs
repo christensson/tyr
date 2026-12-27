@@ -444,7 +444,7 @@ pub fn App() -> impl IntoView {
                     .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
             });
             if let Some(e) = back {
-                let _ = e.focus();
+                crate::keyboard::give(&e);
             }
         }
         open
@@ -470,9 +470,7 @@ pub fn App() -> impl IntoView {
                 <div class="app">
                     <a class="skip" href="#main" on:click=|ev| {
                         ev.prevent_default();
-                        if let Some(m) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("main")).and_then(|m| m.dyn_into::<web_sys::HtmlElement>().ok()) {
-                            let _ = m.focus();
-                        }
+                        crate::keyboard::now(&["#main"]);
                     }>"Skip to the perspective"</a>
                     <TopBar/>
                     <OldBar/>
@@ -496,28 +494,6 @@ pub fn App() -> impl IntoView {
             }.into_any(),
         }}
     }
-}
-
-/// The keyboard to the first of `sel` in `around` (else on the page), once what was just
-/// opened is drawn. For a form the user opened: letters typed before a click into it would
-/// run as shortcuts. The page does not scroll.
-pub fn focus_in(around: Option<web_sys::Element>, sel: &'static str) {
-    set_timeout(
-        move || {
-            let e = match &around {
-                Some(a) => a.query_selector(sel).ok().flatten(),
-                None => web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.query_selector(sel).ok().flatten()),
-            };
-            if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-                let o = web_sys::FocusOptions::new();
-                o.set_prevent_scroll(true);
-                let _ = e.focus_with_options(&o);
-            }
-        },
-        std::time::Duration::from_millis(0),
-    );
 }
 
 /// The element `sel` around the one an event is on.
@@ -740,14 +716,8 @@ fn keys() {
                 }
             }
             "f" => {
-                if let Some(el) = web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id("filter"))
-                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-                {
-                    e.prevent_default();
-                    let _ = el.focus();
-                }
+                e.prevent_default();
+                crate::keyboard::now(&["#filter"]);
             }
             _ => {}
         }
@@ -1071,15 +1041,15 @@ mod tests {
         assert_eq!(editor.matches("write_in(at)").count(), 3);
         for f in ["pub fn fields_editor(", "pub fn add_link("] {
             assert!(
-                part(edit, f).contains("crate::shell::focus_in(form,"),
+                part(edit, f).contains("crate::keyboard::within(form,"),
                 "{f}"
             );
         }
-        assert!(include_str!("builder.rs").contains("crate::shell::focus_in(None, \".builder"));
+        assert!(include_str!("builder.rs").contains("crate::keyboard::to(&[\".builder"));
         // Add link's first input is there only once its box is open: the box itself.
         assert!(part(edit, "pub fn add_link(").contains("\".edit-form .choice-btn\""));
         let refer = part(include_str!("build.rs"), "pub fn toggle_refer(");
-        assert!(refer.contains("focus_in(None, REFER_FIRST)"));
+        assert!(refer.contains("keyboard::to(&[REFER_FIRST])"));
         for f in [edit, include_str!("views/document.rs")] {
             assert_eq!(f.matches("build::toggle_refer(referring)").count(), 1);
         }

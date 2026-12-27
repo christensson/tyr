@@ -282,7 +282,7 @@ pub fn open() -> bool {
             .and_then(|d| d.get_element_by_id("find-input"))
             .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
         {
-            let _ = i.focus();
+            crate::keyboard::give(&i);
             i.select();
         }
     });

@@ -481,10 +481,7 @@ pub fn toggle_focused() {
 
 /// Whether the keys are on a pinned row.
 fn keys_in_list() -> bool {
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element())
-        .is_some_and(|e| e.closest(".pins-list").ok().flatten().is_some())
+    crate::keyboard::is_in(".pins-list")
 }
 
 /// Focus the link of the pin `reference` once the rows are drawn again.
@@ -506,7 +503,7 @@ fn focus_row(reference: String) {
                 && e.get_attribute("data-pin").as_deref() == Some(reference.as_str())
             {
                 if !e.matches(":focus").unwrap_or(false) {
-                    let _ = e.focus();
+                    crate::keyboard::give(&e);
                 }
                 return;
             }
@@ -539,40 +536,9 @@ pub fn rail_count() -> impl IntoView {
     }
 }
 
-/// Focus what matches `sel` once it is drawn.
-fn focus_later(sel: &'static str) {
-    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-        if let Some(e) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.query_selector(sel).ok().flatten())
-            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = e.focus();
-        }
-    });
-    if let Some(w) = web_sys::window() {
-        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 0);
-    }
-}
-
+/// The keyboard to the pins' tab stop, once drawn, else to their head.
 fn focus_row_or_head() {
-    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-        if let Some(e) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| {
-                (d.query_selector(".pins-list a[tabindex=\"0\"]")
-                    .ok()
-                    .flatten())
-                .or_else(|| d.query_selector(".pins-toggle").ok().flatten())
-            })
-            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = e.focus();
-        }
-    });
-    if let Some(w) = web_sys::window() {
-        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 0);
-    }
+    crate::keyboard::to(&[".pins-list a[tabindex=\"0\"]", ".pins-toggle"]);
 }
 
 /// Whether the section is unfolded: kept in `tyr-open-pins`.
@@ -635,7 +601,7 @@ pub fn PinnedSection() -> impl IntoView {
                     } else {
                         view! {
                             <button class="ghost sm" role="menuitem" on:click=move |_| { close_menu(); read_together(); }>{icon(Icon::Search)}"Read together in Search"</button>
-                            <button class="ghost sm" role="menuitem" on:click=move |_| { asking.set(true); focus_later(".pins-cancel"); }>{icon(Icon::Unpin)}"Unpin all…"</button>
+                            <button class="ghost sm" role="menuitem" on:click=move |_| { asking.set(true); crate::keyboard::to(&[".pins-cancel"]); }>{icon(Icon::Unpin)}"Unpin all…"</button>
                         }.into_any()
                     }}
                 </div>
@@ -774,7 +740,7 @@ pub fn PinnedSection() -> impl IntoView {
                         }>
                         <button class="icon sm ghost" aria-haspopup="menu" aria-expanded=move || menu.get().to_string()
                             title="More for the pinned items" aria-label="More for the pinned items"
-                            on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); if m { focus_later(".pins-menu button"); } }>
+                            on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); if m { crate::keyboard::to(&[".pins-menu button"]); } }>
                             {icon(Icon::Ellipsis)}
                         </button>
                         {menu_view}

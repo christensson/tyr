@@ -162,7 +162,7 @@ pub(super) fn Palette() -> impl IntoView {
             q.set(String::new());
             sel.set(0);
             if let Some(i) = input.get() {
-                let _ = i.focus();
+                crate::keyboard::give(&i);
             }
         }
     });

@@ -1083,7 +1083,7 @@ fn go_on(name: String) {
 
 /// A line of what is not finished is gone: the keyboard to the next, else to the tree.
 pub fn to_next_line() {
-    crate::shell::focus_in(None, ".left-form button, .tree");
+    crate::keyboard::to(&[".left-form button, .tree"]);
 }
 
 /// What is not finished: a new item's draft, a chapter's move, or items of chosen text.
@@ -1446,7 +1446,7 @@ pub fn settle() {
     }
     let _ = e.set_attribute("tabindex", "-1");
     if let Some(e) = e.dyn_ref::<web_sys::HtmlElement>() {
-        let _ = e.focus();
+        crate::keyboard::give(e);
     }
 }
 
@@ -1470,7 +1470,7 @@ pub(super) fn close_form() {
         let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
         match e.filter(|e| e.offset_parent().is_some()) {
             Some(e) => {
-                let _ = e.focus();
+                crate::keyboard::give(&e);
             }
             None => {
                 state.landed.set(true);

@@ -133,7 +133,7 @@ pub(super) fn Help() -> impl IntoView {
     let help_box: NodeRef<leptos::html::Div> = NodeRef::new();
     crate::effects::effect(move || {
         if let Some(d) = help_box.get() {
-            let _ = d.focus();
+            crate::keyboard::give(&d);
         }
     });
     view! {

@@ -275,7 +275,7 @@ pub const REFER_FIRST: &str = "form.builder .picks .choice-btn";
 pub fn toggle_refer(open: RwSignal<bool>) {
     open.update(|o| *o = !*o);
     if open.get_untracked() {
-        crate::shell::focus_in(None, REFER_FIRST);
+        crate::keyboard::to(&[REFER_FIRST]);
     }
 }
 

@@ -132,7 +132,7 @@ pub(super) fn Inspector() -> impl IntoView {
                 Shows::Nothing(false) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Shows::Failed(e) => view! { <div class="pad"><p class="error-text">{said(&e)}</p></div> }.into_any(),
                 Shows::Item { id, .. } => {
-                    keep_keyboard();
+                    crate::keyboard::keep(".inspector .edit-form");
                     untrack(|| inspector_body(id, now, gone))
                 }
             }}
@@ -152,55 +152,6 @@ enum Shows {
         of: String,
         model: Value,
     },
-}
-
-/// The pane is drawn again, for another model say: a field of its forms that has the
-/// keyboard has it again, at the same letter, or what is typed next would run as shortcuts.
-fn keep_keyboard() {
-    const FIELDS: &str = ".inspector .edit-form :is(input, textarea, select, button)";
-    let page = || web_sys::window().and_then(|w| w.document());
-    let Some(e) = page()
-        .and_then(|d| d.active_element())
-        .filter(|e| e.matches(FIELDS).unwrap_or(false))
-    else {
-        return;
-    };
-    // A tick box has its label's words only.
-    let name = |e: &web_sys::Element| {
-        let label = || {
-            e.closest("label")
-                .ok()
-                .flatten()
-                .and_then(|l| l.text_content())
-        };
-        (e.tag_name(), e.get_attribute("aria-label").or_else(label))
-    };
-    let had = name(&e);
-    let caret = match (
-        e.dyn_ref::<web_sys::HtmlInputElement>(),
-        e.dyn_ref::<web_sys::HtmlTextAreaElement>(),
-    ) {
-        (Some(i), _) => i.selection_start().ok().flatten(),
-        (_, Some(t)) => t.selection_start().ok().flatten(),
-        _ => None,
-    };
-    request_animation_frame(move || {
-        let Some(list) = page().and_then(|d| d.query_selector_all(FIELDS).ok()) else {
-            return;
-        };
-        let all = (0..list.length())
-            .filter_map(|k| list.item(k)?.dyn_into::<web_sys::HtmlElement>().ok());
-        if let Some(e) = all.into_iter().find(|e| name(e) == had) {
-            let _ = e.focus();
-            if let Some(at) = caret {
-                if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
-                    let _ = i.set_selection_range(at, at);
-                } else if let Some(t) = e.dyn_ref::<web_sys::HtmlTextAreaElement>() {
-                    let _ = t.set_selection_range(at, at);
-                }
-            }
-        }
-    });
 }
 
 /// Whether an answer says that there is no such item; any other error says nothing of it.

@@ -7,7 +7,7 @@ pub(super) fn Feed() -> impl IntoView {
     let feed_box: NodeRef<leptos::html::Div> = NodeRef::new();
     crate::effects::effect(move || {
         if let Some(d) = feed_box.get() {
-            let _ = d.focus();
+            crate::keyboard::give(&d);
         }
     });
     let new = crate::effects::memo(move || {
@@ -38,7 +38,7 @@ pub(super) fn Feed() -> impl IntoView {
         cleared.set(true);
         // The button goes with the rows it cleared: the focus stays in the feed.
         if let Some(b) = close.get_untracked() {
-            let _ = b.focus();
+            crate::keyboard::give(&b);
         }
     };
     view! {

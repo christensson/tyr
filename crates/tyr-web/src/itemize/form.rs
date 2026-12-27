@@ -1633,7 +1633,7 @@ fn focus_text() -> bool {
     let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) else {
         return false;
     };
-    let _ = e.focus();
+    crate::keyboard::give(&e);
     let sel = web_sys::window().and_then(|w| w.get_selection().ok().flatten());
     if let (Some(sel), Some(last)) = (sel, e.last_element_child())
         && e.class_list().contains("rich")
@@ -1729,7 +1729,7 @@ fn show_in(opened: bool, tries: u32) {
                 false => find("select, input"),
             });
         if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-            let _ = e.focus();
+            crate::keyboard::give(&e);
         }
         // After the focus, which scrolls too.
         f.scroll_into_view_with_scroll_into_view_options(&opts);
@@ -1773,7 +1773,7 @@ fn show_answer(sel: String) {
             if let Some(more) = e.closest("details").ok().flatten() {
                 let _ = more.set_attribute("open", "");
             }
-            let _ = e.focus();
+            crate::keyboard::give(&e);
         }
     });
 }
@@ -1841,7 +1841,7 @@ mod tests {
         assert!(!code.contains(concat!("data-", "item=")));
         assert!(at("{far_rows}\n") < at("inner_html=more>"));
         let show = &code[at("fn show_answer(")..];
-        assert!(show.find("closest(\"details\")") < show.find("e.focus()"));
+        assert!(show.find("closest(\"details\")") < show.find("keyboard::give(&e)"));
     }
 
     /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">

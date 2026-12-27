@@ -124,15 +124,6 @@ fn find(sel: &str) -> Option<web_sys::HtmlElement> {
     d.query_selector(sel).ok()??.dyn_into().ok()
 }
 
-/// The keyboard to the first element `sel` finds, once drawn.
-fn focus(sel: String) {
-    request_animation_frame(move || {
-        if let Some(e) = find(&sel) {
-            let _ = e.focus();
-        }
-    });
-}
-
 /// The files of `all` the items of the chapter `m` moves may be in: Markdown documents.
 fn fitting<'a>(m: &Asking, all: impl Iterator<Item = &'a str>) -> Vec<String> {
     let types: Vec<String> = m.chapter().map_or_else(Vec::new, |c| {
@@ -253,7 +244,7 @@ fn show(tries: u32) {
             .or_else(|| find(".move-chapter [data-place]"))
             .or_else(|| find(".move-chapter :is(select, input, button)"))
         {
-            let _ = e.focus();
+            crate::keyboard::give(&e);
             // A name to type over.
             if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
                 i.select();
@@ -489,7 +480,7 @@ fn close() {
     // Being written: kept, should it be refused.
     leave(!st().busy.get_untracked());
     if let Some(l) = line {
-        focus(more(l));
+        crate::keyboard::to(&[&more(l)]);
     }
 }
 

@@ -505,26 +505,6 @@ pub fn close_stale_drawer() {
     });
 }
 
-/// Focus what matches `sel` once the page shows it: the focus stays on the pane's control
-/// as the pane opens or closes.
-fn focus_later(sel: String) {
-    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-        if let Some(e) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.query_selector(&sel).ok().flatten())
-            .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
-        {
-            let _ = e.focus();
-        }
-    });
-    if let Some(w) = web_sys::window() {
-        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
-            wasm_bindgen::JsCast::unchecked_ref(&cb),
-            0,
-        );
-    }
-}
-
 /// Open or close `p`, as its key and buttons do. Open in place when the window has room
 /// (the choice is saved), else as a drawer over the perspective (nothing saved).
 pub fn toggle(p: Pane) {
@@ -601,7 +581,7 @@ pub fn rail(p: Pane) -> impl IntoView {
     view! {
         <button class="rail" aria-expanded="false" aria-controls=p.id()
             title=format!("Open the {name} ({key})") aria-label=format!("Open the {name}")
-            on:click=move |_| { toggle(p); focus_later(format!("#{} .pane-close", p.id())); }>
+            on:click=move |_| { toggle(p); crate::keyboard::to(&[&format!("#{} .pane-close", p.id())]); }>
             {icon(shape)}<span class="rail-label">{label}</span>
         </button>
     }
@@ -618,7 +598,7 @@ pub fn close_button(p: Pane) -> impl IntoView {
     view! {
         <button class="icon sm pane-close" aria-expanded="true" aria-controls=p.id()
             title=format!("Close the {name} ({key})") aria-label=format!("Close the {name}")
-            on:click=move |_| { toggle(p); focus_later(format!("#{} > .rail", p.id())); }>{icon(shape)}</button>
+            on:click=move |_| { toggle(p); crate::keyboard::to(&[&format!("#{} > .rail", p.id())]); }>{icon(shape)}</button>
     }
 }
 

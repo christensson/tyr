@@ -18,6 +18,7 @@ mod find;
 mod finder;
 mod icons;
 mod itemize;
+mod keyboard;
 mod md;
 mod model;
 mod moving;
