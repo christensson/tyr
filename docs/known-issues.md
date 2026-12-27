@@ -253,12 +253,13 @@ A test passes when one of its events passes and none fails, so `tyr events` over
 <tyr-item id="9b23651c-839d-44bf-b225-85e3656b47b3" type="known-issue"
   found_in="0.2.0"
   kind="malfunction"
-  uses="U5, U7">
+  uses="U5, U7"
+  fixed_in="0.2.0">
 ```
 
 ### The report said ok over a run that failed or was empty
 
-The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`.
+The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`. Fixed: the last line starts with the worst of the check's verdict and the run's and names both, and files without an event read `none found`.
 
 ```xml tyr
 <tyr-field name="key">KI-15</tyr-field>

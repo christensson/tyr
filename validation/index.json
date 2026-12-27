@@ -1900,12 +1900,13 @@
         "SW-EVT-7",
         "SW-REP-1"
       ],
+      "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "edcf799311b04440",
+      "hash": "39f5b0ada68ba5ad",
       "id": "9b23651c-839d-44bf-b225-85e3656b47b3",
       "key": "KI-15",
       "kind": "malfunction",
-      "text": "The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`.",
+      "text": "The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`. Fixed: the last line starts with the worst of the check's verdict and the run's and names both, and files without an event read `none found`.",
       "title": "The report said ok over a run that failed or was empty",
       "uses": [
         "U5",
@@ -2414,7 +2415,7 @@
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "ee7f86c452b7bce5",
+      "hash": "be0f3b6360e66176",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -2521,7 +2522,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "85ba615581737399",
+      "hash": "2a778a45cd3c77f7",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -3150,7 +3151,7 @@
       "cases": [
         "*"
       ],
-      "hash": "aa93813d6682f030",
+      "hash": "eda049836940aa80",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
       "title": "Baseline report",

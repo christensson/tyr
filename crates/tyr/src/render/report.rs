@@ -4,9 +4,10 @@
 
 use super::*;
 use tyr_core::api::coverage::may_be_in_line;
+use tyr_core::api::events::Overall;
 use tyr_core::api::report::{
-    Change, ChangedItem as ReportChanged, DiffMarks, Mode, Named, OpenLink, ReportResult, Rows,
-    TraceRow, VersionInfo, Words,
+    Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, Mode, Named,
+    OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
 };
 use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
@@ -435,6 +436,63 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     t
 }
 
+/// `(2 errors, 1 warning)`.
+fn problems(errors: usize, warnings: usize) -> String {
+    format!(
+        "({}, {})",
+        count(errors, "error"),
+        count(warnings, "warning")
+    )
+}
+
+/// The check's verdict, in the words of the report's first and last line.
+fn check_said(c: &CheckVerdict) -> String {
+    let word = if c.ok { Overall::Ok } else { Overall::Failed }.word();
+    format!("{word} {}", problems(c.errors, c.warnings))
+}
+
+/// The run's verdict, in the words of the report's first line and, but for a run without
+/// events, its last.
+fn events_said(e: &EventsVerdict) -> String {
+    let problems = problems(e.errors, e.warnings);
+    if e.events > 0 || e.errors > 0 {
+        return format!("{} {problems}", e.overall.word());
+    }
+    // What was found says it all, but for a warning.
+    let mut said = format!("none found in {}", count(e.files, "file"));
+    if e.overall == Overall::Failed {
+        said = format!("{}: {said}", e.overall.word());
+    }
+    if e.warnings > 0 {
+        said.push_str(&format!(" {problems}"));
+    }
+    said
+}
+
+/// The report's last line: the check's verdict, and with a run's events the worst of both,
+/// then each.
+fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
+    let check = if c.ok { Overall::Ok } else { Overall::Failed };
+    let Some(e) = events else {
+        return format!(
+            "{}: {}, {}\n",
+            check.word(),
+            count(c.errors, "error"),
+            count(c.warnings, "warning")
+        );
+    };
+    let strict = if c.strict { " --strict" } else { "" };
+    let run = match e.overall {
+        Overall::NoEvents => events_said(e).replacen("none found", "no events", 1),
+        _ => format!("events{strict} {}", events_said(e)),
+    };
+    format!(
+        "{}: check{strict} {}; {run}\n",
+        check.min(e.overall).word(),
+        check_said(c)
+    )
+}
+
 impl Text for ReportResult {
     fn text(&self, _s: &Styles) -> String {
         let mut out = format!("{MARKER}\n");
@@ -445,11 +503,9 @@ impl Text for ReportResult {
         if let Some(v) = &self.verdict {
             let c = &v.check;
             out.push_str(&format!(
-                "**Check{}:** {} ({}, {}) · **Coverage:** {} of {} met, {}",
+                "**Check{}:** {} · **Coverage:** {} of {} met, {}",
                 if c.strict { " --strict" } else { "" },
-                if c.ok { "ok" } else { "failed" },
-                count(c.errors, "error"),
-                count(c.warnings, "warning"),
+                check_said(c),
                 v.coverage.met,
                 count(v.coverage.rules, "rule"),
                 count(v.coverage.gaps, "missing link")
@@ -487,15 +543,9 @@ impl Text for ReportResult {
             }
             if let Some(e) = &v.events {
                 out.push_str(&format!(
-                    " · **Events{}:** {} ({}, {})",
+                    " · **Events{}:** {}",
                     if c.strict { " --strict" } else { "" },
-                    match (e.ok, e.all_pass || e.types.is_empty()) {
-                        (true, true) => "ok",
-                        (true, false) => "not all pass",
-                        (false, _) => "failed",
-                    },
-                    count(e.errors, "error"),
-                    count(e.warnings, "warning")
+                    events_said(e)
                 ));
                 for t in &e.types {
                     let outcomes: Vec<String> = (t.outcomes.iter())
@@ -979,13 +1029,7 @@ impl Text for ReportResult {
             out.push('\n');
         }
         if let Some(v) = &self.verdict {
-            let c = &v.check;
-            out.push_str(&format!(
-                "{}: {}, {}\n",
-                if c.ok { "ok" } else { "failed" },
-                count(c.errors, "error"),
-                count(c.warnings, "warning")
-            ));
+            out.push_str(&last_line(&v.check, v.events.as_ref()));
         }
         // One blank line between blocks: a section's parts each end in one.
         while out.contains("\n\n\n") {

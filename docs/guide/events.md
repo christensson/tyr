@@ -187,8 +187,8 @@ status from their tests.
 
 `tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
 warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or
-no events at all; 0 otherwise. The last line then starts with `ok:`, or with `not all pass:`
-where `--strict` would fail on an outcome or status. An error, such as a query it refuses or
+no events at all; 0 otherwise. The last line then starts with `ok:`, or, where `--strict`
+would fail, with `not all pass:` or, for files without any event, `no events:`. An error, such as a query it refuses or
 a file that is not there, exits 2.
 
 **`--summary`** keeps the sources, the rules and the counts of everything but lists only the
@@ -444,6 +444,16 @@ manifest, so the archived baseline names the files it judged; the event type's
 ```sh
 tyr report --events 'build/test-results/*.log' > baseline.md
 ```
+
+The last line starts with the worst of the check's verdict and the run's, in this order:
+`failed`, `no events`, `not all pass`, `ok`. Then it names both:
+
+```text
+not all pass: check ok (0 errors, 0 warnings); events not all pass (0 errors, 0 warnings)
+```
+
+With `--strict` a run that does not pass reads `failed`, as `tyr events --strict` exits. The
+report itself exits 0: `tyr events --strict` is the gate.
 
 ## Another project's items
 

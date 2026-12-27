@@ -135,6 +135,8 @@ tyr report --events 'results/*.log' > run.md   # a baseline with a run's test re
 
 It always exits 0, also when it lists errors: it reports, and `tyr check --strict` is the
 gate. A report it cannot make, such as one with `--base` without `vcs: git`, exits 2.
+Its last line is the check's verdict, or with `--events` the worst of the check's and the
+run's.
 
 The first line is `<!-- tyr-report -->`; then come the verdict, the manifest (tyr's
 version and build, the model's SHA-256, the commit: the

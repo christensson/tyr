@@ -142,6 +142,81 @@ fn report_with_events() {
     assert_eq!(r.code, 2, "{}", r.stderr);
 }
 
+/// <tyr-item id="5de684b2-aef4-4c7e-85ca-fceaa074cead" type="integrationtest">
+/// The last line of `tyr report --events` starts with the worst of the check's verdict and
+/// the run's, in the words of its first line, and names both, with exit status 0: a run
+/// that passes, one with a failed test (also with `--strict`), files without an event, an
+/// error in the events, and a check that fails over a run that passes. Without `--events`
+/// it is the check's alone.
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// <tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_ends_with_the_worst_verdict() {
+    let d = example();
+    let p = d.path();
+    let log = read(p, "test-results/run.log");
+    write_file(p, "pass.log", &log.replace("\"failed\"", "\"passed\""));
+    write_file(p, "none.log", "Nothing was run.\n");
+    write_file(p, "cut.log", &log.replacen("3.30\"/>", "3.30\">", 1));
+    let run = |args: &[&str]| {
+        let mut all = vec!["report"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let ends = |args: &[&str], events: &str, last: &str| {
+        let out = run(args);
+        assert_eq!(out.lines().last(), Some(last), "{args:?}");
+        let head = out.lines().find(|l| l.starts_with("**Check")).unwrap();
+        assert!(head.contains(events), "{args:?}: {head}");
+    };
+    assert_eq!(run(&[]).lines().last(), Some("ok: 0 errors, 0 warnings"));
+    ends(
+        &["--events", "pass.log"],
+        " · **Events:** ok (0 errors, 0 warnings) · ",
+        "ok: check ok (0 errors, 0 warnings); events ok (0 errors, 0 warnings)",
+    );
+    let failed = ["--events", "test-results/run.log"];
+    ends(
+        &failed,
+        " · **Events:** not all pass (0 errors, 0 warnings) · ",
+        "not all pass: check ok (0 errors, 0 warnings); events not all pass (0 errors, 0 warnings)",
+    );
+    ends(
+        &[&failed[..], &["--strict"]].concat(),
+        " · **Events --strict:** failed (0 errors, 0 warnings) · ",
+        "failed: check --strict ok (0 errors, 0 warnings); events --strict failed (0 errors, 0 warnings)",
+    );
+    ends(
+        &["--events", "none.log"],
+        " · **Events:** none found in 1 file",
+        "no events: check ok (0 errors, 0 warnings); no events in 1 file",
+    );
+    ends(
+        &["--events", "none.log", "--strict"],
+        " · **Events --strict:** failed: none found in 1 file",
+        "failed: check --strict ok (0 errors, 0 warnings); events --strict failed: none found in 1 file",
+    );
+    ends(
+        &["--events", "cut.log"],
+        " · **Events:** failed (1 error, 0 warnings) · ",
+        "failed: check ok (0 errors, 0 warnings); events failed (1 error, 0 warnings)",
+    );
+    // The check's own failure is not hidden by a run that passes.
+    let brake = "requirements/system/brake.md";
+    let text = read(p, brake);
+    write_file(p, brake, &text.replacen("asil=\"", "asil=\"no ", 1));
+    let out = run(&["--events", "pass.log"]);
+    let last = out.lines().last().unwrap();
+    assert!(
+        last.starts_with("failed: check failed (")
+            && last.ends_with("; events ok (0 errors, 0 warnings)"),
+        "{last}"
+    );
+}
+
 /// <tyr-item id="cd647d8f-9be1-4b10-99a9-c21c789897af" type="integrationtest">
 /// `--summary` on the example's run keeps the sources, the counts and the exit status,
 /// and lists only the target and the requirement that fail; in JSON the passing ones are

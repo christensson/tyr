@@ -390,7 +390,8 @@ fn one_hint_for_several_reviewed_versions() {
 
 /// <tyr-item id="70c25fb0-fd14-4b61-be6c-a5f292ab4ee0" type="integrationtest">
 /// With exit status 0 though a target failed, the last line does not start with `ok:` and
-/// names `--strict`, which then fails; a run whose targets pass is `ok:`.
+/// names `--strict`, which then fails; so does that of files without any event, which starts
+/// with `no events:`; a run whose targets pass is `ok:`.
 /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -436,4 +437,13 @@ fn a_run_that_did_not_pass_is_not_ok() {
     let (code, line) = last(&["events", "run/ok.log"]);
     assert_eq!(code, 0);
     assert!(line.starts_with("ok:"), "{line}");
+    write_file(p, "run/none.log", "Nothing was run.\n");
+    assert_eq!(
+        last(&["events", "run/none.log"]),
+        (
+            0,
+            "no events: 0 events in 1 file; 0 errors, 0 warnings; --strict fails on it".into()
+        )
+    );
+    assert_eq!(last(&["events", "run/none.log", "--strict"]).0, 1);
 }

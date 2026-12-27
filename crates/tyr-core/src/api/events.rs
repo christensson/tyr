@@ -476,7 +476,47 @@ pub struct EventsResult {
     pub strict: bool,
 }
 
+/// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
+/// the same word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Overall {
+    /// The exit status is 1: an error, or with `strict` a warning or something not pass.
+    Failed,
+    /// The files hold no event.
+    NoEvents,
+    /// Some outcome or status is not pass, which fails only with `strict`.
+    NotAllPass,
+    Ok,
+}
+
+impl Overall {
+    /// As text output writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Overall::Failed => "failed",
+            Overall::NoEvents => "no events",
+            Overall::NotAllPass => "not all pass",
+            Overall::Ok => "ok",
+        }
+    }
+}
+
 impl EventsResult {
+    /// The events in the files, of whatever type.
+    pub fn event_count(&self) -> usize {
+        self.files.iter().map(|f| f.events).sum()
+    }
+
+    /// What the whole run comes to.
+    pub fn overall(&self) -> Overall {
+        match (self.ok, self.event_count(), self.all_pass) {
+            (false, _, _) => Overall::Failed,
+            (true, 0, _) => Overall::NoEvents,
+            (true, _, false) => Overall::NotAllPass,
+            (true, _, true) => Overall::Ok,
+        }
+    }
+
     /// Without the lists of targets and items.
     pub(crate) fn only_counts(&mut self) {
         for t in &mut self.types {

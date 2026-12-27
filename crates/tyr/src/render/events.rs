@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
-    CountGroup, EventsResult, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict, letter,
+    CountGroup, EventsResult, Overall, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
+    letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -519,19 +520,20 @@ impl Text for EventsResult {
                 s.cmd(&d.message)
             ));
         }
-        let events: usize = self.files.iter().map(|f| f.events).sum();
         // Without `strict` the exit status is that of the files; the last line still says
-        // that something in them does not pass, for whoever reads it in a CI log.
-        let said_first = self.ok && !self.all_pass && !self.types.is_empty();
-        let status = match (self.ok, said_first) {
-            (true, true) => s.warn("not all pass"),
-            (true, false) => s.ok("ok"),
-            (false, _) => s.err("failed"),
+        // that something in them does not pass, or that they hold nothing, for whoever
+        // reads it in a CI log.
+        let overall = self.overall();
+        let said_first = matches!(overall, Overall::NotAllPass | Overall::NoEvents);
+        let status = match overall {
+            Overall::Ok => s.ok(overall.word()),
+            Overall::Failed => s.err(overall.word()),
+            Overall::NotAllPass | Overall::NoEvents => s.warn(overall.word()),
         };
         let not_pass = self.strict && !self.all_pass;
         out.push_str(&format!(
             "{status}: {} in {}; {}, {}{}{}\n",
-            count_of(events, "event"),
+            count_of(self.event_count(), "event"),
             count_of(self.files.len(), "file"),
             count_of(self.errors, "error"),
             count_of(self.warnings, "warning"),

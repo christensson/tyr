@@ -20,12 +20,19 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-17, of which KI-4, KI-8 and KI-12 are fixed in this version.
+  KI-1 to KI-17, of which KI-4, KI-8, KI-12 and KI-15 are fixed in this version.
 - U4, U5, U7: five known issues of events and reports are named, met in a trial and behaving so
   since events were added: a run that stopped or never came is not missed (KI-13), a pass does
   not say that its requirement changed since (KI-14), the report's last line said ok over a
   run that failed (KI-15), `tyr report --events a b` read only `a` (KI-16), and a result out of
   scope of its run counts without a word (KI-17). No case changed.
+- U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
+  the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
+  alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any
+  event read `none found in 1 file`, no longer `ok`, there, and `no events:` in the last line of
+  `tyr events`. A script that looks for `ok:` at the start of the last line now sees the
+  failure. Without `--events` the line is as before, and so is every exit status and JSON
+  value. No case changed.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
