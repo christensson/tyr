@@ -55,6 +55,16 @@
       ]
     },
     {
+      "case": "conflict-marker-items",
+      "hash": "4fb35dde85ba63a0",
+      "id": "d13bf179-b599-4861-9ea9-38f34c504c53",
+      "title": "A conflict around items says how to keep both sides",
+      "verifies": [
+        "SW-CHECK-29",
+        "SW-CHECK-21"
+      ]
+    },
+    {
       "case": "coverage-any-of",
       "hash": "c9d37b3b51587b9c",
       "id": "3ff3b754-a56c-4585-ae13-12e0d3bb842d",
@@ -354,7 +364,7 @@
     },
     {
       "case": "dangling-in-conflict",
-      "hash": "012b07b150f00a57",
+      "hash": "527fbc24a434d17c",
       "id": "7b2f588c-7d35-485a-8ba1-d41b6d420e14",
       "title": "A link into a file with an open conflict is not to be repaired yet",
       "verifies": [
@@ -2334,6 +2344,7 @@
     },
     {
       "cases": [
+        "conflict-marker-items",
         "dangling-in-conflict",
         "dangling-link",
         "dangling-link-external",
@@ -2413,10 +2424,11 @@
     {
       "cases": [
         "conflict-marker",
+        "conflict-marker-items",
         "dangling-in-conflict",
         "no-conflict-marker"
       ],
-      "hash": "679dbc466f443e69",
+      "hash": "3840cf7aa13f14a1",
       "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
       "key": "SW-CHECK-29",
       "title": "Unresolved merge conflicts",

@@ -77,6 +77,12 @@ pre-release and builds from source.
   nothing to do with it, and while the file of either holds a merge conflict it gives none. No
   code, count or verdict changed. Cases `duplicate-id` and `duplicate-id-copied` changed in
   this text.
+- U2: words only. `conflict-marker` says how to resolve a conflict by what its sides hold.
+  "Keep both joined" made one item of two that two branches added at one place, since git keeps
+  the lines both have, such as a shared link and the closing tag, only once: the message now
+  names both items and the lines to copy. For an item changed on both sides, or one that a
+  branch moved, it says how to keep it once. No code, count or verdict changed. New case
+  `conflict-marker-items`; case `dangling-in-conflict` changed in this text.
 - U2 to U5: a known issue is named, a limit: links and values are judged against the copy of
   another project that is there, of whatever version (KI-20). No case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and

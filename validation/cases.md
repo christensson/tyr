@@ -2348,6 +2348,27 @@ Malfunction it reveals: A file left half merged that passes the check, both side
 ```
 
 ```xml tyr
+<tyr-item id="d13bf179-b599-4861-9ea9-38f34c504c53" type="case">
+```
+
+### A conflict around items says how to keep both sides
+
+Fault: Five files, each with an unresolved merge conflict around items: two new items that share the closing tag below (`a-two.md`), two whole ones (`b-whole.md`), one item with another key on each side (`c-same.md`), and one that one branch changed and the other moved further down, with the old text between (`d-moved.md`).
+
+Near miss: The conflict of `e-one-side.md` has an item on one side alone, and `R-7` in `d-moved.md` stands outside the conflict once: neither is named.
+
+Expected: One `conflict-marker` error per file: for `a-two.md` both items by line, to keep both and the line to copy; for `b-whole.md` to keep both, one after the other; for `c-same.md` to keep one tag; for `d-moved.md` the line where the item also stands, to carry over what differs, and the old text to delete; for `e-one-side.md` to keep one side or both joined. `nested-item` in `a-two.md` and `c-same.md`; two `duplicate-id` errors in `d-moved.md` that name the conflict to resolve first and no command.
+
+Malfunction it reveals: Advice that makes one item of two, leaves an item twice or drops what one branch changed; a conflict without items on both sides taken for one of these; or a command to delete an item whose file is not resolved yet.
+
+```xml tyr
+<tyr-field name="case">conflict-marker-items</tyr-field>
+<tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="36385a6c-ffe9-4f74-bf5d-513d336f24df" type="case">
 ```
 
@@ -3584,7 +3605,7 @@ Fault: `r.md` holds an unresolved merge conflict whose sides are two new items, 
 
 Near miss: A third test's link is suspect too, and its target's file holds no conflict.
 
-Expected: `conflict-marker` in `r.md`; `dangling-link` and `dangling-ref` for the hidden item and `suspect-link` for the second test, each naming the file with the conflict to resolve first and no command; `suspect-link` for the third test with the command that confirms the link.
+Expected: `conflict-marker` in `r.md`, naming both items and the line to copy; `dangling-link` and `dangling-ref` for the hidden item and `suspect-link` for the second test, each naming the file with the conflict to resolve first and no command; `suspect-link` for the third test with the command that confirms the link.
 
 Malfunction it reveals: A link to an item that a merge hides answered with the command that removes it, a link confirmed against a text with both sides of a conflict in it, or a finding left out while a conflict is open.
 

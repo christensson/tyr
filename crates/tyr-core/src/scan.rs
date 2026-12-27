@@ -662,7 +662,9 @@ pub(crate) fn scan_text_views(
             }
         })
         .collect();
-    for r in conflicts(text, Some(&views.scan), &*ft.format) {
+    let open = conflicts(text, Some(&views.scan), &*ft.format);
+    let remedies = conflict::remedies(text, &*ft.format, &open);
+    for (r, remedy) in open.iter().zip(remedies) {
         let (line, col) = idx.pos(text, r.start);
         let (to, _) = idx.pos(text, r.end);
         diagnostics.push(Diagnostic {
@@ -672,10 +674,7 @@ pub(crate) fn scan_text_views(
             col,
             severity: Severity::Error,
             code: Code::ConflictMarker,
-            message: format!(
-                "a merge conflict is not resolved (to line {to}): keep one side, or both \
-                 joined, and delete the marker lines"
-            ),
+            message: format!("a merge conflict is not resolved (to line {to}): {remedy}"),
         });
     }
     // Tags after a region never closed are hidden in it (ADR 0038).

@@ -62,7 +62,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
   link's file and anchor between documents), `scan.rs` `parse.rs` (files → items;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
-  kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations),
+  kept, ADR 0030; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
+  their sides hold), `alloc_count.rs` (tests count a scan's allocations),
   `growth.rs` (tests compare the steps, else the time, of a small and a large run), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030),

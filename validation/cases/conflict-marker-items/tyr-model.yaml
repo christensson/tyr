@@ -1,0 +1,7 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    files: [markdown, rust]
+    fields:
+      - {name: key, type: string, unique: true}

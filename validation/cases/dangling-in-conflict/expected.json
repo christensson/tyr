@@ -7,7 +7,7 @@
         "col": 1,
         "file": "r.md",
         "line": 5,
-        "message": "a merge conflict is not resolved (to line 11): keep one side, or both joined, and delete the marker lines",
+        "message": "a merge conflict is not resolved (to line 11): its sides are two items, aaaaaaaa-0000-4000-8000-000000000002 (line 6) and aaaaaaaa-0000-4000-8000-000000000003 (line 9): keep both. Each needs its own closing `</tyr-item>`, and only one stands below: copy line 12 to the end of the first side, above line 8, then delete the marker lines",
         "severity": "error"
       },
       {
@@ -182,7 +182,7 @@
             "col": 1,
             "file": "r.md",
             "line": 5,
-            "message": "a merge conflict is not resolved (to line 11): keep one side, or both joined, and delete the marker lines",
+            "message": "a merge conflict is not resolved (to line 11): its sides are two items, aaaaaaaa-0000-4000-8000-000000000002 (line 6) and aaaaaaaa-0000-4000-8000-000000000003 (line 9): keep both. Each needs its own closing `</tyr-item>`, and only one stands below: copy line 12 to the end of the first side, above line 8, then delete the marker lines",
             "severity": "error"
           },
           {

@@ -1,0 +1,314 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "a-two.md",
+        "line": 1,
+        "message": "a merge conflict is not resolved (to line 7): its sides are two items, 11111111 (line 2) and 22222222 (line 5): keep both. Each needs its own closing `</tyr-item>`, and only one stands below: copy line 8 to the end of the first side, above line 4, then delete the marker lines",
+        "severity": "error"
+      },
+      {
+        "code": "nested-item",
+        "col": 1,
+        "file": "a-two.md",
+        "item": "R-1",
+        "line": 5,
+        "message": "<tyr-item> inside another item (item 22222222 is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+        "severity": "error"
+      },
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "b-whole.md",
+        "line": 1,
+        "message": "a merge conflict is not resolved (to line 10): its sides are two items, 33333333 (line 2) and 44444444 (line 7): keep both, one after the other, and delete the marker lines",
+        "severity": "error"
+      },
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "c-same.md",
+        "line": 1,
+        "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both, and delete the marker lines",
+        "severity": "error"
+      },
+      {
+        "code": "nested-item",
+        "col": 1,
+        "file": "c-same.md",
+        "item": "R-5",
+        "line": 4,
+        "message": "<tyr-item> inside another item (item 55555555 is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+        "severity": "error"
+      },
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "d-moved.md",
+        "line": 1,
+        "message": "a merge conflict is not resolved (to line 10): 66666666 also stands at line 16, where one branch moved it: leave it out here, after carrying over what differs in it; then delete the marker lines, with the old text between `|||||||` and `=======`",
+        "severity": "error"
+      },
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "d-moved.md",
+        "item": "66666666",
+        "line": 6,
+        "message": "id 66666666 is used by 3 items, first at d-moved.md:2, and the first and this one differ in text. d-moved.md holds an unresolved merge conflict. Resolve that first, then see whether two are left",
+        "severity": "error"
+      },
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "d-moved.md",
+        "item": "66666666",
+        "line": 16,
+        "message": "id 66666666 is used by 3 items, first at d-moved.md:2, and the first and this one differ in text. d-moved.md holds an unresolved merge conflict. Resolve that first, then see whether two are left",
+        "severity": "error"
+      },
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "e-one-side.md",
+        "line": 1,
+        "message": "a merge conflict is not resolved (to line 6): keep one side, or both joined, and delete the marker lines",
+        "severity": "error"
+      }
+    ],
+    "errors": 9,
+    "files_scanned": 5,
+    "items": 9,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "conflict-marker",
+    "duplicate-id",
+    "nested-item"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 9,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 5
+      },
+      "total": 5,
+      "with_items": 5,
+      "without_items": 0
+    },
+    "files_scanned": 5,
+    "items": 9,
+    "items_by_type": {
+      "req": 9
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 9,
+      "rows": [
+        {
+          "file": "a-two.md",
+          "hash": "cd27d824c631bedf",
+          "id": "11111111-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 2,
+          "title": "The brake shall hold.",
+          "type": "req"
+        },
+        {
+          "file": "b-whole.md",
+          "hash": "88a69406b2c8c4a6",
+          "id": "33333333-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 2,
+          "title": "The pump shall stop.",
+          "type": "req"
+        },
+        {
+          "file": "b-whole.md",
+          "hash": "d135e94282907ff5",
+          "id": "44444444-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 7,
+          "title": "The fan shall stop.",
+          "type": "req"
+        },
+        {
+          "file": "c-same.md",
+          "hash": "5196efc373874aa6",
+          "id": "55555555-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 2,
+          "title": "=======",
+          "type": "req"
+        },
+        {
+          "file": "d-moved.md",
+          "hash": "8f61fa07dde8230b",
+          "id": "66666666-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 2,
+          "title": "The door shall lock within 20 ms.",
+          "type": "req"
+        },
+        {
+          "file": "d-moved.md",
+          "hash": "04a69f486ca9ca8d",
+          "id": "66666666-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 6,
+          "title": "The door shall lock.",
+          "type": "req"
+        },
+        {
+          "file": "d-moved.md",
+          "hash": "c7d242150baf6725",
+          "id": "77777777-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 12,
+          "title": "The window shall close.",
+          "type": "req"
+        },
+        {
+          "file": "d-moved.md",
+          "hash": "04a69f486ca9ca8d",
+          "id": "66666666-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 16,
+          "title": "The door shall lock.",
+          "type": "req"
+        },
+        {
+          "file": "e-one-side.md",
+          "hash": "c81d9b9c68d35d57",
+          "id": "88888888-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 2,
+          "title": "The seat shall slide.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "34f6520424daf1169481ce873c84aa95bdcc1acf892f7df14e50bd3b07d97b1a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 9,
+        "rows": [
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "a-two.md",
+            "line": 1,
+            "message": "a merge conflict is not resolved (to line 7): its sides are two items, 11111111 (line 2) and 22222222 (line 5): keep both. Each needs its own closing `</tyr-item>`, and only one stands below: copy line 8 to the end of the first side, above line 4, then delete the marker lines",
+            "severity": "error"
+          },
+          {
+            "code": "nested-item",
+            "col": 1,
+            "file": "a-two.md",
+            "item": "R-1",
+            "line": 5,
+            "message": "<tyr-item> inside another item (item 22222222 is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+            "severity": "error"
+          },
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "b-whole.md",
+            "line": 1,
+            "message": "a merge conflict is not resolved (to line 10): its sides are two items, 33333333 (line 2) and 44444444 (line 7): keep both, one after the other, and delete the marker lines",
+            "severity": "error"
+          },
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "c-same.md",
+            "line": 1,
+            "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both, and delete the marker lines",
+            "severity": "error"
+          },
+          {
+            "code": "nested-item",
+            "col": 1,
+            "file": "c-same.md",
+            "item": "R-5",
+            "line": 4,
+            "message": "<tyr-item> inside another item (item 55555555 is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+            "severity": "error"
+          },
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "d-moved.md",
+            "line": 1,
+            "message": "a merge conflict is not resolved (to line 10): 66666666 also stands at line 16, where one branch moved it: leave it out here, after carrying over what differs in it; then delete the marker lines, with the old text between `|||||||` and `=======`",
+            "severity": "error"
+          },
+          {
+            "code": "duplicate-id",
+            "col": 1,
+            "file": "d-moved.md",
+            "item": "66666666",
+            "line": 6,
+            "message": "id 66666666 is used by 3 items, first at d-moved.md:2, and the first and this one differ in text. d-moved.md holds an unresolved merge conflict. Resolve that first, then see whether two are left",
+            "severity": "error"
+          },
+          {
+            "code": "duplicate-id",
+            "col": 1,
+            "file": "d-moved.md",
+            "item": "66666666",
+            "line": 16,
+            "message": "id 66666666 is used by 3 items, first at d-moved.md:2, and the first and this one differ in text. d-moved.md holds an unresolved merge conflict. Resolve that first, then see whether two are left",
+            "severity": "error"
+          },
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "e-one-side.md",
+            "line": 1,
+            "message": "a merge conflict is not resolved (to line 6): keep one side, or both joined, and delete the marker lines",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 9,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

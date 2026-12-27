@@ -6,6 +6,8 @@ use std::ops::Range;
 
 use crate::formats::Format;
 
+mod sides;
+
 /// The unresolved merge conflicts of `text`, from the start of the line `<<<<<<<` to the end
 /// of the line `>>>>>>>`: these two and a `=======` between them, each at the start of a line.
 /// None of an example, all of it in ordinary code (blank in the
@@ -56,6 +58,21 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
         at += line.len();
     }
     out
+}
+
+/// What to do about each of the conflicts `all` of `text`, for the message that reports it.
+pub(crate) fn remedies(text: &str, format: &dyn Format, all: &[Range<usize>]) -> Vec<String> {
+    if all.is_empty() {
+        return Vec::new();
+    }
+    sides::advice(text, format, all)
+        .into_iter()
+        .map(|a| {
+            a.unwrap_or_else(|| {
+                "keep one side, or both joined, and delete the marker lines".to_string()
+            })
+        })
+        .collect()
 }
 
 /// The marker line `line` is: exactly seven of `<` or `>`, then nothing or a space and a

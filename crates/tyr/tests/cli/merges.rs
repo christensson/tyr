@@ -490,3 +490,306 @@ fn three_items_with_one_id() {
         .collect();
     assert_eq!(titles, ["One", "Two", "Three", "Four"]);
 }
+
+/// A model whose links record what they reviewed, with the tags of its documents written as
+/// `tags` says.
+fn reviewed_model(tags: &str) -> String {
+    MODEL
+        .replace(
+            "items:\n",
+            &format!("files:\n  - {{name: markdown, tags: {tags}}}\nitems:\n"),
+        )
+        .replace(
+            "required: true}\n",
+            "required: true}\n      - {name: release, type: string}\n",
+        )
+        .replace("to: req}", "to: req, review: true}")
+}
+
+/// The number in `text` after `before`.
+fn number(text: &str, before: &str) -> usize {
+    let rest = text.split_once(before).unwrap_or_else(|| panic!("{text}"));
+    let digits = rest.1.split(|c: char| !c.is_ascii_digit()).next();
+    digits.unwrap().parse().unwrap()
+}
+
+/// `lines` without the marker lines of a conflict and the old text of git's diff3 styles.
+fn unmarked(lines: &[String]) -> String {
+    let mut out = String::new();
+    let mut old = false;
+    for l in lines {
+        match l.get(..7) {
+            Some("|||||||") => old = true,
+            Some("=======") => old = false,
+            Some("<<<<<<<" | ">>>>>>>") => {}
+            _ if old => {}
+            _ => out.push_str(l),
+        }
+    }
+    out
+}
+
+/// Do what the one `conflict-marker` message of the project says, word by word; the message.
+fn follow_conflict(p: &std::path::Path) -> String {
+    let all = found(p, "conflict-marker");
+    assert_eq!(all.len(), 1, "{all:?}");
+    let (file, _, says) = &all[0];
+    let text = std::fs::read_to_string(p.join(file)).unwrap();
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(String::from).collect();
+    if says.contains(" above line ") {
+        let (from, to) = if says.contains("copy line ") {
+            let n = number(says, "copy line ");
+            (n, n)
+        } else if says.contains("copy that line ") {
+            let n = number(says, "above them, line ");
+            (n, n)
+        } else {
+            let from = number(says, "closing `</tyr-item>`, ");
+            (from, number(says, &format!(", {from} to ")))
+        };
+        let copy = lines[from - 1..to].to_vec();
+        let at = number(says, " above line ") - 1;
+        lines.splice(at..at, copy);
+    } else {
+        assert!(says.contains(", one after the other, and "), "{says}");
+    }
+    assert!(says.contains("delete the marker lines"), "{says}");
+    std::fs::write(p.join(file), unmarked(&lines)).unwrap();
+    says.clone()
+}
+
+/// <tyr-item id="0c1c5f0e-7a53-4d6f-9b0e-3f5b1c9a7e21" type="integrationtest">
+/// Two branches that each added an item at one place, with the same new key and a link to
+/// the same item, stop on a conflict in which git shares the lines both have. The message
+/// followed word by word, then the command that gives the second a key of its own, both
+/// stand with their text, fields and links as each branch wrote them: in git's three
+/// conflict styles, with tags in code fences and without, with CRLF line endings, and in a
+/// rebase and a cherry-pick as in a merge.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// </tyr-item>
+#[test]
+fn two_new_items_at_one_place_are_both_kept() {
+    // What more each has: nothing, the same link, or a link of its own and prose after it.
+    let cases = [
+        ("merge", "fenced", "\n", "merge", "link"),
+        ("merge", "fenced", "\r\n", "merge", "link"),
+        ("merge", "hidden", "\r\n", "merge", ""),
+        ("zdiff3", "fenced", "\n", "merge", ""),
+        ("zdiff3", "hidden", "\n", "merge", "link"),
+        ("diff3", "fenced", "\r\n", "merge", "link"),
+        ("diff3", "hidden", "\n", "merge", ""),
+        ("merge", "fenced", "\n", "rebase", "link"),
+        ("diff3", "fenced", "\n", "cherry-pick", ""),
+        ("merge", "hidden", "\n", "cherry-pick", "link"),
+        ("merge", "fenced", "\n", "merge", "prose"),
+        ("zdiff3", "fenced", "\r\n", "merge", "prose"),
+        ("diff3", "fenced", "\n", "merge", "prose"),
+    ];
+    for (style, tags, nl, how, more) in cases {
+        let case = format!("{style} {tags} {nl:?} {how} {more}");
+        let Some((_d, p)) = repository() else { return };
+        git_ok(&p, &["config", "merge.conflictStyle", style]);
+        git_ok(&p, &["config", "core.autocrlf", "false"]);
+        std::fs::write(p.join("tyr-model.yaml"), reviewed_model(tags)).unwrap();
+        ok(&p, &["check", "--fix"]);
+        ok(&p, &["review", "."]);
+        std::fs::write(p.join("z.md"), read(&p).replace('\n', nl)).unwrap();
+        commit(&p, "Settings");
+        let add = |title: &str, release: &str| {
+            let (text, release) = (format!("What {title} says."), format!("release={release}"));
+            let mut args = vec!["create", "req", "--title", title, "--text", &text];
+            args.extend(["-f", "key=R-#", "-f", &release, "--after", "R-4"]);
+            match (more, title) {
+                ("prose", "Main") => args.extend(["--link", "refines=R-2"]),
+                ("", _) => {}
+                _ => args.extend(["--link", "refines=R-1"]),
+            }
+            ok(&p, &args);
+            if more == "prose" {
+                let text = format!("{}{nl}About {title}.{nl}", read(&p));
+                std::fs::write(p.join("z.md"), text).unwrap();
+            }
+            commit(&p, title);
+            items_of(&p)
+        };
+        git_ok(&p, &["switch", "-q", "-c", "side"]);
+        let theirs = add("Side", "2");
+        git_ok(&p, &["switch", "-q", "main"]);
+        let ours = add("Main", "3");
+        let args: &[&str] = match how {
+            "merge" => &["merge", "-q", "side"],
+            "rebase" => &["rebase", "-q", "side"],
+            _ => &["cherry-pick", "side"],
+        };
+        assert!(!git(&p, args), "{case}: no conflict");
+        let says = follow_conflict(&p);
+        assert!(
+            says.contains("its sides are two items, ") && says.contains(": keep both"),
+            "{case}: {says}"
+        );
+        // The second has the key of the first: the check says which is free.
+        let all = found(&p, "duplicate-unique-value");
+        assert_eq!(all.len(), 1, "{case}: {all:?}");
+        let command = all[0].2.split("`tyr ").nth(1).unwrap();
+        let args: Vec<&str> = command.split('`').next().unwrap().split(' ').collect();
+        ok(&p, &args);
+        ok(&p, &["check", "--strict"]);
+        let now = items_of(&p);
+        assert_eq!(now.len(), 6, "{case}: {now:?}");
+        for (id, was) in theirs.iter().chain(&ours) {
+            // But for the new key of the later one.
+            let same = |v: &Value| v.to_string().replace("\"R-6\"", "\"R-5\"");
+            let key = |v: &Value| v.to_string().contains("\"R-6\"");
+            assert!(!key(was), "{case}");
+            assert_eq!(same(&now[id]), same(was), "{case}");
+        }
+        let text = read(&p);
+        if more == "prose" {
+            let at = |t: &str| text.find(&format!("About {t}.")).unwrap();
+            assert!(at("Side") > 0 && at("Main") > 0, "{case}");
+            let fence = says.contains("The code fence above them, line ");
+            assert_eq!(fence, style != "diff3", "{case}: {says}");
+        }
+        assert_eq!(text.contains("\r\n"), nl == "\r\n", "{case}");
+        assert_eq!(
+            text.replace("\r\n", "").contains('\n'),
+            nl == "\n",
+            "{case}"
+        );
+    }
+}
+
+/// <tyr-item id="e2a90d37-41bc-4f58-a6e3-7d15c08b9f42" type="integrationtest">
+/// An item changed on both branches: the message about its tag says to keep one, with the
+/// values of both. One that both branches moved, each with a change of its own, stands
+/// twice after a merge without a conflict: `duplicate-id` says in what the two differ and
+/// which link only one of them has; that carried over, the printed command leaves one item
+/// with the values, text and links of both.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_changed_on_both_branches() {
+    let Some((_d, p)) = repository() else { return };
+    let model = reviewed_model("hidden").replace(
+        "      - {name: release",
+        "      - {name: owner, type: string}\n      - {name: release",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    ok(&p, &["check", "--fix"]);
+    commit(&p, "Settings");
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    ok(&p, &["set", "R-2", "-f", "owner=Ann"]);
+    commit(&p, "Theirs");
+    git_ok(&p, &["switch", "-q", "main"]);
+    ok(&p, &["set", "R-2", "-f", "release=3"]);
+    commit(&p, "Ours");
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    let (_, _, says) = found(&p, "conflict-marker").remove(0);
+    let two = ID.replace("0001", "0002");
+    assert!(
+        says.ends_with(&format!(
+            "both sides hold the tag of {}: keep one tag, with the values of both, and delete \
+             the marker lines",
+            &two[..8]
+        )),
+        "{says}"
+    );
+    let text = read(&p);
+    let (start, end) = (text.find("<<<<<<<").unwrap(), text.find(">>>>>>>").unwrap());
+    let tag = text[start..end].lines().nth(1).unwrap();
+    let after = end + text[end..].find('\n').unwrap();
+    let one = tag.replace('>', " owner=\"Ann\">");
+    let resolved = format!("{}{one}{}", &text[..start], &text[after..]);
+    std::fs::write(p.join("z.md"), resolved).unwrap();
+    ok(&p, &["check"]);
+    let both = items_of(&p)[&two].to_string();
+    assert!(
+        both.contains("\"owner\":\"Ann\"") && both.contains("\"release\":\"3\""),
+        "{both}"
+    );
+    commit(&p, "Merge");
+
+    // Moved by both, and changed.
+    git_ok(&p, &["switch", "-q", "-C", "side"]);
+    ok(&p, &["move", "R-1", "--after", "R-4"]);
+    ok(&p, &["link", "R-1", "refines", "R-3"]);
+    ok(&p, &["set", "R-1", "--title", "First"]);
+    commit(&p, "Move it last");
+    git_ok(&p, &["switch", "-q", "main"]);
+    ok(&p, &["move", "R-1", "--after", "R-2"]);
+    ok(&p, &["set", "R-1", "-f", "release=5"]);
+    commit(&p, "Move it down");
+    git_ok(&p, &["merge", "-q", "-m", "Merge side", "side"]);
+    let all = found(&p, "duplicate-id");
+    assert_eq!(all.len(), 1, "{all:?}");
+    let (_, later, says) = &all[0];
+    let first = number(says, "z.md:");
+    let expected = format!(
+        ", and the two differ in release and title; only this one has the link 'refines' to \
+         R-3: carry over what you need, then delete one of the two (`tyr delete z.md:{later}` \
+         or `tyr delete z.md:{first}`), or give"
+    );
+    assert!(says.contains(&expected), "{expected}\n{says}");
+    let text = read(&p);
+    let link = text
+        .lines()
+        .find(|l| l.contains("refines") && l.contains("reviewed"));
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    for l in &mut lines[first - 1..] {
+        *l = l.replace("### One", "### First");
+        if l.as_str() == "</tyr-item>" {
+            *l = format!("{}\n</tyr-item>", link.unwrap());
+            break;
+        }
+    }
+    std::fs::write(p.join("z.md"), lines.join("\n") + "\n").unwrap();
+    // The lines below moved: the message is read again.
+    let (_, _, says) = found(&p, "duplicate-id").remove(0);
+    assert!(says.contains("differ in release: carry over"), "{says}");
+    let command = says
+        .split("`tyr ")
+        .nth(1)
+        .unwrap()
+        .split('`')
+        .next()
+        .unwrap();
+    ok(&p, &command.split(' ').collect::<Vec<_>>());
+    ok(&p, &["check"]);
+    let v = items_of(&p)[ID].to_string();
+    for says in ["\"First\"", "\"release\":\"5\"", "0003\""] {
+        assert!(v.contains(says), "{says}: {v}");
+    }
+}
+
+/// <tyr-item id="94d0b6f1-5e27-4c38-b1a9-8c73e2f5d016" type="integrationtest">
+/// A table that tyr wrote and that both branches changed by a new item each, in files of
+/// their own: `tyr check --fix` takes the conflict away and the table has the rows of both.
+/// <tyr-link type="verifies" target="48f7b1d0-a075-4faf-b5dd-9597f56a869d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_table_of_both_branches() {
+    let Some((_d, p)) = repository() else { return };
+    let table = "# List\n\n<tyr-table columns=\"key, title\">\n<tyr-query q=\"type == 'req'\"/>\n</tyr-table>\n";
+    std::fs::write(p.join("list.md"), table).unwrap();
+    ok(&p, &["check", "--fix"]);
+    commit(&p, "Table");
+    let add = |file: &str, n: usize, title: &str| {
+        std::fs::write(p.join(file), item(n, title, "")).unwrap();
+        ok(&p, &["check", "--fix"]);
+        commit(&p, title);
+    };
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    add("side.md", 5, "Side");
+    git_ok(&p, &["switch", "-q", "main"]);
+    add("main.md", 6, "Main");
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    let all = found(&p, "conflict-marker");
+    assert!(all.len() == 1 && all[0].0 == "list.md", "{all:?}");
+    ok(&p, &["check", "--fix"]);
+    ok(&p, &["check", "--strict"]);
+    let list = std::fs::read_to_string(p.join("list.md")).unwrap();
+    for title in ["One", "Four", "Side", "Main"] {
+        assert_eq!(list.matches(&format!("| {title} ")).count(), 1, "{list}");
+    }
+}

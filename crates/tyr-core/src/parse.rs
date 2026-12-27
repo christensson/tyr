@@ -358,6 +358,36 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
     None
 }
 
+/// An item's opening or closing tag, found by itself, for a text that does not parse as a
+/// whole ([`item_tags`]).
+pub(crate) struct ItemTag {
+    pub closing: bool,
+    pub self_closing: bool,
+    /// The id it gives, in its canonical form.
+    pub id: Option<String>,
+    pub span: Range<usize>,
+}
+
+/// The well-formed tags of items in the scan view `s`, in order, whatever stands between
+/// them.
+pub(crate) fn item_tags(s: &str) -> Vec<ItemTag> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(t) = next_tag(s, at, &mut Vec::new()) {
+        at = t.span.end;
+        if t.name == TagName::Item {
+            let id = t.attrs.into_iter().find(|(n, _)| n == "id");
+            out.push(ItemTag {
+                closing: t.closing,
+                self_closing: t.self_closing,
+                id: id.map(|(_, v)| crate::scan::canonical_id(&v)),
+                span: t.span,
+            });
+        }
+    }
+    out
+}
+
 type Attrs = Vec<(String, String)>;
 
 /// Parse attributes up to `>` or `/>`. Returns (attrs, self_closing, end offset).
