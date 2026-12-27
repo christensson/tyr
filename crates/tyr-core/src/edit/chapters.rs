@@ -228,36 +228,17 @@ impl ChapterPlan {
         if self.unchanged() {
             return Ok(());
         }
-        let _started = start_write();
-        // The folders made for a new file, the innermost first.
-        let folders: Vec<PathBuf> = (self.to.ancestors().skip(1))
-            .take_while(|d| !d.as_os_str().is_empty() && !crate::store::exists(d))
-            .map(Path::to_path_buf)
-            .collect();
-        let undo = |e: crate::Error| match &self.was_to {
-            Some(was) => put_back(
-                &[
-                    (&self.to, was.as_bytes()),
-                    (&self.from, self.was_from.as_bytes()),
-                ],
-                "",
-                e,
-            ),
-            None => {
-                take_back(&self.to, &folders);
-                put_back(&[(&self.from, self.was_from.as_bytes())], "", e)
-            }
-        };
+        together(|| self.write_both(model).map_err(|e| nothing_changed("", e)))
+    }
+
+    fn write_both(&self, model: &Model) -> Result<()> {
         let was_to = Was::of(self.was_to.as_deref());
-        self.save(model, &self.to, was_to, &self.now_to)
-            .map_err(undo)?;
+        self.save(model, &self.to, was_to, &self.now_to)?;
         if self.from != self.to {
             let was_from = self.was_from.as_bytes();
             match &self.now_from {
-                Some(text) => self
-                    .save(model, &self.from, Was::Text(was_from), text)
-                    .map_err(undo)?,
-                None => remove_file(model, &self.from, was_from).map_err(undo)?,
+                Some(text) => self.save(model, &self.from, Was::Text(was_from), text)?,
+                None => remove_file(model, &self.from, was_from)?,
             }
         }
         Ok(())

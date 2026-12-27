@@ -14,7 +14,7 @@ use super::{ItemSummary, Workspace, split_field_op};
 
 pub(crate) mod many;
 use crate::graph::value_text;
-use crate::{Context, Result, bail};
+use crate::{Result, bail};
 mod keys;
 mod names;
 pub use many::{SetManyResult, ValueChange, look, run as run_many};
@@ -337,8 +337,18 @@ fn title_then_text(
         );
     }
     // All or nothing: the file as it was, put back when the text cannot be written.
-    let path = it.path.clone();
-    let saved = crate::store::read(&path)?;
+    ws.together(|ws| title_and_text(ws, args, id, title, text))
+}
+
+/// The two writes of [`title_then_text`], the second reading what the first wrote.
+fn title_and_text(
+    ws: &mut Workspace,
+    args: &SetOne,
+    id: &str,
+    title: Option<&str>,
+    text: &str,
+) -> Result<SetResult> {
+    use crate::edit::nothing_changed;
     let first = match title {
         Some(title) => Some(
             apply(
@@ -349,11 +359,11 @@ fn title_then_text(
                     ..Default::default()
                 },
             )
-            .map_err(|e| put_back(&path, &saved, "", e))?,
+            .map_err(|e| nothing_changed("", e))?,
         ),
         None => None,
     };
-    let it = ws.item(ws.resolve(id).map_err(|e| put_back(&path, &saved, "", e))?);
+    let it = ws.item(ws.resolve(id)?);
     let data = it.data.trim_matches(['\n', '\r']);
     let mut lines = data.lines();
     let mut head = lines.next().unwrap_or_default().to_string();
@@ -371,16 +381,8 @@ fn title_then_text(
             text: Some(format!("{head}\n\n{body}")),
             ..args.clone()
         },
-    );
-    let second = match second {
-        Ok(r) => r,
-        Err(e) => {
-            // The title, when written, is taken back with the rest.
-            let e = put_back(&path, &saved, "", e);
-            ws.refresh_written()?;
-            return Err(e);
-        }
-    };
+    )
+    .map_err(|e| nothing_changed("", e))?;
     let Some(first) = first else {
         return Ok(second);
     };
@@ -545,32 +547,34 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
         });
     }
     let path = model.root.join(key);
-    let saved = crate::store::read(&path)?;
-    let mut changed = Vec::new();
-    for (name, value) in plan {
-        let old = (raw_fields.iter())
-            .find(|f| f.name == name)
-            .map(|f| f.value.trim().to_string());
-        let written =
-            crate::edit::set_doc_field(&ws.project().model, &path, &name, value.as_deref())
-                .map_err(|e| {
-                    let what = format!("field '{name}'");
-                    let what = if e.message.contains(&what) { "" } else { &what };
-                    put_back(&path, &saved, what, e)
-                })?;
-        if written {
-            changed.push(FieldChange {
-                name,
-                old,
-                new: value,
-                added: Vec::new(),
-                removed: Vec::new(),
-            });
+    let changed = ws.together(|ws| {
+        let mut changed = Vec::new();
+        for (name, value) in plan {
+            let old = (raw_fields.iter())
+                .find(|f| f.name == name)
+                .map(|f| f.value.trim().to_string());
+            let written =
+                crate::edit::set_doc_field(&ws.project().model, &path, &name, value.as_deref())
+                    .map_err(|e| {
+                        let what = format!("field '{name}'");
+                        let what = if e.message.contains(&what) { "" } else { &what };
+                        crate::edit::nothing_changed(what, e)
+                    })?;
+            if written {
+                changed.push(FieldChange {
+                    name,
+                    old,
+                    new: value,
+                    added: Vec::new(),
+                    removed: Vec::new(),
+                });
+            }
         }
-    }
-    if !changed.is_empty() {
-        ws.refresh_written()?;
-    }
+        if !changed.is_empty() {
+            ws.refresh_written()?;
+        }
+        Ok(changed)
+    })?;
     let d = ws
         .doc_index(key)
         .ok_or_else(|| crate::err!(Internal, "the document {key} is gone"))?;
@@ -613,14 +617,6 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The error of a part of `set` (`what`, prefixed when not empty) that could not be
-/// written: the file put back as it was before the first part was written (`before`, byte
-/// for byte), so that nothing was changed, or, when even that fails, why
-/// ([`crate::edit::put_back`]).
-fn put_back(path: &std::path::Path, before: &[u8], what: &str, e: crate::Error) -> crate::Error {
-    crate::edit::put_back(&[(path, before)], what, e)
-}
-
 /// Refuse what writing `p` to item `it` refuses, and write nothing.
 fn try_field(ws: &Workspace, it: &crate::scan::Item, p: &Planned) -> Result<()> {
     let model = &ws.project().model;
@@ -640,7 +636,12 @@ fn try_field(ws: &Workspace, it: &crate::scan::Item, p: &Planned) -> Result<()> 
     }
 }
 
+/// Change one item: its key with what shows it, title, text and fields, all or nothing.
 fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
+    ws.together(|ws| apply_each(ws, args))
+}
+
+fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if args.fields.is_empty()
         && args.title.is_none()
         && args.replace.is_none()
@@ -768,9 +769,6 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         crate::edit::replace_text(model, &path, &it.id, old, new, false, true)
             .map_err(|e| not_in_text(ws, &it, old, e))?;
     }
-    // The file as it was, put back when a later part cannot be written: all or nothing.
-    let before =
-        crate::store::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
     let old_text = it.data.clone();
     let mut changed = Vec::new();
     let mut text_changed = false;
@@ -789,11 +787,11 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     for (n, (old, new)) in edits.iter().enumerate() {
         match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
             Ok(done) => text_changed |= done,
-            // The first write: nothing to put back.
+            // The first write: nothing was changed, which goes without saying.
             Err(e) if n == 0 && args.title.is_none() => return Err(not_in_text(ws, &it, old, e)),
             Err(e) => {
                 let e = not_in_text(ws, &it, old, e);
-                return Err(put_back(&path, &before, &names[n], e));
+                return Err(crate::edit::nothing_changed(&names[n], e));
             }
         }
     }
@@ -806,7 +804,7 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         let done = write_field(ws, &it, &p).map_err(|e| {
             let what = format!("field '{}'", p.name);
             let what = if e.message.contains(&what) { "" } else { &what };
-            put_back(&path, &before, what, e)
+            crate::edit::nothing_changed(what, e)
         })?;
         if done {
             changed.push(p.change());

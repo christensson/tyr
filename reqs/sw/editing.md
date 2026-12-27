@@ -247,6 +247,20 @@ Every edit shall keep the file's line endings, indentation and comment markers, 
 ```
 
 ```xml tyr
+<tyr-item id="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67" type="sw-req" status="implemented">
+```
+
+### Undo only what tyr wrote
+
+When a change of several writes fails, every file it changed shall be put back as it was, byte for byte and with its permissions, and a file it made shall go again with the folders made for it; the error shall say that nothing was changed where that may be in doubt. A file that another program saved, deleted or replaced meanwhile, also between two of the writes, shall keep what that program wrote; the error shall name it and say that every other file is as it was. The same shall hold when reading the files after the writes fails.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-31</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="01465e13-d9c3-4287-9d8b-849f99aff2d4" type="sw-req" status="implemented">
 ```
 

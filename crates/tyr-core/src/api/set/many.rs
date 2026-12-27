@@ -285,19 +285,12 @@ pub(crate) fn plan_all(
 /// did not before.
 pub(crate) fn write_all(ws: &mut Workspace, files: FilesPlan) -> Result<Vec<CodeCount>> {
     let before = Findings::now(ws)?;
-    let done = files.write(&ws.project().model).and_then(|written| {
-        (ws.refresh_written())
-            .and_then(|()| Findings::now(ws))
-            .map_err(|e| crate::edit::put_back(&written.saved, "", e))
-    });
-    match done {
-        Ok(now) => Ok(now.new_since(&before)),
-        Err(e) => {
-            // What the workspace shows follows the files put back.
-            let _ = ws.refresh_written();
-            Err(e)
-        }
-    }
+    let now = ws.together(|ws| {
+        files.write(&ws.project().model)?;
+        ws.refresh_written()?;
+        Findings::now(ws)
+    })?;
+    Ok(now.new_since(&before))
 }
 
 fn one_line_only(plan: Vec<Planned>) -> Result<Vec<Planned>> {

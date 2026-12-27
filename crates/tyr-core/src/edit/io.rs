@@ -116,28 +116,184 @@ pub fn written_since(mark: Mark) -> Option<Vec<std::path::PathBuf>> {
 /// thread.
 pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<crate::store::Change>) {
     let before = JOURNAL.with(|j| j.borrow().clone());
+    // Nor are they undone on the disk ([`together`]).
+    let notes = NOTES.with(|n| n.borrow_mut().take());
     let ((out, _), files) = crate::store::in_memory(|| recording_writes(f));
     drop_handed();
     JOURNAL.with(|j| *j.borrow_mut() = before);
+    NOTES.with(|n| *n.borrow_mut() = notes);
     (out, files)
 }
 
-/// Write `files`, all or nothing: where one cannot be written, or was changed by another
-/// program since it was read, those before it are put back.
+/// Write `files`, all or nothing ([`together`]).
 pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Result<()> {
-    let _started = start_write();
-    let back = |n: usize, e| {
-        let files: Vec<_> = files[..n].iter().map(|(p, was, _)| (p, was)).collect();
-        put_back(&files, "", e)
-    };
-    for (n, (path, was, now)) in files.iter().enumerate() {
-        // This one too: its write may have failed after it was made.
-        write_atomic(model, path, Was::Text(was), now).map_err(|e| back(n + 1, e))?;
-    }
-    Ok(())
+    together(|| {
+        (files.iter())
+            .try_for_each(|(path, was, now)| write_atomic(model, path, Was::Text(was), now))
+            .map_err(|e| nothing_changed("", e))
+    })
 }
 
-/// The end of the error of an operation of several writes that put its files back.
+/// What a change of several writes ([`together`]) did to one file.
+struct Note {
+    path: PathBuf,
+    /// As messages name it.
+    shown: String,
+    /// What to put back: the bytes at the first write, or, where another program saved the file
+    /// between two writes, those it saved. `None` for a file that was not there.
+    before: Option<Vec<u8>>,
+    /// What tyr left there last, `None` when it removed the file; no outer value while no write
+    /// of it was made.
+    left: Option<Option<Vec<u8>>>,
+    /// Whether another program saved the file between two of the writes.
+    theirs: bool,
+    /// The permissions of the file, where tyr removed it.
+    mode: Option<crate::store::Mode>,
+    /// The folders made for it, from the innermost.
+    folders: Vec<PathBuf>,
+}
+
+thread_local! {
+    /// The files changed so far by the [`together`] under way on this thread.
+    static NOTES: std::cell::RefCell<Option<Vec<Note>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f`, whose writes ([`write_atomic`], [`remove_file`]) are one change: when it fails, every
+/// file they changed is put back as it was, with its permissions, a file they made goes again,
+/// with the folders made for it, and the error says so. A file that another program changed
+/// meanwhile keeps what that program wrote, and the error names it. Inside another `together`
+/// nothing is undone here but there: an error of `f` must reach it. Only the writes of this
+/// thread, on which an operation runs. The caller reads the files again
+/// ([`crate::api::Workspace::together`]).
+pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    /// Also where `f` panics: a server's thread goes on.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            NOTES.with(|n| n.borrow_mut().take());
+        }
+    }
+    if NOTES.with(|n| n.borrow().is_some()) {
+        return f();
+    }
+    NOTES.with(|n| *n.borrow_mut() = Some(Vec::new()));
+    let end = End;
+    let done = f();
+    let notes = NOTES.with(|n| n.borrow_mut().take()).unwrap_or_default();
+    drop(end);
+    done.map_err(|e| undo(notes, e))
+}
+
+/// Note for [`together`] that `path`, where `was` stands, is about to be written, or removed.
+fn note(model: &Model, path: &Path, was: Was, removed: bool) {
+    NOTES.with(|n| {
+        let mut n = n.borrow_mut();
+        let Some(notes) = n.as_mut() else {
+            return;
+        };
+        let was = match was {
+            Was::Absent => None,
+            Was::Text(t) => Some(t),
+        };
+        let at = notes
+            .iter()
+            .position(|n| n.path == path)
+            .unwrap_or_else(|| {
+                notes.push(Note {
+                    path: path.to_path_buf(),
+                    shown: model.rel_path(path),
+                    before: was.map(<[u8]>::to_vec),
+                    left: None,
+                    theirs: false,
+                    mode: None,
+                    folders: Vec::new(),
+                });
+                notes.len() - 1
+            });
+        let note = &mut notes[at];
+        if (note.left.as_ref()).is_some_and(|left| left.as_deref() != was) {
+            // Saved by another program since tyr wrote it: that is what an undo gives back.
+            (note.before, note.theirs, note.mode) = (was.map(<[u8]>::to_vec), true, None);
+        }
+        if was.is_none() {
+            let new = (path.ancestors().skip(1))
+                .take_while(|d| !d.as_os_str().is_empty() && !crate::store::exists(d));
+            note.folders.extend(new.map(Path::to_path_buf));
+        }
+        if removed && note.mode.is_none() {
+            note.mode = crate::store::permissions(path);
+        }
+    });
+}
+
+/// Note for [`together`] what tyr left at `path`: `None` when it removed the file.
+fn note_left(path: &Path, now: Option<&[u8]>) {
+    NOTES.with(|n| {
+        let mut n = n.borrow_mut();
+        if let Some(note) = (n.iter_mut().flatten()).find(|n| n.path == path) {
+            note.left = Some(now.map(<[u8]>::to_vec));
+        }
+    });
+}
+
+/// The error `e` of a change of several writes, once its files are as they were ([`together`]).
+fn undo(notes: Vec<Note>, e: crate::Error) -> crate::Error {
+    let said = e.message.strip_suffix(NOTHING);
+    if notes.is_empty() {
+        return e;
+    }
+    let message = said.unwrap_or(&e.message);
+    let not_back: Vec<String> = notes.iter().rev().filter_map(Note::undo).collect();
+    let end = match not_back.is_empty() {
+        true => NOTHING.to_string(),
+        false => format!("{}; every other file is as it was", not_back.concat()),
+    };
+    crate::Error::new(e.kind, format!("{message}{end}"))
+}
+
+impl Note {
+    /// Put the file back; what to end the error with where it is not as it was.
+    fn undo(&self) -> Option<String> {
+        use crate::store::Stands;
+        let changed = || {
+            let why = "was changed meanwhile and is left as it is now";
+            Some(format!("; {} {why}", self.shown))
+        };
+        let failed = |why: String| {
+            let why = format!("could not be put back as it was: {why}");
+            Some(format!("; {} {why}", self.shown))
+        };
+        let now = match crate::store::stands(&self.path) {
+            None => None,
+            Some(Stands::File { .. }) => match crate::store::read(&self.path) {
+                Ok(now) => Some(now),
+                Err(e) => return failed(e.to_string()),
+            },
+            Some(Stands::Link | Stands::Folder) => return changed(),
+        };
+        if now != self.before {
+            if self.left.as_ref() != Some(&now) {
+                return changed();
+            }
+            record(&self.path);
+            let done = match &self.before {
+                Some(text) => crate::store::create_parent(&self.path)
+                    .and_then(|()| replace_atomic_as(&self.path, text, self.mode.clone())),
+                None => crate::store::remove(&self.path).map_err(crate::Error::from),
+            };
+            if let Err(e) = done {
+                return failed(e.message);
+            }
+        }
+        for dir in &self.folders {
+            // One that holds something stays: it is another program's then.
+            let _ = crate::store::remove_empty_dir(dir);
+        }
+        self.theirs.then(changed).flatten()
+    }
+}
+
+/// The end of the error of an operation of several writes that changed nothing.
 const NOTHING: &str = "; nothing was changed";
 
 /// The error `e` of a part (`what`, prefixed when not empty) of an operation of several
@@ -162,10 +318,18 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
     crate::Error::new(e.kind, format!("{what}{message}{end}"))
 }
 
-/// The error `e` of a part (`what`, prefixed when not empty) of an operation that wrote
-/// nothing yet, or only in memory.
+/// The error `e` of a part (`what`, prefixed when not empty) of an operation that changes all it
+/// is asked or nothing: one that wrote nothing yet, or one in [`together`], which corrects the
+/// end where a file is not as it was.
 pub(crate) fn nothing_changed(what: &str, e: crate::Error) -> crate::Error {
-    put_back::<PathBuf, Vec<u8>>(&[], what, e)
+    let what = if what.is_empty() {
+        String::new()
+    } else {
+        format!("{what}: ")
+    };
+    // Said once: an inner part may have said it already.
+    let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
+    crate::Error::new(e.kind, format!("{what}{message}{NOTHING}"))
 }
 
 /// Write each of `files` back with its bytes, where this write changed it and it differs now:
@@ -233,10 +397,13 @@ pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<
     writable(model, path)?;
     unchanged(&model.rel_path(path), path, was)?;
     record(path);
+    note(model, path, was, false);
     if let Was::Absent = was {
         crate::store::create_parent(path)?;
     }
-    replace_atomic(path, now)
+    replace_atomic(path, now)?;
+    note_left(path, Some(now));
+    Ok(())
 }
 
 /// [`write_atomic`] for a file of the user's, outside every project: the list of where
@@ -267,7 +434,10 @@ pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
     writable(model, path)?;
     unchanged(&model.rel_path(path), path, Was::Text(was))?;
     record(path);
-    crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))
+    note(model, path, Was::Text(was), true);
+    crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))?;
+    note_left(path, None);
+    Ok(())
 }
 
 /// Whether the write under way on this thread wrote or removed a path, as far as is known:
@@ -290,6 +460,7 @@ pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
 }
 
 pub(crate) use crate::store::replace_atomic;
+use crate::store::replace_atomic_as;
 
 /// Resolve a user-given path (relative to `cwd`) and require it to lie inside the project.
 pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
@@ -458,5 +629,133 @@ mod tests {
         }
         assert_eq!(written_since(before), None);
         assert_eq!(written_since(between), None);
+    }
+    /// <tyr-item id="7f9abafb-e6a6-43d8-8d71-41ebb6ede7ca" type="unittest">
+    /// A change of several writes that fails gives back a file it changed or removed, takes away
+    /// one it made with the folders made for it, and says that nothing was changed. A file saved,
+    /// deleted or made by another program meanwhile, also between two writes of it, keeps what
+    /// that program wrote, and the error names it and says that every other file is as it was.
+    /// Inside another such change nothing is undone before the outer one ends.
+    /// <tyr-link type="verifies" target="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_failed_change_undoes_only_its_own_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |f: &str| d.path().join(f);
+        std::fs::write(at("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let m = Model::load(&at("tyr-model.yaml")).unwrap();
+        let write = |f: &str, was: Was, now: &str| write_atomic(&m, &at(f), was, now.as_bytes());
+        let read = |f: &str| std::fs::read_to_string(at(f)).ok();
+        let failing = |f: &dyn Fn()| {
+            for file in ["a.md", "b.md", "c.md"] {
+                std::fs::write(at(file), "was").unwrap();
+            }
+            let e = together(|| -> Result<()> {
+                write("a.md", Was::Text(b"was"), "now")?;
+                remove_file(&m, &at("b.md"), b"was")?;
+                write("new/deep/n.md", Was::Absent, "now")?;
+                write("new/m.md", Was::Absent, "now")?;
+                f();
+                bail!(NotFound, "no")
+            });
+            e.unwrap_err().message
+        };
+        let as_they_were = || {
+            assert_eq!(read("a.md").as_deref(), Some("was"));
+            assert_eq!(read("b.md").as_deref(), Some("was"));
+            assert!(!at("new").exists());
+        };
+        assert_eq!(failing(&|| ()), "no; nothing was changed");
+        as_they_were();
+
+        // Changed again by tyr, and removed and made again.
+        let e = failing(&|| {
+            write("a.md", Was::Text(b"now"), "again").unwrap();
+            write("b.md", Was::Absent, "again").unwrap();
+            remove_file(&m, &at("new/m.md"), b"now").unwrap();
+        });
+        assert_eq!(e, "no; nothing was changed");
+        as_they_were();
+
+        let left = |f: &str| format!("; {f} was changed meanwhile and is left as it is now");
+        let rest = "; every other file is as it was";
+        // Another program: saved one, made one that is gone, and saved a new one.
+        let e = failing(&|| {
+            for f in ["a.md", "b.md", "new/deep/n.md"] {
+                std::fs::write(at(f), "saved").unwrap();
+            }
+        });
+        let names = ["new/deep/n.md", "b.md", "a.md"].map(left).concat();
+        assert_eq!(e, format!("no{names}{rest}"));
+        for f in ["a.md", "b.md", "new/deep/n.md"] {
+            assert_eq!(read(f).as_deref(), Some("saved"));
+        }
+        assert!(!at("new/m.md").exists());
+        std::fs::remove_dir_all(at("new")).unwrap();
+
+        // Saved between two writes of tyr: given back as it was saved. Deleted: stays so.
+        let e = failing(&|| {
+            std::fs::write(at("a.md"), "saved").unwrap();
+            write("a.md", Was::Text(b"saved"), "again").unwrap();
+            write("c.md", Was::Text(b"was"), "now").unwrap();
+            std::fs::remove_file(at("c.md")).unwrap();
+        });
+        assert_eq!(e, format!("no{}{}{rest}", left("c.md"), left("a.md")));
+        assert_eq!(read("a.md").as_deref(), Some("saved"));
+        assert_eq!((read("b.md").as_deref(), read("c.md")), (Some("was"), None));
+        assert!(!at("new").exists());
+
+        // One change within another: undone where the outer one ends.
+        let e = failing(&|| {
+            let inner = together(|| {
+                write("c.md", Was::Text(b"was"), "now")?;
+                Err::<(), _>(nothing_changed("part", err!(NotFound, "inner")))
+            });
+            assert_eq!(
+                inner.unwrap_err().message,
+                "part: inner; nothing was changed"
+            );
+            assert_eq!(read("c.md").as_deref(), Some("now"));
+        });
+        assert_eq!(e, "no; nothing was changed");
+        assert_eq!(read("c.md").as_deref(), Some("was"));
+    }
+
+    /// <tyr-item id="839c890d-66c4-4668-bb64-e443094ffdc1" type="unittest" runs_on="linux, macos">
+    /// A file that a failed change had removed gets its permissions back too, and a link that
+    /// another program put in the place of a file stays.
+    /// <tyr-link type="verifies" target="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_change_gives_back_permissions_and_keeps_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let at = |f: &str| d.path().join(f);
+        std::fs::write(at("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let m = Model::load(&at("tyr-model.yaml")).unwrap();
+        let mode = |f: &str| at(f).metadata().unwrap().permissions().mode() & 0o777;
+        for f in ["a.md", "b.md", "c.md"] {
+            std::fs::write(at(f), "was").unwrap();
+            std::fs::set_permissions(at(f), PermissionsExt::from_mode(0o600)).unwrap();
+        }
+        let e = together(|| -> Result<()> {
+            remove_file(&m, &at("a.md"), b"was")?;
+            remove_file(&m, &at("b.md"), b"was")?;
+            write_atomic(&m, &at("b.md"), Was::Absent, b"again")?;
+            write_atomic(&m, &at("c.md"), Was::Text(b"was"), b"now")?;
+            std::fs::rename(at("c.md"), at("real.md")).unwrap();
+            std::os::unix::fs::symlink("real.md", at("c.md")).unwrap();
+            bail!(NotFound, "no")
+        });
+        let why = "no; c.md was changed meanwhile and is left as it is now; every other file is \
+                   as it was";
+        assert_eq!(e.unwrap_err().message, why);
+        for f in ["a.md", "b.md"] {
+            assert_eq!(std::fs::read_to_string(at(f)).unwrap(), "was");
+            assert_eq!(mode(f), 0o600);
+        }
+        assert!(at("c.md").is_symlink());
+        assert_eq!(std::fs::read_to_string(at("real.md")).unwrap(), "now");
     }
 }

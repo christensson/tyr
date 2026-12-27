@@ -111,6 +111,12 @@ a link, and `tyr-projects.yml` may be one: the file it leads to is written.
 A file whose permissions mark it read-only is not changed or removed either: `'reqs/a.md' is
 read-only (its file permissions); make it writable to change it`.
 
+A change of several files, or of several writes to one, is made as a whole or not at all: when a
+part fails, the files are put back as they were, with their permissions, and the error ends with
+`nothing was changed`. A file that another program saved meanwhile keeps what that program wrote,
+and the error names it: `reqs/a.md was changed meanwhile and is left as it is now; every other
+file is as it was`.
+
 Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the
 project, so two writers never take the same key. Editors ignore that lock; for them,

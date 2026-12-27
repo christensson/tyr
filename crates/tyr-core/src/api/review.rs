@@ -479,20 +479,12 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             (it.path.clone(), crate::edit::ItemChanges { id, changes })
         })
         .collect();
-    let read = crate::edit::change_files(&ws.project().model, changes).and_then(|written| {
-        // When the read after the writes fails, every file is put back too.
-        (ws.refresh_written())
-            .and_then(|()| ws.findings_around(&ids, &[]))
-            .map_err(|e| crate::edit::put_back(&written.saved, "", e))
-    });
-    let after = match read {
-        Ok(after) => after,
-        Err(e) => {
-            // What the workspace shows follows the files put back.
-            let _ = ws.refresh_written();
-            return Err(e);
-        }
-    };
+    // When the read after the writes fails, every file is put back too.
+    let after = ws.together(|ws| {
+        crate::edit::change_files(&ws.project().model, changes)?;
+        ws.refresh_written()?;
+        ws.findings_around(&ids, &[])
+    })?;
     let findings = super::new_findings(&before, after);
     let links = links
         .into_iter()

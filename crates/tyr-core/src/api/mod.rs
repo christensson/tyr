@@ -801,16 +801,22 @@ impl Workspace {
         self.wrote = wrote;
         crate::edit::offer_again(self.kept_parses());
         let done = done?;
-        let wrote = crate::edit::write_changes(&self.project().model, &files).and_then(|()| {
-            self.refresh_written().map_err(|e| {
-                let files: Vec<_> = files.iter().map(|(p, was, _)| (p, was)).collect();
-                crate::edit::put_back(&files, "", e)
-            })
-        });
-        if wrote.is_err() {
+        self.together(|ws| {
+            crate::edit::write_changes(&ws.project().model, &files)?;
+            (ws.refresh_written()).map_err(|e| crate::edit::nothing_changed("", e))
+        })?;
+        Ok(done)
+    }
+
+    /// Run `f`, whose writes are all made or, on any error, none ([`crate::edit::together`]);
+    /// what the workspace shows then follows the files put back.
+    pub(crate) fn together<T>(&mut self, f: impl FnOnce(&mut Workspace) -> Result<T>) -> Result<T> {
+        let from = crate::edit::mark();
+        let done = crate::edit::together(|| f(self));
+        if done.is_err() && crate::edit::written_since(from).is_none_or(|w| !w.is_empty()) {
             let _ = self.refresh_written();
         }
-        wrote.map(|()| done)
+        done
     }
 
     /// What [`Workspace::all_or_nothing`] of `f` gives, or refuses, with nothing written.

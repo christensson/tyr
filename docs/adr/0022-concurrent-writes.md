@@ -56,11 +56,15 @@ items) another program's save was lost, without a word and with exit status 0.
   internal error, never a write without the comparison.
 - **A read-only file is refused.** The rename asks only for the right to write the folder, so
   a file marked read-only was replaced all the same. `edit::writable` refuses it, by name.
-- **What was not written is not undone.** An operation of several writes that is refused puts
-  back only the files it wrote itself, so the save it met stays.
+- **An undo touches only tyr's own writes.** Each write tells `edit::together`, which holds the
+  writes of one change, what stood there and what it left. When the change fails, a file that
+  holds what tyr left is given back, with its permissions; one that holds anything else was
+  saved by another program meanwhile, stays, and is named in the error. What such a program
+  saved between two of the writes is what the undo gives back.
 - **What is left.** The time between the comparison and the rename, well under 1 ms, cannot be
   closed with files alone. A file held open in an editor is not protected from the editor,
-  which writes its own text over the change when it saves.
+  which writes its own text over the change when it saves. Nor is a change undone when tyr is
+  killed, or the power goes, between two of its writes: nothing is kept on disk for that.
 - **No second try.** tyr could read the file again and make the change anew. That waits until
   someone has met the refusal: running the command again does the same.
 

@@ -462,6 +462,11 @@ pre-release and builds from source.
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
   already; run it again.
+- A change of several files that failed put the old text back over what another program had saved
+  in one of them meanwhile, without a word. Such a file now keeps what that program wrote, and
+  the error names it: `reqs/a.md was changed meanwhile and is left as it is now; every other file
+  is as it was`. A file that was emptied and put back also gets its permissions back: one with
+  mode 600 became readable by others.
 - A write that failed half-way (a full disk) left a temporary file beside the file, and the
   error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or

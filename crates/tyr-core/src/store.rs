@@ -210,6 +210,12 @@ impl Drop for Scratch {
 /// it was. A project file is written with
 /// [`crate::edit::write_atomic`], which records it.
 pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
+    replace_atomic_as(path, text, None)
+}
+
+/// [`replace_atomic`], the file getting the permissions `mode`; without, those of the file it
+/// replaces.
+pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) -> Result<()> {
     if keep(path, text)? {
         return Ok(());
     }
@@ -227,8 +233,8 @@ pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(err!(Io, "cannot write {}: {e}", path.display()));
     }
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    if let Some(mode) = mode.or_else(|| permissions(path)) {
+        let _ = std::fs::set_permissions(&tmp, mode);
     }
     let mut tries = 0;
     loop {
@@ -291,6 +297,14 @@ pub fn is_dir(path: &Path) -> bool {
 #[inline]
 pub fn canonical(path: &Path) -> io::Result<PathBuf> {
     path.canonicalize()
+}
+
+/// A file's permissions.
+pub(crate) type Mode = std::fs::Permissions;
+
+/// The permissions of the file `path`; `None` when they cannot be read.
+pub(crate) fn permissions(path: &Path) -> Option<Mode> {
+    Some(std::fs::metadata(path).ok()?.permissions())
 }
 
 /// Whether `path` is there, not following a link: a link that leads nowhere is.

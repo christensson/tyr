@@ -54,8 +54,8 @@ pub struct Written {
     /// How much each change of each item changed, as [`change_items`] gives it, in the
     /// order given.
     pub done: Vec<Vec<usize>>,
-    /// Each file written, with its bytes before.
-    pub saved: Vec<(PathBuf, Vec<u8>)>,
+    /// How many files were written.
+    pub files: usize,
 }
 
 /// The changes of many items, made in memory by [`plan_files`] and not written yet.
@@ -118,26 +118,22 @@ pub fn plan_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> FilesPla
 
 impl FilesPlan {
     /// Write the files: all or nothing, so that when one cannot be written, those before
-    /// it are put back. With an item refused, its error and nothing written.
+    /// it are put back ([`together`]). With an item refused, its error and nothing written.
     pub fn write(mut self, model: &Model) -> Result<Written> {
-        let nothing: &[(PathBuf, Vec<u8>)] = &[];
         if !self.refused.is_empty() {
-            return Err(put_back(nothing, "", self.refused.swap_remove(0).1));
+            return Err(nothing_changed("", self.refused.swap_remove(0).1));
         }
-        let _started = start_write();
-        let mut saved: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(self.files.len());
-        for (path, was, now) in self.files {
-            let text = now.text.clone();
-            let done = write_checked(model, &path, Was::Text(was.as_bytes()), &text, now);
-            // This one too: its write may have failed after it was made.
-            saved.push((path, was.into_bytes()));
-            if let Err(e) = done {
-                return Err(put_back(&saved, "", e));
-            }
-        }
+        let files = self.files.len();
+        together(|| {
+            self.files.into_iter().try_for_each(|(path, was, now)| {
+                let text = now.text.clone();
+                write_checked(model, &path, Was::Text(was.as_bytes()), &text, now)
+                    .map_err(|e| nothing_changed("", e))
+            })
+        })?;
         Ok(Written {
             done: self.done,
-            saved,
+            files,
         })
     }
 }
@@ -713,7 +709,7 @@ mod tests {
         }
         let done = change_files(&m, changes(2)).unwrap();
         assert_eq!(done.done, [[1], [1], [1]]);
-        assert_eq!(done.saved.len(), 3);
+        assert_eq!(done.files, 3);
         for p in &paths {
             let text = std::fs::read_to_string(p).unwrap();
             assert!(text.contains(" status=\"x\">\r\n"), "{text}");
