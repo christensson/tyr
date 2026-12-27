@@ -691,6 +691,8 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
 - The browser reads only what its tree and lists show, an item's text when it is shown, and
   after a change only the files it touched, so a large project opens at once; `?perf` in the
   address logs timings to the browser console.
+- One document of more than about 1,000 items takes a second or more to open and to save in
+  the browser; split it into several. How large the project is matters much less.
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
   `wasm-bindgen-cli` of the version in `crates/tyr-web/Cargo.lock`), then build tyr again.

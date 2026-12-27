@@ -302,6 +302,16 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   leaves the view; with Items only a heading goes to the first item or table after it, and
   one with none is dimmed. An address read again that gives the same route sets nothing
   (`main::changed`), so following a fragment re-runs no route effect.
+- **Long documents.** The items of a document are rows of one grid, so a change in it, or
+  beside it, would lay out every item: at 1,500 items over a quarter of a second for each
+  letter. Two rules keep that away. `.main` is `contain: size` on a screen of 760 px or
+  more, so that the tree and its filter do not lay out the document (`size`, not `strict`:
+  layout containment would place the `position: fixed` menus by `.main`; under 760 px and in
+  print its height is its content's). `.rich`, the text editor, is `contain: strict` and
+  gets its content's height from `wysiwyg/height.rs`, after each change and each new width.
+  Not `content-visibility` on `.doc-item`: a contained element is no subgrid (the keys leave
+  the margin), Find lays out each skipped item alone (19 s at 1,500), and a jump lands
+  hundreds of pixels off.
 - Document's bar ends in "show the selected item" (`.to-focus`, a `sm ghost` button: Lucide
   `locate-fixed`, the item's key in the accent, cut with an ellipsis at 200 px, ↑ or ↓
   muted), shown only while the selected item is in this document and less than a line of

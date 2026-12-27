@@ -22,6 +22,7 @@ use crate::rich::{self, Inline, Kind};
 use crate::state::store;
 
 mod code;
+mod height;
 mod history;
 mod mark;
 mod paste;
@@ -906,6 +907,11 @@ pub fn rich_editor(
             }
         }
     };
+    crate::effects::effect(move || {
+        if let Some(r) = root.get() {
+            height::follow(&r);
+        }
+    });
     // Show the text; again when it changes from outside (Use theirs, the item followed).
     crate::effects::effect(move || {
         let t = text.get();

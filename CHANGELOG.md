@@ -444,6 +444,8 @@ pre-release and builds from source.
   committed yet (`tyr diff --base HEAD`, `--base MERGE_HEAD`): a side taken whole can drop what
   the other branch wrote, and pass. The guide has recipes for
   [resolving a merge](docs/guide/review-and-history.md#after-a-merge).
+- In the browser, typing in a long document, or in the tree's filter beside one, no longer lays
+  out the whole document for each letter.
 - `tyr projects` shows the version of each project's copy that has version control
   (`at v1.0 (0427f7fd), uncommitted changes`; `vcs` and `describe` in JSON): where to look when
   `check` asks whether a copy is up to date.

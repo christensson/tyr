@@ -119,7 +119,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   server's `ops/places`, ADR 0051), `moving.rs` (Move…), `chapters.rs` (a heading's ⋯ menu: New
   chapter, Rename, Write text and Move, one form, ADR 0053; in `chapters/`: `menu.rs`, `asking.rs` what is chosen, `form.rs`,
   `after.rs`), `rich.rs` `wysiwyg.rs`
-  (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
+  (the text editor, `wysiwyg/height.rs` its height; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
   `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);

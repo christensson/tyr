@@ -860,3 +860,17 @@ Where the web UI asks the server again before it is answered (the tree's filter,
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="946b0c8f-53a2-40c7-993a-00047cdd6a49" type="sw-req" status="implemented">
+```
+
+### Work beside a long document
+
+Typing in an editor, or in the filter of the tree, shall not lay out the items of the document shown again, so that a letter comes as fast in a document of a thousand items as in a short one. The editor shall be as high as its text, between its least and its greatest height, whatever changes the text. Lists and menus that open over the document, its outline, Find, printing and the page under 760 px shall work as in a short one.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-61</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

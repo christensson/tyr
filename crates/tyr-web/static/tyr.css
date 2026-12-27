@@ -195,6 +195,10 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .nav { border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
 .inspector { border-left: 1px solid var(--border); }
 .main { min-width: 0; min-height: 0; overflow: auto; container-type: inline-size; }
+/* A change beside a long document does not lay the document out again. `size`, not `strict`,
+   which would place the `position: fixed` menus in it by it; not under 760 px or in print,
+   where it is as high as its content. */
+@media screen and (min-width: 760px) { .main { contain: size; } }
 
 /* Panes that close (panes.rs): a closed pane is a rail that opens it; when the window has
    no room for it, it opens as a drawer over the perspective. */
@@ -1157,7 +1161,9 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .rich-tools .tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .rich-tools .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
 .rich-tools .hint { flex: 1 1 auto; min-width: 0; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-.rich { min-height: 220px; max-height: 70vh; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--panel); outline: none; font: 16px/1.6 var(--serif); }
+/* Laid out on its own, at the height `wysiwyg/height.rs` gives it: a letter typed does not
+   lay out the document around it. */
+.rich { contain: strict; min-height: 220px; max-height: 70vh; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--panel); outline: none; font: 16px/1.6 var(--serif); }
 .rich > :first-child { margin-top: 0; }
 .prose-edit .rich { min-height: 6em; }
 .rich:focus-visible, .rich:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
