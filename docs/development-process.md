@@ -33,7 +33,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
   each type, no tag in a file the scan skips) and
   `tyr coverage` at 100 % on all three rules (every stakeholder requirement refined, every
   software requirement verified, every test and case verifying one) fail CI otherwise
-  (`.github/workflows/ci.yml`, step "Own requirements").
+  (`.github/workflows/ci.yml`, step "Own requirements"). 100 % means at least one test
+  for each requirement, not that everything the requirement says is tested.
 - **Classified uses:** the requirements a team's classified use relies on carry the field
   `uses` (U2–U5, U7), and a test fails when one has no validation case
   (`classified_requirements_have_cases` in `crates/tyr-core/src/api/cases.rs`).

@@ -3107,13 +3107,25 @@ mod tests {
     }
 
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
-    /// Every operation of the core registry has a CLI subcommand.
+    /// Every operation of the core registry has a CLI subcommand, and a requirement in
+    /// `reqs/sw` names it (`tyr NAME`, for the three that are flags of another command with
+    /// the flag): an operation nobody wrote a requirement for fails here, where coverage,
+    /// which starts from the requirements, can't see it.
     /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn every_operation_has_a_command() {
         let cmd = crate::cli::Cli::command();
         let subs: Vec<&str> = cmd.get_subcommands().map(|c| c.get_name()).collect();
+        let reqs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reqs/sw");
+        let reqs: Vec<String> = (std::fs::read_dir(&reqs).unwrap())
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        // The commands the requirements name, each without its `tyr `.
+        let named: Vec<&str> = (reqs.iter())
+            .flat_map(|t| t.split("`tyr ").skip(1))
+            .filter_map(|t| t.split('`').next())
+            .collect();
         for op in tyr_core::api::ops::operations() {
             // `assign_ids` is `check --fix` on the command line, `edit_doc` is
             // `doc --replace` and `doc --add`.
@@ -3132,6 +3144,17 @@ mod tests {
                 let sub = cmd.find_subcommand(name).unwrap();
                 assert!(sub.get_arguments().any(|a| a.get_id() == f), "no --{f}");
             }
+            let flag = flag.map(|f| format!("--{f}"));
+            assert!(
+                named.iter().any(|c| {
+                    let mut words = c.split_whitespace();
+                    words.next() == Some(name)
+                        && (flag.as_deref()).is_none_or(|f| words.any(|w| w == f))
+                }),
+                "no requirement in reqs/sw names `tyr {name}{}`, operation {}: write one, then its test",
+                flag.map_or(String::new(), |f| format!(" {f}")),
+                op.name
+            );
         }
     }
 
