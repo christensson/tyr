@@ -92,7 +92,8 @@ The plan is in `docs/plans/web-ui.md`.
   that says how to build them; `TYR_REQUIRE_WEB=1` fails such a build instead (release CI).
   The release build also runs `wasm-opt -Oz` when binaryen is on `PATH` (8 % smaller; the
   size budgets assume the version CI pins); `--quick` builds without LTO in seconds for
-  checks. `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
+  checks, with flags that don't name the checkout, so that libraries built in one serve
+  another (the release build hides that path). `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
   served as they are to a client that takes gzip.
 - **Nothing of the project is served as a file.** A relative link between Markdown files
   opens the linked file in Document, through the `doc` operation; an image is named,

@@ -175,7 +175,11 @@ fn root() -> PathBuf {
 /// names cut down to the crate's own (`tachys-0.2.19/src/…`, `crates/tyr-core/src/…`).
 /// Whole, they are long and the machine's own (the cargo home, the checkout): kilobytes
 /// of the wasm, and a different size on CI than here. As `CARGO_ENCODED_RUSTFLAGS`.
-pub(crate) fn wasm_rustflags(root: &Path) -> String {
+///
+/// The quick build keeps the checkout's own path (in the messages of `tyr-core` and of
+/// code that build scripts generate): cargo builds every crate again for other flags, so
+/// with it no other checkout's built libraries would fit this one.
+pub(crate) fn wasm_rustflags(root: &Path, profile: WebProfile) -> String {
     let home = std::env::var_os("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| {
@@ -183,7 +187,8 @@ pub(crate) fn wasm_rustflags(root: &Path) -> String {
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(|h| Path::new(&h).join(".cargo"))
         });
-    // Each registry's sources, then the checkouts of git dependencies, then the repository.
+    // Each registry's sources, then the checkouts of git dependencies, then the repository
+    // (not for the quick build).
     let mut from: Vec<PathBuf> = home
         .iter()
         .flat_map(|h| {
@@ -196,7 +201,9 @@ pub(crate) fn wasm_rustflags(root: &Path) -> String {
         .collect();
     from.sort();
     from.extend(home.iter().map(|h| h.join("git/checkouts")));
-    from.push(root.to_path_buf());
+    if profile != WebProfile::Quick {
+        from.push(root.to_path_buf());
+    }
     from.iter()
         .map(|f| {
             let sep = std::path::MAIN_SEPARATOR;
@@ -290,7 +297,7 @@ fn web(profile: WebProfile) -> Result<(), String> {
         .current_dir(&web)
         .args(["build", "--locked", "--target", "wasm32-unknown-unknown"])
         .args(profile.cargo_args())
-        .env("CARGO_ENCODED_RUSTFLAGS", wasm_rustflags(&root));
+        .env("CARGO_ENCODED_RUSTFLAGS", wasm_rustflags(&root, profile));
     run(&mut build)?;
 
     // Where cargo built it: `CARGO_TARGET_DIR` (relative to the app, where cargo ran)
@@ -523,5 +530,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(out.join("d/b")).unwrap(), "new");
         assert_eq!(std::fs::read_dir(out.join("d")).unwrap().count(), 1);
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// <tyr-item id="6253ba91-cb8c-4669-8b16-42d01e01dbe9" type="unittest">
+    /// The flags of the browser app's quick build are the same in every checkout, so that
+    /// libraries built in one serve another; the release build's hide the checkout's path.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn quick_flags_do_not_name_the_checkout() {
+        let (one, two) = (Path::new("checkout-one"), Path::new("checkout-two"));
+        let quick = wasm_rustflags(one, WebProfile::Quick);
+        assert_eq!(quick, wasm_rustflags(two, WebProfile::Quick));
+        // The release build's: the same, and the checkout's path after them.
+        let hidden = format!(
+            "{quick}\x1f--remap-path-prefix=checkout-one{}=",
+            std::path::MAIN_SEPARATOR
+        );
+        assert_eq!(wasm_rustflags(one, WebProfile::Release), hidden);
     }
 }
