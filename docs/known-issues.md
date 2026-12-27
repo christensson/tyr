@@ -303,3 +303,21 @@ A rule of `out_of_scope` says which items a run is not meant to judge, and takes
 <tyr-link type="affects" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ebe8dc1d-86b4-48ae-8da9-0744fb6f222d" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U4">
+```
+
+### A review confirmed a target changed while it was read
+
+`tyr review` wrote the fingerprint of the target as it was when the link was marked, not as it was read. When the target changed in between (an assistant, another window, a `git pull`), Mark reviewed in the web UI and `R` in the terminal UI confirmed a text nobody had seen: the link counted as reviewed and `tyr check` was green. It needs a change in the moment between reading and marking. Notice it in the history: a commit that writes a fingerprint (`reviewed="…"`) together with a new text of its target, or right after one. Workaround: review on a state nobody else changes, and look at `git diff` before the commit that holds the fingerprints. Fixed: both UIs mark a link only for the text they showed, and `tyr review ITEM --to TARGET --expected HASH` (MCP `expected`) does the same for scripts and assistants; without `--expected` the command still confirms the target as it is.
+
+```xml tyr
+<tyr-field name="key">KI-18</tyr-field>
+<tyr-link type="affects" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```

@@ -1408,6 +1408,82 @@ async fn reads_do_not_wait_for_a_publish() {
     assert_eq!(hub.home().revision(), first + 1);
 }
 
+/// <tyr-item id="b6f86f90-16b3-4695-8fca-e70f016ec934" type="unittest">
+/// A reader opens a link in Review, its target changes on disk, and the review asked with the
+/// hash that was read is answered as a conflict, so that the link still waits; asked again with
+/// the hash the target has now, it is marked.
+/// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_of_a_text_not_read_is_refused() {
+    let (_d, root) = example();
+    let sys = root.join("requirements/system/brake.md");
+    let change = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(&sys).unwrap();
+        assert!(text.contains(from), "{from}");
+        std::fs::write(&sys, text.replacen(from, to, 1)).unwrap();
+    };
+    change(
+        "when the driver presses",
+        "within 6 s when the driver presses",
+    );
+    let (port, token, _, _hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |op: &str, body: serde_json::Value| {
+        let (b, path) = (bearer.clone(), format!("/api/v1/projects/_/ops/{op}"));
+        blocking(move || {
+            let a = http(
+                port,
+                "POST",
+                &path,
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            );
+            (
+                a.status,
+                serde_json::from_str::<serde_json::Value>(&a.body).unwrap_or_default(),
+            )
+        })
+    };
+    let show = serde_json::json!({"item": "SYS-BRK-1"});
+    let mark = |v: &serde_json::Value| {
+        serde_json::json!({"items": ["SW-BRK-1"], "to": "SYS-BRK-1", "link": "refines",
+            "expected": v["result"]["hash"]})
+    };
+    let (_, was) = post("show", show.clone()).await;
+    assert!(was["result"]["hash"].is_string(), "{was}");
+    change("within 6 s when", "within 60 s, or never, when");
+    let (status, v) = post("review", mark(&was)).await;
+    assert_eq!(
+        (status, &v["error"]["kind"]),
+        (409, &"conflict".into()),
+        "{v}"
+    );
+    // What the browser makes of it: its message comes in the web UI's words.
+    let said = tyr_core::api::review::changed_while_read(
+        "SYS-BRK-1",
+        "conflict",
+        v["error"]["message"].as_str().unwrap(),
+    );
+    assert_eq!(
+        said.as_deref(),
+        Some("SYS-BRK-1 changed while you read it: look again, then R")
+    );
+    let list = serde_json::json!({"list": true, "items": ["SW-BRK-1"]});
+    let (_, v) = post("review", list.clone()).await;
+    assert_eq!(v["result"]["links"][0]["state"], "suspect", "{v}");
+    let (_, now) = post("show", show).await;
+    let (status, v) = post("review", mark(&now)).await;
+    assert_eq!(
+        (status, &v["result"]["reviewed"]),
+        (200, &true.into()),
+        "{v}"
+    );
+    let (_, v) = post("review", list).await;
+    assert_eq!(v["result"]["links"], serde_json::json!([]), "{v}");
+}
+
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
 /// A request to point the user at places is kept by the server: its status counts the
 /// windows it was shown in (none before a window opens, then the one that opens later

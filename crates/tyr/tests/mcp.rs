@@ -2273,6 +2273,48 @@ fn report_over_mcp_as_on_the_command_line() {
     );
 }
 
+/// <tyr-item id="309b6df9-ae0e-46d0-82f0-83d05b49fd54" type="integrationtest">
+/// `tyr_review` with `expected`, the hash `tyr_show` gave its `to`, is refused as a conflict
+/// when that item changed since, writing nothing; with the hash it has now it marks the link.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_only_as_read() {
+    let d = example();
+    let sys = d.path().join("requirements/system/brake.md");
+    let sw = d.path().join("requirements/software/brake-sw.md");
+    let change = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(&sys).unwrap();
+        assert!(text.contains(from), "{from}");
+        std::fs::write(&sys, text.replacen(from, to, 1)).unwrap();
+    };
+    change("when the driver presses", "once the driver presses");
+    let mut c = Client::start(d.path(), false);
+    let hash = |c: &mut Client| {
+        let r = c.call("tyr_show", json!({"item": "SYS-BRK-1"}));
+        r["structuredContent"]["hash"].as_str().unwrap().to_string()
+    };
+    let mark = |h: &str| json!({"items": ["SW-BRK-1"], "to": "SYS-BRK-1", "expected": h});
+    let was = hash(&mut c);
+    change(
+        "once the driver presses",
+        "a minute after the driver presses",
+    );
+    let before = std::fs::read_to_string(&sw).unwrap();
+    let r = c.call("tyr_review", mark(&was));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        r.to_string()
+            .contains("SYS-BRK-1 changed since it was read"),
+        "{r}"
+    );
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+    let now = hash(&mut c);
+    let r = c.call("tyr_review", mark(&now));
+    assert_eq!(r["structuredContent"]["reviewed"], true, "{r}");
+}
+
 /// <tyr-item id="0ae4c04c-faf1-4fab-99a2-0441488f1824" type="integrationtest">
 /// `tyr_review {}` lists the links to review, as `tyr review` without arguments does,
 /// and marks nothing; in a model that reviews no link type it lists nothing and says why

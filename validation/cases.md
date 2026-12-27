@@ -3516,3 +3516,19 @@ Malfunction it reveals: a file or a directory left out without a word, so that a
 <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="aa2120d2-f939-4241-8012-3593fd0090d3" type="case">
+```
+
+### A link is not reviewed for a text that was not read, built at run time
+
+Fault: tyr self-test builds a project with two reviewed links whose targets changed, reads the hash of each target, changes the first target once more and reviews both links with the hashes read (`tyr review ITEM --to TARGET --expected HASH`). Near miss: the second target, unchanged since it was read. Expected: the first review is refused with exit status 2 and `check` still warns `suspect-link` for its link; the second is made and its link is not reported. Built at run time, since a case in git holds one state of its files.
+
+Malfunction it reveals: a link confirmed for a wording nobody read, so that a check passes over a target that changed.
+
+```xml tyr
+<tyr-field name="case">run-time/review-as-read</tyr-field>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```

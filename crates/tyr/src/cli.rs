@@ -1369,6 +1369,10 @@ pub struct ReviewCli {
     /// Only links to this item.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub to: Option<String>,
+    /// Hash of the --to item as you last read it (`tyr show` gives it): refused, with
+    /// nothing marked, when that item changed since. With one ITEM.
+    #[arg(long, value_name = "HASH", requires = "to", conflicts_with_all = ["list", "tui"])]
+    pub expected: Option<String>,
     /// List the links to review instead of marking them reviewed.
     #[arg(long)]
     pub list: bool,

@@ -120,7 +120,7 @@ changelog (below).
 
 Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
 directories deep, symbolic links (not on Windows), paths that cannot be read (not on
-Windows, not as root), and the git history of the change cases (`report-change-*`: the
+Windows, not as root), a review of a text that changed after it was read, and the git history of the change cases (`report-change-*`: the
 base committed in a new git repository, the head laid over it, then `report --base HEAD`
 and `--since HEAD`). Each is a `case` item named `run-time/NAME` or by its directory. A
 case a system cannot build (the change cases without git) is listed as not run, with the

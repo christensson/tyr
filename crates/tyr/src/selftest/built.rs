@@ -1,5 +1,6 @@
 //! The cases `tyr self-test` builds at run time, since they cannot be committed: paths
-//! the scan cannot read, symbolic links, and a tree of a thousand files. Each is an item
+//! the scan cannot read, symbolic links, a tree of a thousand files, and a review of a text
+//! that changed after it was read. Each is an item
 //! `run-time/NAME` of `validation/cases.md`; a case a system cannot build (symbolic links
 //! on Windows, permissions that deny nothing to root) is not run there, and says why.
 
@@ -16,7 +17,7 @@ pub(super) const NOT_RUN: &str = "not run: ";
 pub(super) struct Built {
     pub name: &'static str,
     /// Makes the case in a directory: the project's root.
-    build: fn(&Path) -> Result<PathBuf, String>,
+    build: fn(&Env, &Path) -> Result<PathBuf, String>,
     /// What is wrong with the reports (`check`, `coverage`, `info`) and exit statuses.
     check: fn(&Value, &[i32]) -> Vec<String>,
 }
@@ -39,6 +40,11 @@ pub(super) fn all() -> Vec<Built> {
             build: unreadable,
             check: unreadable_reports,
         },
+        Built {
+            name: "review-as-read",
+            build: review_as_read,
+            check: review_as_read_reports,
+        },
     ]
 }
 
@@ -48,7 +54,7 @@ impl Built {
     pub(super) fn run(&self, env: &Env, dir: &Path) -> Result<(Vec<String>, Value), String> {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        let root = (self.build)(dir)?;
+        let root = (self.build)(env, dir)?;
         let (got, codes) = super::reports(env, &root, &[], super::Review::No, false)
             .map_err(|e| format!("{e:#}"))?;
         let wrong = (self.check)(&got, &codes);
@@ -117,7 +123,7 @@ fn wanted(
 
 /// A thousand files in a tree forty directories deep, one item each, every hundredth
 /// with its extension in upper case (`.MD`).
-fn scale(dir: &Path) -> Result<PathBuf, String> {
+fn scale(_: &Env, dir: &Path) -> Result<PathBuf, String> {
     write(&dir.join("tyr-model.yaml"), MODEL)?;
     // Each level `d`: forty of them stay well within Windows' 260 characters.
     let mut path = dir.to_path_buf();
@@ -137,7 +143,7 @@ fn scale_reports(got: &Value, codes: &[i32]) -> Vec<String> {
 
 /// Three files with an item each, and a symbolic link to a file and one to a directory
 /// outside the project, each holding an item: neither followed.
-fn links(dir: &Path) -> Result<PathBuf, String> {
+fn links(_: &Env, dir: &Path) -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         let project = dir.join("project");
@@ -170,7 +176,7 @@ fn links_reports(got: &Value, codes: &[i32]) -> Vec<String> {
 
 /// Three files with an item each, one of them unreadable, and a directory the walk
 /// cannot enter: each an `unreadable` error at its path's first line.
-fn unreadable(dir: &Path) -> Result<PathBuf, String> {
+fn unreadable(_: &Env, dir: &Path) -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -218,6 +224,60 @@ fn unreadable_reports(got: &Value, codes: &[i32]) -> Vec<String> {
         wrong.push("check: ok is not false".into());
     }
     wrong
+}
+
+const REVIEWED: &str = concat!(
+    "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+    "links:\n  - {name: refines, from: req, to: req, review: true}\n",
+);
+
+/// Two items, each with a reviewed link to an item that changed since, reviewed again with
+/// the hash of the text read (`review --expected`): the first target changes once more after
+/// it was read, the second does not.
+fn review_as_read(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        env.run(dir, &args).map_err(|e| format!("{e:#}"))
+    };
+    let targets = |first: &str, second: &str| {
+        let (a, b) = (item(1), item(2));
+        let text = a.replace("Text.", first) + &b.replace("Text.", second);
+        write(&dir.join("targets.md"), &text)
+    };
+    write(&dir.join("tyr-model.yaml"), REVIEWED)?;
+    targets("Within 5 s.", "Within 5 s.")?;
+    for (n, file) in [(1, "a.md"), (2, "b.md")] {
+        let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(n));
+        let source = item(n + 2).replace("</tyr-item>", &format!("{link}</tyr-item>"));
+        write(&dir.join(file), &source)?;
+    }
+    if run(&["review", "."])?.code != 0 {
+        return Err("the links could not be reviewed at first".into());
+    }
+    targets("Within 6 s.", "Within 6 s.")?;
+    let mut read = Vec::new();
+    for n in [1, 2] {
+        let shown = run(&["show", &id(n)])?.value;
+        read.push(shown["hash"].as_str().unwrap_or("").to_string());
+    }
+    targets("Within 60 s, or never.", "Within 6 s.")?;
+    for (n, want) in [(1, 2), (2, 0)] {
+        let (from, to) = (id(n + 2), id(n));
+        let args = ["review", &from, "--to", &to, "--expected", &read[n - 1]];
+        let code = run(&args)?.code;
+        if code != want {
+            return Err(format!(
+                "review --expected of target {n}: exit status {code}, expected {want}"
+            ));
+        }
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// The link whose target changed after it was read is suspect still, the other reviewed.
+fn review_as_read_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 4, &["a.md:3:1 warning suspect-link"], [0, 0, 0])
 }
 
 /// Make what a case made unreadable readable again, so that it can be removed.

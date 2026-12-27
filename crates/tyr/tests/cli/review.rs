@@ -865,3 +865,80 @@ fn review_diff_of_an_external_in_another_repository() {
         r.stderr
     );
 }
+
+/// <tyr-item id="df62a8e2-0c9d-4bf3-a84d-e26163289696" type="integrationtest">
+/// `tyr review ITEM --to TARGET --expected HASH` marks the link only while the target has the
+/// hash `tyr show` gave: changed since, it exits 2 with the command that reads it again, no
+/// file changes and `check` still says the link is suspect; with the hash it has now the link
+/// is marked. Without `--to`, or with `--list`, it is refused.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_confirms_only_what_was_read() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let sw = "requirements/software/brake-sw.md";
+    let change = |from: &str, to: &str| {
+        let text = read(p, sys);
+        assert!(text.contains(from), "{from}");
+        std::fs::write(path(p, sys), text.replacen(from, to, 1)).unwrap();
+    };
+    let hash = || {
+        let j = tyr(p, &["show", "SYS-BRK-1", "--format", "json"]).json();
+        j["hash"].as_str().unwrap().to_string()
+    };
+    let review = |hash: &str| {
+        let args = [
+            "review",
+            "SW-BRK-1",
+            "--to",
+            "SYS-BRK-1",
+            "--expected",
+            hash,
+        ];
+        tyr(p, &args)
+    };
+    change(
+        "when the driver presses",
+        "within 6 s when the driver presses",
+    );
+    let was = hash();
+    change("within 6 s when", "within 60 s, or never, when");
+    let before = read(p, sw);
+    let r = review(&was);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("SYS-BRK-1 changed since it was read")
+            && r.stderr.contains("`tyr show SYS-BRK-1`"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, sw), before);
+    let c = tyr(p, &["check"]);
+    assert!(c.stdout.contains("suspect-link]: SW-BRK-1"), "{}", c.stdout);
+    let r = review(&hash());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("(was suspect)"), "{}", r.stdout);
+    let c = tyr(p, &["check"]);
+    assert!(
+        !c.stdout.contains("suspect-link]: SW-BRK-1"),
+        "{}",
+        c.stdout
+    );
+    for args in [
+        &["review", "SW-BRK-1", "--expected", "x"][..],
+        &[
+            "review",
+            "SW-BRK-1",
+            "--to",
+            "SYS-BRK-1",
+            "--list",
+            "--expected",
+            "x",
+        ],
+    ] {
+        assert_eq!(tyr(p, args).code, 2, "{args:?}");
+    }
+}

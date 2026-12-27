@@ -355,7 +355,7 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 
 ### Refuse a write based on a changed item
 
-`show` and `list` with `full` shall give each item's hash (of its type, fields, links, text and whether it is obsolete), `model` with `raw` the model file's, and `doc` with `file` each prose part's. `set`, `link`, `unlink`, `ref`, `obsolete`, `delete`, `move`, `edit_model` and `edit_doc` (with `replace`: the hash of the prose it replaces) shall take an optional `expected` hash (one per item for `delete` and `move`) and fail with a conflict, writing nothing, when the item or file no longer has it; the CLI takes `--expected HASH`. Rollbacks after a failed write shall write atomically too.
+`show` and `list` with `full` shall give each item's hash (of its type, fields, links, text and whether it is obsolete), `model` with `raw` the model file's, and `doc` with `file` each prose part's. `set`, `link`, `unlink`, `ref`, `obsolete`, `delete`, `move`, `review` (the hash of the target it confirms, SW-CLI-14), `edit_model` and `edit_doc` (with `replace`: the hash of the prose it replaces) shall take an optional `expected` hash (one per item for `delete` and `move`) and fail with a conflict, writing nothing, when the item or file no longer has it; the CLI takes `--expected HASH`. Rollbacks after a failed write shall write atomically too.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-15</tyr-field>

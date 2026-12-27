@@ -6,7 +6,8 @@ and the TUI, and the TUI's Review perspective. The brake example uses them; tyr'
 requirements do not (yet). Amended 2026-12: the version reviewed is found from the
 commit that wrote the fingerprint; the UIs look up one link's. Amended 2026-12 again: the
 fingerprint counts the item type and carries the version of its calculation (`v2:`);
-`check --fix` writes an older one that still matches in the current form.
+`check --fix` writes an older one that still matches in the current form. Amended 2026-12
+once more: a review confirms what was read (`expected`).
 
 ## Context
 
@@ -52,6 +53,17 @@ links as *suspect* until someone confirms them.
   current fingerprint after a review; `tyr review --list` lists what needs review. `tyr
   create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
   --review`, which has no bulk form for adopting the feature.)
+- **What was read is what is confirmed.** A fingerprint asserts that someone read the
+  target, so a review may name what was read: `expected`, the target's hash as `show` gives
+  it (ADR 0022). A target changed since is refused as a conflict and nothing is written; the
+  link stays suspect. Both UIs always send it, read before the change they show, so a change
+  made between the two is refused, never missed; then they show the new text and ask again.
+  On the command line and over MCP it is optional, as in the other operations: `tyr review
+  PATH` confirms many links as they are. The hash covers the whole item, so a change of a
+  field that does not count (`suspect: false`) asks once more too. (Until 2026-12 `review`
+  had no `expected`, and the UIs confirmed what the file held at that moment: KI-18.)
+  Rejected: giving the hash in `review --list` (`show` has it, and the list's reports are
+  compared by teams), and recording the version read in the link (the fingerprint is it).
 - The fingerprint names no version of the target, but with version control the version a link was
   reviewed against is found from it (`api::history::reviewed_version`): the newest
   commit that changed the target at or before the newest commit that wrote the link's

@@ -56,7 +56,7 @@ the command's summary from the help.
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released; one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 Every write ends with what it changed in the report of `check --strict` about the items it
@@ -437,6 +437,10 @@ reported (`tyr check --fix` rewrites them). In the terminal UI: `m` in the actio
 With ITEM or PATH it writes each target's current fingerprint on the links of reviewed types
 (`review: true` in the model). All or nothing: when an item's links cannot be marked after
 another's were, every file written is put back.
+
+`--expected HASH`, with one ITEM and `--to`, confirms only what you read: HASH is the target's
+`hash` from `tyr show TARGET --format json`, read before you judged the change. If the target
+changed since, nothing is marked (exit status 2): read it again.
 
 The list has the suspect and unreviewed links, then counts those external projects write to
 items here, reviewed there. A link the model does not allow, or one to an obsolete item, is

@@ -51,6 +51,10 @@ tools stay offered; `tyr_review` still confirms links, `tyr_edit_model` writes t
 The guide's section "Editing files by hand" describes the format. Every item in JSON answers
 carries `end_line`, in every mode.
 
+`tyr_review` with `to` and `expected`, the `hash` `tyr_show` gave that item, confirms a link only
+for the text the assistant read: changed since, nothing is marked
+([Reviewing](review-and-history.md#reviewing)).
+
 Every call rescans the project; write tools refuse paths outside the project root. A failed
 call is a tool error whose structured content is
 `{"error": {"kind": "not-found", "message": "..."}}`.

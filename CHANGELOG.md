@@ -20,13 +20,20 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-17, of which KI-4, KI-8, KI-12, KI-15 and KI-16 are fixed in this
+  KI-1 to KI-18, of which KI-4, KI-8, KI-12, KI-15, KI-16 and KI-18 are fixed in this
   version.
 - U4, U5, U7: five known issues of events and reports are named, met in a trial and behaving so
   since events were added: a run that stopped or never came is not missed (KI-13), a pass does
   not say that its requirement changed since (KI-14), the report's last line said ok over a
   run that failed (KI-15), `tyr report --events a b` read only `a` (KI-16), and a result out of
   scope of its run counts without a word (KI-17). No case changed.
+- U4: a link is marked reviewed only for the text that was read. A target changed while a person
+  looked at it in the terminal UI or the browser was confirmed as it then was, unseen, and
+  `tyr check` was green (KI-18, found and fixed in 0.2.0). Both UIs now mark nothing, say
+  `K-1 changed while you read it: look again, then R` and show the new text; `tyr review ITEM
+  --to TARGET --expected HASH` (MCP `expected`) does the same for scripts and assistants, HASH
+  being the target's from `tyr show`. Without `--expected` the command confirms the target as it
+  is, as before. New case `run-time/review-as-read`; no other case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
   the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
   alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any

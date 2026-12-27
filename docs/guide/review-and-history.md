@@ -44,6 +44,17 @@ version control, each suspect link with the commit it was reviewed against, and 
 `tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
 whether the target's history can be read at all).
 
+A review counts for the wording that was read. When someone changes the target while you look
+at it, both UIs mark nothing, say `K-1 changed while you read it: look again, then R` and show
+the new text. A script or an assistant gets the same with `--expected` (MCP `expected`), the
+`hash` that `tyr show TARGET` gave:
+
+```sh
+tyr review SW-BRK-1 --to SYS-BRK-1 --expected 9f2c41d07be3a856
+```
+
+Without it, `tyr review` confirms the target as it is when the command runs.
+
 The terminal UI's [Review perspective](terminal-ui.md#review) (`5`) goes through them one
 link at a time, each beside that diff.
 

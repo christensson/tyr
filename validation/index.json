@@ -1377,6 +1377,15 @@
       ]
     },
     {
+      "case": "run-time/review-as-read",
+      "hash": "738373f04577d020",
+      "id": "aa2120d2-f939-4241-8012-3593fd0090d3",
+      "title": "A link is not reviewed for a text that was not read, built at run time",
+      "verifies": [
+        "SW-CLI-14"
+      ]
+    },
+    {
       "case": "run-time/scale",
       "hash": "58a2b6115254ff4c",
       "id": "59092c20-55cc-4a38-ab87-65965968ed0f",
@@ -1963,6 +1972,22 @@
       "uses": [
         "U7"
       ]
+    },
+    {
+      "affects": [
+        "SW-CLI-14"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "1563241bd7bac920",
+      "id": "ebe8dc1d-86b4-48ae-8da9-0744fb6f222d",
+      "key": "KI-18",
+      "kind": "malfunction",
+      "text": "`tyr review` wrote the fingerprint of the target as it was when the link was marked, not as it was read. When the target changed in between (an assistant, another window, a `git pull`), Mark reviewed in the web UI and `R` in the terminal UI confirmed a text nobody had seen: the link counted as reviewed and `tyr check` was green. It needs a change in the moment between reading and marking. Notice it in the history: a commit that writes a fingerprint (`reviewed=\"…\"`) together with a new text of its target, or right after one. Workaround: review on a state nobody else changes, and look at `git diff` before the commit that holds the fingerprints. Fixed: both UIs mark a link only for the text they showed, and `tyr review ITEM --to TARGET --expected HASH` (MCP `expected`) does the same for scripts and assistants; without `--expected` the command still confirms the target as it is.",
+      "title": "A review confirmed a target changed while it was read",
+      "uses": [
+        "U4"
+      ]
     }
   ],
   "requirements": [
@@ -2328,9 +2353,10 @@
         "coverage-strict",
         "coverage-strict-met",
         "fingerprint-across-projects",
-        "fingerprint-differs"
+        "fingerprint-differs",
+        "run-time/review-as-read"
       ],
-      "hash": "5e6e2df3d23da138",
+      "hash": "f72fbe792ec18f7c",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",

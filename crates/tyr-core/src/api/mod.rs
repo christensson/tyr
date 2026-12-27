@@ -1196,38 +1196,37 @@ impl Workspace {
             return Ok(());
         };
         let it = self.item(i);
-        let now = match it.id.is_empty() {
-            true => None,
-            false => self.hashes_in_file(&it.path).remove(&it.id),
-        };
-        let now = now.unwrap_or_else(|| it.hash());
+        let now = hash_in_file(&self.project().model, it);
         self.compare_expected(it, now, expected)
     }
 
+    /// [`Workspace::check_expected`] for an item that is read, not written, also one of
+    /// another project: what is written about it comes from the snapshot, so the snapshot
+    /// must hold what was read, and its file still.
+    pub fn check_expected_ref(&self, r: ItemRef, expected: &str) -> Result<()> {
+        let w = self.snapshot.world();
+        let m = w.member(r.project).expect("a ref to a loaded project");
+        let it = w.item(r);
+        let name = match w.ids[r.project].filter(|_| !r.is_local()) {
+            Some(id) => format!("{id}:{}", crate::graph::key_or_short(m.project, it)),
+            None => crate::graph::key_or_short(m.project, it),
+        };
+        compare_hash(&name, it.hash(), expected)?;
+        compare_hash(&name, hash_in_file(&m.project.model, it), expected)
+    }
+
     fn compare_expected(&self, it: &Item, now: String, expected: &str) -> Result<()> {
-        if now != expected {
-            let key = crate::graph::key_or_short(self.project(), it);
-            bail!(
-                Conflict,
-                "{key} changed since it was read (its hash is {now}, not {expected}); read it again with `tyr show {key}`"
-            );
-        }
-        Ok(())
+        compare_hash(
+            &crate::graph::key_or_short(self.project(), it),
+            now,
+            expected,
+        )
     }
 
     /// The hashes of the items of this project's file `path` as it holds them now, by id;
     /// none when it cannot be read.
     fn hashes_in_file(&self, path: &Path) -> HashMap<String, String> {
-        let model = &self.project().model;
-        let text = crate::scan::read_text(path).ok().flatten();
-        let scan =
-            text.and_then(|t| crate::scan::scan_text(model, path, &model.rel_path(path), &t));
-        (scan.into_iter().flat_map(|s| s.items))
-            .map(|x| {
-                let h = x.hash();
-                (x.id, h)
-            })
-            .collect()
+        hashes_in_file(&self.project().model, path)
     }
 
     /// [`Workspace::check_expected`] for items given as a list, with their hashes in the
@@ -1605,6 +1604,42 @@ impl ItemSummary {
     pub fn name(&self) -> String {
         self.key.clone().unwrap_or_else(|| self.short_id.clone())
     }
+}
+
+/// What a refusal says of an item whose hash is not the one expected, after its name; the web
+/// UI gets other words after it (`SAYS_A_COMMAND`).
+pub(crate) const CHANGED_SINCE_READ: &str = " changed since it was read";
+
+/// Refuse a write based on the item `name` as it was: its hash is `now`, not `expected`.
+fn compare_hash(name: &str, now: String, expected: &str) -> Result<()> {
+    if now != expected {
+        bail!(
+            Conflict,
+            "{name}{CHANGED_SINCE_READ} (its hash is {now}, not {expected}); read it again with `tyr show {name}`"
+        );
+    }
+    Ok(())
+}
+
+/// The hash of `it` as its file, of the project with `model`, holds it now; as the snapshot
+/// has it when the file does not hold it any more.
+fn hash_in_file(model: &crate::model::Model, it: &Item) -> String {
+    (Some(it).filter(|it| !it.id.is_empty()))
+        .and_then(|it| hashes_in_file(model, &it.path).remove(&it.id))
+        .unwrap_or_else(|| it.hash())
+}
+
+/// The hashes of the items of the file `path`, of the project with `model`, as it holds them
+/// now, by id; none when it cannot be read.
+fn hashes_in_file(model: &crate::model::Model, path: &Path) -> HashMap<String, String> {
+    let text = crate::scan::read_text(path).ok().flatten();
+    let scan = text.and_then(|t| crate::scan::scan_text(model, path, &model.rel_path(path), &t));
+    (scan.into_iter().flat_map(|s| s.items))
+        .map(|x| {
+            let h = x.hash();
+            (x.id, h)
+        })
+        .collect()
 }
 
 /// What the links of the project `home` (one that has the project `pid` as an external)

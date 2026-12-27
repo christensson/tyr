@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::history::{ReviewedCache, reviewed_version};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
-use crate::graph::ItemRef;
+use crate::graph::{ItemRef, World};
 use crate::review::{LinkReview, fingerprint_in, link_review};
 use crate::vcs::Commit;
 use crate::{Result, bail};
@@ -20,7 +20,7 @@ use crate::{Result, bail};
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewArgs {
-    /// Items and paths whose links to mark (`.`: all). Without: list them.
+    /// Items and paths whose links to mark (`.`: all).
     #[serde(default)]
     pub items: Vec<String>,
     /// Only links of this reviewed type.
@@ -29,13 +29,16 @@ pub struct ReviewArgs {
     /// Only links to this item.
     #[serde(default)]
     pub to: Option<String>,
+    /// `to`'s `hash`: refused if it changed since.
+    #[serde(default)]
+    pub expected: Option<String>,
     /// List instead of marking.
     #[serde(default)]
     pub list: bool,
     /// False: no `reviewed_version`, no history read.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
-    /// With a list: add the versions of tyr, model and commit used.
+    /// With a list: the versions of tyr, model and commit.
     #[serde(default)]
     pub stamp: bool,
 }
@@ -50,6 +53,7 @@ impl Default for ReviewArgs {
             items: Vec::new(),
             link_type: None,
             to: None,
+            expected: None,
             list: false,
             reviewed_version: true,
             stamp: false,
@@ -245,6 +249,39 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
     out
 }
 
+/// What the UIs say when `R` is refused because the target, `name`, changed after its change
+/// was shown: `None` for a refusal (of kind `kind`, `message`) with another reason, said as
+/// it comes.
+pub fn changed_while_read(name: &str, kind: &str, message: &str) -> Option<String> {
+    (kind == crate::ErrorKind::Conflict.name() && message.contains(super::CHANGED_SINCE_READ))
+        .then(|| format!("{name} changed while you read it: look again, then R"))
+}
+
+/// What the UIs say to `R` while the target's change is still read: nothing of it was shown.
+pub const STILL_READING: &str = "still reading what changed: look, then R";
+
+/// What the UIs say of a link they were pointed at, `link` as they name it, that does not
+/// wait for review: reviewed meanwhile, or (`there` false) not in its item any more.
+pub fn not_waiting(link: &str, there: bool) -> String {
+    match there {
+        true => format!("{link} no longer waits for review"),
+        false => format!("{link} is no longer there"),
+    }
+}
+
+/// Whether the link of type `ty` written in `item` to `target` waits for review (`suspect`
+/// or `unreviewed`); `None` when there is no such link.
+pub fn waits(w: &World, item: ItemRef, ty: &str, target: ItemRef) -> Option<bool> {
+    let mut found = None;
+    for e in w.edges(item) {
+        if e.outgoing && e.other == target && w.link(&e).link_type == ty {
+            let waits = crate::review::edge_word(w, item, &e).is_some();
+            found = Some(waits || found == Some(true));
+        }
+    }
+    found
+}
+
 /// The hint for a model without a reviewed link type.
 pub const OPT_IN: &str =
     "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml";
@@ -319,6 +356,15 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         Some(t) => Some(ws.resolve_any(t)?),
         None => None,
     };
+    if let Some(expected) = args.expected.as_deref().filter(|e| !e.is_empty()) {
+        match (to, &items[..]) {
+            (Some(to), [_]) if !list => ws.check_expected_ref(to, expected)?,
+            _ => bail!(
+                InvalidInput,
+                "`expected` is the hash of the one target that was read: name one item, and that target with `to`"
+            ),
+        }
+    }
     let (pending, skipped) = pending(ws, &items, args.link_type.as_deref(), to);
     let skipped: Vec<ReviewSkip> = skipped
         .into_iter()
@@ -728,6 +774,137 @@ mod tests {
                 (l.target.key.clone().unwrap(), v.unwrap_or_default())
             })
             .collect()
+    }
+
+    /// <tyr-item id="e0184aa2-4757-41c9-8184-769aa663b8c5" type="unittest">
+    /// A link is marked only for its target as it was read: with `expected`, the hash `show`
+    /// gave, a target changed since is refused as a conflict naming it, also one of another
+    /// project, a snapshot behind the file included, and no file changes; with the hash it has
+    /// now the link is marked. `expected` without `to`, with several items or with a list is
+    /// refused.
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn marked_only_as_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, ext) = (tmp.path().join("home"), tmp.path().join("ext"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        let model = MODEL.replace("vcs: git\n", "");
+        let more = "  - name: satisfies\n    from: req\n    to: ext:creq\n    review: true\n\
+                    externals:\n  - id: ext\n    path: ../ext\n";
+        std::fs::write(
+            home.join("tyr-model.yaml"),
+            format!("id: home\n{model}{more}"),
+        )
+        .unwrap();
+        let ext_model = model.split("links:").next().unwrap().replace("req", "creq");
+        std::fs::write(ext.join("tyr-model.yaml"), format!("id: ext\n{ext_model}")).unwrap();
+        let there = |text: &str| {
+            let it = item(9, text, &[]).replace("type=\"req\"", "type=\"creq\"");
+            std::fs::write(ext.join("e.md"), it).unwrap();
+        };
+        let targets = |text: &str| {
+            std::fs::write(
+                home.join("t.md"),
+                item(2, text, &[]) + &item(3, "Other.", &[]),
+            )
+            .unwrap()
+        };
+        there("Within 5 s.");
+        targets("Within 6 s.");
+        let sat = format!(
+            "<tyr-link type=\"satisfies\" project=\"ext\" target=\"{}\"/>\n</tyr-item>",
+            id(9)
+        );
+        let source = item(1, "Source.", &[2, 3]).replace("</tyr-item>", &sat);
+        std::fs::write(home.join("s.md"), &source).unwrap();
+        let source_now = || std::fs::read_to_string(home.join("s.md")).unwrap();
+
+        let open = || Workspace::open(&home, Access::ReadWrite).unwrap();
+        let hash = |name: &str| {
+            let ws = open();
+            ws.item_ref(ws.resolve_any(name).unwrap()).hash()
+        };
+        let args = |to: &str, expected: &str| ReviewArgs {
+            items: vec!["R-1".into()],
+            to: Some(to.into()),
+            expected: Some(expected.into()),
+            ..Default::default()
+        };
+        for (name, said) in [("R-2", "R-2"), ("ext:R-9", "ext:R-9")] {
+            let read = hash(name);
+            let mut behind = open();
+            match name {
+                "R-2" => targets("Within 60 s, or never."),
+                _ => there("Within 50 s, or never."),
+            }
+            for ws in [&mut open(), &mut behind] {
+                let e = run(ws, &args(name, &read)).unwrap_err();
+                assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
+                let start = format!("{said} changed since it was read (its hash is ");
+                assert!(e.message.starts_with(&start), "{e}");
+                let end = format!("read it again with `tyr show {said}`");
+                assert!(e.message.ends_with(&end), "{e}");
+                let ui = changed_while_read("R-2", e.kind.name(), &e.message);
+                assert_eq!(
+                    ui.as_deref(),
+                    Some("R-2 changed while you read it: look again, then R")
+                );
+            }
+            assert_eq!(source_now(), source);
+        }
+        // What was not read is not confirmed by a snapshot behind the file either: read as
+        // the file is now, with the snapshot of before.
+        let mut behind = open();
+        targets("Within 7 s.");
+        let e = run(&mut behind, &args("R-2", &hash("R-2"))).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
+        assert_eq!(source_now(), source);
+
+        for name in ["R-2", "ext:R-9"] {
+            let r = run(&mut open(), &args(name, &hash(name))).unwrap();
+            assert_eq!((r.links.len(), r.reviewed), (1, true));
+        }
+        let left = open();
+        let w = left.snapshot().world();
+        let at = |n: &str| left.resolve_any(n).unwrap();
+        let state = |ty: &str, to: &str| waits(&w, at("R-1"), ty, at(to));
+        assert_eq!(state("refines", "R-2"), Some(false));
+        assert_eq!(state("satisfies", "ext:R-9"), Some(false));
+        assert_eq!(state("refines", "R-3"), Some(true));
+        assert_eq!(state("satisfies", "R-3"), None);
+
+        // One target read, one link marked.
+        let h = hash("R-3");
+        for bad in [
+            ReviewArgs {
+                to: None,
+                ..args("R-3", &h)
+            },
+            ReviewArgs {
+                items: vec!["R-1".into(), "R-2".into()],
+                ..args("R-3", &h)
+            },
+            ReviewArgs {
+                list: true,
+                ..args("R-3", &h)
+            },
+        ] {
+            let e = run(&mut open(), &bad).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::InvalidInput, "{e}");
+            assert!(e.message.contains("with `to`"), "{e}");
+        }
+        // Another refusal is said as it comes.
+        assert_eq!(
+            changed_while_read("R-2", "conflict", "a.md changed meanwhile"),
+            None
+        );
+        assert_eq!(
+            changed_while_read("R-2", "io", "R-2 changed since it was read (its hash is x"),
+            None
+        );
     }
 
     /// <tyr-item id="a71d14de-0fa1-4886-b881-b92dbc07a03e" type="unittest">
