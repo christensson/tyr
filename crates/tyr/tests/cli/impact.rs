@@ -1,0 +1,215 @@
+//! `tyr impact` and the reports that use it: what a change affects, which of it still needs
+//! work, and where to look before a change.
+
+use super::*;
+
+/// The id of the item `key` (`R-1`) of [`reviewed_project`].
+fn id(key: &str) -> String {
+    let lead = key.chars().next().unwrap().to_ascii_lowercase();
+    let lead = match lead {
+        'r' => 'a',
+        't' => 'b',
+        _ => 'c',
+    };
+    format!(
+        "{}-0000-4000-8000-00000000000{}",
+        lead.to_string().repeat(8),
+        &key[2..]
+    )
+}
+
+/// A repository with one commit: requirements R-1 to R-3, tests T-1 to T-7 whose reviewed
+/// links say what they verify, a note N-1 on R-1 whose link is not reviewed, and T-6, which
+/// repeats T-1. None without git.
+fn reviewed_project() -> Option<tempfile::TempDir> {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return None;
+    }
+    write_file(
+        p,
+        "tyr-model.yaml",
+        concat!(
+            "vcs: git\nitems:\n",
+            "  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "  - name: test\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "      - {name: status, type: string, suspect: false}\n",
+            "  - name: note\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "links:\n",
+            "  - {name: verifies, from: test, to: req, review: true}\n",
+            "  - {name: explains, from: note, to: req}\n",
+            "  - {name: repeats, from: test, to: test}\n",
+        ),
+    );
+    let item = |kind: &str, key: &str, links: &[(&str, &str)]| {
+        let links: String = (links.iter())
+            .map(|(l, to)| format!("<tyr-link type=\"{l}\" target=\"{}\"/>\n", id(to)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"{kind}\" key=\"{key}\">\nText of {key}.\n\n{links}</tyr-item>\n\n",
+            id(key)
+        )
+    };
+    let reqs: String = (["R-1", "R-2", "R-3"].iter())
+        .map(|k| item("req", k, &[]))
+        .collect();
+    write_file(p, "reqs.md", &reqs);
+    let tests = [
+        item("test", "T-1", &[("verifies", "R-1")]),
+        item("test", "T-2", &[("verifies", "R-1")]),
+        item("test", "T-3", &[("verifies", "R-1")]),
+        item("test", "T-4", &[("verifies", "R-3")]),
+        item("test", "T-5", &[("verifies", "R-1"), ("verifies", "R-2")]),
+        item("test", "T-6", &[("repeats", "T-1")]),
+        item("note", "N-1", &[("explains", "R-1")]),
+    ];
+    write_file(p, "tests.md", &tests.concat());
+    let r = tyr(p, &["review", "."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    Some(d)
+}
+
+/// Each affected item as `KEY < VIA MARK`.
+fn marks(j: &serde_json::Value) -> Vec<String> {
+    (j["affected"].as_array().unwrap().iter())
+        .map(|a| {
+            let mark = match (&a["review"], a["reviewed"] == true) {
+                (serde_json::Value::String(r), false) => format!(" {r}"),
+                (serde_json::Value::Null, true) => " reviewed".to_string(),
+                (serde_json::Value::Null, false) => String::new(),
+                _ => panic!("both marks: {a}"),
+            };
+            format!(
+                "{} < {}{mark}",
+                a["item"]["key"].as_str().unwrap(),
+                a["via"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// <tyr-item id="8c722e8f-d894-4834-af60-50002086e288" type="integrationtest">
+/// After a requirement is reworded, `impact` lists a test whose link was reviewed since, and
+/// what lies below it, a test of which only a field that needs no review changed, and one not
+/// looked at yet, the first marked as reviewed since and the others as suspect; an item linked
+/// by a type that is not reviewed has no mark. One reached by two links is named by the one
+/// that still waits. A test that changed itself is counted, its row saying that its link
+/// waits. With the change committed the answer between the two commits is the same.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_names_what_was_reviewed_since() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    let impact = |more: &[&str]| tyr(p, &[&["impact", "--format", "json"], more].concat()).json();
+    let j = impact(&[]);
+    let before = [
+        "T-1 < R-1 suspect",
+        "T-2 < R-1 suspect",
+        "T-3 < R-1 suspect",
+        "T-5 < R-1 suspect",
+        "N-1 < R-1",
+        "T-6 < T-1",
+    ];
+    assert_eq!(marks(&j), before, "{j}");
+    assert_eq!(j.get("also_changed"), None, "{j}");
+
+    change(p, "reqs.md", "Text of R-2", "Another text of R-2");
+    for t in ["T-1", "T-5"] {
+        assert_eq!(tyr(p, &["review", t, "--to", "R-1"]).code, 0);
+    }
+    assert_eq!(tyr(p, &["set", "T-2", "status=done"]).code, 0);
+    change(p, "tests.md", "Text of T-3", "Another text of T-3");
+    let after = [
+        "T-1 < R-1 reviewed",
+        "T-2 < R-1 suspect",
+        "T-5 < R-2 suspect",
+        "N-1 < R-1",
+        "T-6 < T-1",
+    ];
+    let check = |j: &serde_json::Value| {
+        assert_eq!(marks(j), after, "{j}");
+        assert_eq!(j["also_changed"], 1, "{j}");
+        for c in j["changed"].as_array().unwrap() {
+            let waits = c["item"]["key"] == "T-3";
+            assert_eq!(
+                c["review"],
+                if waits { json!("suspect") } else { json!(null) }
+            );
+        }
+    };
+    check(&impact(&[]));
+    let r = tyr(p, &["impact"]);
+    for part in [
+        "verifies R-1 (reviewed since)\n",
+        "verifies R-1 (suspect)\n",
+        "verifies R-2 (suspect)\n",
+        "explains R-1\n",
+        "  1 more changed itself: listed above\n",
+    ] {
+        assert!(r.stdout.contains(part), "{part}: {}", r.stdout);
+    }
+    let row = |key: &str| {
+        let rows = r.stdout.lines().filter(|l| l.starts_with("  modified  "));
+        rows.filter(|l| l.contains(key)).collect::<String>()
+    };
+    assert!(row("T-3").ends_with("(suspect)"), "{}", r.stdout);
+
+    assert!(git(p, &["commit", "-qam", "Second"]));
+    check(&impact(&["--base", "HEAD~1", "--head", "HEAD"]));
+
+    // Everything downstream changed itself: said in place of an empty list.
+    change(p, "reqs.md", "Text of R-3", "Another text of R-3");
+    change(p, "tests.md", "Text of T-4", "Another text of T-4");
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stdout
+            .contains("\n  (none but 1 that changed itself, listed above)\n"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="d54a7771-d877-461b-8c21-0616c0ebd701" type="integrationtest">
+/// `tyr report` with `--base` or `--since` names the items affected when their links were
+/// reviewed since, each marked as `impact` marks it, and its heading says how many more
+/// changed themselves.
+/// <tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn reports_mark_what_a_change_affects() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    assert_eq!(tyr(p, &["review", "T-1", "--to", "R-1"]).code, 0);
+    change(p, "tests.md", "Text of T-3", "Another text of T-3");
+    for (flag, heading) in [
+        (
+            "--base",
+            "Impact (5 items affected, 1 more changed itself, 3 links made suspect)",
+        ),
+        (
+            "--since",
+            "Since HEAD (2 items changed and 1 with only a review, 5 affected, 1 more changed itself)",
+        ),
+    ] {
+        let r = tyr(p, &["report", flag, "HEAD"]);
+        assert!(r.stdout.contains(heading), "{heading}: {}", r.stdout);
+        for via in [
+            "| 1 | verifies R-1 (reviewed since) |",
+            "| 1 | verifies R-1 (suspect) |",
+            "| 1 | explains R-1 |",
+        ] {
+            assert!(r.stdout.contains(via), "{via}: {}", r.stdout);
+        }
+    }
+}

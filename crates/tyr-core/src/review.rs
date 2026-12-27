@@ -170,6 +170,16 @@ pub fn edge_word(
     from: crate::graph::ItemRef,
     e: &crate::graph::WorldEdge,
 ) -> Option<&'static str> {
+    edge_review(w, from, e)?.word()
+}
+
+/// Where the link of edge `e` stands, seen as [`edge_word`] sees it; `None` for a link that
+/// is not reviewed.
+pub fn edge_review(
+    w: &crate::graph::World,
+    from: crate::graph::ItemRef,
+    e: &crate::graph::WorldEdge,
+) -> Option<LinkReview> {
     let (src, dst) = if e.outgoing {
         (from, e.other)
     } else {
@@ -189,8 +199,7 @@ pub fn edge_word(
         &source.links[e.link],
         w.item(dst),
         &dm.project.model,
-    )?
-    .word()
+    )
 }
 
 /// Whether `value` is a fingerprint tyr can compare: `v2:` (or nothing, in the older form),

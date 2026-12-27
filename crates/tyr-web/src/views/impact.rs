@@ -1,4 +1,5 @@
 use super::*;
+use tyr_core::api::history;
 
 /// Impact's changed items in groups, as the TUI shows them: added, modified, removed, then
 /// those whose links' review fingerprints alone changed; each with its heading and count.
@@ -97,9 +98,29 @@ pub fn whole_name(item: &Value) -> String {
     }
 }
 
-/// The items a change reaches, `title` over them; none, no title. One of another project
-/// says which.
-fn reached(title: &'static str, list: Vec<Value>) -> Option<AnyView> {
+/// How the row of `v`, an affected or a changed item, is marked: its link waits for a review
+/// (`suspect`, `unreviewed`), or was reviewed since the change.
+pub fn row_mark(v: &Value) -> Option<String> {
+    history::review_mark(v["review"].as_str(), v["reviewed"] == true).map(str::to_string)
+}
+
+fn mark(v: &Value) -> Option<AnyView> {
+    let m = row_mark(v)?;
+    // Reviewed since: as quiet as unreviewed.
+    let class = v["review"].as_str().unwrap_or("unreviewed");
+    Some(view! { <span class=format!("state {class}")>{m}</span> }.into_any())
+}
+
+/// The line below the affected items, or in their place: how many more changed themselves.
+pub fn themselves(v: &Value) -> Option<String> {
+    let n = v["also_changed"].as_u64().filter(|n| *n > 0)?;
+    let none = v["affected"].as_array().is_none_or(Vec::is_empty);
+    Some(history::also_changed_line(n as usize, none))
+}
+
+/// The items a change reaches, `title` over them, and `also` below; neither, no title. One of
+/// another project says which.
+fn reached(title: &'static str, list: Vec<Value>, also: Option<String>) -> Option<AnyView> {
     let n = list.len();
     let row = |a: Value| {
         let item = &a["item"];
@@ -116,18 +137,21 @@ fn reached(title: &'static str, list: Vec<Value>) -> Option<AnyView> {
             None => id.to_string(),
         };
         let title = item["title"].as_str().unwrap_or("").to_string();
+        let mark = mark(&a);
         view! {
             <li on:click=move |_| if selecting() { store().focus_row(&id) }>
                 {item_chip(whole_name(item), title.clone())}
                 <span class="ltitle">{title}</span>
                 <span class="muted">{via}</span>
+                {mark}
             </li>
         }
     };
-    (n > 0).then(|| {
+    (n > 0 || also.is_some()).then(|| {
         view! {
             <h3>{format!("{title} ({n})")}</h3>
             <ul class="queue">{list.into_iter().map(row).collect_view()}</ul>
+            {also.map(|a| view! { <p class="muted">{a}</p> })}
         }
         .into_any()
     })
@@ -325,13 +349,14 @@ pub(super) fn impact() -> AnyView {
                                             {item_chip(whole_name(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                                             {super::diff::prose_words(&c, false).map(|p| view! { <span class="muted">{p}</span> })}
+                                            {mark(&c)}
                                         </li> }
                                     }).collect_view()}</ul>
                                 })
                             }).collect_view()}
                             {reaches(&v).map(|r| view! { <p>{r}</p> })}
-                            {reached("Affected downstream", affected)}
-                            {reached("Upstream, linked to a change", upstream)}
+                            {reached("Affected downstream", affected, themselves(&v))}
+                            {reached("Upstream, linked to a change", upstream, None)}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
                         }.into_any()
                     }

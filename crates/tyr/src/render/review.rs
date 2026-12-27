@@ -9,6 +9,7 @@ pub(super) fn review_suffix(s: &Styles, review: Option<&str>) -> String {
 /// `(unreviewed)` dim.
 fn review_mark(s: &Styles, state: &str) -> String {
     let mark = format!("({state})");
+    // `reviewed since` (impact) needs nothing: dim too.
     if state == "suspect" {
         s.warn(&mark)
     } else {

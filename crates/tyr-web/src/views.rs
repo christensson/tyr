@@ -1150,6 +1150,36 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="2cdfb4d0-f294-4413-a9eb-b8c534d7a823" type="unittest">
+    /// Impact marks an affected item as suspect, unreviewed or reviewed since, one whose link
+    /// is not reviewed not at all, and counts those that changed themselves, in the words of
+    /// `tyr impact`.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_marks_what_needs_work() {
+        let mark = |v: Value| impact::row_mark(&v);
+        assert_eq!(
+            mark(json!({"review": "suspect"})).as_deref(),
+            Some("suspect")
+        );
+        assert_eq!(
+            mark(json!({"reviewed": true})).as_deref(),
+            Some("reviewed since")
+        );
+        assert_eq!(mark(json!({"link": "refines"})), None);
+        let also = |v: Value| impact::themselves(&v);
+        assert_eq!(also(json!({"affected": []})), None);
+        assert_eq!(
+            also(json!({"affected": [], "also_changed": 2})).as_deref(),
+            Some("(none but 2 that changed themselves, listed above)")
+        );
+        assert_eq!(
+            also(json!({"affected": [{}], "also_changed": 1})).as_deref(),
+            Some("1 more changed itself: listed above")
+        );
+    }
+
     /// <tyr-item id="106e45f1-183d-4c0d-ba46-45b1ca6a9429" type="unittest">
     /// Impact names an item of another project with its project and sums up the projects a
     /// change reaches.

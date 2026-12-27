@@ -15,6 +15,7 @@ mod externals;
 mod fields;
 mod help;
 mod history;
+mod impact;
 mod info;
 mod link;
 mod list;

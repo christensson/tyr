@@ -529,7 +529,9 @@ fields
 ### `tyr impact`
 
 The versions are the last commit and the working tree unless `--base` and `--head` say
-otherwise. In a project that others use, the items affected in those it lists under
+otherwise. An affected item whose link is reviewed says `(suspect)` or `(unreviewed)` while it
+waits for a review, and `(reviewed since)` once it had one ([Version
+control](review-and-history.md#version-control)). In a project that others use, the items affected in those it lists under
 `externals` are named too, and the last line says how many in each ([Several
 projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
 Changes in external projects count, with the items here that link to them (for versions

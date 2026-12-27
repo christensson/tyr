@@ -1,9 +1,12 @@
 AffectedItem.item
 AffectedItem.link
+AffectedItem.review
+AffectedItem.reviewed
 AffectedItem.via
 ChangedItem.change
 ChangedItem.item
 ChangedItem.prose
+ChangedItem.review
 ChapterMove.fields
 ChapterMove.heading
 ChapterMove.items
@@ -190,6 +193,7 @@ Group.count
 Group.values
 Hunk.lines
 ImpactResult.affected
+ImpactResult.also_changed
 ImpactResult.base
 ImpactResult.changed
 ImpactResult.head

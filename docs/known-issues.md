@@ -377,6 +377,26 @@ A `<tyr-query>` such as `key in ["N-7", "N-8"]` names items by key. When the key
 ```
 
 ```xml tyr
+<tyr-item id="a1de93f3-0480-48f2-9f20-fda7362bb097" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5">
+```
+
+### The change report counted no item as affected once its link was reviewed
+
+`tyr report --base` and `--since`, and `tyr impact`, left out every item downstream of a change that had changed too, also one of which only the review of its link, or a field marked `suspect: false`, had changed. On a branch that had done its reviews the report said `0 items affected`, as for a change that reaches nothing. The links made suspect and those reviewed were listed right. Workaround: the report's section Reviews names the links reviewed since the base. Fixed: such an item is listed as affected, marked as reviewed since or as still suspect; one that changed itself is counted.
+
+```xml tyr
+<tyr-field name="key">KI-22</tyr-field>
+<tyr-link type="affects" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+<tyr-link type="affects" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="affects" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f3452a72-6632-40b0-9be3-ae55ac62e8d0" type="known-issue"
   fixed_in="0.2.0"
   found_in="0.2.0"

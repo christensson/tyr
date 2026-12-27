@@ -2935,6 +2935,28 @@ Malfunction it reveals: A finding of the base taken for one of the head (or the 
 ```
 
 ```xml tyr
+<tyr-item id="9f65a219-a515-4c90-96bd-8070f332e727" type="case">
+```
+
+### What a change affects after its reviews
+
+Fault: Between the base and the head the text of `R-1` changes, which three tests verify by reviewed links. `T-1` is reviewed again; `T-3` gets another text and is not.
+
+Near miss: `T-2`, untouched, is affected as `T-1` is, but its link still waits.
+
+Expected: `report --base HEAD` lists `T-1` as affected and reviewed since, and `T-2` as suspect, counts one more item that changed itself, `T-3`, and lists its link and that of `T-2` as made suspect; `report --since HEAD` marks and counts the same.
+
+Malfunction it reveals: A change reported to affect nothing once its links are reviewed, or an item that still waits for a review shown as done.
+
+```xml tyr
+<tyr-field name="case">report-change-reviewed</tyr-field>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+<tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e6ee6673-6ca9-4cce-9827-9b0694bec941" type="case">
 ```
 

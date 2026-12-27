@@ -35,6 +35,8 @@ pre-release and builds from source.
   0.2.0). `check --strict` can fail now for a project it passed. An obsolete item's key counts
   as there; a key only left out (`!=`), a prefix and a project that is not available are not
   reported. New case `unknown-key`; no other case changed.
+  KI-1 to KI-20 and KI-22, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-22 are
+  fixed in this version.
 - U4: `tyr review --list` names a commit that changed the target as the version a suspect link
   was reviewed against; it could be one that only moved a chapter around it, or none after the
   target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as
@@ -297,6 +299,15 @@ pre-release and builds from source.
   `string`, `url` or another built-in type was: it replaced the built-in type without a word.
   Give it another name, also in the fields that use it. New case `built-in-field-type-name`;
   no other case changed.
+- U5: the change report (`tyr report --base`, `--since`) names what a change affects also after
+  the reviews. An item whose link was reviewed since, or of which only fields that need no
+  review changed, was left out, so that a branch that had done its reviews read `0 items
+  affected` (KI-22, found and fixed in 0.2.0). Each item affected now says `(suspect)`,
+  `(unreviewed)` or `(reviewed since)` (`review`, `reviewed` in JSON), and the heading counts
+  those that changed themselves (`also_changed`). The links made suspect, the findings, gaps and
+  reviews are as before. New case `report-change-reviewed`; `report-change-findings` and
+  `report-change-input` changed: the item affected is marked; `report-change-base-model` changed:
+  the item that changed itself is counted.
 
 ### Added
 
@@ -462,6 +473,9 @@ pre-release and builds from source.
 - In the browser **Cancel** asks once more before it drops what you typed, as `Escape` does, in
   every form; and `Escape` leaves the text editor too, where it did nothing. `Ctrl+Enter` saves
   every form, also the fields, **Add link** and **Insert reference…**.
+- `tyr impact`, also in the terminal and web UI, lists the items a change affects whose links
+  were reviewed since, marks each with what its link needs (`suspect`, `unreviewed`, `reviewed
+  since`), and counts those that changed themselves instead of passing over them.
 - `tyr check` names two comparisons on standard error while a git merge is resolved and not
   committed yet (`tyr diff --base HEAD`, `--base MERGE_HEAD`): a side taken whole can drop what
   the other branch wrote, and pass. The guide has recipes for

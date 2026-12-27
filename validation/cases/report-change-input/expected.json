@@ -164,6 +164,7 @@
               "title": "The brake shall stop the car."
             },
             "link": "satisfies",
+            "review": "suspect",
             "via": "up:N-1"
           }
         ]
@@ -368,6 +369,7 @@
               "title": "The brake shall stop the car."
             },
             "link": "satisfies",
+            "review": "suspect",
             "via": "up:N-1"
           }
         ]

@@ -1,0 +1,429 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 2,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+            "title": "The brake shall hold the vehicle on a slope.",
+            "type": "req"
+          },
+          "text": {
+            "added": 6,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The brake shall "
+              },
+              {
+                "op": "delete",
+                "text": "hold."
+              },
+              {
+                "op": "insert",
+                "text": "hold the vehicle on a slope."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 14,
+            "file": "t.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000013",
+            "key": "T-3",
+            "line": 11,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+            "title": "Holds for two hours.",
+            "type": "test"
+          },
+          "text": {
+            "added": 2,
+            "removed": 2,
+            "words": [
+              {
+                "op": "equal",
+                "text": "Holds for "
+              },
+              {
+                "op": "delete",
+                "text": "an hour."
+              },
+              {
+                "op": "insert",
+                "text": "two hours."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-2",
+            "line": 7,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-2 --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-3",
+            "line": 12,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-3 --to R-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "name": "T-1",
+              "title": "Holds on a slope."
+            },
+            "link": "verifies",
+            "reviewed": true,
+            "via": "R-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "name": "T-2",
+              "title": "Holds on ice."
+            },
+            "link": "verifies",
+            "review": "suspect",
+            "via": "R-1"
+          }
+        ]
+      },
+      "also_changed": 1,
+      "made_suspect": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "T-2",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "T-3",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 1,
+      "rows": [
+        {
+          "item": "T-1",
+          "target": "R-1",
+          "type": "verifies",
+          "was": "reviewed"
+        }
+      ]
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 2,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 2,
+        "model_changed": false,
+        "only_reviewed": 1,
+        "reviews_done": 1
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "8d119bedf1db4332",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall hold the vehicle on a slope.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "10cebffde43f72e8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "title": "Holds on a slope.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "5fedfc431f188677",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 6,
+          "title": "Holds on ice.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "2c6a8442109dd215",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 11,
+          "title": "Holds for two hours.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-2",
+            "line": 7,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-2 --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-3",
+            "line": 12,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review T-3 --to R-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "T-2",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "T-3",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "name": "T-1",
+              "title": "Holds on a slope."
+            },
+            "link": "verifies",
+            "reviewed": true,
+            "via": "R-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "name": "T-2",
+              "title": "Holds on ice."
+            },
+            "link": "verifies",
+            "review": "suspect",
+            "via": "R-1"
+          }
+        ]
+      },
+      "also_changed": 1,
+      "changed": {
+        "count": 3,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "key": "R-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+              "title": "The brake shall hold the vehicle on a slope.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 4,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Holds on a slope.",
+              "type": "test"
+            },
+            "parts": [
+              "links"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 14,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 11,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Holds for two hours.",
+              "type": "test"
+            },
+            "parts": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      },
+      "only_reviewed": 1
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  }
+}

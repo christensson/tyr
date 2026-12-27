@@ -29,7 +29,8 @@ pub(super) use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
-use reach::affected;
+use reach::{Reach, affected};
+pub use reach::{also_changed, also_changed_line, review_mark};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +74,10 @@ pub struct ChangedItem {
     /// Removed: its text stays there as prose (turned back into text).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prose: Option<Prose>,
+    /// In `impact`: `suspect` or `unreviewed` when the item also lies downstream of another
+    /// changed one and its link there waits for a review now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
 }
 
 fn yes() -> bool {
@@ -81,6 +86,10 @@ fn yes() -> bool {
 
 fn is_yes(b: &bool) -> bool {
     *b
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -93,6 +102,14 @@ pub struct AffectedItem {
     /// The item it was reached from: its key, else its short id, `PROJECT:KEY` for one of
     /// another project.
     pub via: String,
+    /// `suspect` or `unreviewed` when that link waits for a review now, as `trace` says it;
+    /// absent for a link type without `review: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// True when that link leads to an item that changed and was reviewed since: its
+    /// fingerprint is the item's as it is now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reviewed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -108,9 +125,14 @@ pub struct ImpactResult {
     /// in its own repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
     /// Items downstream of the changed ones (and items linking to removed ones), nearest
-    /// first, without the changed items themselves: this project's, and those of the
-    /// projects its model lists that are reached through this one's (`item.project`).
+    /// first: this project's, and those of the projects its model lists that are reached
+    /// through this one's (`item.project`). An item that was only reviewed is among them;
+    /// one that changed itself, in a way that affects others, is only counted
+    /// (`also_changed`).
     pub affected: Vec<AffectedItem>,
+    /// How many more items downstream changed themselves: they are in `changed`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub also_changed: usize,
     /// Upstream items with a link of their own down to a changed item of another project
     /// (`allocates`), between this project and one it lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -362,7 +384,12 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         }
     }
 
-    let (affected, upstream, reaches) = affected(ws, &w, &listed, &changed);
+    let Reach {
+        affected,
+        also_changed,
+        upstream,
+        reaches,
+    } = affected(ws, &w, &listed, &mut changed);
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -376,6 +403,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         scope: scope.labels().to_vec(),
         changed,
         affected,
+        also_changed,
         upstream,
         reaches,
         notes,
@@ -470,6 +498,7 @@ fn classify_external(
                 .then(|| vs.prose(model, it, true))
                 .flatten()
                 .map(|f| f.prose.clone()),
+            review: None,
         });
     }
     for (id, (b, _)) in before {
@@ -483,6 +512,7 @@ fn classify_external(
                 },
                 affects: true,
                 prose: vs.prose(model, b, false).map(|f| f.prose.clone()),
+                review: None,
             });
         }
     }
@@ -864,6 +894,7 @@ fn classify(
                     .then(|| vs.prose(&project.model, it, true))
                     .flatten()
                     .map(|f| f.prose.clone()),
+                review: None,
             });
         }
     }
@@ -876,6 +907,7 @@ fn classify(
                 item: ItemSummary::new(project, b),
                 affects: true,
                 prose: vs.prose(&project.model, b, false).map(|f| f.prose.clone()),
+                review: None,
             });
         }
     }

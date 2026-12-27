@@ -475,6 +475,12 @@ pub struct Affected {
     pub distance: usize,
     pub link: String,
     pub via: String,
+    /// `suspect` or `unreviewed` when that link waits for a review now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// True when that link leads to an item that changed and was reviewed since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reviewed: bool,
 }
 
 /// An item's text, changed.
@@ -550,6 +556,9 @@ pub struct Since {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
     pub affected: Rows<Affected>,
+    /// How many more items downstream changed themselves: they are in `changed`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub also_changed: usize,
     /// Upstream items with a link of their own to a changed item of another project;
     /// left out when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,6 +580,9 @@ pub struct Impact {
     /// Items downstream of the changed ones, nearest first, those of the projects the
     /// model lists included (`PROJECT:KEY`).
     pub affected: Rows<Affected>,
+    /// How many more items downstream changed themselves: they are among the changed items.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub also_changed: usize,
     /// Upstream items with a link of their own to a changed item of another project;
     /// left out when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1183,6 +1195,7 @@ fn baseline(
             changed: Rows::new(changed, size),
             only_reviewed,
             affected: Rows::new(affected(&impact.affected), size),
+            also_changed: impact.also_changed,
             upstream: upstream(&impact, size),
             model: model_changes(ws, &*vcs, &ws.project().model, since, None, &base_model)?,
         });
@@ -1307,6 +1320,8 @@ fn affected(list: &[super::history::AffectedItem]) -> Vec<Affected> {
             distance: a.distance,
             link: a.link.clone(),
             via: a.via.clone(),
+            review: a.review.clone(),
+            reviewed: a.reviewed,
         })
         .collect()
 }

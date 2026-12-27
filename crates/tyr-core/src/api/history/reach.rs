@@ -1,6 +1,53 @@
 //! What a change reaches: the walk of `impact` over the links.
 
 use super::*;
+use crate::graph::WorldEdge;
+use crate::review::{LinkReview, edge_review};
+
+/// What [`affected`] finds, as [`ImpactResult`] gives it.
+pub(super) struct Reach {
+    pub(super) affected: Vec<AffectedItem>,
+    pub(super) also_changed: usize,
+    pub(super) upstream: Vec<AffectedItem>,
+    pub(super) reaches: Vec<Reached>,
+}
+
+/// How an affected item is marked, in every front end: whether the link it was reached by
+/// still needs a review (`review`, then `reviewed`, of an [`AffectedItem`]).
+pub fn review_mark(review: Option<&str>, reviewed: bool) -> Option<&str> {
+    review.or(reviewed.then_some("reviewed since"))
+}
+
+/// How many items downstream are not listed as affected because they changed themselves
+/// ([`ImpactResult::also_changed`]), in words.
+pub fn also_changed(n: usize) -> String {
+    format!(
+        "{n} more changed {}",
+        if n == 1 { "itself" } else { "themselves" }
+    )
+}
+
+/// [`also_changed`] as a line below the items affected, or in their place when there are
+/// `none`.
+pub fn also_changed_line(n: usize, none: bool) -> String {
+    match none {
+        true => {
+            let who = if n == 1 { "itself" } else { "themselves" };
+            format!("(none but {n} that changed {who}, listed above)")
+        }
+        false => format!("{}: listed above", also_changed(n)),
+    }
+}
+
+/// Which of two links to one item says more of what is to do: a suspect one, then an
+/// unreviewed one.
+fn urgency(review: Option<&str>) -> usize {
+    match review {
+        Some("suspect") => 2,
+        Some(_) => 1,
+        None => 0,
+    }
+}
 
 /// The items the changed ones reach, breadth-first over this project and those its model
 /// lists (`listed`): downstream, and upstream of a change in another project
@@ -9,13 +56,19 @@ use super::*;
 /// An item of another project is listed only when it was reached through this project: a
 /// product hears of its customers' items, a customer not of the product's own tests. No
 /// other project is walked, although one a listed project lists is loaded too: a customer
-/// would hear of another customer. A changed item is walked on from, but not listed again.
+/// would hear of another customer.
+///
+/// A changed item that affects others is walked on from, and only counted where a change
+/// reaches it; the link it was reached by is noted in `changed` when it waits for a review.
+/// One that was only reviewed is listed as any other. Of several links that reach an item
+/// from as near, one that waits for a review is named before one that does not.
 pub(super) fn affected(
     ws: &Workspace,
     w: &World,
     listed: &Listed,
-    changed: &[ChangedItem],
-) -> (Vec<AffectedItem>, Vec<AffectedItem>, Vec<Reached>) {
+    listed_changes: &mut [ChangedItem],
+) -> Reach {
+    let changed = &*listed_changes;
     let project_of = |c: &ChangedItem| match &c.item.project {
         None => Some(0),
         Some(p) => w.index_of(p),
@@ -27,22 +80,38 @@ pub(super) fn affected(
             None => own.to_string(),
         }
     };
-    let skipped: HashSet<(usize, String)> = (changed.iter())
+    let skipped: HashSet<(usize, String)> = (changed.iter().filter(|c| c.affects))
         .filter_map(|c| Some((project_of(c)?, crate::scan::canonical_id(&c.item.id))))
         .collect();
-    let is_changed =
-        |r: ItemRef| skipped.contains(&(r.project, crate::scan::canonical_id(&w.item(r).id)));
+    let id_of = |r: ItemRef| (r.project, crate::scan::canonical_id(&w.item(r).id));
+    let is_changed = |r: ItemRef| skipped.contains(&id_of(r));
     let entry = |r: ItemRef, distance: usize, link: &str, via: String| AffectedItem {
         item: ws.summary_ref(r),
         distance,
         link: link.to_string(),
         via,
+        review: None,
+        reviewed: false,
+    };
+    // The same for the item at the other end of `e`, seen from `from`, with how its link
+    // stands.
+    let state = |from: ItemRef, e: &WorldEdge| edge_review(w, from, e);
+    let reached = |from: ItemRef, e: &WorldEdge, distance: usize, via: String| {
+        let review = state(from, e);
+        let target = if e.outgoing { e.other } else { from };
+        AffectedItem {
+            review: review.and_then(LinkReview::word).map(str::to_string),
+            reviewed: review == Some(LinkReview::Current) && is_changed(target),
+            ..entry(e.other, distance, &w.link(e).link_type, via)
+        }
     };
     // Where the walk is: an item, whether it was reached through this project, and how far.
     let mut queue: VecDeque<(ItemRef, bool, usize)> = VecDeque::new();
     let mut seen: HashSet<(ItemRef, bool)> = HashSet::new();
     let mut out: Vec<(ItemRef, AffectedItem)> = Vec::new();
     let mut upstream: Vec<(ItemRef, AffectedItem)> = Vec::new();
+    // The changed items reached, each with the state of the link most in need of a review.
+    let mut themselves: HashMap<(usize, String), Option<&'static str>> = HashMap::new();
     // Every item reached, a changed one too, for the projects.
     let mut hit: Vec<ItemRef> = Vec::new();
     let starts = || {
@@ -69,7 +138,7 @@ pub(super) fn affected(
             let o = e.other;
             let ours = k == 0 || o.project == 0;
             if !e.outgoing && o.project != k && ours && listed.sees(o.project) {
-                upstream.push((o, entry(o, 1, &w.link(&e).link_type, name(&c.item))));
+                upstream.push((o, reached(r, &e, 1, name(&c.item))));
             }
         }
     }
@@ -108,12 +177,16 @@ pub(super) fn affected(
                     }
                     if through && !is_changed(r) {
                         out.push((r, entry(r, 1, &l.link_type, via)));
+                    } else if through {
+                        themselves.entry(id_of(r)).or_default();
                     }
                     queue.push_back((r, through, 1));
                 }
             }
         }
     }
+    // Where `out` has an item reached by a link that is there: one to a removed item stays.
+    let mut place: HashMap<ItemRef, usize> = HashMap::new();
     while let Some((r, through, d)) = queue.pop_front() {
         let mut edges = w.neighbours(r, Direction::Down);
         edges.sort_by_key(|e| {
@@ -130,12 +203,27 @@ pub(super) fn affected(
             if through {
                 hit.push(o);
             }
+            if through && o != r && is_changed(o) {
+                let word = state(r, &e).and_then(LinkReview::word);
+                let had = themselves.entry(id_of(o)).or_default();
+                if urgency(word) > urgency(*had) {
+                    *had = word;
+                }
+            }
             if !seen.insert((o, through)) {
+                // Reached before: named by the link that waits for a review.
+                if let Some(&at) = place.get(&o).filter(|_| through)
+                    && out[at].1.distance == d + 1
+                    && urgency(state(r, &e).and_then(LinkReview::word))
+                        > urgency(out[at].1.review.as_deref())
+                {
+                    out[at].1 = reached(r, &e, d + 1, name(&ws.summary_ref(r)));
+                }
                 continue;
             }
             if through && !is_changed(o) {
-                let via = name(&ws.summary_ref(r));
-                out.push((o, entry(o, d + 1, &w.link(&e).link_type, via)));
+                place.insert(o, out.len());
+                out.push((o, reached(r, &e, d + 1, name(&ws.summary_ref(r)))));
             }
             queue.push_back((o, through, d + 1));
         }
@@ -169,5 +257,18 @@ pub(super) fn affected(
         });
         list.into_iter().map(|(_, a)| a).collect()
     };
-    (sorted(out), sorted(upstream), reaches)
+    let (affected, upstream) = (sorted(out), sorted(upstream));
+    let also_changed = themselves.len();
+    for c in listed_changes {
+        let of = project_of(c).map(|k| (k, crate::scan::canonical_id(&c.item.id)));
+        c.review = of
+            .and_then(|of| themselves.get(&of).copied().flatten())
+            .map(str::to_string);
+    }
+    Reach {
+        affected,
+        also_changed,
+        upstream,
+        reaches,
+    }
 }

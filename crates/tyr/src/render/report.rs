@@ -933,7 +933,7 @@ impl Text for ReportResult {
             section(
                 &mut out,
                 &format!(
-                    "Since {} ({} changed{}, {} affected{})",
+                    "Since {} ({} changed{}, {} affected{}{})",
                     self.base.as_ref().map_or("", |b| b.rev.as_str()),
                     count(s.changed.count - s.only_reviewed, "item"),
                     match s.only_reviewed {
@@ -941,6 +941,7 @@ impl Text for ReportResult {
                         n => format!(" and {n} with only a review"),
                     },
                     s.affected.count,
+                    also_changed(s.also_changed),
                     if s.model.changed {
                         ", the model changed"
                     } else {
@@ -976,8 +977,9 @@ impl Text for ReportResult {
             section(
                 &mut out,
                 &format!(
-                    "Impact ({} affected, {} made suspect)",
+                    "Impact ({} affected{}, {} made suspect)",
                     count(i.affected.count, "item"),
+                    also_changed(i.also_changed),
                     count(i.made_suspect.count, "link")
                 ),
                 &t,
@@ -1344,18 +1346,28 @@ fn affected_text(
         })
 }
 
+/// `, 1 more changed itself`, or nothing.
+fn also_changed(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {}", tyr_core::api::history::also_changed(n)),
+    }
+}
+
 fn affected_table(title: &str, list: &Rows<tyr_core::api::report::Affected>) -> String {
     if list.rows.is_empty() {
         return String::new();
     }
     let mut t = format!("\n| {title} | Distance | Via |\n|---|---|---|\n");
     for a in &list.rows {
+        let mark = tyr_core::api::history::review_mark(a.review.as_deref(), a.reviewed);
         t.push_str(&format!(
-            "| {} | {} | {} {} |\n",
+            "| {} | {} | {} {}{} |\n",
             named_line(&a.item),
             a.distance,
             cell(&a.link),
-            cell(&a.via)
+            cell(&a.via),
+            mark.map_or(String::new(), |m| format!(" ({m})"))
         ));
     }
     t + &more(list)

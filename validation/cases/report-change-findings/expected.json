@@ -223,6 +223,7 @@
               "title": "Holds on a slope."
             },
             "link": "verifies",
+            "review": "suspect",
             "via": "R-1"
           }
         ]
@@ -437,6 +438,7 @@
               "title": "Holds on a slope."
             },
             "link": "verifies",
+            "review": "suspect",
             "via": "R-1"
           }
         ]

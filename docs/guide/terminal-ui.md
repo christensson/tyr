@@ -229,7 +229,8 @@ below "Nothing to review.") counts them, with `tyr --project ID review --list --
 
 The items added, modified and removed since a version (by default the last commit), then those
 only reviewed, then the items affected downstream of them, also in the projects that use this one, as `tyr impact` lists
-them, then upstream items with a link of their own to a change in another project, and below
+them: `(suspect)` waits for a review, `(reviewed since)` had one (`!` and `✓` in a narrow pane), and a line counts those that
+changed themselves. An item only reviewed can stand in both groups. Then come upstream items with a link of their own to a change in another project, and below
 them any external project the comparison leaves out, and why. An item of another project is
 named with it, and can be read beside the list. Only with `vcs:` in the model.
 

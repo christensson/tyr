@@ -1,5 +1,6 @@
 use super::*;
 use tyr_core::api::from_text::Prose;
+use tyr_core::api::history;
 
 impl Text for ImpactResult {
     fn text(&self, s: &Styles) -> String {
@@ -33,18 +34,26 @@ impl Text for ImpactResult {
             out.push_str(&changed_line(c, s));
         }
         out.push_str(&format!("{}\n", s.bold("Affected downstream (links away)")));
+        let also = (self.also_changed > 0)
+            .then(|| history::also_changed_line(self.also_changed, self.affected.is_empty()));
         if self.affected.is_empty() {
-            out.push_str(&format!("  {}\n", s.dim("(none)")));
+            let none = also.as_deref().unwrap_or("(none)");
+            out.push_str(&format!("  {}\n", s.dim(none)));
         }
-        let row = |a: &tyr_core::api::history::AffectedItem, lead: &str| {
+        let row = |a: &history::AffectedItem, lead: &str| {
+            let mark = history::review_mark(a.review.as_deref(), a.reviewed);
             format!(
-                "  {lead}  {}  {}\n",
+                "  {lead}  {}  {}{}\n",
                 a.item.one_line(s),
-                s.dim(&format!("{} {}", s.link(&a.link), a.via))
+                s.dim(&format!("{} {}", s.link(&a.link), a.via)),
+                review_suffix(s, mark)
             )
         };
         for a in &self.affected {
             out.push_str(&row(a, &a.distance.to_string()));
+        }
+        if let Some(also) = also.filter(|_| !self.affected.is_empty()) {
+            out.push_str(&format!("  {}\n", s.dim(&also)));
         }
         if !self.upstream.is_empty() {
             out.push_str(&format!("{}\n", s.bold("Upstream, linked to a change")));
@@ -85,9 +94,10 @@ fn changed_line(c: &ChangedItem, s: &Styles) -> String {
         None => String::new(),
     };
     format!(
-        "  {what}  {}  {}{prose}{quiet}\n",
+        "  {what}  {}  {}{prose}{quiet}{}\n",
         c.item.one_line(s),
-        s.dim(&format!("{}:{}", c.item.file, c.item.line))
+        s.dim(&format!("{}:{}", c.item.file, c.item.line)),
+        review_suffix(s, c.review.as_deref())
     )
 }
 

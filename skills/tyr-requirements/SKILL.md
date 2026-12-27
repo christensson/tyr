@@ -246,7 +246,8 @@ The tool descriptions are short; what they leave out is here.
 - **History**: `tyr_log` reads `depth` commits (default 1000, `"all"`) and lists `limit`
   (default 20); `next` in the answer continues it. `tyr_impact` leaves out changes only to
   fields marked `suspect: false`, and lists an item whose links were only reviewed as
-  `reviewed`. `tyr_review {list: true}` gives a suspect link's
+  `reviewed`; an affected item has `review: suspect` while its link waits for a review and
+  `reviewed: true` once it had one, and `also_changed` counts those that changed themselves. `tyr_review {list: true}` gives a suspect link's
   `reviewed_version`: `tyr_diff {item: target, base: that commit}` shows what changed;
   `history: false` means the target's project has no version control to compare in.
 - **`tyr_report`**: a baseline's evidence (verdicts, items with hashes, trace matrices,

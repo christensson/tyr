@@ -1408,6 +1408,17 @@
       ]
     },
     {
+      "case": "report-change-reviewed",
+      "hash": "7006051ea2d452f4",
+      "id": "9f65a219-a515-4c90-96bd-8070f332e727",
+      "title": "What a change affects after its reviews",
+      "verifies": [
+        "SW-REP-3",
+        "SW-REP-4",
+        "SW-VCS-2"
+      ]
+    },
+    {
       "case": "reviewed-links",
       "hash": "7acbcf5b0045f5f7",
       "id": "78bb9822-b982-4a3f-8940-fd415784e9e3",
@@ -2115,6 +2126,24 @@
     },
     {
       "affects": [
+        "SW-REP-4",
+        "SW-REP-3",
+        "SW-VCS-2"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "d1115951a208fdea",
+      "id": "a1de93f3-0480-48f2-9f20-fda7362bb097",
+      "key": "KI-22",
+      "kind": "malfunction",
+      "text": "`tyr report --base` and `--since`, and `tyr impact`, left out every item downstream of a change that had changed too, also one of which only the review of its link, or a field marked `suspect: false`, had changed. On a branch that had done its reviews the report said `0 items affected`, as for a change that reaches nothing. The links made suspect and those reviewed were listed right. Workaround: the report's section Reviews names the links reviewed since the base. Fixed: such an item is listed as affected, marked as reviewed since or as still suspect; one that changed itself is counted.",
+      "title": "The change report counted no item as affected once its link was reviewed",
+      "uses": [
+        "U5"
+        ]
+      },
+      {
+        "affects": [
         "SW-PARSE-2"
       ],
       "fixed_in": "0.2.0",
@@ -3401,9 +3430,10 @@
     },
     {
       "cases": [
-        "report-change-findings"
+        "report-change-findings",
+        "report-change-reviewed"
       ],
-      "hash": "bc8c9bb7ea73bdaf",
+      "hash": "b6232de88a1ec4a6",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
       "key": "SW-REP-3",
       "title": "Changes since a baseline",
@@ -3413,9 +3443,10 @@
     },
     {
       "cases": [
-        "report-change-findings"
+        "report-change-findings",
+        "report-change-reviewed"
       ],
-      "hash": "3ca46b563bc768a6",
+      "hash": "7554726302d9355c",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
       "key": "SW-REP-4",
       "title": "Change report",

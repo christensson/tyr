@@ -25,7 +25,11 @@ pub enum Row {
         at: Option<ItemRef>,
         /// Why it is listed, for an affected item: `via SW-1 (refines)`.
         note: String,
+        /// Whether its link needs a review: `suspect`, `unreviewed`, `reviewed since`.
+        mark: Option<String>,
     },
+    /// What the rows above leave out, in words; passed over as a heading.
+    Said(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -107,11 +111,14 @@ impl Impact {
                     note: (c.prose.as_ref())
                         .map(|_| Prose::row(change == Change::Added))
                         .unwrap_or_default(),
+                    mark: c.review.clone(),
                 });
             }
         }
-        let mut reached = |label: &str, list: Vec<AffectedItem>| {
-            if list.is_empty() {
+        let also = (res.also_changed > 0)
+            .then(|| history::also_changed_line(res.also_changed, res.affected.is_empty()));
+        let mut reached = |label: &str, list: Vec<AffectedItem>, also: Option<String>| {
+            if list.is_empty() && also.is_none() {
                 return;
             }
             r.rows.push(Row::Group {
@@ -123,12 +130,14 @@ impl Impact {
                 r.rows.push(Row::Item {
                     at: at(&a.item),
                     note: format!("via {} ({})", a.via, a.link),
+                    mark: history::review_mark(a.review.as_deref(), a.reviewed).map(str::to_string),
                     item: Box::new(a.item),
                 });
             }
+            r.rows.extend(also.map(Row::Said));
         };
-        reached("Affected downstream", res.affected);
-        reached("Upstream, linked to a change", res.upstream);
+        reached("Affected downstream", res.affected, also);
+        reached("Upstream, linked to a change", res.upstream, None);
         r.selected = r.first_item().unwrap_or(0);
         r
     }
@@ -156,7 +165,7 @@ impl Impact {
             match r {
                 Row::Group { changed, .. } => counting = *changed,
                 Row::Item { .. } if counting => n += 1,
-                Row::Item { .. } => {}
+                _ => {}
             }
         }
         n
@@ -191,7 +200,7 @@ impl Impact {
     pub fn current(&self) -> Option<(&ItemSummary, Option<ItemRef>)> {
         match self.rows.get(self.selected)? {
             Row::Item { item, at, .. } => Some((item, *at)),
-            Row::Group { .. } => None,
+            _ => None,
         }
     }
 }

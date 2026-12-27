@@ -877,23 +877,45 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                 vec![Span::styled(count.to_string(), Style::new().fg(ACCENT))],
                 width,
             )),
-            super::impact::Row::Item { item, at, note } => {
+            super::impact::Row::Said(text) => ListItem::new(row(
+                vec![Span::styled(format!("  {text}"), faint)],
+                vec![],
+                width,
+            )),
+            super::impact::Row::Item {
+                item,
+                at,
+                note,
+                mark,
+            } => {
                 let mut left = vec![Span::raw("  ")];
-                let mut note = note.as_str();
-                // Another project's item says which: a customer's, say. The project and key
-                // keep the room: the note gives way to its link, then altogether (the
-                // panes beside show both).
+                // Another project's item says which: a customer's, say.
+                let mut named = item.key.as_ref().map_or(8, |k| k.chars().count()) + 5;
                 if let Some(p) = &item.project {
                     let name = tyr_core::api::current::project_name(p, &known);
-                    let key = item.key.as_ref().map_or(8, |k| k.chars().count());
-                    let room = width.saturating_sub(name.chars().count() + key + 5);
-                    for shorter in [note.rsplit(' ').next().unwrap_or(""), ""] {
-                        if note.chars().count() > room {
-                            note = shorter;
-                        }
-                    }
+                    named += name.chars().count();
                     left.push(Span::styled(format!("{name}:"), faint));
                 }
+                // `row` leaves the right end out unless 16 columns are left beside it: in a
+                // narrow pane a sign stands for the word.
+                let done = mark.as_deref() == Some("reviewed since");
+                let mark = (mark.as_ref()).map(|m| match width >= m.len() + 2 + 16 {
+                    true => format!("({m})"),
+                    false => (if done { "✓" } else { "!" }).to_string(),
+                });
+                // The project and key keep the room, then the mark, which says what is to
+                // do: the note gives way to the item it names, to its link, then altogether
+                // (the panes beside show both).
+                let taken = mark.as_ref().map_or(0, |m| m.chars().count() + 1);
+                let room = width.saturating_sub(named.max(16) + taken);
+                let (via, link) = match note.rsplit_once(' ') {
+                    Some((via, link)) if note.starts_with("via ") => (via, link),
+                    _ => ("", ""),
+                };
+                let note = [note.as_str(), via, link, ""]
+                    .into_iter()
+                    .find(|n| n.chars().count() <= room)
+                    .unwrap_or("");
                 match at.and_then(|r| Some((w.member(r.project)?.project, w.item(r)))) {
                     Some((p, it)) => left.extend(name_spans(item_key(p, it), it, false, false)),
                     // Removed: as it was.
@@ -904,11 +926,18 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                         left.push(Span::styled(item.title.clone(), faint));
                     }
                 }
-                let right = if note.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![Span::styled(note.to_string(), faint)]
-                };
+                let mut right = Vec::new();
+                if !note.is_empty() {
+                    right.push(Span::styled(note.to_string(), faint));
+                }
+                if let Some(m) = mark {
+                    let style = match m.as_str() {
+                        "(suspect)" | "!" => Style::new().fg(Color::Yellow),
+                        _ => faint,
+                    };
+                    let gap = if note.is_empty() { "" } else { " " };
+                    right.push(Span::styled(format!("{gap}{m}"), style));
+                }
                 ListItem::new(row(left, right, width))
             }
         })

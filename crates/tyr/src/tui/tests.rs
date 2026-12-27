@@ -4417,7 +4417,7 @@ fn impact_perspective() {
         s.contains("Modified") && s.contains("Affected downstream"),
         "{s}"
     );
-    assert!(s.contains("via SYS-BRK-1 (refines)"), "{s}");
+    assert!(s.contains("via SYS-BRK-1 (suspect)"), "{s}");
     app.handle_key(key(KeyCode::Down));
     assert_eq!(focused_key(&app), "SW-BRK-1");
     // The changed item is marked ~ in the lists.
@@ -4748,6 +4748,96 @@ fn impact_groups_reviews() {
         .iter()
         .find(|it| it.title.starts_with("Pedal"));
     assert!(!r.changed.contains(&sw.unwrap().id), "{s}");
+}
+
+/// <tyr-item id="322a1f19-5cf6-45cb-adca-8b4478866da1" type="unittest">
+/// Impact marks each affected item with what its link needs: (reviewed since) or (suspect),
+/// at 160 columns, ✓ or ! in a pane too narrow for the words, at 100 and 70; a changed item downstream of another is counted below
+/// them, on a line the selection passes over, and marked on its own row. An item only
+/// reviewed has a row in each group: entering selects the first, and moving stops at both.
+/// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_marks_what_needs_work() {
+    use super::impact::Row;
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let args = tyr_core::api::review::ReviewArgs {
+        items: vec!["SW-BRK-1".into()],
+        to: Some("SYS-BRK-1".into()),
+        ..Default::default()
+    };
+    tyr_core::api::review::run(&mut ws, &args).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('6'));
+    for width in [160, 100, 70] {
+        let s = screen(&app, width, 40);
+        let rows = |key: &str| -> Vec<String> {
+            let pane = s.lines().filter_map(|l| l.split('│').nth(1));
+            pane.filter(|l| l.contains(key))
+                .map(str::to_string)
+                .collect()
+        };
+        let sw = rows(" SW-BRK-1");
+        assert_eq!(sw.len(), 2, "{s}");
+        let (done, waits) = match width {
+            160 => ("(reviewed since)", "(suspect)"),
+            100 => ("✓", "(suspect)"),
+            _ => ("✓", "!"),
+        };
+        assert!(sw[1].trim_end().ends_with(done), "{width}: {s}");
+        let last = rows("Measures the ");
+        assert!(last[0].trim_end().ends_with(waits), "{width}: {s}");
+    }
+    // In its Reviewed row, then in its affected one.
+    let on = |app: &App| {
+        let r = app.impact.as_ref().unwrap();
+        let mark = match &r.rows[r.selected] {
+            Row::Item { mark, .. } => mark.clone(),
+            _ => panic!("on a heading"),
+        };
+        (r.selected, mark)
+    };
+    let (first, mark) = on(&app);
+    assert_eq!((focused_key(&app).as_str(), mark), ("SW-BRK-1", None));
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Down);
+        if focused_key(&app) == "SW-BRK-1" && on(&app).0 > first {
+            break;
+        }
+    }
+    assert_eq!(on(&app).1.as_deref(), Some("reviewed since"));
+
+    // Changed itself, not reviewed: counted, and marked where it stands.
+    let test = d.path().join("tests/test_latency.cpp");
+    let text = std::fs::read_to_string(&test).unwrap();
+    std::fs::write(&test, text.replacen("below 10 ms", "below 9 ms", 1)).unwrap();
+    app.reload().unwrap();
+    app.open_impact(None);
+    let r = app.impact.as_ref().unwrap();
+    let said = r
+        .rows
+        .iter()
+        .position(|r| matches!(r, Row::Said(_)))
+        .unwrap();
+    assert!(
+        matches!(&r.rows[said], Row::Said(t) if t == "1 more changed itself: listed above"),
+        "{:?}",
+        r.rows
+    );
+    assert!(
+        r.rows
+            .iter()
+            .any(|r| matches!(r, Row::Item { item, mark, .. }
+            if item.short_id == "1cb97a70" && mark.as_deref() == Some("suspect"))),
+        "{:?}",
+        r.rows
+    );
+    press(&mut app, KeyCode::End);
+    assert_ne!(on(&app).0, said);
 }
 
 /// <tyr-item id="ac266cbc-8f88-42db-9165-77648c910125" type="unittest">

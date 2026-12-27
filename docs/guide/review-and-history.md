@@ -115,7 +115,20 @@ tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each ch
 An item is modified when a changed line is inside it or it moved to another file; one whose
 lines differ only in the review fingerprints `tyr review` wrote is listed as `reviewed` and
 affects nothing. Affected items are everything downstream of the changed ones (the direction
-`tyr trace` shows), plus items that link to a removed one. tyr runs the `git` program found
+`tyr trace` shows), plus items that link to a removed one. Where links are reviewed, each says
+whether it still needs work:
+
+```
+Affected downstream (links away)
+  1  T-1 70124397 test  Stops in time  tests.md:3  verifies R-1 (reviewed since)
+  1  T-2 cefe738f test  Stops on ice  tests.md:12  verifies R-1 (suspect)
+  1 more changed itself: listed above
+```
+
+`(suspect)` or `(unreviewed)`: the link still waits for a review; `(reviewed since)`: it was
+reviewed after the change. An item downstream that changed itself is counted, not listed again:
+its row under the changed items says `(suspect)` while its own link waits. The marks tell how the
+links stand in the working tree, also with `--head`. tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
@@ -281,7 +294,8 @@ the working tree, or with `--head REV`:
   (`--diff-marks markdown` writes `~~old~~ **new**`), a long field's value (a line break, or
   more than 40 characters) as one too, below the field's name; an item whose text changed in more than
   `--diff-limit` words, 300, is named with its counts and the `tyr diff` command;
-- the items affected, and the links made suspect;
+- the items affected, marked as `tyr impact` marks them (`suspect`, `reviewed since`), and the
+  links made suspect;
 - the check findings and coverage gaps introduced and closed. The base is checked too, read as
   it wrote its files and model;
 - the reviews done;
