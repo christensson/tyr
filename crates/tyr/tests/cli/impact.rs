@@ -294,3 +294,66 @@ fn impact_puts_changed_wording_first() {
     let j = tyr(p, &["impact", "--format", "json"]).json();
     assert_eq!(j["changed"][0]["parts"], json!(["text"]), "{j}");
 }
+
+/// <tyr-item id="bbf2c91b-43db-4461-9021-8fc3d5dbb033" type="integrationtest">
+/// `impact` names what refers to a modified item in its text, apart from the affected items: an
+/// item once with all it names, and a line of a document's text. An affected item, one that
+/// changed itself, an obsolete one, a list's entry and a reference to an item that did not
+/// change are not named so.
+/// <tyr-link type="verifies" target="b211c339-e551-4fe6-ae7d-703894c432cf"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_names_what_refers_to_a_change() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    let to = |k: &str| format!("<tyr-ref target=\"{}\">{k}</tyr-ref>", id(k));
+    let note = |n: usize, more: &str, text: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"note\" key=\"N-{n}\"{more}>\n{text}\n</tyr-item>\n\n",
+            id(&format!("N-{n}"))
+        )
+    };
+    let (r1, r2, r3) = (to("R-1"), to("R-2"), to("R-3"));
+    let notes = [
+        format!("As {r1} says.\n\n"),
+        note(2, "", &format!("Beside {r2}, {r1} and {r1} again.")),
+        note(3, "", &format!("Not {r3}.")),
+        note(4, " obsolete=\"true\"", &format!("Once {r1}.")),
+        note(5, "", &format!("Old {r1}.")),
+        format!("<tyr-list>\n- {r1}\n</tyr-list>\n"),
+    ];
+    write_file(p, "notes.md", &notes.concat());
+    change(
+        p,
+        "tests.md",
+        "Text of T-1.",
+        &format!("Text of T-1, by {r1}."),
+    );
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "Notes"]));
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    change(p, "reqs.md", "Text of R-2", "Another text of R-2");
+    change(p, "notes.md", "Old ", "New ");
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    let refers: Vec<String> = (j["refers"].as_array().unwrap().iter())
+        .map(|r| {
+            let to: Vec<&str> = (r["to"].as_array().unwrap().iter())
+                .map(|t| t.as_str().unwrap())
+                .collect();
+            let line = r["line"].to_string();
+            let at = r["item"]["key"].as_str().unwrap_or(&line);
+            format!("{at} {}", to.join(" "))
+        })
+        .collect();
+    assert_eq!(refers, ["1 R-1", "N-2 R-2 R-1"], "{j}");
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stdout
+            .contains("\nRefer to a change\n  notes.md:1  ref R-1\n  N-2 ")
+            && r.stdout.contains("  ref R-2, R-1\n"),
+        "{}",
+        r.stdout
+    );
+}

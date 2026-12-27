@@ -4840,6 +4840,41 @@ fn impact_marks_what_needs_work() {
     assert_ne!(on(&app).0, said);
 }
 
+/// <tyr-item id="57b69826-230f-46af-bfa0-f0a47e79e88d" type="unittest">
+/// Below the affected items Impact lists what refers to a modified item: an item as a row to
+/// go to, a line of a document's text as a line the selection passes over.
+/// <tyr-link type="verifies" target="b211c339-e551-4fe6-ae7d-703894c432cf"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_lists_what_refers_to_a_change() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let file = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let at = text.find("SYS-BRK-2</tyr-field>").expect("SYS-BRK-2");
+    let block = text[..at].rfind("```xml tyr").unwrap();
+    let r = "<tyr-ref target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\">SYS-BRK-1</tyr-ref>";
+    let new = format!("{}As {r} says.\n\n{}", &text[..block], &text[block..]);
+    std::fs::write(&file, new).unwrap();
+    assert!(git(d.path(), &["commit", "-qam", "Refer"]));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replacen("once the driver", "when the driver", 1),
+    )
+    .unwrap();
+    app.reload().unwrap();
+    app.open_impact(None);
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Refer to a change"), "{s}");
+    assert!(s.contains("requirements/overview.md:6"), "{s}");
+    press(&mut app, KeyCode::End);
+    assert_eq!(focused_key(&app), "SYS-BRK-2", "{s}");
+    let line = s.lines().find(|l| l.contains("SYS-BRK-2 ")).unwrap();
+    assert!(line.contains("ref → SYS-BRK-1"), "{s}");
+}
+
 /// <tyr-item id="ac266cbc-8f88-42db-9165-77648c910125" type="unittest">
 /// Impact says below its rows what the comparison leaves out and why: an external
 /// project in another repository with a base chosen, one not available without, also when

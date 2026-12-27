@@ -70,6 +70,79 @@ fn urgency(review: Option<&str>) -> usize {
     }
 }
 
+/// An item as `via` names it: its key, else its short id, `PROJECT:KEY` in another project.
+fn name(s: &ItemSummary) -> String {
+    let own = s.key.as_deref().unwrap_or(&s.short_id);
+    match &s.project {
+        Some(p) => format!("{p}:{own}"),
+        None => own.to_string(),
+    }
+}
+
+/// What refers to a modified item that affects others, in the order of the files
+/// ([`ImpactResult::refers`]). A list or a table only shows an item, so its entries do not
+/// count; an obsolete item needs no look, and one that changed itself or is affected is
+/// listed already.
+pub(super) fn refers(
+    ws: &Workspace,
+    w: &World,
+    changed: &[ChangedItem],
+    affected: &[AffectedItem],
+) -> Vec<Refers> {
+    let modified: HashMap<ItemRef, &ChangedItem> = (changed.iter())
+        .filter(|c| c.affects && c.change == Change::Modified)
+        .filter_map(|c| {
+            let project = (c.item.project.as_deref()).map_or(Some(0), |p| w.index_of(p))?;
+            let id = crate::scan::canonical_id(&c.item.id);
+            let item = *w.member(project)?.graph.by_id.get(&id)?;
+            Some((ItemRef { project, item }, c))
+        })
+        .collect();
+    if modified.is_empty() {
+        return Vec::new();
+    }
+    let ours = |s: &&ItemSummary| s.project.is_none();
+    let listed: HashSet<&str> = (changed.iter().filter(|c| c.affects).map(|c| &c.item))
+        .chain(affected.iter().map(|a| &a.item))
+        .filter(ours)
+        .map(|s| s.id.as_str())
+        .collect();
+    let project = ws.project();
+    let mut out: Vec<Refers> = Vec::new();
+    // Where `out` has an item, or a line of a document.
+    let mut place: HashMap<(Option<usize>, &str, usize), usize> = HashMap::new();
+    for r in project.refs.iter().filter(|r| r.list.is_none()) {
+        let host = r.item.map(|i| &project.items[i]);
+        if host.is_some_and(|it| it.obsolete || listed.contains(it.id.as_str())) {
+            continue;
+        }
+        let crate::refs::Target::Found { item, .. } = crate::refs::target(w, r) else {
+            continue;
+        };
+        let Some(c) = modified.get(&item) else {
+            continue;
+        };
+        let key = match r.item {
+            Some(i) => (Some(i), "", 0),
+            None => (None, r.file.as_str(), r.line),
+        };
+        let at = *place.entry(key).or_insert_with(|| {
+            out.push(Refers {
+                item: r.item.map(|i| ws.summary(i)),
+                file: r.file.clone(),
+                line: r.line,
+                to: Vec::new(),
+            });
+            out.len() - 1
+        });
+        let to = name(&c.item);
+        if !out[at].to.contains(&to) {
+            out[at].to.push(to);
+        }
+    }
+    out
+}
+
 /// The items the changed ones reach, breadth-first over this project and those its model
 /// lists (`listed`): downstream, and upstream of a change in another project
 /// ([`ImpactResult::upstream`]).
@@ -93,13 +166,6 @@ pub(super) fn affected(
     let project_of = |c: &ChangedItem| match &c.item.project {
         None => Some(0),
         Some(p) => w.index_of(p),
-    };
-    let name = |s: &ItemSummary| {
-        let own = s.key.as_deref().unwrap_or(&s.short_id);
-        match &s.project {
-            Some(p) => format!("{p}:{own}"),
-            None => own.to_string(),
-        }
     };
     let skipped: HashSet<(usize, String)> = (changed.iter().filter(|c| c.affects))
         .filter_map(|c| Some((project_of(c)?, crate::scan::canonical_id(&c.item.id))))

@@ -129,7 +129,11 @@ Affected downstream (links away)
 
 `(suspect)` or `(unreviewed)`: the link still waits for a review; `(reviewed since)`: it was
 reviewed after the change. An item downstream that changed itself is counted, not listed again:
-its row under the changed items says `(suspect)` while its own link waits. The marks tell how the
+its row under the changed items says `(suspect)` while its own link waits. Under "Refer to a
+change" stand the items, and the lines of a document's text, that name a modified item with a
+[reference](items.md#references-in-text) and are not listed above: read whether what they say
+still fits. No link leads there, so nothing waits for a review; lists and tables, which only
+show an item, are left out. The marks tell how the
 links stand in the working tree, also with `--head`. tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).

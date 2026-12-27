@@ -202,6 +202,7 @@ ImpactResult.head
 ImpactResult.note
 ImpactResult.notes
 ImpactResult.reaches
+ImpactResult.refers
 ImpactResult.upstream
 ImpactResult.vcs
 InfoResult.check
@@ -437,6 +438,10 @@ RefView.project
 RefView.show
 RefView.state
 RefView.target
+Refers.file
+Refers.item
+Refers.line
+Refers.to
 RefsRemoved.refs
 ReviewCounts.suspect
 ReviewCounts.unreviewed

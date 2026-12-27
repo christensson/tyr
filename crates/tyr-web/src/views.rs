@@ -1173,6 +1173,21 @@ mod tests {
         assert_eq!(says(json!({"change": "added"})), None);
     }
 
+    /// <tyr-item id="edc6ddb9-3815-4829-a0f0-b429a03b412b" type="unittest">
+    /// Impact names what refers to a modified item: an item by its title, a document's text by
+    /// its line, each with the items it refers to.
+    /// <tyr-link type="verifies" target="b211c339-e551-4fe6-ae7d-703894c432cf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_names_what_refers_to_a_change() {
+        let says = |v: Value| impact::refers_words(&v);
+        let item =
+            json!({"item": {"title": "Hold"}, "file": "a.md", "line": 3, "to": ["R-1", "R-2"]});
+        assert_eq!(says(item), ("Hold".into(), "ref → R-1, R-2".into()));
+        let line = json!({"file": "a.md", "line": 3, "to": ["R-1"]});
+        assert_eq!(says(line), ("a.md:3".into(), "ref → R-1".into()));
+    }
+
     /// <tyr-item id="2cdfb4d0-f294-4413-a9eb-b8c534d7a823" type="unittest">
     /// Impact marks an affected item as suspect, unreviewed or reviewed since, one whose link
     /// is not reviewed not at all, and counts those that changed themselves, in the words of

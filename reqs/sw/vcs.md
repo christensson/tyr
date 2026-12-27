@@ -30,6 +30,20 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 ```
 
 ```xml tyr
+<tyr-item id="b211c339-e551-4fe6-ae7d-703894c432cf" type="sw-req" status="implemented">
+```
+
+### What refers to a changed item
+
+`tyr impact`, the terminal UI and the web UI shall name, apart from the affected items, what refers with `<tyr-ref>` to a modified item that affects others: each item of the project with the modified items it names, and each line of a document's text outside items. An item listed as changed or affected already, an obsolete one, and the entries of lists and tables, which only show an item, shall be left out. Nothing named so shall count as affected or as suspect: a reference is not a link (ADR 0015).
+
+```xml tyr
+<tyr-field name="key">SW-VCS-20</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="913dddf3-1468-464f-b49e-7a8fe91f86e2" type="sw-req" status="implemented">
 ```
 

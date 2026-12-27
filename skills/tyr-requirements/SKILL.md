@@ -248,7 +248,8 @@ The tool descriptions are short; what they leave out is here.
   (default 20); `next` in the answer continues it. `tyr_impact` leaves out changes only to
   fields marked `suspect: false`, and lists an item whose links were only reviewed as
   `reviewed`; an affected item has `review: suspect` while its link waits for a review and
-  `reviewed: true` once it had one, and `also_changed` counts those that changed themselves. `tyr_review {list: true}` gives a suspect link's
+  `reviewed: true` once it had one, and `also_changed` counts those that changed themselves. `refers` names the items and
+  document lines whose text refers to a modified item: read them too, no link makes them suspect. `tyr_review {list: true}` gives a suspect link's
   `reviewed_version`: `tyr_diff {item: target, base: that commit}` shows what changed;
   `history: false` means the target's project has no version control to compare in.
 - **`tyr_report`**: a baseline's evidence (verdicts, items with hashes, trace matrices,

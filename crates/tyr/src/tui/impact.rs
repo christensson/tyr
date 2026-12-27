@@ -148,6 +148,25 @@ impl Impact {
         };
         reached("Affected downstream", res.affected, also);
         reached("Upstream, linked to a change", res.upstream, None);
+        if !res.refers.is_empty() {
+            r.rows.push(Row::Group {
+                label: "Refer to a change".into(),
+                count: res.refers.len(),
+                changed: false,
+            });
+        }
+        for x in res.refers {
+            let to = format!("ref → {}", x.to.join(", "));
+            r.rows.push(match x.item {
+                Some(item) => Row::Item {
+                    at: at(&item),
+                    item: Box::new(item),
+                    note: to,
+                    mark: None,
+                },
+                None => Row::Said(format!("{}:{}  {to}", x.file, x.line)),
+            });
+        }
         r.selected = r.first_item().unwrap_or(0);
         r
     }

@@ -29,7 +29,7 @@ pub(super) use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
-use reach::{Reach, affected};
+use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, modified_words, review_mark};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -160,6 +160,11 @@ pub struct ImpactResult {
     /// (`allocates`), between this project and one it lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upstream: Vec<AffectedItem>,
+    /// What names a modified item with a reference (`<tyr-ref>`) in this project's text and is
+    /// in neither list above: what it says may rest on the old wording. Not affected, and
+    /// nothing waits for a review by it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refers: Vec<Refers>,
     /// The other projects reached, nearest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reaches: Vec<Reached>,
@@ -179,6 +184,19 @@ impl ImpactResult {
             .collect();
         (!words.is_empty()).then(|| words.join(", "))
     }
+}
+
+/// An item, or a line of a document's text outside items, that refers to modified items.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Refers {
+    /// The item the reference is written in; absent for a document's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemSummary>,
+    /// Where the first reference is.
+    pub file: String,
+    pub line: usize,
+    /// The modified items it names, as `via` names one.
+    pub to: Vec<String>,
 }
 
 /// Another project a change reaches.
@@ -417,6 +435,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         upstream,
         reaches,
     } = affected(ws, &w, &listed, &mut changed);
+    let refers = refers(ws, &w, &changed, &affected);
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -433,6 +452,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         affected,
         also_changed,
         upstream,
+        refers,
         reaches,
         notes,
     })

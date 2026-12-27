@@ -68,6 +68,17 @@ impl Text for ImpactResult {
                 out.push_str(&row(a, &a.distance.to_string()));
             }
         }
+        if !self.refers.is_empty() {
+            out.push_str(&format!("{}\n", s.bold("Refer to a change")));
+        }
+        for r in &self.refers {
+            let what = match &r.item {
+                Some(i) => i.one_line(s),
+                None => format!("{}:{}", r.file, r.line),
+            };
+            let to = s.dim(&format!("ref {}", r.to.join(", ")));
+            out.push_str(&format!("  {what}  {to}\n"));
+        }
         if let Some(reached) = self.reached_words() {
             out.push_str(&format!("{} {reached}\n", s.bold("Reaches")));
         }

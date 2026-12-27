@@ -475,7 +475,8 @@ pre-release and builds from source.
   every form, also the fields, **Add link** and **Insert reference…**.
 - `tyr impact`, also in the terminal and web UI, lists the items a change affects whose links
   were reviewed since, marks each with what its link needs (`suspect`, `unreviewed`, `reviewed
-  since`), and counts those that changed themselves instead of passing over them. Changed items with another
+  since`), names what refers to a modified item in its text ("Refer to a change", `refers` in
+  JSON), and counts those that changed themselves instead of passing over them. Changed items with another
   text come first, each modified one with what changed in it (`parts` in JSON: `text`, `fields`,
   `links`, `file`); both UIs put Modified before Added. With nothing changed, it names the command
   for a change not yet made: `tyr trace ITEM --down`. In the browser the address keeps the

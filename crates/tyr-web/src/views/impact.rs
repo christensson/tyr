@@ -166,6 +166,51 @@ fn reached(title: &'static str, list: Vec<Value>, also: Option<String>) -> Optio
     })
 }
 
+/// How the row of `r`, which refers to modified items, reads: the item's title, or the line
+/// of a document, and what it refers to.
+pub fn refers_words(r: &Value) -> (String, String) {
+    let to: Vec<&str> = (r["to"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    let title = match r["item"].is_object() {
+        true => r["item"]["title"].as_str().unwrap_or("").to_string(),
+        false => format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]),
+    };
+    (title, format!("ref → {}", to.join(", ")))
+}
+
+/// What refers to a modified item and is not affected by it; nothing, no title. A line of a
+/// document's text opens the document.
+fn refers(list: Vec<Value>) -> Option<AnyView> {
+    let n = list.len();
+    let row = |r: Value| {
+        let (title, to) = refers_words(&r);
+        let file = r["file"].as_str().unwrap_or("").to_string();
+        let item = r.get("item").filter(|i| i.is_object());
+        let id = item.and_then(|i| i["id"].as_str().map(str::to_string));
+        let chip = item.map(|i| item_chip(whole_name(i), title.clone()));
+        let go = move |_| {
+            if !selecting() {
+                return;
+            }
+            match &id {
+                Some(id) => store().focus_row(id),
+                None => store().open_file(file.clone()),
+            }
+        };
+        view! {
+            <li on:click=go>{chip}<span class="ltitle">{title}</span><span class="muted">{to}</span></li>
+        }
+    };
+    (n > 0).then(|| {
+        view! {
+            <h3>{format!("Refer to a change ({n})")}</h3>
+            <ul class="queue">{list.into_iter().map(row).collect_view()}</ul>
+        }
+        .into_any()
+    })
+}
+
 /// The other projects a change reaches: "Reaches demo/cust-a (2 items), demo/cust-b (1
 /// item)".
 pub fn reaches(v: &Value) -> Option<String> {
@@ -387,6 +432,7 @@ pub(super) fn impact() -> AnyView {
                             {reaches(&v).map(|r| view! { <p>{r}</p> })}
                             {reached("Affected downstream", affected, themselves(&v))}
                             {reached("Upstream, linked to a change", upstream, None)}
+                            {refers(v["refers"].as_array().cloned().unwrap_or_default())}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
                         }.into_any()
                     }
