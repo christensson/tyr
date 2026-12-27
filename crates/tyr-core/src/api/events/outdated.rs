@@ -9,7 +9,8 @@
 //! commit does not hold (the run's files were not that commit's): such a pass counts as
 //! always, and a line or the `events-other-commit` warning says so.
 
-use std::collections::{BTreeSet, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,11 +20,11 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 use crate::review;
 use crate::scan::Item;
-use crate::vcs::Vcs;
+use crate::vcs::{FileStatus, Vcs};
 
-/// The items of a project as one commit holds them, by id.
+/// The items of a project as one commit holds them, by id, with copies of one id.
 pub(crate) struct Then {
-    items: HashMap<String, Item>,
+    items: HashMap<String, Vec<Item>>,
 }
 
 /// What was read at commits, by the project's root and the commit. A commit never
@@ -40,8 +41,8 @@ pub(super) struct Head {
 /// The version a source's events were made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Run {
-    /// The last commit of the project it names a commit of.
-    Last,
+    /// The last commit of the project (its index in the world) it names a commit of.
+    Last(usize),
     /// Another commit: an index into `Judged::others`.
     Other(usize),
     /// Its source names no commit.
@@ -88,7 +89,17 @@ pub(super) struct Since {
 
 /// What was compared, each once: a requirement may have many tests.
 #[derive(Default)]
-pub(super) struct Readings(std::cell::RefCell<HashMap<(usize, ItemRef), Reading>>);
+pub(super) struct Readings {
+    known: RefCell<HashMap<(usize, ItemRef), Reading>>,
+    /// The files version control holds at a project's last commit.
+    held: RefCell<HashMap<usize, Option<HashSet<String>>>>,
+    /// Whether every file another commit holds otherwise than now could be read there.
+    readable: RefCell<HashMap<usize, bool>>,
+    /// The projects of items whose passes are of runs that name another project's commit.
+    foreign: RefCell<BTreeSet<usize>>,
+    /// The items that a run's commit does not hold, or not so that they could be compared.
+    unread: RefCell<BTreeSet<ItemRef>>,
+}
 
 /// The commit `written` names, whole; or why it is not known here. Only a hash names one:
 /// a branch or a tag may have moved since the run.
@@ -179,7 +190,7 @@ impl Judged<'_> {
             Err(_) => return Run::NoVersions(k),
         };
         if super::same_commit(written, &head.commit) {
-            return Run::Last;
+            return Run::Last(k);
         }
         let w = written.trim();
         let named = |o: &Other| o.project == k && o.written.trim().eq_ignore_ascii_case(w);
@@ -239,16 +250,17 @@ impl Judged<'_> {
             let read = crate::api::version::project_at(model, &*head.vcs, &commit, &mut Vec::new());
             match read.map_err(|e| e.message).and_then(|r| r) {
                 Ok(project) => {
-                    let mut items = HashMap::new();
+                    let mut items: HashMap<String, Vec<Item>> = HashMap::new();
                     for it in project.items {
-                        // Of copies with one id the first, as everywhere.
-                        items.entry(it.id.clone()).or_insert(it);
+                        items.entry(it.id.clone()).or_default().push(it);
                     }
                     let then = Arc::new(Then { items });
                     versions.insert(key, then.clone());
                     self.others[n].then = Some(then);
                 }
                 Err(why) => {
+                    // A model that does not load gives its place in several lines.
+                    let why = why.lines().next().unwrap_or_default().trim_end_matches(':');
                     self.others[n].commit = Err(format!("that version cannot be read: {why}"));
                 }
             }
@@ -295,71 +307,149 @@ impl Judged<'_> {
         let (Some(then), Some(m)) = (&o.then, self.world.member(r.project)) else {
             return Reading::NotKnown;
         };
-        if r.project != o.project {
-            return Reading::NotKnown;
-        }
-        if let Some(known) = self.readings.0.borrow().get(&(n, r)) {
+        if let Some(known) = self.readings.known.borrow().get(&(n, r)) {
             return *known;
         }
         let now = self.world.item(r);
         let read = match then.items.get(&now.id) {
-            Some(it) if reads_the_same(&m.project.model, it, now) => Reading::Same,
-            Some(_) => Reading::Changed,
-            None => {
-                let text = match (&o.commit, &self.heads[&o.project]) {
-                    (Ok(c), Ok(h)) => h.vcs.read_at(Some(c), &now.file),
-                    _ => Ok(None),
-                };
-                match text {
-                    Ok(t) if !t.as_deref().is_some_and(stands_for_a_file) => Reading::NotThere,
-                    _ => Reading::NotKnown,
+            // Of copies with one id, any: which of them was this one is not known.
+            Some(copies) => {
+                match (copies.iter()).any(|it| reads_the_same(&m.project.model, it, now)) {
+                    true => Reading::Same,
+                    false => Reading::Changed,
                 }
             }
+            None if self.would_be_there(n, &now.file) => Reading::NotThere,
+            None => Reading::NotKnown,
         };
-        self.readings.0.borrow_mut().insert((n, r), read);
+        self.readings.known.borrow_mut().insert((n, r), read);
         read
+    }
+
+    /// Whether other commit `n` would hold an item of `file` if it had it: version control
+    /// holds that file (not one it ignores, or one of a submodule), and each file there that
+    /// is not as now could be read (its item may have been in another file).
+    fn would_be_there(&self, n: usize, file: &str) -> bool {
+        let o = &self.others[n];
+        let (Ok(commit), Ok(head), Some(m)) = (
+            &o.commit,
+            &self.heads[&o.project],
+            self.world.member(o.project),
+        ) else {
+            return false;
+        };
+        let mut held = self.readings.held.borrow_mut();
+        let held = (held.entry(o.project))
+            .or_insert_with(|| head.vcs.files_at(&head.commit).ok().flatten());
+        if !held.as_ref().is_some_and(|h| h.contains(file)) {
+            return false;
+        }
+        let mut readable = self.readings.readable.borrow_mut();
+        *readable.entry(n).or_insert_with(|| {
+            let Ok(changes) = head.vcs.changed(commit, None) else {
+                return false;
+            };
+            (changes.iter())
+                .filter(|c| c.status != FileStatus::Added)
+                .filter(|c| crate::api::history::in_project(&m.project.model, &c.path))
+                .all(|c| {
+                    let text = match c.old.as_deref() {
+                        Some(h) => head.vcs.read_content(h),
+                        None => head.vcs.read_at(Some(commit), &c.path),
+                    };
+                    matches!(text, Ok(Some(t)) if !stands_for_a_file(&t))
+                })
+        })
     }
 
     /// For target `t`, whose events `events` pass it, and `x`, an item it links to: the runs
     /// it passed in when it, or `x`, reads otherwise now than in every one of them. `None`
-    /// when one of them read both as they are, or may have.
+    /// when one of them read both as they are, or may have; the latter is kept for
+    /// [`Judged::unknowns`].
     pub(super) fn since(&self, t: ItemRef, x: Option<ItemRef>, events: &[&Ev]) -> Option<Since> {
         let mut out = Since::default();
         let mut runs = BTreeSet::new();
+        let mut last = BTreeSet::new();
+        // Whether a run may have read both as they are.
+        let mut undecided = false;
         for e in events.iter().filter(|e| e.outcome == Some(Verdict::Pass)) {
             match self.sources[e.source?].run {
-                Run::Other(n) => runs.insert(n),
-                _ => return None,
-            };
+                Run::Other(n) => {
+                    runs.insert(n);
+                }
+                Run::Last(k) => {
+                    last.insert(k);
+                }
+                // `unknowns` and the warning about the commit say why.
+                Run::NoCommit | Run::NoVersions(_) => undecided = true,
+            }
         }
-        for n in runs {
-            // A commit without the test is not what the run read.
-            let target = self.reading(n, t);
-            if target == Reading::NotThere {
+        let both = || std::iter::once(t).chain(x);
+        let (mut foreign, mut unread) = (BTreeSet::new(), BTreeSet::new());
+        for k in last {
+            let of_others: Vec<usize> = both().map(|r| r.project).filter(|p| *p != k).collect();
+            if of_others.is_empty() {
                 return None;
             }
-            let linked =
-                x.filter(|x| matches!(self.reading(n, *x), Reading::Changed | Reading::NotThere));
-            let changed = (target == Reading::Changed).then_some(t).into_iter();
-            let before = out.commits.len();
-            for r in changed.chain(linked) {
+            foreign.extend(of_others);
+            undecided = true;
+        }
+        for n in runs {
+            let o = &self.others[n];
+            if o.then.is_none() {
+                undecided = true;
+                continue;
+            }
+            // Of the two what is not known, and what changed: either is enough for a mark.
+            let mut changed = Vec::new();
+            let mut unknown = false;
+            for r in both() {
+                if r.project != o.project {
+                    foreign.insert(r.project);
+                    unknown = true;
+                    continue;
+                }
+                match self.reading(n, r) {
+                    Reading::Same => {}
+                    Reading::Changed => changed.push(r),
+                    // A commit without the test is not what the run read.
+                    Reading::NotThere if r != t => changed.push(r),
+                    Reading::NotThere | Reading::NotKnown => {
+                        unread.insert(r);
+                        unknown = true;
+                        if r == t {
+                            changed.clear();
+                            break;
+                        }
+                    }
+                }
+            }
+            match (changed.is_empty(), unknown) {
+                (true, false) => return None,
+                (true, true) => {
+                    undecided = true;
+                    continue;
+                }
+                (false, _) => {}
+            }
+            for r in changed {
                 let name = self.name(r);
                 if !out.changed.contains(&name) {
                     out.changed.push(name);
                 }
-                if out.commits.len() == before {
-                    out.commits.extend(self.others[n].commit.clone().ok());
-                }
             }
-            if out.commits.len() == before {
-                return None;
-            }
+            out.commits.extend(o.commit.clone().ok());
+        }
+        if undecided {
+            self.readings.foreign.borrow_mut().extend(foreign);
+            self.readings.unread.borrow_mut().extend(unread);
+            return None;
         }
         (!out.commits.is_empty()).then_some(out)
     }
 
-    /// What cannot be known of a pass, each reason once: why no version is compared, and
-    /// changes no commit holds.
+    /// What cannot be known of a pass, each reason once: why no version is compared, items
+    /// that none can be compared for, and changes no commit holds. After the statuses.
     pub(super) fn unknowns(&self) -> Vec<String> {
         let mut out = Vec::new();
         let passed: BTreeSet<usize> = (self.events.iter())
@@ -398,6 +488,30 @@ impl Judged<'_> {
                 false => format!("{which} no commit of the run"),
             };
             out.push(format!("{unknown}: {which} (a field with `role: commit`)"));
+        }
+        for &k in self.readings.foreign.borrow().iter() {
+            out.push(format!(
+                "{unknown} for items of {}: the run names a commit of another project",
+                project(k)
+            ));
+        }
+        let mut unread: Vec<String> = (self.readings.unread.borrow().iter())
+            .map(|r| self.name(*r))
+            .collect();
+        unread.sort();
+        if !unread.is_empty() {
+            let more = match unread.len().saturating_sub(5) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            unread.truncate(5);
+            out.push(format!(
+                "{unknown} for {}{more}: not in the run's commit, or not readable there",
+                unread.join(", ")
+            ));
+        }
+        if passed.is_empty() {
+            return out;
         }
         let read: BTreeSet<&str> = self.files.iter().map(|f| f.file.as_str()).collect();
         let mut dirty: Vec<usize> = (self.heads.iter())
@@ -532,7 +646,7 @@ mod tests {
             assert_eq!(told[0].1, 0, "the last commit: {told:?}");
             assert!(told[1].1 > 0, "an earlier one: {told:?}");
             assert_eq!(told[2].2, n, "kept: {told:?}");
-            assert!(told[2].0 < told[1].0, "kept: {told:?}");
+            assert_eq!(told[2].1, told[0].1, "kept: {told:?}");
             assert_eq!((told[0].2, told[1].2), (0, n));
             told.iter().map(|t| t.0).collect::<Vec<_>>()
         };

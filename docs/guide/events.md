@@ -228,7 +228,7 @@ the pass is outdated, also without `review: true`:
 ```
 
 Compared is what a review compares ([Reviewed links](review-and-history.md#reviewed-links)):
-the text and the fields, not line endings, the place of the item, its links or a field with
+the type, the text and the fields, not line endings, the place of the item, its links or a field with
 `suspect: false`. One run that passed with both as they read now is enough, so running the
 test again ends it.
 
@@ -243,6 +243,9 @@ and `changed` (the names) mark it at the item.
 - A commit that is not in the repository, as in a shallow clone, or that cannot be read, is
   said in its `events-other-commit` warning. In CI, fetch the history for such a comparison
   (`fetch-depth: 0`, `GIT_DEPTH: 0`); a run judged on the commit it was made on needs none.
+- For a requirement or test of another project than the one whose commit the run names, and for
+  one that the run's commit does not hold or not as text (a test added later, a file in a
+  submodule or one that Git LFS keeps elsewhere), a `note:` names the project or the items.
 - Code is no item: a change of the code under test, or of a test's code below its item, marks
   nothing. The `events-other-commit` warning says that the run was on another commit.
 

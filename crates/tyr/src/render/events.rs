@@ -106,8 +106,13 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
             true => format!(" (`tyr review {test} --to {item}`)"),
             false => ", in the test's project".to_string(),
         };
+        // Changed since the run too, only another run ends it.
+        let then = match l.changed_since.is_empty() {
+            true => "then run it again if it changed",
+            false => "then run it again",
+        };
         out.push(format!(
-            "outdated: judge {test} against {item} again{how}, then run it again if it changed{}",
+            "outdated: judge {test} against {item} again{how}, {then}{}",
             more(suspect.len())
         ));
     }

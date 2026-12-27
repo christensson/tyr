@@ -321,7 +321,9 @@ fn what_is_not_known_marks_nothing() {
     let empty = commit(p);
     assert!(git(p, &["switch", "-q", "main"]));
     passed(p, "c.log", &empty, "ab");
-    all_pass("c.log", 0);
+    let out = all_pass("c.log", 1);
+    let why = "is not known for T-1, T-2: not in the run's commit, or not readable there\n";
+    assert!(out.contains(why), "{out}");
     let model = read(p, "tyr-model.yaml").replace("vcs: git\n", "");
     write_file(p, "tyr-model.yaml", &model);
     passed(p, "a.log", &first, "ab");
@@ -331,4 +333,115 @@ fn what_is_not_known_marks_nothing() {
         out.contains(why) && !out.contains("events-other-commit"),
         "{out}"
     );
+}
+
+/// <tyr-item id="731f3ee3-454e-43f5-82ff-34ed0167ee51" type="integrationtest">
+/// An item that cannot be compared is named in a line and marks nothing: a requirement of
+/// another project than the one whose commit the run names; one in a file that git does not
+/// hold; one that a file kept elsewhere (Git LFS) may have held; a test newer than the run.
+/// The dirty line needs a pass. For a suspect link whose requirement also changed since the
+/// run, the text says to run the test again whatever the review finds.
+/// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_that_cannot_be_compared() {
+    let d = tempfile::tempdir().unwrap();
+    let top = &real_path(d.path());
+    let p = &top.join("p");
+    std::fs::create_dir(p).unwrap();
+    let items = versioned(p, false);
+    items(ONE, TWO, TEST);
+    if !git(p, &["init", "-q", "-b", "main"]) {
+        return;
+    }
+    write_file(p, ".git/info/exclude", "*.log\nkept.md\n");
+    let whole = read(p, "r.md");
+    let (first, rest) = whole.split_at(
+        whole
+            .find("<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002")
+            .unwrap(),
+    );
+    let note = "note: whether an item changed since its result is not known for ";
+    let unread =
+        |name: &str| format!("{note}{name}: not in the run's commit, or not readable there\n");
+    let says = |want: &str| {
+        let r = tyr(p, &["events", "a.log"]);
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+        assert!(!r.stdout.contains("outdated"), "{}", r.stdout);
+        assert_eq!(r.stdout.matches("note: ").count(), 1, "{}", r.stdout);
+    };
+    // `R-1` in a file that git ignores.
+    write_file(p, "r.md", rest);
+    write_file(p, "kept.md", first);
+    let c = commit(p);
+    write_file(p, "code.txt", "x\n");
+    commit(p);
+    passed(p, "a.log", &c, "ab");
+    says(&unread("R-1"));
+    // Kept elsewhere then, under another name.
+    std::fs::remove_file(p.join("kept.md")).unwrap();
+    write_file(
+        p,
+        "old.md",
+        "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n",
+    );
+    let c = commit(p);
+    std::fs::remove_file(p.join("old.md")).unwrap();
+    write_file(p, "r.md", &whole);
+    commit(p);
+    passed(p, "a.log", &c, "ab");
+    says(&unread("R-1"));
+    // The test is newer than the run.
+    write_file(p, "r.md", first);
+    let c = commit(p);
+    write_file(p, "r.md", &whole);
+    commit(p);
+    passed(p, "a.log", &c, "a");
+    says(&unread("T-1"));
+    // No pass, so nothing to say of uncommitted changes.
+    let last = git_out(p, &["rev-parse", "HEAD"]);
+    items("Within 5 s.", TWO, TEST);
+    passed(p, "a.log", &last, "a");
+    says("note: the project has uncommitted changes");
+    let log = read(p, "a.log").replace("passed", "failed");
+    write_file(p, "a.log", &log);
+    let r = tyr(p, &["events", "a.log"]);
+    assert!(!r.stdout.contains("note: "), "{}", r.stdout);
+    // Suspect, and changed since the run.
+    let model = read(p, "tyr-model.yaml").replace("to: req}", "to: req, review: true}");
+    write_file(p, "tyr-model.yaml", &model);
+    items(ONE, TWO, TEST);
+    assert_eq!(tyr(p, &["review", "T-1", "--to", "R-1"]).code, 0);
+    let c = commit(p);
+    let reworded = read(p, "r.md").replace(ONE, "Within 5 s.");
+    write_file(p, "r.md", &reworded);
+    commit(p);
+    passed(p, "a.log", &c, "a");
+    let r = tyr(p, &["events", "a.log"]);
+    let want =
+        "outdated: judge T-1 against R-1 again (`tyr review T-1 --to R-1`), then run it again\n";
+    assert!(r.stdout.contains(want), "{}", r.stdout);
+    // Requirements of a project beside this one.
+    let q = &top.join("q");
+    std::fs::create_dir(q).unwrap();
+    let model = read(p, "tyr-model.yaml").replace("vcs: git\n", "id: demo/req\nvcs: git\n");
+    write_file(q, "tyr-model.yaml", &model);
+    write_file(q, "r.md", first);
+    let model = model
+        .replace(
+            "id: demo/req\n",
+            "id: demo/test\nexternals:\n  - {id: demo/req, path: ../q}\n",
+        )
+        .replace("to: req,", "to: \"demo/req:req\",");
+    write_file(p, "tyr-model.yaml", &model);
+    let tests = rest[rest
+        .find("<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000a")
+        .unwrap()..]
+        .replace("target=\"", "project=\"demo/req\" target=\"");
+    write_file(p, "r.md", &tests);
+    let c = commit(p);
+    passed(p, "a.log", &c, "a");
+    says(&format!(
+        "{note}items of project demo/req: the run names a commit of another project\n"
+    ));
 }

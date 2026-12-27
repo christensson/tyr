@@ -1341,7 +1341,7 @@ impl<'a> Judged<'a> {
         let through = match &def.outcome {
             None => Vec::new(),
             Some(o) => (o.through.iter())
-                .map(|link| self.through(def, link, (&outcomes, &by_target), &scope))
+                .map(|link| self.through(def, link, &outcomes, &by_target, &scope))
                 .collect(),
         };
         let without_result = (def.outcome.as_ref())

@@ -21,10 +21,8 @@ impl Judged<'_> {
         &self,
         def: &EventType,
         link: &str,
-        (outcomes, events): (
-            &HashMap<ItemRef, Option<Verdict>>,
-            &BTreeMap<ItemRef, Vec<&Ev>>,
-        ),
+        outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        events: &BTreeMap<ItemRef, Vec<&Ev>>,
         scope: &Scope,
     ) -> Through {
         let w = &self.world;

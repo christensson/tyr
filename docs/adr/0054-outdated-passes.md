@@ -31,7 +31,9 @@ commit the run names.
   with a commit that is not in the repository (a shallow clone) or cannot be read, for an item
   of another project than the commit's, and for a test that the commit does not hold (so the
   run's files were not that commit's), the result counts as always, and tyr says that it is
-  not known. Every run on another commit warns (`events-other-commit`) and so fails
+  not known. An item that the commit lacks counts as new since the run only where version
+  control holds its file now, and every file that differs there could be read: else it may
+  have been there (a submodule, an ignored file, one that Git LFS keeps elsewhere). Every run on another commit warns (`events-other-commit`) and so fails
   `--strict` in any case.
 - **A run on the last commit is compared with nothing**, so how its files were checked out
   cannot matter: line endings, a shallow clone, a merge commit.
