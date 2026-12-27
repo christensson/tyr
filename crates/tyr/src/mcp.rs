@@ -106,8 +106,12 @@ fn broken(file: &Path, error: &tyr_core::Error) -> String {
     let reason = for_tools(error.message.trim_end_matches('.'));
     if error.kind == tyr_core::ErrorKind::Unavailable {
         // The model may be right: nothing to repair here.
+        let ask = match error.missing.iter().any(|m| m.why.wants_place()) {
+            true => "Ask the user where it is: the command is theirs to run",
+            false => "Ask the user to repair that file: it is not this project's model",
+        };
         return format!(
-            "There is a {name} here, but {reason}\nAsk the user where it is: the command is theirs to run. Until then tyr_projects answers, and the other tools with this error. Do not change the model for it, and do not start a new one."
+            "There is a {name} here, but {reason}\n{ask}. Until then tyr_projects answers, and the other tools with this error. Do not change the model for it, and do not start a new one."
         );
     }
     let what = if !error.missing.is_empty() {
@@ -1035,7 +1039,7 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
         Err(e) if readonly => return Err(e.into()),
         Err(_) => match here(dir) {
             Here::Broken(_, e) if e.kind == tyr_core::ErrorKind::Unavailable => eprintln!(
-                "tyr mcp: {}\nServing ({mode}) on stdio meanwhile; the tools answer once it is found",
+                "tyr mcp: {}\nServing ({mode}) on stdio meanwhile; the tools answer once it can be read",
                 e.message
             ),
             Here::Broken(file, e) => eprintln!(

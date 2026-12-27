@@ -1,7 +1,7 @@
 use super::*;
 
-/// Up to how many projects that are not available each have a line of their own.
-const MANY_MISSING: usize = 4;
+/// Up to how many absent projects each have a line of their own.
+const MANY_ABSENT: usize = 4;
 
 impl Text for CheckResult {
     fn text(&self, s: &Styles) -> String {
@@ -125,31 +125,24 @@ impl Text for CheckResult {
             }
         }
         // A product may list dozens of projects, and few machines have them all: many that
-        // are missing are one line, or they would bury the rest.
-        let missing: Vec<&str> = (self.diagnostics.iter().flatten())
-            .filter(|d| d.code == tyr_core::diagnostic::Code::ExternalUnavailable)
-            .filter_map(|d| d.message.strip_prefix("project '")?.split('\'').next())
+        // are absent are one line, or they would bury the rest.
+        let absent: Vec<&str> = (self.diagnostics.iter().flatten())
+            .filter_map(tyr_core::check::only_absent)
             .collect();
-        let together = missing.len() > MANY_MISSING;
+        let together = absent.len() > MANY_ABSENT;
+        let several = format!(
+            "{} projects are not available: {}; nothing here points into them (`tyr projects` \
+             says where each is looked for)",
+            absent.len(),
+            tyr_core::users::some_of(&absent, "and")
+        );
         let mut said = false;
         for d in self.diagnostics.iter().flatten() {
-            let missing_too = together && d.code == tyr_core::diagnostic::Code::ExternalUnavailable;
-            if missing_too && std::mem::replace(&mut said, true) {
+            let one_of_them = together && tyr_core::check::only_absent(d).is_some();
+            if one_of_them && std::mem::replace(&mut said, true) {
                 continue;
             }
-            let several;
-            let message = match missing_too {
-                true => {
-                    several = format!(
-                        "{} projects are not available: {}; links into them were not checked \
-                         (`tyr projects` says why each, `tyr info` how many links)",
-                        missing.len(),
-                        tyr_core::users::some_of(&missing, "and")
-                    );
-                    &several
-                }
-                false => &d.message,
-            };
+            let message = if one_of_them { &several } else { &d.message };
             let sev = match d.severity {
                 Severity::Error => s.err(&format!("error[{}]", d.code)),
                 Severity::Warning => s.warn(&format!("warning[{}]", d.code)),

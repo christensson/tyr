@@ -1534,7 +1534,8 @@ fn projects_that_need_each_other_are_recorded() {
 /// A product that lists 20 projects, none of them there: `check` says so in one line, names
 /// three of them in the message of each requirement whose link may be there, and still shows
 /// the product's own fault; the summary line and the JSON count one warning for each project.
-/// Four missing projects have a line each.
+/// A project that is there with a broken model, and an absent one that a link points into,
+/// keep a line of their own beside it; four absent projects have a line each.
 /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
 /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
 /// </tyr-item>
@@ -1573,8 +1574,8 @@ fn twenty_missing_projects_are_one_line() {
     has("error[unknown-item-type]");
     has(
         "tyr-model.yaml:1:1: warning[external-unavailable]: 20 projects are not available: \
-         demo/v1, demo/v2, demo/v3 and 17 more; links into them were not checked (`tyr projects` \
-         says why each, `tyr info` how many links)\n",
+         demo/v1, demo/v2, demo/v3 and 17 more; nothing here points into them (`tyr projects` \
+         says where each is looked for)\n",
     );
     has("2 errors, 20 warnings");
     let j = tyr(&p, &["check", "--format", "json"]).json();
@@ -1582,6 +1583,29 @@ fn twenty_missing_projects_are_one_line() {
         .filter(|d| d["code"] == "external-unavailable")
         .count();
     assert_eq!(missing, 20);
+
+    // One is there and broken, one is linked to: neither is hidden among the others.
+    write_file(
+        &top,
+        "v7/tyr-model.yaml",
+        "id: demo/v7\nitems: {no: list}\n",
+    );
+    let link = format!(
+        "\">\n<tyr-link type=\"meets\" project=\"demo/v9\" target=\"{}\"/>\n```",
+        used_id('b', 1)
+    );
+    write_file(
+        &top,
+        "p/r.md",
+        &item(1, "sw").replacen("\">\n```", &link, 1),
+    );
+    let r = tyr(&p, &["check"]);
+    let has = |want: &str| assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    has("18 projects are not available: demo/v1, demo/v2, demo/v3 and 15 more; nothing here");
+    has("project 'demo/v7' is not available (invalid model ");
+    has("project 'demo/v9' is not available (");
+    has("; 1 link into it was not checked");
+    has("20 warnings");
 
     write_file(&top, "p/tyr-model.yaml", &model(4));
     let r = tyr(&p, &["check"]);
@@ -1591,4 +1615,45 @@ fn twenty_missing_projects_are_one_line() {
         "{}",
         r.stdout
     );
+}
+
+/// <tyr-item id="3f9d7cfb-d1f8-4fbc-ac1a-8e3628b02068" type="integrationtest">
+/// With a `tyr-projects.yml` that does not parse, `check` says to repair it and names no
+/// command that fails too, and `projects` answers all the same: the file's fault stands at
+/// the needed project and at one that is only linked to.
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn projects_with_a_broken_file_of_places() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    write_file(
+        &top,
+        "app/tyr-model.yaml",
+        "id: demo/app\nexternals:\n  - {id: demo/lib, uses: {field_types: [t]}}\n  - {id: \
+         demo/near, path: ../near}\nitems:\n  - name: req\n",
+    );
+    write_file(&top, "app/tyr-projects.yml", "projects: [\n");
+    let app = top.join("app");
+    let r = tyr(&app, &["check"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("\nRepair that file\nNeeded because ")
+            && !r.stderr.contains("--project-path"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(&app, &["projects", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    for (i, id) in ["demo/lib", "demo/near"].iter().enumerate() {
+        let p = &j["projects"][i + 1];
+        assert_eq!(p["id"], *id);
+        let why = p["problem"].as_str().unwrap();
+        assert!(
+            why.contains("tyr-projects.yml") && !why.contains('\n'),
+            "{why}"
+        );
+    }
 }

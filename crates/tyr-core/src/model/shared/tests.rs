@@ -518,7 +518,8 @@ events:
 /// Of many missing projects the error names the first five with what is wrong with each,
 /// counts the rest and gives the command of the first: ten lines however many there are. A
 /// project two others take from is one of them, once, and the model's own fault still
-/// shows.
+/// shows. Where a model there or the file of places does not parse, the error says to repair
+/// that, the file once, and gives a command only for a project whose place is wanted.
 /// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -573,6 +574,38 @@ fn many_missing_projects_stay_short() {
     let e = load(&a).unwrap_err();
     let ids: Vec<_> = e.missing.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["tyr/gone"], "{e}");
+
+    let two = |paths: [&str; 2]| {
+        format!(
+            "id: tyr/a\nitems:\n  - name: r\nexternals:\n  \
+             - {{id: tyr/bad{}, uses: {{field_types: [x]}}}}\n  \
+             - {{id: tyr/gone{}, uses: {{field_types: [y]}}}}\n",
+            paths[0], paths[1]
+        )
+    };
+    let bad = d.path().join("bad");
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(bad.join("tyr-model.yaml"), "id: tyr/bad\nitems: [\n").unwrap();
+    project(&a, &two([", path: ../bad", ""]));
+    let e = load(&a).unwrap_err().message;
+    let todo: Vec<&str> = e.lines().skip(3).collect();
+    assert_eq!(
+        todo,
+        [
+            "Repair each model that does not parse, or get a copy that is right, first of tyr/bad",
+            "Say where each of the others is, the first with `tyr projects add tyr/gone PATH`; \
+             `tyr projects` lists them all, with what to run",
+        ],
+        "{e}"
+    );
+    project(&a, &two(["", ""]));
+    std::fs::write(a.join("tyr-projects.yml"), "projects: [\n").unwrap();
+    let e = load(&a).unwrap_err().message;
+    let lines: Vec<&str> = e.lines().collect();
+    assert_eq!(lines.len(), 4, "{e}");
+    assert!(lines[3].starts_with("Repair that file: "), "{e}");
+    assert_eq!(e.matches("tyr-projects.yml").count(), 1, "{e}");
+    assert!(!e.contains("projects add"), "{e}");
 }
 
 /// <tyr-item id="068b7b71-1c28-4921-8a40-e60ff8cba14b" type="unittest">

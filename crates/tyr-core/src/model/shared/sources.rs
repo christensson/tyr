@@ -253,6 +253,16 @@ impl Why {
             Why::Wrong(w) | Why::Broken(w) | Why::Places(w) => w,
         }
     }
+
+    /// [`Why::words`] without what a parser shows below its first line.
+    fn first_line(&self) -> &str {
+        self.words().lines().next().unwrap_or_default()
+    }
+
+    /// Whether saying where the project is helps; else a file is to be repaired first.
+    pub fn wants_place(&self) -> bool {
+        matches!(self, Why::NotFound(_) | Why::Wrong(_))
+    }
 }
 
 /// A project that a model takes definitions from and that was not read, with what its error
@@ -316,7 +326,7 @@ impl Missing {
                 let w = w.split(FOUND_THROUGH).next().unwrap_or(w);
                 format!("{w}; say where a copy of it is: `{}`", self.command)
             }
-            why => why.words().to_string(),
+            why => why.first_line().to_string(),
         }
     }
 
@@ -350,7 +360,8 @@ impl Missing {
             Why::Places(_) => format!("{REPAIR} that file"),
         };
         let run = match &self.why {
-            Why::Broken(_) => String::new(),
+            // With a file of places that cannot be read, the other externals stop the run.
+            Why::Broken(_) | Why::Places(_) => String::new(),
             _ if for_the_run => String::new(),
             _ => format!("{RUN}: `--project-path {id}=PATH`. "),
         };
@@ -378,7 +389,7 @@ const REPAIR: &str = "Repair";
 const RUN: &str = "For one run";
 const NEEDED: &str = "Needed because";
 const LOOKED: &str = "Looked for it";
-const EACH: &str = "Say where each of them is";
+const EACH: &str = "Say where each of";
 
 /// Before what says where a wrong place was learnt.
 const FOUND_THROUGH: &str = " (found through ";
@@ -398,15 +409,37 @@ pub(in crate::model) fn missing_error(missing: Vec<Missing>) -> Error {
             )];
             lines.extend((many.iter().take(NAMED)).map(|m| {
                 let from = (m.url.as_ref()).map_or(String::new(), |u| format!("; get it from {u}"));
-                format!("- {}: {}{from}", m.id, m.why.words())
+                // The file is the same for all: it is named once, below.
+                let why = match &m.why {
+                    Why::Places(_) => "the file that says where it is cannot be read",
+                    why => why.first_line(),
+                };
+                format!("- {}: {why}{from}", m.id)
             }));
             if many.len() > NAMED {
                 lines.push(format!("- and {} more", many.len() - NAMED));
             }
-            lines.push(format!(
-                "{EACH}, the first with `{}`; `tyr projects` lists them all, with what to run",
-                many[0].command
-            ));
+            // What to repair comes first: a command for a place helps nothing before.
+            if let Some(m) = many.iter().find(|m| matches!(m.why, Why::Places(_))) {
+                lines.push(format!("{REPAIR} that file: {}", m.why.first_line()));
+            }
+            if let Some(m) = many.iter().find(|m| matches!(m.why, Why::Broken(_))) {
+                lines.push(format!(
+                    "{REPAIR} each model that does not parse, or get a copy that is right, first of {}",
+                    m.id
+                ));
+            }
+            if let Some(m) = many.iter().find(|m| m.why.wants_place()) {
+                let whose = match many.iter().all(|m| m.why.wants_place()) {
+                    true => "them",
+                    false => "the others",
+                };
+                let command = &m.command;
+                lines.push(format!("{EACH} {whose} is, the first with `{command}`"));
+            }
+            if let Some(last) = lines.last_mut() {
+                last.push_str("; `tyr projects` lists them all, with what to run");
+            }
             lines.join("\n")
         }
     };

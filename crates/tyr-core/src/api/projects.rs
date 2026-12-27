@@ -293,9 +293,16 @@ pub fn without_the_needed(
         }
         let located = match resolver::locate(&root, &declaring, &decl, locations) {
             Ok(l) => l,
-            // What the error of a missing project says already.
-            Err(_) if missing.is_some() => None,
-            Err(e) => return Err(e),
+            // A file of places that cannot be read: said of each project it hides.
+            Err(e) => {
+                let why = e.message.lines().next().unwrap_or_default().to_string();
+                projects.push(ProjectInfo {
+                    problem: Some(missing.map_or(why, |m| m.problem())),
+                    takes: missing.map(|m| m.takes.clone()),
+                    ..info
+                });
+                continue;
+            }
         };
         let found = match &located {
             None => Err(super::NOT_FOUND.to_string()),

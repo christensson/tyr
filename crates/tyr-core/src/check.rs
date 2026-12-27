@@ -491,6 +491,21 @@ pub(crate) fn model_diag(
     }
 }
 
+/// The project that `d` says is not available, where nothing is lost by saying so of many
+/// together: nothing is at its place, and nothing here points into it. A project that is
+/// there and cannot be read is not among them: its fault is to be seen.
+pub fn only_absent(d: &Diagnostic) -> Option<&str> {
+    if d.code != Code::ExternalUnavailable {
+        return None;
+    }
+    let (id, rest) = (d.message.strip_prefix("project '")?).split_once("' is not available (")?;
+    let why = rest.strip_suffix("); 0 links into it were not checked (see `tyr projects`)")?;
+    let absent = why == crate::api::NOT_FOUND
+        || why == crate::api::NOT_LOADED
+        || (why.ends_with(" does not exist") && !why.starts_with("invalid model "));
+    absent.then_some(id)
+}
+
 /// All diagnostics for the opened project: parse problems plus model violations. Links
 /// into external projects are checked against those that are loaded.
 pub fn check(w: &World) -> Vec<Diagnostic> {

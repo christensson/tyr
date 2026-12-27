@@ -237,7 +237,7 @@ impl Snapshot {
 pub const NOT_FOUND: &str = "not found";
 
 /// Why no external is loaded with `--no-externals`.
-const NOT_LOADED: &str = "not loaded (--no-externals)";
+pub(crate) const NOT_LOADED: &str = "not loaded (--no-externals)";
 
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is

@@ -3014,7 +3014,7 @@
       "cases": [
         "shared-unavailable"
       ],
-      "hash": "b34cfa78dc63e6b6",
+      "hash": "fbdaadd9461b9fce",
       "id": "86a46f4a-aeaf-48f8-ac70-07b9ceb656c9",
       "key": "SW-MODEL-22",
       "title": "A project to take from that cannot be found",
@@ -3366,7 +3366,7 @@
         "fingerprint-across-projects",
         "unknown-project"
       ],
-      "hash": "a44d0c69f105f752",
+      "hash": "bdcbe054c1220b31",
       "id": "41cd19df-ec94-4065-8f4c-f046727e0e6e",
       "key": "SW-PROJ-4",
       "title": "Links into external projects",
