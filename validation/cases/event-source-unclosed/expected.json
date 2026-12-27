@@ -16,6 +16,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [
       {
         "code": "event-source-unclosed",
@@ -58,15 +59,19 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {},
             "file": "run.xml",
             "line": 3,
+            "targets": 1,
             "type": "run"
           },
           {
+            "events": 1,
             "fields": {},
             "file": "run.xml",
             "line": 6,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -187,6 +192,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [
         {
           "code": "event-source-unclosed",
@@ -229,15 +235,19 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {},
               "file": "run.xml",
               "line": 3,
+              "targets": 1,
               "type": "run"
             },
             {
+              "events": 1,
               "fields": {},
               "file": "run.xml",
               "line": 6,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -398,6 +408,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 1,
         "ok": false,
         "types": [

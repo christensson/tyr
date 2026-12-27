@@ -19,6 +19,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [],
     "errors": 0,
     "files": [
@@ -84,14 +85,19 @@
         },
         "sources": [
           {
+            "events": 4,
             "fields": {},
             "file": "run.log",
             "line": 1,
+            "targets": 4,
             "type": "tool"
           }
         ],
         "targets": [],
-        "type": "finding"
+        "type": "finding",
+        "without_result": {
+          "count": 1
+        }
       }
     ],
     "warnings": 0
@@ -120,6 +126,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [],
       "errors": 0,
       "files": [
@@ -184,9 +191,11 @@
           },
           "sources": [
             {
+              "events": 4,
               "fields": {},
               "file": "run.log",
               "line": 1,
+              "targets": 4,
               "type": "tool"
             }
           ],
@@ -288,7 +297,10 @@
               "outcome": "pass"
             }
           ],
-          "type": "finding"
+          "type": "finding",
+          "without_result": {
+            "count": 1
+          }
         }
       ],
       "warnings": 0
@@ -378,6 +390,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 0,
         "ok": true,
         "types": [

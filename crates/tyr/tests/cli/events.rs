@@ -6,8 +6,9 @@ use super::*;
 /// On the example's run (a log and an XML file, named or by a glob): the test results
 /// under their label, the sources, each test with its outcome and its events, the status
 /// of each requirement through `verifies` with the failing one first, and the counts;
-/// exit 0, and 1 with `--strict` since one fails; the same as JSON; a file with an event
-/// before any source exits 1 with `event-no-source`.
+/// exit 0, and 1 with `--strict` since one fails; the same as JSON; the tests without a
+/// result counted, one that links to nothing named; a file with an event before any source
+/// exits 1 with `event-no-source`.
 /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
 /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
 /// </tyr-item>
@@ -26,7 +27,7 @@ fn events_of_the_example() {
         "{out}"
     );
     for want in [
-        "    [1] ci-run  commit=3f9a1c2e date=2026-12-15T10:02Z environment=linux-x86_64, simulated pedal tool=ctest 3.30  test-results/run.log:1\n",
+        "    [1] ci-run  commit=3f9a1c2e date=2026-12-15T10:02Z environment=linux-x86_64, simulated pedal tool=ctest 3.30  test-results/run.log:1  3 events on 3 targets\n",
         "    fail  4a31d54d test  The brake light output follows the actuator command.\n",
         "      [1] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11\n",
         "      [2] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
@@ -36,6 +37,30 @@ fn events_of_the_example() {
     ] {
         assert!(out.contains(want), "{want}\n{out}");
     }
+    // One log only, and a test that verifies nothing.
+    write_file(
+        p,
+        "test-results/one.log",
+        concat!(
+            "<tyr-event-source type=\"ci-run\" commit=\"3f9a1c2e\" environment=\"x\"/>\n",
+            "<tyr-event target=\"4a31d54d-6205-4eeb-931e-fb5d033a8e4b\" status=\"passed\"/>\n"
+        ),
+    );
+    write_file(
+        p,
+        "tests/loose.md",
+        "<tyr-item type=\"test\" id=\"0a0a0a0a-0000-4000-8000-000000000001\">\n\nA test of nothing.\n\n</tyr-item>\n",
+    );
+    let one = tyr(p, &["events", "test-results/one.log"]);
+    assert!(
+        one.stdout.contains(
+            "  1 target: 1 pass; 3 without a result, 1 of them linked to nothing: 0a0a0a0a; "
+        ),
+        "{}",
+        one.stdout
+    );
+    std::fs::remove_file(p.join("test-results/one.log")).unwrap();
+    std::fs::remove_file(p.join("tests/loose.md")).unwrap();
     let glob = tyr(p, &["events", "test-results/*", "--strict"]);
     assert_eq!(glob.code, 1, "{}", glob.stdout);
     assert!(
@@ -902,7 +927,7 @@ fn counts_per_value_of_a_field() {
         "      no value     -       -        1     -       1\n",
         "      in all       1       1        1     1       4\n",
         "      items with several values count in the row of each, and once in the last row\n",
-        "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 1 partly, 1 no link, 1 pass\n",
+        "  3 targets: 1 fail, 2 pass; 1 without a result; 4 items through verifies: 1 fail, 1 partly, 1 no link, 1 pass\n",
         "failed: 3 events in 1 file; 0 errors, 0 warnings; not all pass\n",
     );
     assert!(r.stdout.ends_with(table), "{}", r.stdout);

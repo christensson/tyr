@@ -16,6 +16,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [
       {
         "code": "event-target-missing",
@@ -73,11 +74,13 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {
               "commit": "0123abc"
             },
             "file": "run.log",
             "line": 1,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -142,7 +145,10 @@
             "link": "verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
       }
     ],
     "warnings": 0
@@ -174,6 +180,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [
         {
           "code": "event-target-missing",
@@ -231,11 +238,13 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {
                 "commit": "0123abc"
               },
               "file": "run.log",
               "line": 1,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -300,7 +309,10 @@
               "link": "verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
         }
       ],
       "warnings": 0
@@ -372,6 +384,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 3,
         "ok": false,
         "types": [

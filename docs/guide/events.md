@@ -23,8 +23,8 @@ $ tyr events 'test-results/*'
 Test results (testrun, 5 events)
   outcome by status: pass passed; fail failed, error; any other value not concluded
   sources:
-    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3
-    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1
+    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3  2 events on 2 targets
+    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1  3 events on 3 targets
   targets:
     fail  4a31d54d test  The brake light output follows the actuator command.
       [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
@@ -154,6 +154,21 @@ Per event type, under its label: the sources (`[n]`, which each event names), ea
 with its outcome and events, and through each `through` link each item's status, the
 worst first, then the counts. `--type` keeps some event types; `--format json` gives the
 same with each file's SHA-256.
+
+**What each run said, and what is missing.** Each source shows how many events it holds, on
+how many targets: a run cut short, or of fewer tests, has fewer than the others. The counts
+name what has no result at all, obsolete targets and those [out of
+scope](#out-of-scope-of-a-run) aside:
+
+```text
+  3 targets: 3 pass; 1 without a result, linked to nothing: T-4; 3 items through verifies: 3 pass
+```
+
+A test without a result shows at each item it links to (`none`, `partly`), which fails
+`--strict`. One that links to nothing shows only here, and fails nothing: to have every test
+linked, give its link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
+and `without_result` of the event type. `ok` in JSON is the exit status, so it is true over a
+failed test without `--strict`; `all_pass` says whether everything passes.
 
 ### A target's outcome
 

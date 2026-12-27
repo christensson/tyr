@@ -9,7 +9,7 @@
 //! source missing, unknown, nested or cut short, a field not as the model says, a target
 //! of another type) makes the event not concluded instead.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
@@ -173,6 +173,10 @@ pub struct SourceRow {
     pub source_type: String,
     /// Its fields, typed as the model says (those that are valid).
     pub fields: BTreeMap<String, Value>,
+    /// The events of the section's type it holds, and the targets they annotate: a run cut
+    /// short has fewer than the others.
+    pub events: usize,
+    pub targets: usize,
 }
 
 /// An event of a target.
@@ -343,6 +347,16 @@ pub struct ScopeRule {
     pub items_out: usize,
 }
 
+/// The targets a run has no event of, though it is meant to judge them.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct WithoutResult {
+    pub count: usize,
+    /// Those of them that link to nothing through the `outcome`'s links, so that no status
+    /// shows that they are missing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unlinked: Vec<ItemSummary>,
+}
+
 /// The events of one type, under its label.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TypeSection {
@@ -384,6 +398,10 @@ pub struct TypeSection {
     /// Targets per outcome, of the whole run, with an `outcome`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<Verdict, usize>,
+    /// With an `outcome`: the targets without an event in the whole run, but for obsolete
+    /// ones and those out of scope; absent when there are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without_result: Option<WithoutResult>,
 }
 
 impl TypeSection {
@@ -471,7 +489,6 @@ pub struct EventsResult {
     pub ok: bool,
     /// Whether there are results and every outcome and status is pass, shown or not:
     /// `ok` says so only with `strict`.
-    #[serde(skip)]
     pub all_pass: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
@@ -894,6 +911,8 @@ impl<'a> Judged<'a> {
             line: s.line,
             source_type: ty.unwrap_or_default().to_string(),
             fields: BTreeMap::new(),
+            events: 0,
+            targets: 0,
         };
         let mut sound = !s.nested && (!s.wrapping || s.closed);
         let def = match ty {
@@ -1234,6 +1253,12 @@ impl<'a> Judged<'a> {
         for e in &mine {
             by_target.entry(e.target).or_default().push(e);
         }
+        for (s, &row) in &index {
+            let of = || mine.iter().filter(|e| e.source == Some(*s));
+            sources[row].events = of().count();
+            let targets: BTreeSet<ItemRef> = of().map(|e| e.target).collect();
+            sources[row].targets = targets.len();
+        }
         let judge = |events: &[&Ev]| -> Option<Verdict> {
             def.outcome.as_ref()?;
             let o: Vec<Verdict> = events.iter().filter_map(|e| e.outcome).collect();
@@ -1277,6 +1302,8 @@ impl<'a> Judged<'a> {
                 .map(|link| self.through(def, link, &outcomes, &scope))
                 .collect(),
         };
+        let without_result = (def.outcome.as_ref())
+            .and_then(|o| self.without_result(def, &o.through, &outcomes, &scope));
         TypeSection {
             event_type: def.name.clone(),
             label: def.label.clone(),
@@ -1304,6 +1331,7 @@ impl<'a> Judged<'a> {
             through,
             events: self.read[k],
             counts,
+            without_result,
         }
     }
 }

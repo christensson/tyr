@@ -86,6 +86,7 @@
     ]
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [],
     "errors": 0,
     "files": [
@@ -119,9 +120,11 @@
         },
         "sources": [
           {
+            "events": 2,
             "fields": {},
             "file": "run.log",
             "line": 1,
+            "targets": 2,
             "type": "run"
           }
         ],
@@ -285,7 +288,10 @@
             "link": "verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
       }
     ],
     "warnings": 0
@@ -317,6 +323,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [],
       "errors": 0,
       "files": [
@@ -350,9 +357,11 @@
           },
           "sources": [
             {
+              "events": 2,
               "fields": {},
               "file": "run.log",
               "line": 1,
+              "targets": 2,
               "type": "run"
             }
           ],
@@ -516,7 +525,10 @@
               "link": "verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
         }
       ],
       "warnings": 0
@@ -734,6 +746,7 @@
         "rules": 1
       },
       "events": {
+        "all_pass": false,
         "errors": 0,
         "ok": true,
         "types": [

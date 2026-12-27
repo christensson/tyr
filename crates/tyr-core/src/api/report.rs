@@ -331,6 +331,8 @@ pub struct Verdict {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventsVerdict {
     pub ok: bool,
+    /// As `all_pass` of `events`: `ok` says so only with `strict`.
+    pub all_pass: bool,
     /// What the run comes to in a word, for text output.
     #[serde(skip)]
     pub overall: super::events::Overall,
@@ -1022,6 +1024,7 @@ fn verdict(s: &State) -> Verdict {
 fn events_verdict(e: &super::events::EventsResult) -> EventsVerdict {
     EventsVerdict {
         ok: e.ok,
+        all_pass: e.all_pass,
         overall: e.overall(),
         files: e.files.len(),
         events: e.event_count(),

@@ -21,6 +21,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [
       {
         "code": "unknown-field",
@@ -78,11 +79,13 @@
         },
         "sources": [
           {
+            "events": 3,
             "fields": {
               "commit": "0123abc"
             },
             "file": "run.log",
             "line": 1,
+            "targets": 2,
             "type": "run"
           }
         ],
@@ -211,6 +214,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [
         {
           "code": "unknown-field",
@@ -268,11 +272,13 @@
           },
           "sources": [
             {
+              "events": 3,
               "fields": {
                 "commit": "0123abc"
               },
               "file": "run.log",
               "line": 1,
+              "targets": 2,
               "type": "run"
             }
           ],
@@ -441,6 +447,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 3,
         "ok": false,
         "types": [

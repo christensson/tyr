@@ -16,6 +16,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": true,
     "diagnostics": [
       {
         "code": "event-source-nested",
@@ -57,21 +58,27 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {},
             "file": "run.xml",
             "line": 3,
+            "targets": 1,
             "type": "run"
           },
           {
+            "events": 1,
             "fields": {},
             "file": "run.xml",
             "line": 5,
+            "targets": 1,
             "type": "run"
           },
           {
+            "events": 1,
             "fields": {},
             "file": "run.xml",
             "line": 9,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -201,6 +208,7 @@
   },
   "report": {
     "events": {
+      "all_pass": true,
       "diagnostics": [
         {
           "code": "event-source-nested",
@@ -242,21 +250,27 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {},
               "file": "run.xml",
               "line": 3,
+              "targets": 1,
               "type": "run"
             },
             {
+              "events": 1,
               "fields": {},
               "file": "run.xml",
               "line": 5,
+              "targets": 1,
               "type": "run"
             },
             {
+              "events": 1,
               "fields": {},
               "file": "run.xml",
               "line": 9,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -426,6 +440,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": true,
         "errors": 1,
         "ok": false,
         "types": [

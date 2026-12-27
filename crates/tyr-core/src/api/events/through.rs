@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::scope::Scope;
-use super::{Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, external};
+use super::{
+    Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult, external,
+};
 use crate::graph::ItemRef;
 use crate::model::EventType;
 
@@ -179,5 +181,53 @@ impl Judged<'_> {
             groups_overlap: false,
             left_out: 0,
         }
+    }
+    /// The targets of `def` without an event that the run is meant to judge, and those of
+    /// them that link to nothing with the links `through`.
+    pub(super) fn without_result(
+        &self,
+        def: &EventType,
+        through: &[String],
+        outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        scope: &Scope,
+    ) -> Option<WithoutResult> {
+        let w = &self.world;
+        let model = &self.ws.project().model;
+        let vias: Vec<external::Via> = (through.iter())
+            .map(|link| external::Via::new(w, model, def, link))
+            .collect();
+        let mut out = WithoutResult {
+            count: 0,
+            unlinked: Vec::new(),
+        };
+        for (k, m) in w.members.iter().enumerate() {
+            let Some(m) = m else { continue };
+            for (i, it) in m.project.items.iter().enumerate() {
+                let r = ItemRef {
+                    project: k,
+                    item: i,
+                };
+                if it.obsolete
+                    || m.graph.is_copy(i)
+                    || outcomes.contains_key(&r)
+                    || !def.targets_type(&w.type_name(r, 0))
+                    || scope.rule(r).is_some()
+                {
+                    continue;
+                }
+                out.count += 1;
+                let linked = || {
+                    (w.edges(r).iter().filter(|e| e.outgoing)).any(|e| {
+                        !w.item(e.other).obsolete
+                            && vias.iter().any(|v| v.meets(r, &w.link(e).link_type))
+                    })
+                };
+                if !vias.is_empty() && !linked() {
+                    out.unlinked.push(self.ws.summary_ref(r));
+                }
+            }
+        }
+        (out.unlinked).sort_by(|a, b| (a.name(), &a.id).cmp(&(b.name(), &b.id)));
+        (out.count > 0).then_some(out)
     }
 }

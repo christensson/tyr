@@ -16,6 +16,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [],
     "errors": 0,
     "files": [
@@ -59,9 +60,11 @@
         },
         "sources": [
           {
+            "events": 4,
             "fields": {},
             "file": "run.log",
             "line": 1,
+            "targets": 4,
             "type": "rig"
           }
         ],
@@ -307,7 +310,10 @@
             "link": "product:verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 2
+        }
       }
     ],
     "warnings": 0
@@ -359,6 +365,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [],
       "errors": 0,
       "files": [
@@ -402,9 +409,11 @@
           },
           "sources": [
             {
+              "events": 4,
               "fields": {},
               "file": "run.log",
               "line": 1,
+              "targets": 4,
               "type": "rig"
             }
           ],
@@ -650,7 +659,10 @@
               "link": "product:verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 2
+          }
         }
       ],
       "warnings": 0
@@ -713,6 +725,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 0,
         "ok": true,
         "types": [

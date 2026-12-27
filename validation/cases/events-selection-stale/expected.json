@@ -34,6 +34,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [
       {
         "code": "stale-selection",
@@ -88,9 +89,11 @@
         },
         "sources": [
           {
+            "events": 4,
             "fields": {},
             "file": "run.log",
             "line": 1,
+            "targets": 4,
             "type": "rig"
           }
         ],
@@ -358,7 +361,10 @@
             "link": "product:verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 3
+        }
       }
     ],
     "warnings": 1
@@ -411,6 +417,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [
         {
           "code": "stale-selection",
@@ -465,9 +472,11 @@
           },
           "sources": [
             {
+              "events": 4,
               "fields": {},
               "file": "run.log",
               "line": 1,
+              "targets": 4,
               "type": "rig"
             }
           ],
@@ -735,7 +744,10 @@
               "link": "product:verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 3
+          }
         }
       ],
       "warnings": 1
@@ -810,6 +822,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 0,
         "ok": false,
         "types": [

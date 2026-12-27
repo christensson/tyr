@@ -44,6 +44,7 @@
     ]
   },
   "events": {
+    "all_pass": true,
     "diagnostics": [],
     "errors": 0,
     "files": [
@@ -77,9 +78,11 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {},
             "file": "run.log",
             "line": 1,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -194,6 +197,7 @@
   },
   "report": {
     "events": {
+      "all_pass": true,
       "diagnostics": [],
       "errors": 0,
       "files": [
@@ -227,9 +231,11 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {},
               "file": "run.log",
               "line": 1,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -442,6 +448,7 @@
         "rules": 1
       },
       "events": {
+        "all_pass": true,
         "errors": 0,
         "ok": true,
         "types": [

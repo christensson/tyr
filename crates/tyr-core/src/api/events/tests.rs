@@ -353,3 +353,58 @@ fn xml_by_content_and_strict_without_outcome() {
         "no events"
     );
 }
+
+/// <tyr-item id="c00d805a-3810-47eb-989d-2a9e4aa3cacb" type="unittest">
+/// Each source tells how many events it holds and on how many targets, so that a run cut
+/// short shows beside the others; a type with an outcome counts the targets without an
+/// event, obsolete ones aside, and names those of them that link to nothing, which no
+/// status shows; without any there is no count; `all_pass` says in JSON what `ok` does
+/// not without `strict`.
+/// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_each_run_said() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = crate::store::canonical(d.path()).unwrap();
+    project(
+        &dir,
+        &[
+            (0x11, &[0x01], false),
+            (0x12, &[0x02], false),
+            (0x13, &[], false),
+            (0x14, &[], true),
+            (0x15, &[0x02], false),
+        ],
+        &[0x01, 0x02],
+    );
+    let source = "<tyr-event-source type=\"run\"/>\n".to_string();
+    let log = [
+        source.clone(),
+        event(0x11, "passed"),
+        event(0x11, "passed"),
+        event(0x12, "passed"),
+        source,
+        event(0x11, "passed"),
+    ]
+    .concat();
+    std::fs::write(dir.join("run.log"), &log).unwrap();
+    let args = || EventsArgs {
+        paths: vec!["run.log".into()],
+        ..Default::default()
+    };
+    let r = run_on(&dir, args());
+    let t = &r.types[0];
+    let held: Vec<(usize, usize)> = t.sources.iter().map(|s| (s.events, s.targets)).collect();
+    assert_eq!(held, [(3, 2), (1, 1)]);
+    let without = t.without_result.as_ref().unwrap();
+    let names: Vec<&str> = (without.unlinked.iter())
+        .map(|i| i.title.as_str())
+        .collect();
+    assert_eq!((without.count, names), (2, vec!["T19"]));
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!((&v["ok"], &v["all_pass"]), (&true.into(), &false.into()));
+    let all = [log, event(0x13, "passed"), event(0x15, "passed")].concat();
+    std::fs::write(dir.join("run.log"), all).unwrap();
+    let r = run_on(&dir, args());
+    assert!(r.types[0].without_result.is_none() && r.all_pass);
+}

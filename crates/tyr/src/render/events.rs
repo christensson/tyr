@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
-    CountGroup, EventsResult, Overall, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
-    letter,
+    CountGroup, EventsResult, Overall, ScopeRule, SourceRow, Status, StatusRow, Through,
+    TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -257,19 +257,70 @@ pub fn target_groups(by: &[String], t: &TypeSection, cell: impl Fn(&str) -> Stri
     target_table(by, t).markdown(cell)
 }
 
-/// The counts of a section in one line: its targets per outcome (or in all), then its
-/// items per status through each link.
+/// What a source holds of the section's type: "3 events on 2 targets".
+pub fn source_counts(src: &SourceRow) -> String {
+    format!(
+        "{} on {}",
+        count_of(src.events, "event"),
+        count_of(src.targets, "target")
+    )
+}
+
+/// An item's name, with its project's id for an external project's item.
+pub fn qualified(it: &ItemSummary) -> String {
+    match &it.project {
+        Some(p) => format!("{p}:{}", it.name()),
+        None => it.name(),
+    }
+}
+
+/// The first of `names`, and how many more there are.
+fn first_names(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut out = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    out
+}
+
+/// The targets without an event: "4 without a result, 1 of them linked to nothing: T-4".
+fn without_result(t: &TypeSection) -> Option<String> {
+    let w = t.without_result.as_ref()?;
+    let names: Vec<String> = w.unlinked.iter().map(qualified).collect();
+    Some(match names.len() {
+        0 => format!("{} without a result", w.count),
+        n if n == w.count => format!(
+            "{n} without a result, linked to nothing: {}",
+            first_names(&names)
+        ),
+        n => format!(
+            "{} without a result, {n} of them linked to nothing: {}",
+            w.count,
+            first_names(&names)
+        ),
+    })
+}
+
+/// The counts of a section in one line: its targets per outcome (or in all) and those
+/// without a result, then its items per status through each link.
 pub fn section_counts(t: &TypeSection) -> String {
     let items: Vec<_> = (t.through.iter())
         .map(|x| (x.link.as_str(), x.item_count(), &x.counts))
         .collect();
-    counts_text((t.target_count(), &t.counts), &items, false)
+    counts_text(
+        (t.target_count(), &t.counts),
+        without_result(t),
+        &items,
+        false,
+    )
 }
 
 /// Targets, then the items through each link, each with how many per outcome or status;
 /// `view`: of a filtered output, where the items out of scope are not listed.
 fn counts_text(
     (targets, outcomes): (usize, &Counts<Verdict>),
+    without: Option<String>,
     items: &[(&str, usize, &Counts<Status>)],
     view: bool,
 ) -> String {
@@ -280,6 +331,7 @@ fn counts_text(
         true => count_of(targets, "target"),
         false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
     }];
+    parts.extend(without);
     for (link, count, counts) in items {
         let per: Vec<String> = (Status::ALL.iter())
             .filter_map(|st| counts.get(st).map(|n| (st, n)))
@@ -327,9 +379,9 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
     Some([
         format!(
             "matching: {}",
-            counts_text((m.count, &m.counts), &matching, true)
+            counts_text((m.count, &m.counts), None, &matching, true)
         ),
-        format!("not shown: {}", counts_text(targets, &others, false)),
+        format!("not shown: {}", counts_text(targets, None, &others, false)),
     ])
 }
 
@@ -366,9 +418,10 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         for (k, src) in t.sources.iter().enumerate() {
             let place = format!("{}:{}", src.file, src.line);
             let head = format!("    [{}] {}  ", k + 1, src.source_type);
-            let used = head.chars().count() + 2 + place.chars().count();
+            let held = source_counts(src);
+            let used = head.chars().count() + 4 + place.chars().count() + held.chars().count();
             out.push_str(&format!(
-                "{head}{}  {}\n",
+                "{head}{}  {}  {held}\n",
                 fit(&fields_text(&src.fields, None), used),
                 s.dim(&place)
             ));
@@ -472,7 +525,12 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         }
     }
     match view_counts(t) {
-        Some(lines) => (lines.iter()).for_each(|l| out.push_str(&format!("  {l}\n"))),
+        Some(lines) => {
+            (lines.iter()).for_each(|l| out.push_str(&format!("  {l}\n")));
+            if let Some(w) = without_result(t) {
+                out.push_str(&format!("  in the whole run: targets: {w}\n"));
+            }
+        }
         None => out.push_str(&format!("  {}\n", section_counts(t))),
     }
 }

@@ -2,6 +2,7 @@
 //! is the marker `<!-- tyr-report -->` that a pipeline finds its comment by, each section
 //! is folded (`<details>`) with its counts in its summary, and nothing is coloured.
 
+use super::events::qualified;
 use super::*;
 use tyr_core::api::coverage::may_be_in_line;
 use tyr_core::api::diff::FieldDiff;
@@ -361,14 +362,6 @@ fn prefix_len(line: &str) -> usize {
         i = spaces(i + 3);
     }
     i
-}
-
-/// An item's name, with its project's id for an external project's item.
-fn qualified(it: &tyr_core::api::ItemSummary) -> String {
-    match &it.project {
-        Some(p) => format!("{p}:{}", it.name()),
-        None => it.name(),
-    }
 }
 
 /// A long value's change as a word diff below its name, in the list of changes.
@@ -1203,15 +1196,16 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             b.push('\n');
         }
         if !t.sources.is_empty() {
-            b.push_str("| Source | Type | Fields | Place |\n|---|---|---|---|\n");
+            b.push_str("| Source | Type | Fields | Place | Holds |\n|---|---|---|---|---|\n");
             for (k, src) in t.sources.iter().enumerate() {
                 b.push_str(&format!(
-                    "| {} | {} | {} | {}:{} |\n",
+                    "| {} | {} | {} | {}:{} | {} |\n",
                     k + 1,
                     cell(&src.source_type),
                     cell(&fields_line(&src.fields)),
                     cell(&src.file),
-                    src.line
+                    src.line,
+                    super::events::source_counts(src)
                 ));
             }
             b.push('\n');

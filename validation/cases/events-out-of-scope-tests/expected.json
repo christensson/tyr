@@ -16,6 +16,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [],
     "errors": 0,
     "files": [
@@ -68,11 +69,13 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {
               "system": "windows"
             },
             "file": "windows.log",
             "line": 1,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -216,7 +219,10 @@
             "link": "verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 2
+        }
       }
     ],
     "warnings": 0
@@ -248,6 +254,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [],
       "errors": 0,
       "files": [
@@ -300,11 +307,13 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {
                 "system": "windows"
               },
               "file": "windows.log",
               "line": 1,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -448,7 +457,10 @@
               "link": "verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 2
+          }
         }
       ],
       "warnings": 0
@@ -574,6 +586,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 0,
         "ok": true,
         "types": [

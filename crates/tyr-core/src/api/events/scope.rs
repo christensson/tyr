@@ -475,6 +475,8 @@ mod tests {
             line: 1,
             source_type: "run".into(),
             fields: Default::default(),
+            events: 0,
+            targets: 0,
         };
         let model = &ws.project().model;
         assert_eq!(

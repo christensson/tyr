@@ -37,6 +37,7 @@
     "rules": []
   },
   "events": {
+    "all_pass": false,
     "diagnostics": [
       {
         "code": "invalid-query",
@@ -114,11 +115,13 @@
         },
         "sources": [
           {
+            "events": 1,
             "fields": {
               "system": "windows"
             },
             "file": "windows.log",
             "line": 1,
+            "targets": 1,
             "type": "run"
           }
         ],
@@ -225,7 +228,10 @@
             "link": "product:verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "without_result": {
+          "count": 2
+        }
       }
     ],
     "warnings": 0
@@ -264,6 +270,7 @@
   },
   "report": {
     "events": {
+      "all_pass": false,
       "diagnostics": [
         {
           "code": "invalid-query",
@@ -341,11 +348,13 @@
           },
           "sources": [
             {
+              "events": 1,
               "fields": {
                 "system": "windows"
               },
               "file": "windows.log",
               "line": 1,
+              "targets": 1,
               "type": "run"
             }
           ],
@@ -452,7 +461,10 @@
               "link": "product:verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "without_result": {
+            "count": 2
+          }
         }
       ],
       "warnings": 0
@@ -533,6 +545,7 @@
         "rules": 0
       },
       "events": {
+        "all_pass": false,
         "errors": 2,
         "ok": false,
         "types": [
