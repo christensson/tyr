@@ -198,7 +198,8 @@ impl Git {
                 NotAllowed,
                 "no history is read: {dir} is laid out as a git repository without a `.git` folder, \
                  as a project's files can bring one, and git would start the programs its settings \
-                 name; if it is not meant, delete its `HEAD`, `objects` and `refs`"
+                 name; if it came with the project's files, delete its `HEAD`, `objects` and \
+                 `refs`; if it is your own bare repository, work in a clone or a worktree of it"
             );
         }
         Ok(None)

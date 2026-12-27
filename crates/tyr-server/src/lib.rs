@@ -171,6 +171,13 @@ impl Server {
                 opts.host
             ));
         }
+        if let Some(h) =
+            (opts.allowed_hosts.iter()).find(|h| h.is_empty() || h.contains(['/', ' ']))
+        {
+            return Err(format!(
+                "--allowed-host '{h}': give the host's name or address alone, such as `box` or `192.0.2.7`"
+            ));
+        }
         let dir = opts.dir.clone();
         let (readonly, externals_writable, locations) = (
             opts.readonly,

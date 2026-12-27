@@ -215,11 +215,12 @@ fn webui_serves_and_is_found_again() {
     }
 }
 
-/// <tyr-item id="dc0dd794-e9d3-45d2-b8e9-fbd4a6b40bab" type="integrationtest">
+/// <tyr-item id="dc0dd794-e9d3-45d2-b8e9-fbd4a6b40bab" type="integrationtest" runs_on="linux">
 /// With `--host 127.0.0.2`, `tyr webui --mcp` and `tyr mcp --port` print the address they
 /// listen on: the login address logs a browser in there, a second `tyr webui` finds the
 /// server and names the same address, `tyr point` reaches it, and it answers to no other
-/// name than before. With `--host 0.0.0.0` the address printed is loopback's, and works.
+/// name than before; an older tyr leaves its registration alone. With `--host 0.0.0.0` the
+/// address printed is loopback's, and works. A URL as `--allowed-host` is refused.
 /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
 /// </tyr-item>
@@ -278,6 +279,14 @@ fn the_address_printed_is_the_one_served() {
     );
     let login = get(again.lines[1].trim(), None);
     assert!(login.contains("set-cookie: "), "{login}");
+    // An older tyr would look on 127.0.0.1, and remove the registration.
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap();
+    let kept = std::fs::read_to_string(file.path()).unwrap();
+    assert!(!kept.contains("\"port\""), "{kept}");
     let point = tyr_core::vcs::command_outside_repository(EXE)
         .args(["point", "SW-BRK-1"])
         .current_dir(d.path())
@@ -311,6 +320,11 @@ fn the_address_printed_is_the_one_served() {
     );
     let login = get(s.lines[1].trim(), None);
     assert!(login.contains("set-cookie: "), "{login}");
+
+    let url = ["--allowed-host", "http://box/"];
+    let refused = tyr(d.path(), &[&web[..], &["0.0.0.0"], &url].concat());
+    assert_ne!(refused.code, 0);
+    assert!(refused.stderr.contains("alone"), "{}", refused.stderr);
 }
 
 /// <tyr-item id="f5a8c3d1-62b0-4e97-a1d4-0c3e7b9f2a05" type="integrationtest">

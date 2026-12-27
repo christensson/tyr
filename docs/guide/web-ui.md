@@ -681,7 +681,7 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
   `tyr webui --host 192.0.2.7 --allowed-host 192.0.2.7`. That is for one person reaching
   their own server from another computer, not for serving a team: whoever logs in is you, and
   the connection is not encrypted. The address printed is the one it listens on, or the first
-  `--allowed-host` when that names another; with `--host 0.0.0.0` (or `::`) it is
+  `--allowed-host` besides `localhost` when that names another; with `--host 0.0.0.0` (or `::`) it is
   loopback's, which works on that computer, and elsewhere you put the allowed host in its
   place. An address logs in once: `tyr webui` run again there prints a new one.
 - Pages of other sites cannot use it, and every write goes through tyr's operations, with

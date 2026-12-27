@@ -311,7 +311,7 @@ fn where_a_documents_text_went() {
 /// written, and the answer says which one ends the chapter, also in JSON and for a list of
 /// edits; one with deeper headings, code that looks like one, or a place that is no chapter
 /// says nothing.
-/// <tyr-link type="verifies" target="21281b2d-e7be-4e1c-919f-98287792a0b9"></tyr-link>
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn an_added_heading_that_ends_the_chapter_is_named() {

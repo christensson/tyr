@@ -16,7 +16,8 @@ pub struct Address {
 impl Address {
     /// Of a server listening on `listen` that lets in the hosts `allowed` (as
     /// `--allowed-host` gives them). Its own address where that check takes it: always
-    /// loopback, another when it is allowed; else the first host allowed.
+    /// loopback, another when it is allowed; else the first host allowed, one of loopback's
+    /// only where there is no other.
     pub fn new(listen: SocketAddr, allowed: &[String]) -> Address {
         let ip = match listen.ip().to_canonical() {
             IpAddr::V4(a) if a.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
@@ -26,11 +27,15 @@ impl Address {
         };
         let connect = SocketAddr::new(ip, listen.port());
         let own = connect.to_string();
-        let mut hosts = allowed.iter().map(|h| with_port(h, listen.port()));
-        let host = if ip.is_loopback() || hosts.clone().any(|h| h == own) {
+        let hosts: Vec<String> = (allowed.iter())
+            .map(|h| with_port(h, listen.port()))
+            .collect();
+        let host = if ip.is_loopback() || hosts.contains(&own) {
             own
         } else {
-            hosts.next().unwrap_or(own)
+            (hosts.iter().find(|h| !is_loopback(h)).or(hosts.first()))
+                .cloned()
+                .unwrap_or(own)
         };
         Address { connect, host }
     }
@@ -46,11 +51,7 @@ impl Address {
     /// Whether its URLs lead there from this machine: not where the only names let in are
     /// loopback's and it listens elsewhere (a tunnel ends there).
     pub fn opens_here(&self) -> bool {
-        let name = self.host.rsplit_once(':').map_or("", |(n, _)| n);
-        let bare = name.trim_start_matches('[').trim_end_matches(']');
-        let loopback = name.eq_ignore_ascii_case("localhost")
-            || bare.parse::<IpAddr>().is_ok_and(|a| a.is_loopback());
-        self.connect.ip().is_loopback() || !loopback
+        self.connect.ip().is_loopback() || !is_loopback(&self.host)
     }
 
     /// `path` (starting with `/`) there.
@@ -73,12 +74,32 @@ impl Address {
     }
 }
 
-/// An allowed host as a `Host` header has it: with the port, unless it gives its own.
-pub(crate) fn with_port(host: &str, port: u16) -> String {
-    match host.parse::<Ipv6Addr>() {
+/// Whether `host`, with its port, is a name of loopback.
+fn is_loopback(host: &str) -> bool {
+    let name = host.rsplit_once(':').map_or("", |(n, _)| n);
+    let bare = name.trim_start_matches('[').trim_end_matches(']');
+    name == "localhost" || bare.parse::<IpAddr>().is_ok_and(|a| a.is_loopback())
+}
+
+/// An allowed host as a browser's `Host` header has it: in lower case, an IPv6 address in
+/// brackets, with the port unless it gives its own.
+fn with_port(host: &str, port: u16) -> String {
+    let host = host.to_ascii_lowercase();
+    let bare = (host.strip_prefix('[').and_then(|h| h.strip_suffix(']'))).unwrap_or(&host);
+    match bare.parse::<Ipv6Addr>() {
         Ok(a) => SocketAddr::new(a.into(), port).to_string(),
-        Err(_) if host.contains(':') && !host.ends_with(']') => host.to_string(),
+        Err(_) if host.contains(':') && !host.ends_with(']') => host,
         Err(_) => format!("{host}:{port}"),
+    }
+}
+
+/// The host as the user wrote it, with the port unless it gives its own: what a client that
+/// doesn't rewrite it sends.
+fn as_written(host: &str, port: u16) -> String {
+    if host.contains(':') && !host.ends_with(']') {
+        host.to_string()
+    } else {
+        format!("{host}:{port}")
     }
 }
 
@@ -94,7 +115,13 @@ pub(crate) fn hosts(address: &Address, allowed: &[String]) -> Vec<String> {
     if address.connect.ip().is_loopback() {
         hosts.push(address.connect.to_string());
     }
-    hosts.extend(allowed.iter().map(|h| with_port(h, port)));
+    for h in allowed {
+        hosts.push(with_port(h, port));
+        let written = as_written(h, port);
+        if !hosts.contains(&written) {
+            hosts.push(written);
+        }
+    }
     hosts
 }
 
@@ -175,6 +202,20 @@ mod tests {
                 "localhost:81",
                 false,
             ),
+            (
+                "10.0.0.5:81",
+                &["localhost", "Box"],
+                "10.0.0.5:81",
+                "box:81",
+                true,
+            ),
+            (
+                "[fd00::5]:81",
+                &["[FD00:0::5]"],
+                "[fd00::5]:81",
+                "[fd00::5]:81",
+                true,
+            ),
             ("10.0.0.5:81", &["::1"], "10.0.0.5:81", "[::1]:81", false),
         ] {
             let allowed: Vec<String> = allowed.iter().map(|s| s.to_string()).collect();
@@ -196,6 +237,8 @@ mod tests {
         assert!(!lets_in("127.0.0.1:81", &[]).contains(&own));
         let lan = lets_in("10.0.0.5:81", &["box".to_string()]);
         assert_eq!(lan, ["127.0.0.1:81", "localhost:81", "[::1]:81", "box:81"]);
+        let written = lets_in("10.0.0.5:81", &["Box".to_string()]);
+        assert_eq!(written[3..], ["box:81", "Box:81"]);
         assert_eq!(Address::read("elsewhere", "box:81"), None);
     }
 }

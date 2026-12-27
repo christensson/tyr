@@ -82,20 +82,21 @@ fn register(root: &Path, ui: &str, server: &tyr_server::Server) -> Result<Regist
         tyr_core::lock::root_key(root),
         std::process::id()
     ));
-    write_private(
-        &path,
-        &serde_json::json!({
-            "ui": ui,
-            "port": port,
-            "connect": server.address.connect.to_string(),
-            "host": server.address.host,
-            "token": token,
-            "instance": server.hub.instance,
-            "pid": std::process::id(),
-            "root": root,
-        })
-        .to_string(),
-    )?;
+    let mut about = serde_json::json!({
+        "ui": ui,
+        "connect": server.address.connect.to_string(),
+        "host": server.address.host,
+        "token": token,
+        "instance": server.hub.instance,
+        "pid": std::process::id(),
+        "root": root,
+    });
+    // For an older tyr, which looks on 127.0.0.1 and removes the file of a server it does not
+    // find there: only where it does.
+    if server.address.connect.ip() == std::net::Ipv4Addr::LOCALHOST {
+        about["port"] = port.into();
+    }
+    write_private(&path, &about.to_string())?;
     Ok(Registration { path })
 }
 
@@ -127,11 +128,13 @@ fn registrations(root: &Path) -> Vec<Registered> {
                 let _ = std::fs::remove_file(&path);
                 return None;
             }
-            let port = u16::try_from(v["port"].as_u64()?).ok()?;
             let address = match (v["connect"].as_str(), v["host"].as_str()) {
                 (Some(connect), Some(host)) => tyr_server::Address::read(connect, host)?,
                 // Of an older tyr, which looks on loopback only.
-                _ => tyr_server::Address::new(([127, 0, 0, 1], port).into(), &[]),
+                _ => {
+                    let port = u16::try_from(v["port"].as_u64()?).ok()?;
+                    tyr_server::Address::new(([127, 0, 0, 1], port).into(), &[])
+                }
             };
             let r = Registered {
                 ui: v["ui"].as_str()?.to_string(),

@@ -59,7 +59,7 @@ file, so a request reached one of them and the other never heard of it.
 
 - **Every serving UI registers itself.** Each process serving a UI writes a file of its own
   in the user's private runtime directory, `ui-<project>-<pid>-<port>.json` (which UI, its
-  port on 127.0.0.1, its token, its pid and its server's instance; readable by the user
+  address and host, its token, its pid and its server's instance; readable by the user
   only), and removes it when it stops. A reader removes a registration whose process no
   longer runs, whose port refuses the connection, answers its token with 401 or answers
   as another program (a UI that was killed), and keeps one that does not answer in time.
