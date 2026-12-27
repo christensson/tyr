@@ -230,7 +230,12 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
         }
         _ => level,
     };
-    let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
+    let title = match title {
+        Some(t) if ft.is_markdown() && given.is_none() => {
+            crate::formats::title_in_heading(t.trim_end()).into_owned()
+        }
+        t => t.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string()),
+    };
     let body = template::render(
         def,
         ft.is_markdown(),
@@ -296,7 +301,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
         Some(pl) => {
             if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
                 let text: Vec<String> = [
-                    args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
+                    args.doc_title
+                        .as_ref()
+                        .map(|t| format!("# {}", crate::formats::title_in_heading(t.trim()))),
                     args.intro.as_ref().map(|t| t.trim().to_string()),
                 ]
                 .into_iter()

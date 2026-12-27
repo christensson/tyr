@@ -236,6 +236,20 @@ impl Item {
             .collect()
     }
 
+    /// The title as its Markdown is written in the text (`Keep \#3`), which reads back as
+    /// [`Item::title`]; the title itself when the model takes it from elsewhere.
+    pub fn title_as_written(&self, model: &Model) -> String {
+        let Some(ft) = model.file_type(&self.file_type) else {
+            return self.title.clone();
+        };
+        let text = crate::refs::without_tags(&self.data);
+        (ft.format.title_as_written(&text))
+            .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+            // From a pattern or a field, the title is something else.
+            .filter(|t| ft.format.plain_title(t) == self.title)
+            .unwrap_or_else(|| self.title.clone())
+    }
+
     /// The value a layout names: a field's, or a built-in property's (see
     /// [`crate::model::LAYOUT_PROPERTIES`]).
     pub fn value(&self, name: &str) -> Option<Value> {

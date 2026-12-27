@@ -641,6 +641,15 @@ fn create_many_in_one_call() {
     let r = c.call("tyr_set", json!({"item": id, "fields": {"key": "R-N-#"}}));
     assert_eq!(r["structuredContent"]["item"]["key"], "R-N-8", "{r}");
     std::fs::write(d.path().join("tyr-model.yaml"), &model).unwrap();
+    // A title keeps its characters, and is given as written where that differs.
+    let r = c.call(
+        "tyr_set",
+        json!({"item": "R-2", "title": r"Range \+4 [°C]"}),
+    );
+    assert_eq!(r["structuredContent"]["changed"][0]["new"], "Range +4 [°C]");
+    let r = &c.call("tyr_show", json!({"item": "R-2"}))["structuredContent"];
+    assert_eq!(r["title"], "Range +4 [°C]", "{r}");
+    assert_eq!(r["title_source"], r"Range \+4 [°C]", "{r}");
     // set takes fields as an object too.
     let r = c.call("tyr_set", json!({"item": "R-1", "fields": {"why": "x=y"}}));
     assert_eq!(r["isError"], false, "{r}");

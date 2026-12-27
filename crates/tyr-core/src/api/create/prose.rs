@@ -190,7 +190,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             }
             (None, Some(t)) if !t.trim_start_matches('#').trim().is_empty() => {
                 // Written as a heading: `#`s typed before it are the heading's, not the title's.
-                let t = t.trim_start_matches('#').trim();
+                let t = crate::formats::title_in_heading(t.trim_start_matches('#').trim());
                 let level = spot.section.map_or(3, |l| (l + 1).min(6));
                 Some(format!("{} {t}", "#".repeat(level)))
             }

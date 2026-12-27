@@ -283,6 +283,33 @@ fn the_title_is_changed_from_the_actions_menu() {
     assert!(app.status.starts_with(said), "{}", app.status);
 }
 
+/// <tyr-item id="1f6bbb51-5cbe-435f-99cf-a3da3dad1a7b" type="unittest">
+/// The question for a new title offers it as written, so that a word changed in it leaves
+/// `\*all\*` and `[°C]` as they are.
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_title_is_offered_as_written() {
+    let (d, mut app) = example();
+    let file = d.path().join(SW);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let written = r"### Keep \*all\* in [°C]";
+    write_later(&file, &text.replace("### Brake light output", written));
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-2");
+    act(&mut app, 'T');
+    assert_eq!(question(&app).1, r"Keep \*all\* in [°C]");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "title unchanged");
+    act(&mut app, 'T');
+    answer(&mut app, r"Hold \*all\* in [°C]");
+    let said = "SW-BRK-2 title: Keep *all* in [°C] → Hold *all* in [°C]";
+    assert!(app.status.starts_with(said), "{}", app.status);
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.contains("### Hold \\*all\\* in [°C]\n"), "{now}");
+}
+
 /// <tyr-item id="9b1e8037-b927-490c-8965-afff7a9f685d" type="unittest">
 /// The actions menu deletes the item in focus after showing its title, where it is named and
 /// what then dangles, and the lists by a query that leave it out; Esc deletes nothing, a

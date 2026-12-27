@@ -32,6 +32,7 @@ mod selftest;
 mod set;
 mod show;
 mod taken;
+mod titles;
 mod tui;
 mod writes;
 

@@ -30,10 +30,12 @@ impl App {
             .origin(w)
             .ok_or_else(|| anyhow::anyhow!("item not found"))?;
         Ok(w.answers.is_empty().then(|| {
+            // As written, with its Markdown: what `set` takes.
+            let written = (self.ws.item(i)).title_as_written(&self.ws.project().model);
             Prompt::Input(Input {
                 title: format!("Title of {}", w.name),
-                hint: title_now(&self.ws.item(i).title),
-                value: self.ws.item(i).title.clone(),
+                hint: title_now(&written),
+                value: written,
             })
         }))
     }

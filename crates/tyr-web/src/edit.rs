@@ -872,6 +872,12 @@ struct Typed {
     mine: RwSignal<String>,
 }
 
+/// The title of an item, as `show` gives it, as it is written, with its Markdown: what `set`
+/// takes.
+fn title_written(v: &Value) -> &str {
+    (v["title_source"].as_str().or(v["title"].as_str())).unwrap_or("")
+}
+
 impl Typed {
     /// Its name in the draft; the title, which is no field, has none.
     fn name(&self) -> &str {
@@ -886,7 +892,7 @@ impl Typed {
     fn written(&self, v: &Value) -> String {
         match &self.spec {
             Some(f) => value_text(&v["fields"][&f.name]),
-            None => v["title"].as_str().unwrap_or("").to_string(),
+            None => title_written(v).to_string(),
         }
     }
 
@@ -2468,6 +2474,18 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="8903919e-70b3-4320-9c0c-d4a5cbde7392" type="unittest">
+    /// The form of the fields offers the title as it is written, where its Markdown makes it
+    /// differ from the title shown, so that saving another word keeps `\*all\*`.
+    /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_title_is_offered_as_written() {
+        let v = json!({"title": "Keep *all*", "title_source": r"Keep \*all\*"});
+        assert_eq!(title_written(&v), r"Keep \*all\*");
+        assert_eq!(title_written(&json!({"title": "Range [°C]"})), "Range [°C]");
+    }
 
     /// <tyr-item id="24a70b55-34f0-47a3-81a4-751381ea41e3" type="unittest">
     /// A link is offered for removal when it is written here: an outgoing one (into another

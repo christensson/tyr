@@ -1270,7 +1270,7 @@ pub struct SetCli {
     /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::set_args))]
     pub field: Vec<String>,
-    /// A new title, written where the current one is (the heading, first line or first
+    /// A new title (Markdown), written where the current one is (the heading, first line or first
     /// sentence).
     #[arg(long)]
     pub title: Option<String>,

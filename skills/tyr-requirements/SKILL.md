@@ -427,7 +427,9 @@ The controller shall command the actuator within 10 ms of a pedal press.
   comments: `<tyr-link …></tyr-link>`.
 - Fields are attributes of `<tyr-item>` (`asil="D"`) or `<tyr-field name="…">value</tyr-field>`;
   `obsolete="true"` retires an item. The first heading (or line; in a comment the first
-  sentence) is the title. A field with `multiple: true` holds its values separated by
+  sentence) is the title, as Markdown shows it: escape a character that is markup and should
+  stay (`\*`); `tyr_set`'s `title` takes Markdown, so give `title_source` back, where
+  `tyr_show` has it, rather than `title`. A field with `multiple: true` holds its values separated by
   commas: `market="eu, uk"`. A `markdown` field in a Markdown file stands between two tag
   blocks after the text; write it with `tyr_set` rather than by hand. A derived field is
   never written.

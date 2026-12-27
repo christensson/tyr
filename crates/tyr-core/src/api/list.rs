@@ -1224,6 +1224,10 @@ pub struct QueryView {
 pub struct ShowResult {
     #[serde(flatten)]
     pub summary: ItemSummary,
+    /// The title as written, where its Markdown makes it differ from `title`: what `set`
+    /// takes as `title` to keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_source: Option<String>,
     /// The document the item is written in, with its fields.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<DocView>,
@@ -1513,8 +1517,12 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
                 Shown::of(&p.model, crate::model::DOC_TYPE, &d.fields);
         }
     }
+    let title_source = (w.members[r.project])
+        .map(|m| it.title_as_written(&m.project.model))
+        .filter(|t| *t != it.title);
     ShowResult {
         summary: ws.summary_ref(r),
+        title_source,
         doc,
         fields: it.fields.clone(),
         derived,

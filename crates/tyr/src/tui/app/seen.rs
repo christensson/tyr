@@ -170,7 +170,7 @@ impl App {
             What::Field { name, .. } => (raw.iter())
                 .find(|r| r.name == *name)
                 .map(|r| r.value.trim().to_string()),
-            What::Title(_) => item.map(|it| it.title.clone()),
+            What::Title(_) => item.map(|it| it.title_as_written(&project.model)),
             What::Obsolete(_) => item.map(|it| it.obsolete.to_string()),
             What::List(_) => None,
         })

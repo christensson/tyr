@@ -38,7 +38,7 @@ pub struct SetArgs {
     /// Write nothing; say which fields would change.
     #[serde(default)]
     pub check: bool,
-    /// One item's new title, replaced where it stands.
+    /// One item's new title (Markdown), replaced where it stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// A piece of the item's text occurring once, replaced by `with`.
@@ -763,18 +763,33 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     // fails before writing as a trial would. Later edits are tried as they come, and a
     // failure puts the file back.
     let tried = args.title.is_some() && !edits.is_empty();
-    if let Some(title) = args.title.as_ref().filter(|_| tried) {
-        crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
+    // The title given as it is written changes nothing, not even where its lines break; nor
+    // as it is shown, when that would read as another (`*all*`, written `\*all\*`).
+    let written_title = it.title_as_written(model);
+    let ft = model.file_type(&it.file_type);
+    let reads = |t: &str| ft.map(|ft| ft.format.plain_title(t));
+    let title = (args.title.as_deref().map(str::trim)).map(|t| match ft {
+        Some(ft) if ft.is_markdown() => crate::formats::title_in_heading(t),
+        _ => t.into(),
+    });
+    let title = title.as_deref().filter(|t| {
+        *t != written_title && (*t != it.title || reads(t).as_ref() == Some(&it.title))
+    });
+    if tried {
+        if let Some(title) = title {
+            crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, true)?;
+        }
         let (old, new) = &edits[0];
         crate::edit::replace_text(model, &path, &it.id, old, new, false, true)
             .map_err(|e| not_in_text(ws, &it, old, e))?;
     }
     let old_text = it.data.clone();
-    let mut changed = Vec::new();
+    let mut changed: Vec<FieldChange> = Vec::new();
+    let mut titled = None;
     let mut text_changed = false;
-    if let Some(title) = &args.title {
-        let title = title.trim();
+    if let Some(title) = title {
         if crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, false)? {
+            titled = Some(changed.len());
             changed.push(FieldChange {
                 name: "title".into(),
                 old: Some(it.title.clone()),
@@ -823,6 +838,17 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         ws.refresh_written()?;
     }
     let i = ws.resolve(&it.id)?;
+    // The title as it reads now; both as written when only the markup changed.
+    if let Some(c) = titled.and_then(|k: usize| changed.get_mut(k)) {
+        let now = ws.item(i);
+        (c.old, c.new) = match now.title == it.title {
+            false => (Some(it.title.clone()), Some(now.title.clone())),
+            true => (
+                Some(written_title),
+                Some(now.title_as_written(&ws.project().model)),
+            ),
+        };
+    }
     let lines = if text_changed {
         let opts = crate::diff::Options {
             context: 0,

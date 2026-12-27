@@ -530,6 +530,7 @@ ShowResult.referenced_by
 ShowResult.refs
 ShowResult.short_id
 ShowResult.title
+ShowResult.title_source
 ShowResult.type
 SourceRow.events
 SourceRow.fields
