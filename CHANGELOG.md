@@ -557,6 +557,8 @@ pre-release and builds from source.
   written now; the question says `its Status was changed meanwhile, to draft: nothing written`,
   shows the new value and keeps your answer, and `Enter` again writes it. A change of another
   field does not stop the write.
+- `/` in Document of the terminal UI to the item already in focus did nothing: the heading selected
+  stayed so, and `space` acted on that. It now selects and shows the item.
 - `b` in Impact of the terminal UI lists tags and branches too. A tag's name typed there offered
   only commits that mention it, and `Enter` compared with one of those. A name typed in full now
   comes first, the last row compares with what is typed (`HEAD~3`), and the status line names

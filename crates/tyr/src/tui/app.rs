@@ -1808,6 +1808,12 @@ impl App {
                                 };
                             }
                             let id = o.value.clone();
+                            // Shown in Document also when it is in focus already, while a
+                            // heading, other text or another document is.
+                            self.choice = None;
+                            if let Some(d) = &mut self.doc {
+                                (d.shown, d.kept) = (None, false);
+                            }
                             self.focus_id(&id, true);
                             // The Log, the Review and the Model show no item of their own: the item
                             // found is shown in Browse, as Enter on a row there does.

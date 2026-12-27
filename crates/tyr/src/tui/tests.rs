@@ -7103,6 +7103,57 @@ fn document_shares_the_focus() {
     assert!(!s.contains(&format!("{} ▌", it.short_id())), "{s}");
 }
 
+/// <tyr-item id="18d994ad-6d88-4db4-98c7-67993c19e370" type="unittest">
+/// In Document, `/` to the item in focus already selects it in the outline and scrolls it into
+/// view, after a heading was selected there or chosen with `V`, so that `space` acts on the
+/// item; also from a document without items opened meanwhile.
+/// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn go_to_the_item_in_focus_shows_it() {
+    use super::document::OutlineRow;
+    let (d, mut app) = example();
+    std::fs::write(d.path().join("requirements/plain.md"), "# Plain\n\nText.\n").unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-2");
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 20);
+    let go = |app: &mut App| {
+        press(app, KeyCode::Char('/'));
+        typed(app, "SW-BRK-2");
+        press(app, KeyCode::Enter);
+        press(app, KeyCode::Char(' '));
+        assert_eq!(menu(app).title, "Actions for SW-BRK-2");
+        press(app, KeyCode::Esc);
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/software/brake-sw.md"
+        );
+        let row = app.outline()[app.doc.as_ref().unwrap().outline_sel].clone();
+        assert_eq!(row, OutlineRow::Item(app.focus.unwrap()));
+        screen(app, 160, 20);
+        assert_eq!(app.selected_away(), None, "in view");
+    };
+    // A heading selected in the outline.
+    app.pane = super::app::Pane::Tree;
+    let heading = |r: &OutlineRow| matches!(r, OutlineRow::Heading { .. });
+    let row = app.outline().iter().position(heading).unwrap();
+    app.doc.as_mut().unwrap().outline_sel = row;
+    press(&mut app, KeyCode::Char(' '));
+    assert!(menu(&app).title.starts_with("Actions for the heading"));
+    press(&mut app, KeyCode::Esc);
+    go(&mut app);
+    app.choose_heading(1);
+    press(&mut app, KeyCode::Char(' '));
+    assert!(menu(&app).title.starts_with("Actions for the heading"));
+    press(&mut app, KeyCode::Esc);
+    go(&mut app);
+    // Another document, opened while the focus stays.
+    app.show_document(0, "requirements/plain.md");
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/plain.md");
+    go(&mut app);
+}
+
 /// <tyr-item id="21cc4558-0033-4b48-8ef4-a467b50d09d5" type="unittest">
 /// In Document, `L` scrolls the selected item back into view without moving the
 /// selection, also from the outline, and the footer names it with ↑ or ↓ while it is
