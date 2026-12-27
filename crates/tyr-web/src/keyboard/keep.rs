@@ -65,7 +65,9 @@ fn which(had: &Mark, nth: usize, now: &[Mark], next: bool) -> Option<usize> {
         .or_else(|| like(&|m| !m.data.is_empty() && m.data == had.data))
         .or_else(|| {
             let fields = || (0..now.len()).filter(|k| !now[*k].is_button());
-            let after = fields().find(|k| *k >= nth).or_else(|| fields().next_back());
+            let after = fields()
+                .find(|k| *k >= nth)
+                .or_else(|| fields().next_back());
             after.filter(|_| next)
         })
 }

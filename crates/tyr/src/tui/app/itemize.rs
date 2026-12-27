@@ -67,10 +67,12 @@ struct Made {
 }
 
 /// What [`App::link_prompt`] knows of the new item: its type, and the document's items, the
-/// nearest to its place first. `may_wait`: the link may be left for later.
+/// nearest to its place first; of an item that goes after another, that one's name and
+/// upstream links. `may_wait`: the link may be left for later.
 pub(super) struct Links<'a> {
     pub item_type: &'a str,
     pub near: &'a [usize],
+    pub after: Option<(&'a str, &'a [(String, String)])>,
     pub may_wait: bool,
 }
 
@@ -412,9 +414,10 @@ impl App {
             .collect()
     }
 
-    /// The question for a link of `rule` a new item must have: the target that the nearest
-    /// item of its type has, chosen; else nothing chosen, so that no link is written
-    /// unseen, the nearest item it may link to first. None when no item can be its target.
+    /// The question for a link of `rule` of a new item, with nothing chosen, so that no link
+    /// is written that nobody meant: first the target of the item it goes after, or of the
+    /// nearest one of its type, saying so; else the nearest item it may link to. None when no
+    /// item can be its target.
     pub(super) fn link_prompt(
         &self,
         rule: &tyr_core::model::LinkRule,
@@ -433,12 +436,19 @@ impl App {
         if order.is_empty() {
             return None;
         }
-        let beside = (of.near.iter())
-            .find(|&&k| p.items[k].item_type == of.item_type)
-            .and_then(|&k| (p.items[k].links.iter()).find(|l| l.link_type == rule.name))
-            .and_then(|l| self.by_id(&l.target))
-            .filter(|t| order.contains(t));
-        let first = beside.or_else(|| {
+        let offered = |id: &str| self.by_id(id).filter(|t| order.contains(t));
+        let beside = match of.after {
+            Some((name, links)) => (links.iter())
+                .filter(|(l, _)| *l == rule.name)
+                .find_map(|(_, to)| Some((offered(to)?, name.to_string()))),
+            None => (of.near.iter())
+                .find(|&&k| p.items[k].item_type == of.item_type)
+                .and_then(|&k| {
+                    let l = (p.items[k].links.iter()).find(|l| l.link_type == rule.name)?;
+                    Some((offered(&l.target)?, self.name_of(k)))
+                }),
+        };
+        let first = beside.as_ref().map(|(t, _)| *t).or_else(|| {
             let may = |&&k: &&usize| rule.allows_to(&p.items[k].item_type);
             of.near.iter().find(may).map(|&k| ItemRef::local(k))
         });
@@ -446,8 +456,15 @@ impl App {
             order[..=k].rotate_right(1);
         }
         let mut opts: Vec<Opt> = order.into_iter().map(|t| self.item_opt(t)).collect();
+        if let Some((_, name)) = &beside {
+            opts[0].aside = format!("as {name}");
+        }
         if of.may_wait {
-            opts.push(Opt::new("no link yet: tyr check reports it", ""));
+            let none = match rule.require_outgoing {
+                Some(_) => "no link yet: tyr check reports it",
+                None => "no link",
+            };
+            opts.push(Opt::new(none, ""));
         }
         let mut picker = Picker::new(format!("{} (each item links to)", rule.name), opts);
         picker.typed.by_name = true;
@@ -461,7 +478,7 @@ impl App {
                 (it.obsolete && !self.tree.show_obsolete).then(|| self.left_out(r, self.hidden(r)))
             })
             .collect();
-        picker.unchosen = beside.is_none();
+        picker.unchosen = true;
         Some(picker)
     }
 
@@ -658,13 +675,14 @@ impl App {
                 }
             }
         }
-        // 5. Each link the type must have: the one the nearest item of the type has is
-        // chosen; without one nothing is, the nearest item it may link to first.
+        // 5. Each link the type must have, with nothing chosen: what the nearest item of the
+        // type links to first, else the nearest item it may link to.
         let mut links = Vec::new();
         let near = self.items_near(ch.part);
         let asked = Links {
             item_type: &item_type,
             near: &near,
+            after: None,
             may_wait: false,
         };
         for rule in (model.links.iter())

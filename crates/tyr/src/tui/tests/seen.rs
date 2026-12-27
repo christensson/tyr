@@ -415,6 +415,7 @@ fn every_dialog_says_what_was_seen() {
     answer(&mut app, "Hill hold");
     answer(&mut app, "SW-BRK-8");
     answer(&mut app, "B");
+    take_first(&mut app);
     assert!(app.status.starts_with("created SW-BRK-8"), "{}", app.status);
     let new = app.ws.item_ref(app.focus.unwrap()).hash();
     assert_ne!(new, hash);

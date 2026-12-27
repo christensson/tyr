@@ -4180,6 +4180,7 @@ fn a_write_sees_a_file_tagged_in_place() {
         press(&mut app, KeyCode::Enter); // key
         typed(&mut app, "B");
         press(&mut app, KeyCode::Enter); // asil (picker)
+        take_first(&mut app); // the link
         assert!(
             app.status.starts_with("created SW-BRK-4 after SW-BRK-2, "),
             "same stamp: {same_stamp}: {}",
@@ -10776,7 +10777,13 @@ fn n_makes_an_item_under_a_heading() {
     press(&mut app, KeyCode::Enter);
     let (title, value, _) = question(&app);
     assert_eq!(title, "New sw_req: refines link");
-    assert!(value.starts_with("1aaaaaaa"), "{value}");
+    assert_eq!(value, "", "nothing chosen");
+    let s = screen(&app, 100, 30);
+    assert!(s.contains("as SW-PED-1") && !s.contains("▶"), "{s}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    press(&mut app, KeyCode::Down);
+    assert!(question(&app).1.starts_with("1aaaaaaa"));
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.status,
@@ -10798,7 +10805,7 @@ fn n_makes_an_item_under_a_heading() {
         press(app, KeyCode::Enter);
         if matches!(app.mode, Mode::Wizard(_)) {
             answer(app, "QM");
-            press(app, KeyCode::Enter);
+            take_first(app);
         }
         app.status.clone()
     };
@@ -10982,7 +10989,7 @@ fn a_heading_chosen_takes_an_item() {
     answer(&mut app, "Travel");
     press(&mut app, KeyCode::Enter);
     answer(&mut app, "A");
-    press(&mut app, KeyCode::Enter);
+    take_first(&mut app);
     assert!(
         app.status
             .starts_with("created SW-PED-3 under Empty chapter, "),
@@ -11025,6 +11032,7 @@ fn a_heading_is_found_again_after_a_change() {
         answer(app, "Moved");
         press(app, KeyCode::Enter);
         answer(app, "A");
+        press(app, KeyCode::Down);
     };
     ask(&mut app, 1);
     std::fs::write(&file, read().replacen("How far it moves.\n\n", "", 1)).unwrap();
@@ -11074,6 +11082,7 @@ fn an_equal_heading_never_stands_in_for_one_gone() {
             answer(&mut app, "Travel");
             press(&mut app, KeyCode::Enter);
             answer(&mut app, "A");
+            press(&mut app, KeyCode::Down);
         }
         let text = std::fs::read_to_string(&file).unwrap();
         let cut = text.replace("### Tests\n\n## What", "## What");
@@ -11095,6 +11104,7 @@ fn an_equal_heading_never_stands_in_for_one_gone() {
     answer(&mut app, "Travel");
     press(&mut app, KeyCode::Enter);
     answer(&mut app, "A");
+    press(&mut app, KeyCode::Down);
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, text.replace("### Tests\n\n## Empty", "## Empty")).unwrap();
     press(&mut app, KeyCode::Enter);
@@ -11631,6 +11641,13 @@ fn move_under_a_heading() {
     );
 }
 
+/// Choose the first of a list with nothing chosen, such as a link's targets.
+fn take_first(app: &mut App) {
+    assert!(picker(app).unchosen);
+    press(app, KeyCode::Down);
+    press(app, KeyCode::Enter);
+}
+
 /// The open question of a wizard: its title, what is typed or chosen, and its error.
 fn question(app: &App) -> (String, String, Option<String>) {
     let Mode::Wizard(w) = &app.mode else {
@@ -11692,12 +11709,18 @@ fn an_error_keeps_the_answers_for_a_new_item() {
     answer(&mut app, "SW-BRK-7");
     let asil = "New sw_req: Asil";
     assert!(question(&app).0.starts_with(asil), "{:?}", question(&app));
-    typed(&mut app, "C");
+    answer(&mut app, "C");
+    let link = "New sw_req: refines link";
+    assert_eq!(question(&app).0, link);
+    typed(&mut app, "SYS-BRK-2");
     app.lock_wait = std::time::Duration::from_millis(100);
     let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
     press(&mut app, KeyCode::Enter);
     let (title, value, error) = question(&app);
-    assert!(title.starts_with(asil) && value == "C", "{title} {value}");
+    assert!(
+        title == link && value.starts_with("90d90628"),
+        "{title} {value}"
+    );
     assert!(error.is_some_and(|e| e.contains("write lock")));
     let s = screen(&app, 70, 30);
     assert!(
@@ -11876,7 +11899,8 @@ fn a_key_taken_meanwhile_is_asked_again() {
         Some("field 'key' is required: give it a value")
     );
     answer(&mut app, "SW-BRK-3");
-    typed(&mut app, "C");
+    answer(&mut app, "C");
+    press(&mut app, KeyCode::Down);
     let args = tyr_core::api::create::CreateArgs {
         item_type: "sw_req".into(),
         file: Some(sw.into()),
@@ -11903,13 +11927,15 @@ fn a_key_taken_meanwhile_is_asked_again() {
     press(&mut app, KeyCode::Enter);
     let (title, value, error) = question(&app);
     assert!(error.is_some_and(|e| e.contains("write lock")));
-    assert_eq!(value, "C", "{title}");
+    assert_eq!(title, "New sw_req: refines link");
+    let first = value;
     drop(held);
     press(&mut app, KeyCode::Enter);
     assert!(app.status.starts_with("created SW-BRK-4"), "{}", app.status);
     let it = app.ws.item_ref(app.focus.unwrap());
     assert_eq!(it.title, "Hold on a slope");
     assert_eq!(it.fields["asil"], "C");
+    assert_eq!(it.links[0].target, first);
 }
 
 /// <tyr-item id="30cf8dc1-cd90-4388-b579-a5e64abe4c5d" type="unittest">
@@ -12079,11 +12105,12 @@ fn a_write_without_its_lock_keeps_the_answers() {
     press(&mut app, KeyCode::Char('n'));
     answer(&mut app, "My long typed title");
     answer(&mut app, "SW-BRK-7");
-    typed(&mut app, "C");
+    answer(&mut app, "C");
+    typed(&mut app, "SYS-BRK-2");
     press(&mut app, KeyCode::Enter);
     let (title, value, error) = question(&app);
     assert!(
-        title.starts_with("New sw_req: Asil") && value == "C",
+        title == "New sw_req: refines link" && value.starts_with("90d90628"),
         "{title} {value}"
     );
     let error = error.unwrap();
@@ -12093,7 +12120,10 @@ fn a_write_without_its_lock_keeps_the_answers() {
         "{error}"
     );
     let s = screen(&app, 70, 40);
-    assert!(s.contains("nothing written") && s.contains("› C█"), "{s}");
+    assert!(
+        s.contains("nothing written") && s.contains("› SYS-BRK-2█"),
+        "{s}"
+    );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     std::fs::remove_dir(&lock).unwrap();
     press(&mut app, KeyCode::Enter);

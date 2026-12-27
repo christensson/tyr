@@ -173,7 +173,7 @@ fn a_refused_query_is_asked_again() {
 /// <tyr-item id="aa4cdbf5-3dcc-4319-89c3-7aa802685c14" type="unittest">
 /// A new item whose neighbour was deleted while its questions were open says so and names the
 /// place it goes to instead, the end of the neighbour's chapter; Enter there writes it, with
-/// what was answered and the links the neighbour had. A new child whose upstream item is gone
+/// what was answered and the link chosen, the neighbour's still offered first. A new child whose upstream item is gone
 /// writes nothing and says that.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
 /// </tyr-item>
@@ -193,11 +193,17 @@ fn a_new_item_survives_its_neighbour() {
     press(&mut app, KeyCode::Char('n'));
     answer(&mut app, "Hill hold");
     answer(&mut app, "SW-BRK-7");
-    typed(&mut app, "B");
+    answer(&mut app, "B");
+    // First what the neighbour links to.
+    press(&mut app, KeyCode::Down);
+    let first = question(&app).1;
     write_later(&file, &gone);
     press(&mut app, KeyCode::Enter);
     let (title, value, error) = question(&app);
-    assert_eq!((title.as_str(), value.as_str()), ("New sw_req: Asil", "B"));
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("New sw_req: refines link", first.as_str())
+    );
     let error = error.unwrap();
     assert!(
         error.starts_with("SW-BRK-2, after which it was to go, is gone: enter puts it "),
@@ -309,8 +315,8 @@ fn an_item_is_deleted_from_the_actions_menu() {
     press(&mut app, KeyCode::Char('n'));
     answer(&mut app, "Hill hold");
     answer(&mut app, "SW-BRK-7");
-    typed(&mut app, "B");
-    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "B");
+    take_first(&mut app);
     let file = d.path().join(SW);
     let written = std::fs::read_to_string(&file).unwrap();
     act(&mut app, 'D');
@@ -357,4 +363,91 @@ fn an_item_is_deleted_from_the_actions_menu() {
             .contains("Hill hold")
     );
     assert_eq!(focused_key(&app), "SW-BRK-2");
+}
+
+/// <tyr-item id="94ad70de-948a-4d3c-83a5-8e0936aadb30" type="unittest">
+/// A new item gets no link that nobody chose. After another item (`n`) each link its type
+/// must have, or that item has, is asked for with nothing chosen: what that item links to
+/// first and named as its, Enter alone writing nothing, the last row leaving the link for
+/// later. For items made of a document's text the nearest item's target is likewise only
+/// first.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_link_is_written_that_nobody_chose() {
+    let make = |app: &mut App, key: &str| {
+        app.focus_key_for_test("SW-BRK-2");
+        press(app, KeyCode::Char('n'));
+        answer(app, "Hill hold");
+        answer(app, key);
+        answer(app, "B");
+        assert_eq!(question(app).0, "New sw_req: refines link");
+    };
+    let (d, mut app) = example();
+    let first = |app: &App| {
+        let p = picker(app);
+        let o = &p.options[p.filtered[0]];
+        (o.label.clone(), o.aside.clone(), p.unchosen)
+    };
+    make(&mut app, "SW-BRK-7");
+    let (label, aside, unchosen) = first(&app);
+    assert!(label.starts_with("SYS-BRK-2 "), "{label}");
+    assert!(aside == "as SW-BRK-2" && unchosen, "{aside}");
+    let before = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    assert_eq!(std::fs::read_to_string(d.path().join(SW)).unwrap(), before);
+    press(&mut app, KeyCode::End);
+    let last = picker(&app).current().unwrap().label.clone();
+    assert_eq!(last, "no link yet: tyr check reports it");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-7"), "{}", app.status);
+    assert!(app.up.is_empty(), "{:?}", app.up);
+    // The link it may do without, which the neighbour has.
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let must = "    direction: up\n    require_outgoing: true      # every software";
+    assert!(text.contains(must));
+    write_later(
+        &model,
+        &text.replace(must, "    direction: up\n    # every software"),
+    );
+    app.reload().unwrap();
+    make(&mut app, "SW-BRK-8");
+    press(&mut app, KeyCode::End);
+    assert_eq!(picker(&app).current().unwrap().label, "no link");
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-8"), "{}", app.status);
+    assert!(
+        app.up
+            .iter()
+            .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
+    );
+
+    let (d, mut app) = example();
+    let file = d.path().join(SW);
+    let text = std::fs::read_to_string(&file).unwrap();
+    write_later(&file, &format!("{text}\nThe lamp shall light.\n"));
+    app.reload().unwrap();
+    app.open_document(SW);
+    screen(&app, 120, 40);
+    press(&mut app, KeyCode::Char('V'));
+    press(&mut app, KeyCode::Char('G'));
+    press(&mut app, KeyCode::Char('c'));
+    for _ in 0..8 {
+        let title = question(&app).0;
+        if title.starts_with("refines") {
+            break;
+        }
+        match title.as_str() {
+            "Make items of type" => answer(&mut app, "sw_req"),
+            t if t.contains("Asil") => answer(&mut app, "B"),
+            _ => press(&mut app, KeyCode::Enter),
+        }
+    }
+    let (label, aside, unchosen) = first(&app);
+    assert!(label.starts_with("SYS-BRK-2 "), "{label}");
+    assert!(aside == "as SW-BRK-2" && unchosen, "{aside}");
 }

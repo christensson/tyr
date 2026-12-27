@@ -1,3 +1,4 @@
+use super::itemize::Links;
 use super::many::counted;
 use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
 use super::seen::{Already, Value, What};
@@ -764,7 +765,7 @@ impl App {
             }
             WizardKind::Child | WizardKind::Sibling => {
                 // answers: [choice, file, title, field values...] for Child,
-                //          [title, field values...] for Sibling.
+                //          [title, field values..., links...] for Sibling.
                 let (item_type, base) = match w.kind {
                     WizardKind::Sibling => {
                         let b =
@@ -849,9 +850,34 @@ impl App {
                     };
                     return Ok(Some(self.field_prompt(&def.name, f, &at)));
                 }
+                if let Some(b) = &w.beside {
+                    let links = Links {
+                        item_type: &def.name,
+                        near: &[],
+                        after: Some((&w.name, &b.links)),
+                        may_wait: true,
+                    };
+                    let mut asked =
+                        (self.sibling_links(b, &links).into_iter()).skip(k - asked.len());
+                    if let Some((name, mut p)) = asked.next() {
+                        p.title = format!("New {}: {name} link", def.name);
+                        return Ok(Some(Prompt::Pick(p)));
+                    }
+                }
                 Ok(None)
             }
         }
+    }
+
+    /// The links a new item after `b` is asked for, each with its question: those its type
+    /// must have, and the others that item has. It gets none that was not answered.
+    fn sibling_links(&self, b: &place::Beside, links: &Links) -> Vec<(String, Picker)> {
+        let has = |name: &String| b.links.iter().any(|(l, _)| l == name);
+        (self.ws.project().model.links.iter())
+            .filter(|l| l.allows_from(&b.item_type))
+            .filter(|l| l.require_outgoing.is_some() || has(&l.name))
+            .filter_map(|l| Some((l.name.clone(), self.link_prompt(l, links)?)))
+            .collect()
     }
 
     /// The question for field `f` of a new item of type `ty` that goes `at`: a list of its
@@ -1208,12 +1234,6 @@ impl App {
                             }
                             (None, None) => return Err(gone()),
                         }
-                        // The sibling shares the item's upstream links.
-                        for (link, to) in &b.links {
-                            if self.ws.graph().by_id.contains_key(to) {
-                                args.link.push(format!("{link}={to}"));
-                            }
-                        }
                         0
                     }
                     _ => {
@@ -1245,6 +1265,20 @@ impl App {
                 for (f, v) in (def.asked_fields().iter()).zip(a.iter().skip(base + 1)) {
                     if f.required || !v.is_empty() {
                         args.fields.push(format!("{}={v}", f.name));
+                    }
+                }
+                if let Some(b) = &w.beside {
+                    let links = Links {
+                        item_type: &args.item_type,
+                        near: &[],
+                        after: None,
+                        may_wait: true,
+                    };
+                    let given = a.iter().skip(base + 1 + def.asked_fields().len());
+                    let asked = self.sibling_links(b, &links);
+                    for ((name, _), to) in asked.iter().zip(given).filter(|(_, to)| !to.is_empty())
+                    {
+                        args.link.push(format!("{name}={to}"));
                     }
                 }
                 let r = create::run(&self.ws, &args)?;

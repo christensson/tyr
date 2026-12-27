@@ -312,7 +312,7 @@ impl Spot {
 #[derive(Debug, Clone)]
 pub struct Beside {
     pub item_type: String,
-    /// Its upstream links: each link type and target.
+    /// Its upstream links, offered first for the new item: each link type and target.
     pub links: Vec<(String, String)>,
     /// The end of the chapter it is in.
     chapter: Spot,
@@ -692,6 +692,7 @@ impl App {
         let links = Links {
             item_type: &ty,
             near: &near,
+            after: None,
             may_wait: true,
         };
         for rule in

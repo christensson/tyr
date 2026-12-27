@@ -596,6 +596,9 @@ pre-release and builds from source.
   (`N-1 Show the time (as R-2)`), and **Create** waits for the choice. It was chosen already, so
   that a requirement counted as traced to a need its author had not looked at. **New
   downstream** still starts on the item it was asked for from.
+- A new item in the terminal UI gets no link that nobody chose either: `n` after an item asks for
+  the links where it took over all of that item's, and under a heading and for items made of a
+  document's text nothing is chosen. What the neighbour links to is first (`as SW-BRK-1`).
 
 ### Fixed
 
