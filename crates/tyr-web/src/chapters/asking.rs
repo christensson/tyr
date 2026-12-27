@@ -1,4 +1,4 @@
-//! What the form of a document's chapters asks: a chapter being moved, or a new one, where
+//! What the form of a document's chapters asks: a chapter being moved or renamed, or a new one, where
 //! from and to, and what is chosen and typed, as its draft keeps it.
 
 use super::*;
@@ -40,6 +40,7 @@ pub enum Kind {
     #[default]
     Move,
     New,
+    Rename,
 }
 
 impl Kind {
@@ -48,6 +49,7 @@ impl Kind {
         match self {
             Kind::Move => "Move",
             Kind::New => "Create",
+            Kind::Rename => "Rename",
         }
     }
 
@@ -56,6 +58,7 @@ impl Kind {
         match self {
             Kind::Move => "Moved",
             Kind::New => "New chapter",
+            Kind::Rename => "Renamed",
         }
     }
 }
@@ -77,7 +80,7 @@ pub(super) struct Asking {
     pub(super) at: Option<ChapterAt>,
     /// What is typed as the path of a new file, while that is chosen.
     pub(super) making: Option<String>,
-    /// The heading typed for a new chapter.
+    /// The heading typed for a new chapter, or a chapter's new one.
     #[serde(default)]
     pub(super) text: String,
     /// Something was chosen or typed.
@@ -116,6 +119,9 @@ impl Asking {
         });
         m.from = from;
         m.at = m.start();
+        if let (Kind::Rename, Some(c)) = (kind, m.chapter()) {
+            m.text = c.heading.text;
+        }
         m
     }
 
@@ -128,12 +134,13 @@ impl Asking {
         match self.kind {
             Kind::Move => format!("Move the chapter {}", self.name()),
             Kind::New => format!("New chapter in {}", self.from.file),
+            Kind::Rename => format!("Rename the heading {}", self.name()),
         }
     }
 
     /// Whether what it does is looked at first.
     pub(super) fn looks(&self) -> bool {
-        self.kind == Kind::Move
+        self.kind != Kind::New
     }
 
     /// Whether something is typed that would be lost with it.
@@ -160,6 +167,7 @@ impl Asking {
     pub(super) fn places(&self) -> ChapterPlaces {
         match &self.to.outline {
             _ if self.kind == Kind::New => self.from.new_chapter_places(),
+            _ if self.kind == Kind::Rename => ChapterPlaces::default(),
             Some(to) if !self.gone && self.making.is_none() => {
                 self.from.chapter_places(self.line, to)
             }
@@ -182,10 +190,13 @@ impl Asking {
         own.or(one).map(|p| p.at)
     }
 
-    /// Whether the place chosen is the one it has.
+    /// Whether the place chosen is the one it has, or the name.
     pub(super) fn here(&self) -> bool {
-        self.kind == Kind::Move
-            && (self.places().places.iter()).any(|p| p.here && Some(p.at) == self.at)
+        match self.kind {
+            Kind::New => false,
+            Kind::Rename => (self.chapter()).is_some_and(|c| c.heading.text == self.text.trim()),
+            Kind::Move => (self.places().places.iter()).any(|p| p.here && Some(p.at) == self.at),
+        }
     }
 
     /// The heading as it will be written, or why it is refused; `None` for one that is none
@@ -194,9 +205,15 @@ impl Asking {
         if self.kind == Kind::Move || self.text.trim().is_empty() {
             return None;
         }
+        let as_said = |e: tyr_core::Error| e.to_string();
+        if self.kind == Kind::Rename {
+            let whole = self.chapter()?.heading.whole;
+            let new = tyr_core::markdown::heading_with(&whole, &self.text);
+            return Some(new.map_err(as_said));
+        }
         let places = self.places().places;
         let level = places.iter().find(|p| Some(p.at) == self.at)?.level;
-        Some(tyr_core::markdown::new_heading(level, &self.text).map_err(|e| e.to_string()))
+        Some(tyr_core::markdown::new_heading(level, &self.text).map_err(as_said))
     }
 
     /// `edit_doc`'s arguments; `None` while something is to be chosen or typed. `may`:
@@ -214,6 +231,14 @@ impl Asking {
             return Some(a);
         }
         let chapter = self.chapter()?;
+        if self.kind == Kind::Rename {
+            return Some(json!({
+                "file": self.from.file,
+                "replace": chapter.heading.whole,
+                "with": self.heading()?.ok()?,
+                "line": self.line,
+            }));
+        }
         let args = match &self.making {
             Some(path) => {
                 let path = path.trim();
@@ -317,9 +342,14 @@ impl Asking {
 
 /// The command that does what `a`, arguments of `edit_doc`, asks for.
 pub(super) fn command(a: &Value) -> String {
-    let word = |k: &str| a[k].as_str().map(shell_word);
+    let word = |k: &str| match &a[k] {
+        Value::Number(n) => Some(n.to_string()),
+        v => v.as_str().map(shell_word),
+    };
     let mut cmd = format!("tyr doc {}", word("file").unwrap_or_default());
-    for k in ["move", "add", "before", "after", "under", "to"] {
+    for k in [
+        "move", "add", "replace", "with", "line", "before", "after", "under", "to",
+    ] {
         if let Some(v) = word(k) {
             cmd.push_str(&format!(" --{k} {v}"));
         }

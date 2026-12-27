@@ -1147,7 +1147,7 @@ pub fn unfinished() -> AnyView {
                     <p class="notice left-form">{format!("{title}: not finished, what you {kept} is kept.")}
                         <button class="sm" on:click=move |_| match left.get_value() {
                             Left::New(n) => go_on(n),
-                            Left::Chapter(n, _) => crate::chapters::go_on(n),
+                            Left::Chapter(n, _) => crate::chapters::go_on(n, false),
                             Left::Aside => reveal(),
                         }>"Continue"</button>
                         <button class="sm ghost" on:click=move |_| {

@@ -1,6 +1,7 @@
 //! A document's chapters (ADR 0053): the ⋯ beside a heading and in the document's bar with
 //! its menu, and the one form of **Move…**, which asks for the file and the place, says what
-//! the move does and shows it before it is made with `edit_doc`, and of **New chapter…**. The chapters, their places and the words of both come from the
+//! the move does and shows it before it is made with `edit_doc`, of **New chapter…** and of
+//! **Rename…**. The chapters, their places and the words of both come from the
 //! core ([`Outline`], `ops/chapter`); File and its new path are the ones of an item's Move…
 //! (`moving.rs`). What is chosen is kept as a draft, as in the form of a new item.
 
@@ -90,6 +91,8 @@ thread_local! {
     /// The user chose something: it is kept. What only follows the files brings back no draft
     /// that is gone, moved or dropped in another window.
     static GIVEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Enter was pressed on a new name before it was looked at.
+    static SENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAND: std::cell::RefCell<Land> = const { std::cell::RefCell::new(None) };
 }
 
@@ -257,7 +260,7 @@ fn whole(form: &web_sys::HtmlElement) {
 }
 
 /// The commands of Go to: the form for the chapter chosen in the document, else for the one
-/// being read; to move one with a list of them all.
+/// being read; to move or rename one with a list of them all.
 pub fn ask(kind: Kind) {
     let s = store();
     if s.route
@@ -283,14 +286,14 @@ pub fn ask(kind: Kind) {
         .or_else(|| can.clone().find(|h| below(h.line)))
         .or_else(|| can.next_back());
     match at {
-        Some(h) => open(kind, h.line, kind == Kind::Move),
+        Some(h) => open(kind, h.line, kind != Kind::New),
         None if kind != Kind::Move => open(kind, 0, false),
         None => s.toast("This document has no chapter to move", true),
     }
 }
 
 /// Open the form for the chapter of the heading on `line` of the document drawn, 0 for its
-/// end, once its places are read.
+/// end, or its title to rename, once its places are read.
 pub fn open(kind: Kind, line: usize, pick: bool) {
     let s = store();
     if let Some(why) = crate::itemize::blocked() {
@@ -305,7 +308,12 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
     }
     let (project, file) = crate::itemize::document_drawn();
     let heads = crate::itemize::heads_drawn();
-    let head = heads.into_iter().find(|h| h.line == line);
+    let title = kind == Kind::Rename && line == 0;
+    let head = (heads.into_iter()).find(|h| if title { h.title } else { h.line == line });
+    if title && head.is_none() {
+        let why = "This document has no title, a single heading of level 1";
+        return s.toast(why, true);
+    }
     if head.is_none() && line > 0 {
         return;
     }
@@ -341,7 +349,7 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
         let m = Asking::open(&project, kind, outline, line, pick);
         // Gone on with, where it was asked for before.
         if let Some((name, _)) = kept().into_iter().find(|(_, k)| k.same(&m)) {
-            return go_on(name);
+            return go_on(name, pick);
         }
         put(m, drafts::name());
         draw();
@@ -354,6 +362,7 @@ fn put(m: Asking, name: String) {
     let s = st();
     turn();
     LAND.set(None);
+    SENT.set(false);
     crate::itemize::unchoose();
     s.moved.set(None);
     s.said.set(String::new());
@@ -505,8 +514,9 @@ pub fn drop_draft(name: &str) {
     }
 }
 
-/// **Continue**: the form of the draft `name` again, in both files as they are now.
-pub fn go_on(name: String) {
+/// **Continue**: the form of the draft `name` again, in both files as they are now; `pick`:
+/// with the list of the chapters.
+pub fn go_on(name: String, pick: bool) {
     let s = store();
     let state = st();
     let shown = state.stand.with_untracked(Option::is_some);
@@ -532,7 +542,8 @@ pub fn go_on(name: String) {
             Err(e) => return s.toast(e.message, true),
         };
         let missing = from.is_none();
-        let now = m.follow(from, to.ok());
+        let mut now = m.follow(from, to.ok());
+        now.pick |= pick;
         if missing || now.gone {
             // The line that led here stays: it may come back, and can be dropped there.
             let what = format!("{} in {}", m.name(), m.from.file);
@@ -783,7 +794,7 @@ mod tests {
             !entries(3, false).contains("aria-disabled") && entries(1, true).contains(TITLE_STAYS)
         );
         assert!(entries(0, false).contains("New chapter…"));
-        let list = chapters_of(&kettle());
+        let list = chapters_of(&kettle(), false);
         let lines: Vec<usize> = list.iter().map(|(l, _)| *l).collect();
         assert_eq!(lines, [3, 9, 12, 14]);
         assert_eq!(list[1].1, "\u{a0}\u{a0}\u{a0}Tests (in Heating)");
@@ -941,6 +952,58 @@ mod tests {
         assert_eq!(
             crate::edit::told(&v, Kind::New.done(), None).0,
             "New chapter after Heating, a.md:9"
+        );
+    }
+
+    /// <tyr-item id="48baee2f-ad61-47c8-9e6d-a233bb4ca516" type="unittest">
+    /// Rename… starts with the heading's text and asks for no place; the new one is written
+    /// with the heading's own `#`s and line, one that is refused, is the same or not looked at
+    /// yet is not; its draft is of that heading, and the notice says both names.
+    /// <tyr-link type="verifies" target="4f5e0626-182c-4d36-b1a0-c6310eca36e8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chapter_is_renamed() {
+        let may = |_: &str| false;
+        let mut m = Asking::open("p", Kind::Rename, kettle(), 14, true);
+        assert_eq!((m.text.as_str(), m.at), ("Tests", None));
+        assert!(m.here() && m.looks() && !m.typed());
+        let now = shown(&m, &[], false, None, None, "", 7);
+        let part = |s: &Shown, name: &str| {
+            let p = s.parts.iter().find(|(n, ..)| *n == name).unwrap();
+            p.2.clone()
+        };
+        assert_eq!(part(&now, "head"), "Rename the heading Tests (in Safety)");
+        assert_eq!(part(&now, "status"), "It has that name already");
+        assert!(part(&now, "place").is_empty() && part(&now, "file").is_empty());
+        // The title can be renamed too.
+        assert!(part(&now, "chapter").contains(">Kettle<"));
+        m.text = "Trials".into();
+        let args = m.args(&may).unwrap();
+        assert_eq!(
+            command(&args),
+            "tyr doc a.md --replace '### Tests' --with '### Trials' --line 14"
+        );
+        let v = json!({"links": [{"says": "c.md:4: the link would lead nowhere"}]});
+        let looked = Looked {
+            args: args.clone(),
+            rev: 7,
+            result: Ok(look_of(&v)),
+        };
+        assert!(!shown(&m, &[], false, Some(&args), None, "", 7).ready);
+        let now = shown(&m, &[], false, Some(&args), Some(&looked), "", 7);
+        assert!(now.ready && part(&now, "does").contains("would lead nowhere"));
+        for text in ["", "two\nlines", "a <tyr-item>"] {
+            m.text = text.into();
+            assert!(m.args(&may).is_none(), "{text}");
+        }
+        m.text = "Trials".into();
+        let other = |line: usize| Asking::open("p", Kind::Rename, kettle(), line, false);
+        assert!(m.same(&other(14)) && !m.same(&other(9)));
+        assert!(!m.same(&Asking::open("p", Kind::Move, kettle(), 14, false)));
+        let v = json!({"file": "a.md", "links": []});
+        assert_eq!(
+            moved_of("p", &v, &m).unwrap().words,
+            "Renamed the heading Tests to Trials, a.md:14."
         );
     }
 }

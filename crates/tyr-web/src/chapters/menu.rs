@@ -31,12 +31,18 @@ pub(super) fn more(line: usize) -> String {
 pub(super) const TITLE_STAYS: &str = "The document's title stays where it is";
 
 /// The entries of the menu, their words and what each does.
-const ENTRIES: [(Kind, &str, Icon, &str); 2] = [
+const ENTRIES: [(Kind, &str, Icon, &str); 3] = [
     (
         Kind::New,
         "New chapter…",
         Icon::Plus,
         "A new heading at a place you choose (tyr doc FILE --add)",
+    ),
+    (
+        Kind::Rename,
+        "Rename…",
+        Icon::Pencil,
+        "Another heading; tyr lists the links that lose it (tyr doc FILE --replace)",
     ),
     (
         Kind::Move,
@@ -52,6 +58,10 @@ pub(super) fn entries(line: usize, title: bool) -> String {
     (ENTRIES.iter().enumerate())
         .filter(|(_, e)| line > 0 || e.0 != Kind::Move)
         .map(|(k, (kind, words, icon, tip))| {
+            let words = match line == 0 && *kind == Kind::Rename {
+                true => "Rename the title…",
+                false => words,
+            };
             let (off, tip) = match title && *kind == Kind::Move {
                 true => (" aria-disabled=\"true\"", TITLE_STAYS),
                 false => ("", *tip),

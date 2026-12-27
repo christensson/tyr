@@ -10,6 +10,11 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
     let place = format!("{}, {file}:{}", s(&v["place"]["text"]), v["line"]);
     let mut words = match asked.kind {
         Kind::New => format!("New chapter {} {place}", asked.text.trim()),
+        Kind::Rename => {
+            let was = asked.chapter()?.heading.text;
+            let new = asked.text.trim();
+            format!("Renamed the heading {was} to {new}, {file}:{}", asked.line)
+        }
         Kind::Move => format!(
             "Moved {} {place}. It was {}, {}:{}",
             s(&m["heading"]),
@@ -45,9 +50,8 @@ fn file_of(v: &Value) -> Option<&str> {
 
 /// The chapter is shown where it is now, with the keyboard on its ⋯.
 pub(super) fn land(project: &str, v: &Value, asked: &Asking) {
-    let (Some(file), Some(line)) = (file_of(v), v["line"].as_u64()) else {
-        return;
-    };
+    let line = v["line"].as_u64().unwrap_or(asked.line as u64);
+    let Some(file) = file_of(v) else { return };
     let text = v["moved"]["heading"].as_str();
     let text = text.unwrap_or(asked.text.trim());
     let land = Some((file.to_string(), line as usize, text.to_string()));

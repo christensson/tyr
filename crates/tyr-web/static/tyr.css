@@ -1092,6 +1092,8 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 /* A chapter's Move…: the form of an item's, in the text. */
 .move-chapter { margin: var(--s2) 0 var(--s4); max-width: 560px; font: var(--t-md)/1.5 var(--sans); scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
 .move-chapter :is(h4, p) { margin: 0; }
+/* A heading being renamed is the form's box instead. */
+.md:has(+ [data-kind="Rename"]) > :is(.md-h:nth-last-child(-n + 4), .md-h:nth-last-child(-n + 4) ~ *) { display: none; }
 .move-chapter .row, .move-chapter .row:hover { padding: 0; background: none; cursor: default; }
 .move-chapter .label { color: var(--muted); font-size: var(--t-sm); }
 .move-chapter :is(p, pre, .does):empty { display: none; }

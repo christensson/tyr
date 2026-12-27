@@ -403,7 +403,7 @@ the form looked at it is not moved: the form looks again and says so. What you c
 stays, as in the form of a new item, also after a reload: "Move the chapter Limits: not
 finished, what you chose is kept."
 
-### Add a chapter
+### Add and rename a chapter
 
 **New chapter…** is in the same menu, in the **⋯** of the document's bar and in Go to; an empty
 document has the button **New chapter**. Choose the **Place**, which starts after the heading
@@ -411,8 +411,13 @@ you opened it at, and type the **Heading** without `#`: it takes the level of th
 document without headings it becomes the title. `Enter` or **Create** writes it with the
 `tyr doc --add` shown.
 
-What you typed stays when the write is refused and over a reload; `Esc` drops it when pressed
-twice.
+**Rename…** in the menu of a heading, of the title too, makes the heading a box: `Enter` writes
+the new name, `Esc` leaves it as it was. Links to the heading, such as `other.md#limits`, are
+listed below while you type and after the change, each a way to its place; tyr changes none of
+them.
+
+What you typed stays when the write is refused and over a reload; `Esc` drops a new chapter's
+when pressed twice.
 
 ### Change a key
 

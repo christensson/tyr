@@ -790,9 +790,11 @@ Unless served read-only, the web UI shall move a chapter of a Markdown document 
 <tyr-item id="4f5e0626-182c-4d36-b1a0-c6310eca36e8" type="sw-req" status="implemented">
 ```
 
-### Add a chapter
+### Add and rename a chapter
 
 Unless served read-only, the web UI shall add a chapter to a Markdown document (SW-EDIT-14, SW-EDIT-29): **New chapter…** in the **⋯** menu of every heading of Document and of the document, which stands in its bar; **New chapter** in a document with nothing in it; and a command of Go to. The form is the one of a chapter's move (SW-WEB-56), and asks for the place, those the core offers for a new chapter, stepped in by level, with what is left out and why, and for the heading, without `#`: it takes the level of the place. It shall start on the place after the heading it was opened at, else on the last, with the keyboard in the heading, show the command, and write with **Create** or Enter. A heading that the core refuses, such as one with a line break or a tag, shall be refused in the form with the reason. What is typed shall be kept as SW-WEB-6 has it, also when the write is refused and when the headings around it change; Escape shall drop it only when pressed again. After the write the keyboard shall be on the new chapter's ⋯.
+
+**Rename…** in the same menu of a heading, of the title too, and a command of Go to with a list of the headings shall make the heading a box with its text, in the same form. The ordinary links that would lose the heading are listed below as the core names them (SW-EDIT-30), changed by nobody, and after the write as after a move. Enter or **Rename** shall write the heading at its level, one of equal ones by its line; Enter pressed before the links are known shall write it when there are none, and else show them first. Escape leaves the heading as it is. Another heading chosen in the list shall have its own text, and what was typed for it before.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-57</tyr-field>

@@ -1,4 +1,4 @@
-//! The form of **Move…** and **New chapter…**: what it shows, follows and asks, and the write.
+//! The form of **Move…**, **New chapter…** and **Rename…**: what it shows, follows and asks, and the write.
 
 use super::*;
 
@@ -99,7 +99,7 @@ pub(super) fn follow_project() {
     });
 }
 
-/// Ask what a move as chosen does, whenever that or the project changes.
+/// Ask what a move or a new name does, whenever what is chosen or the project changes.
 pub(super) fn look_ahead() {
     let s = store();
     let asked = StoredValue::new(None::<(Value, u64, bool)>);
@@ -129,13 +129,16 @@ pub(super) fn look_ahead() {
                 return;
             }
             let result = r.map(|v| look_of(&v)).map_err(|e| e.message);
+            // Enter pressed before the answer: done, unless links lose the heading, which are
+            // shown first.
+            let go_on = SENT.replace(false)
+                && (result.as_ref()).is_ok_and(|l| l.links.is_empty() && !l.unchanged);
             if let Ok(l) = &result {
                 let was =
                     (state.asking).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
                 if was.is_some() && was != l.expected {
-                    state.said.set(
-                        "The chapter changed meanwhile: below is what moving it does now".into(),
-                    );
+                    let what = "The chapter changed meanwhile: below is what this does now";
+                    state.said.set(what.into());
                 }
                 if was != l.expected {
                     state.asking.update(|m| {
@@ -150,6 +153,9 @@ pub(super) fn look_ahead() {
                 rev,
                 result,
             }));
+            if go_on {
+                go(true);
+            }
         });
     });
 }
@@ -206,7 +212,7 @@ pub(super) fn shown(
         out.chosen.push((attr, now));
     };
     let heads = if m.pick {
-        chapters_of(&m.from)
+        chapters_of(&m.from, m.kind == Kind::Rename)
     } else {
         Vec::new()
     };
@@ -245,11 +251,13 @@ pub(super) fn shown(
     let status = match &m.making {
         _ if m.reading => "Reading the file…",
         _ if m.gone => "It is no longer in its document",
+        _ if m.here() && m.kind == Kind::Rename => "It has that name already",
         _ if m.here() => "It is there already",
         Some(_) if args.is_none() => "Name a Markdown file the model lets its items be in",
         Some(_) if there => "This file is there: it goes to its end",
         Some(_) => "",
         None if m.text.trim().is_empty() && m.kind != Kind::Move => "Type its heading, without #",
+        None if m.kind == Kind::Rename => "",
         None if offered.places.is_empty() => "No place in this file works for it",
         None if m.at.is_none() => "Choose the place first",
         None => "",
@@ -283,10 +291,11 @@ pub(super) fn shown(
     // Their values are the user's: set once.
     let heading = match m.kind {
         Kind::Move => String::new(),
-        Kind::New => heading_html(&m.text),
+        _ => heading_html(&m.text),
     };
-    out.parts
-        .push(("heading", heading.is_empty().to_string(), heading));
+    // Of another chapter it is another box.
+    let whose = format!("{:?}{}", m.kind, m.line);
+    out.parts.push(("heading", whose, heading));
     let path = m.making.as_ref().map(|p| crate::moving::path_html(p));
     out.parts
         .push(("path", path.is_some().to_string(), path.unwrap_or_default()));
@@ -296,6 +305,7 @@ pub(super) fn shown(
 /// Something is chosen in the form.
 pub(super) fn give(f: impl FnOnce(&mut Asking)) {
     let state = st();
+    SENT.set(false);
     state.said.set(String::new());
     GIVEN.set(true);
     let Some(mut m) = state.asking.get_untracked() else {
@@ -353,8 +363,19 @@ fn heading_html(text: &str) -> String {
 /// Do what the form shows.
 pub(super) fn go(ready: bool) {
     let (s, state) = (store(), st());
-    if !ready || state.busy.get_untracked() {
+    if state.busy.get_untracked() {
         return;
+    }
+    if !ready {
+        // A new name typed and Enter pressed at once: it is being looked at still.
+        let m = state
+            .asking
+            .get_untracked()
+            .filter(|m| m.kind == Kind::Rename);
+        let args = m.filter(|m| !m.here()).and_then(|m| args_of(&m));
+        let old = |l: &Looked| Some(&l.args) != args.as_ref() || l.rev != s.rev.get_untracked();
+        let waits = (state.looked).with_untracked(|l| l.as_ref().is_none_or(old));
+        return SENT.set(args.is_some() && waits);
     }
     let Some(m) = state.asking.get_untracked() else {
         return;
@@ -451,6 +472,7 @@ pub fn form() -> AnyView {
         );
         files.set_value(list);
         let _ = root.set_attribute("aria-label", &m.title());
+        let _ = root.set_attribute("data-kind", m.kind.word());
         for (name, key, html) in now.parts {
             let had = |d: &Vec<(&str, String)>| d.iter().any(|(n, k)| *n == name && *k == key);
             if drawn.with_value(had) {
@@ -507,13 +529,34 @@ pub fn form() -> AnyView {
                 }
             }
         } else if e.has_attribute("data-chapter") {
-            let Some((l, _)) = chapters_of(&m.from).into_iter().nth(k) else {
+            let Some((l, _)) = chapters_of(&m.from, m.kind == Kind::Rename)
+                .into_iter()
+                .nth(k)
+            else {
                 return;
             };
             // Below the heading chosen now, where it is open again.
             ASKED.set(Some(".move-chapter [data-chapter]"));
             turn();
-            give(|m| *m = m.of_chapter(l, &fits));
+            let next = match m.kind {
+                Kind::Rename => Asking::open(&m.project, m.kind, m.from.clone(), l, true),
+                _ => m.of_chapter(l, &fits),
+            };
+            let now = st().draft.get_untracked();
+            let own = (kept().into_iter()).find(|(n, k)| *n != now && k.same(&next));
+            if let Some((name, _)) = own {
+                // What was chosen for that one before; this one's stays its draft.
+                leave(false);
+                return go_on(name, true);
+            }
+            match m.kind {
+                // What is typed is this heading's.
+                Kind::Rename => {
+                    leave(false);
+                    put(next, drafts::name());
+                }
+                _ => give(|m| *m = next),
+            }
             stand();
             show(30);
         } else {
@@ -534,7 +577,7 @@ pub fn form() -> AnyView {
                     turn();
                     give(|m| match m.kind {
                         Kind::Move => m.making = Some(e.value()),
-                        Kind::New => m.text = e.value(),
+                        _ => m.text = e.value(),
                     });
                 }
             }
@@ -568,9 +611,10 @@ pub fn form() -> AnyView {
     .into_any()
 }
 
-/// The chapters of `o` that can be moved, with their lines, stepped in by their level.
-pub(super) fn chapters_of(o: &Outline) -> Vec<(usize, String)> {
-    let heads = || (o.headings()).filter(|h| o.chapter(h.line).is_some_and(|c| !c.title));
+/// The chapters of `o` that can be moved, or with its title renamed, with their lines, stepped
+/// in by their level.
+pub(super) fn chapters_of(o: &Outline, title: bool) -> Vec<(usize, String)> {
+    let heads = || (o.headings()).filter(|h| title || o.chapter(h.line).is_some_and(|c| !c.title));
     let top = heads().map(|h| h.level).min().unwrap_or(1);
     heads()
         .map(|h| (h.line, stepped(h.level, top, &h.label())))
