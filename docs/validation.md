@@ -242,7 +242,7 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
 `.github/workflows/release.yml`, which:
 
 1. refuses the release unless the tag equals the version in `Cargo.toml`, `CHANGELOG.md` has
-   a section for it that starts with "Classified uses", and every case whose expected report
+   one section for it that starts with "Classified uses" and has no heading twice, and every case whose expected report
    changed since the previous release is named in that section (`cargo xtask
    release-check`);
 2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS

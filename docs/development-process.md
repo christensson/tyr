@@ -122,7 +122,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **Releases** are prepared and not yet made: a signed tag `vX.Y.Z` on main, after CI passed
   on its commit, runs `.github/workflows/release.yml` (publishing in the protected environment
   `release`), which refuses a version without its
-  changelog section or with a changed case the section does not name, builds the binaries,
+  changelog section, with a heading twice in it or with a changed case it does not name,
+  builds the binaries,
   runs `tyr self-test` on each target on its own system, and publishes the binaries,
   checksums, self-test reports and their digests, the validation bundle, tyr's own test
   results on the commit and a build provenance attestation ([validation.md](validation.md),

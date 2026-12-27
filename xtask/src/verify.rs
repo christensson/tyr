@@ -189,8 +189,8 @@ pub fn usage() -> &'static str {
      clippy on that Rust too, its release build on it and its size budgets,\n            \
      5 MB and 2 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
-     --jobs N  the run's jobs (cargo's -j), split over the lanes, half of\n            \
-     them to the web lane; env TYR_VERIFY_JOBS; default 70 % of the\n            \
+     --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
+     half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
      cores. Leave it at the default unless several runs share the\n            \
      machine: then cores / runs each. Each lane's tests run on 8 threads,\n            \
      or its jobs if more (most tests wait); env TYR_TEST_THREADS sets them"
@@ -1267,9 +1267,9 @@ mod tests {
     }
 
     /// <tyr-item id="4d6e6cb8-eb66-49ff-8539-d0d8aa436ab3" type="unittest">
-    /// With the web lane, it gets half of a run's jobs, rounded up, and the other two share
-    /// the rest; each lane gets at least 1, and together they never take more than the
-    /// run's jobs (from 3 on).
+    /// From 4 jobs on, the web lane gets half of a run's jobs, rounded up, and the other two
+    /// share the rest; each lane gets at least 1, and from 3 on they take together exactly
+    /// the run's jobs.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1336,6 +1336,7 @@ mod tests {
             std::fs::read_dir(root.join(".github/workflows"))
                 .unwrap()
                 .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
                 .map(|name| (name.clone(), read(&format!(".github/workflows/{name}"))))
                 .collect();
         workflows.sort();
@@ -1384,11 +1385,18 @@ mod tests {
                 Some((name.as_str(), line("v="), line("echo \"")))
             })
             .collect();
-        let [("build.yml", version, sum), ("ci.yml", ci_version, ci_sum)] = wasm_opt[..] else {
-            panic!("wasm-opt in build.yml and ci.yml: {wasm_opt:?}");
-        };
-        assert_eq!((version, sum), (ci_version, ci_sum));
-        assert!(sum.len() == 64, "a sha256: {sum}");
+        for name in ["build.yml", "ci.yml"] {
+            assert!(
+                wasm_opt.iter().any(|(n, ..)| *n == name),
+                "{name} pins no wasm-opt: {wasm_opt:?}"
+            );
+        }
+        let (_, version, sum) = wasm_opt[0];
+        assert!(
+            wasm_opt.iter().all(|w| (w.1, w.2) == (version, sum)),
+            "one wasm-opt in every workflow: {wasm_opt:?}"
+        );
+        assert_eq!(sum.len(), 64, "a sha256: {sum}");
     }
 
     /// <tyr-item id="23fee2eb-7097-4ecc-b4ac-3f1b11295487" type="unittest">

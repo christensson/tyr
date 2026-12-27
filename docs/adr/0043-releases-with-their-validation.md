@@ -23,8 +23,8 @@ used before, and the known issues of the version. A changed decision is a change
   each starts with "Classified uses": for each use what changed in a decision, the cases
   whose expected report changed and why, the known issues found and fixed, or that nothing
   changed. `cargo xtask release-check` refuses a tag that is not the version of
-  `Cargo.toml`, a version without its section or with an empty "Classified uses", and a
-  section that does not name, in backticks, every case whose `expected.json` changed or
+  `Cargo.toml`, a version without its section or with two, a section with an empty
+  "Classified uses" or a heading twice, and one that does not name, in backticks, every case whose `expected.json` changed or
   went since the previous release tag. A unit test requires the current version's section
   or `[Unreleased]` on every change.
 - **One build for development and releases.** `.github/workflows/build.yml`, a reusable

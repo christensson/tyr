@@ -272,6 +272,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
   just created is not in the web index yet: focus it by the result's `key`.
+- `CHANGELOG.md` merges and rebases without a conflict (`merge=union`), keeping both sides'
+  lines. Read its diff afterwards: where both sides changed the same entry, lines of
+  different entries mix, and an entry can end up in a section released meanwhile.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`;

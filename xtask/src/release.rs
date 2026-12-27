@@ -4,11 +4,11 @@
 //!
 //! It refuses the release unless the tag names the version of `Cargo.toml` (and of the
 //! browser app's, which has its own), `CHANGELOG.md` has a section for that version
-//! starting with a "Classified uses" that is not empty and no heading twice, and that
-//! section names, in
-//! backticks, every case of `validation/cases` whose `expected.json` changed or went since
-//! the previous release tag: a changed decision cannot be released without a word to the
-//! teams that rely on it. `--dry-run` checks the version of `Cargo.toml` as it would be
+//! starting with a "Classified uses" that is not empty, neither the version nor a heading
+//! of its section stands twice, and "Classified uses" names, in backticks, every case of
+//! `validation/cases` whose `expected.json` changed or went since the previous release tag:
+//! a changed decision cannot be released without a word to the teams that rely on it.
+//! `--dry-run` checks the version of `Cargo.toml` as it would be
 //! tagged, against its section or `[Unreleased]`, and the cases changed since the last
 //! release tag before `HEAD`. `--notes FILE` writes the section, the release's notes.
 
@@ -19,9 +19,10 @@ use std::process::Command;
 pub fn usage() -> &'static str {
     "cargo xtask release-check vX.Y.Z | --dry-run [--notes FILE]\n  \
      whether the version may be released: the tag names Cargo.toml's version,\n  \
-     CHANGELOG.md has its section ([Unreleased] with --dry-run) starting with\n  \
+     CHANGELOG.md has its section ([Unreleased] with --dry-run) once, with no\n  \
+     heading twice, starting with\n  \
      \"Classified uses\", which names every case whose expected.json changed since\n  \
-     the previous release tag, and has no heading twice; --notes writes the section to FILE\n"
+     the previous release tag; --notes writes the section to FILE\n"
 }
 
 /// What `release-check` was asked.
@@ -213,12 +214,15 @@ struct Section {
 /// (`.gitattributes`), which now and then repeats one, with entries under the wrong one.
 fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String> {
     let lines: Vec<&str> = log.lines().collect();
-    let find = |name: &str| {
+    let mut twice = false;
+    let mut find = |name: &str| {
         let heading = format!("## [{name}]");
-        let at = lines.iter().position(|l| {
+        let is_it = |l: &&str| {
             l.strip_prefix(&heading)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-        })?;
+        };
+        let at = lines.iter().position(is_it)?;
+        twice |= lines[at + 1..].iter().any(is_it);
         let end = (lines[at + 1..].iter())
             .position(|l| l.starts_with("## "))
             .map_or(lines.len(), |n| at + 1 + n);
@@ -237,6 +241,12 @@ fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String
                 if unreleased { " or [Unreleased]" } else { "" }
             )
         })?;
+    if twice {
+        return Err(format!(
+            "CHANGELOG.md has the section {} twice: put its entries in one",
+            section.heading
+        ));
+    }
     let body = section.text.trim_start();
     let uses = body.strip_prefix("### Classified uses").ok_or_else(|| {
         format!(
@@ -336,8 +346,9 @@ mod tests {
     }
 
     /// <tyr-item id="5fe699dd-5255-448c-ab1c-74e506139b4c" type="unittest">
-    /// `release-check` refuses a section in which a `###` heading stands twice, naming
-    /// both; the same heading in two sections is fine.
+    /// `release-check` refuses a section in which a `###` heading stands twice, naming the
+    /// section and the heading, and a version with two sections; the same heading in two
+    /// sections is fine.
     /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -349,6 +360,8 @@ mod tests {
             "{e}"
         );
         assert!(section(&twice, "Unreleased", false).is_ok());
+        let e = section(&format!("{LOG}\n## [0.3.0]\n"), "0.3.0", false).unwrap_err();
+        assert!(e.contains("has the section [0.3.0] twice"), "{e}");
     }
 
     /// <tyr-item id="34d581af-72c3-47aa-b4a0-9e4e66961a21" type="unittest">
@@ -365,8 +378,6 @@ mod tests {
             .filter_map(|l| l.strip_prefix("## [")?.split(']').next())
             .collect();
         assert!(versions.contains(&"Unreleased"), "{versions:?}");
-        let once: BTreeSet<&str> = versions.iter().copied().collect();
-        assert_eq!(once.len(), versions.len(), "a version twice: {versions:?}");
         for v in versions {
             section(&log, v, false).unwrap();
         }
