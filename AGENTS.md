@@ -120,6 +120,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
+  `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
@@ -271,6 +272,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`verify --web`). `names.rs` fails with the lines that may read it, and with the command
   that writes `names.txt`. Never edit that file by hand; a merge keeps the lines of both
   sides (`.gitattributes`), or a field renamed on one of them would go unseen.
+- Web: a form or box that asks the server again before it is answered asks through
+  `latest::Latest`, a view reads through `effects::resource` (never `LocalResource::new`,
+  which loses a choice made while the view opens). The answer to a write is never dropped.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item

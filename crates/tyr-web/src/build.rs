@@ -367,10 +367,9 @@ fn refer_form_built(
         let id_of = |name: &str| crate::finder::known(name).map(|i| (i.project, i.id));
         spec.with(|sp| s.model.with(|m| block_source(kind.get(), sp, m, &id_of)))
     });
-    // The query's items now: asked 300 ms after the query (or the kind) last changed,
-    // the late answers dropped. The builder may be gone by then.
+    // The query's items now: asked 300 ms after the query (or the kind) last changed.
     let preview = RwSignal::new(None::<Result<Vec<String>, String>>);
-    let seq = StoredValue::new(0u64);
+    let asked = crate::latest::Latest::of_view();
     let query = crate::effects::memo(move || {
         (kind.get() != Kind::Reference)
             .then(|| spec.with(|sp| sp.query.trim().to_string()))
@@ -378,39 +377,24 @@ fn refer_form_built(
     });
     crate::effects::effect(move || {
         let q = query.get();
-        seq.update_value(|n| *n += 1);
-        let me = seq.get_value();
-        let Some(q) = q else {
+        if q.is_none() {
             preview.set(None);
-            return;
-        };
-        let p = s.project();
-        set_timeout(
-            move || {
-                if seq.try_get_value() != Some(me) {
-                    return;
-                }
-                spawn_local(async move {
-                    let r = api::read(&p, "list", json!({"query": q, "select": ["key"]})).await;
-                    if seq.try_get_value() != Some(me) {
-                        return;
-                    }
-                    preview.try_set(Some(match r {
-                        Ok(v) => Ok(v["rows"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(|row| match &row[0] {
-                                Value::String(k) => k.clone(),
-                                _ => "(no key)".into(),
-                            })
-                            .collect()),
-                        Err(e) => Err(e.message),
-                    }));
-                });
-            },
-            std::time::Duration::from_millis(300),
-        );
+        }
+        let args = q.map(|q| json!({"query": q, "select": ["key"]}));
+        asked.read(300, "list", args, move |r| {
+            preview.set(Some(match r {
+                Ok(v) => Ok(v["rows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|row| match &row[0] {
+                        Value::String(k) => k.clone(),
+                        _ => "(no key)".into(),
+                    })
+                    .collect()),
+                Err(e) => Err(e.message),
+            }));
+        });
     });
     let busy = RwSignal::new(false);
     let add_pick = Callback::new(move |i: tyr_core::api::ItemSummary| {

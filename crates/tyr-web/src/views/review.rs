@@ -416,31 +416,31 @@ pub(super) fn review() -> AnyView {
     let read = crate::effects::memo(move || {
         chosen.with(|c| c.as_ref().map(|l| (target_of(l), version_read(l))))
     });
-    // Not a resource: one first run with no link chosen loses a link chosen while it runs,
-    // and never reads again.
+    // Not a resource, which would read the link chosen next only once this one is answered.
     type Looked = (
         (String, Option<Value>),
         Result<Value, api::ApiError>,
         Option<Result<Value, api::ApiError>>,
     );
     let looked = RwSignal::new(None::<Looked>);
-    let run = StoredValue::new(0u32);
+    let looks = crate::latest::Latest::of_view();
     crate::effects::effect(move || {
         let (p, r) = (project.get(), read.get());
         let _ = (keyed.get(), s.vcs_rev.get(), again.get());
-        run.update_value(|n| *n += 1);
-        let mine = run.get_value();
-        let Some(r) = r else { return };
-        leptos::task::spawn_local(async move {
-            let target = api::read(&p, "show", json!({"item": r.0})).await;
-            let version = match &r.1 {
-                Some(v) => Some(api::read(&p, "review", v.clone()).await),
+        let Some(r) = r else {
+            return looks.forget();
+        };
+        let (item, version) = r.clone();
+        let question = crate::latest::Question::new(async move {
+            let target = api::read(&p, "show", json!({"item": item})).await;
+            let version = match version {
+                Some(v) => Some(api::read(&p, "review", v).await),
                 None => None,
             };
-            // Not when another read began since, or the view is gone.
-            if run.try_get_value() == Some(mine) {
-                looked.try_set(Some((r, target, version)));
-            }
+            (target, version)
+        });
+        looks.ask(0, question, move |(target, version)| {
+            looked.set(Some((r, target, version)));
         });
     });
     // The chosen link with its version once looked up, and its target's hash (`read`):

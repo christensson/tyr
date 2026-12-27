@@ -61,6 +61,13 @@ The plan is in `docs/plans/web-ui.md`.
   revision; the client drops anything older than what it has. A project's revisions start
   at the time the server started (milliseconds), so that a window left open over a
   restart takes the new server's answers as newer.
+- **The answer to the latest question counts** (added 2026-12). A place of the app that asks
+  the server again before it is answered (a filter, a form that follows the project) asks
+  through one type, `Latest`: an answer is handed over only while no later question was
+  asked, the place still waits and its project is shown, so no form has to judge an answer,
+  or can forget to. A view reads through a Leptos resource, one read at a time. The answer
+  to a write is never dropped: the user must hear of what was written. Whether an answer
+  still fits what the form shows stays the form's own rule.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An

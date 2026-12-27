@@ -703,7 +703,7 @@ mod tests {
         let review = include_str!("views/review.rs");
         let body = &review[review.find("let looked = RwSignal::new").unwrap()..];
         let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
-        assert!(at("\"show\", json!({\"item\": r.0})).await") < at("\"review\", v.clone()).await"));
+        assert!(at("\"show\", json!({\"item\": item})).await") < at("\"review\", v).await"));
         assert!(body.contains("mark_reviewed(to_mark(&l, &hash)"));
         assert!(body.contains("diff_panel_with(args.into(),"));
         // Only a diff that is drawn counts, not one still compared: of this link (another may

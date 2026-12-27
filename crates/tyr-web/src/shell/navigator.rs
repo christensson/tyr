@@ -117,36 +117,32 @@ pub(super) fn Navigator() -> impl IntoView {
     let query_error: RwSignal<Option<String>> = RwSignal::new(None);
     // A filter that looks like CEL is run as `tyr list --query`; other text matches keys
     // and titles.
+    let asked = crate::latest::Latest::of_view();
+    let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
     crate::effects::effect(move || {
         let f = s.filter.get();
-        let _ = s.rev.get();
-        if !is_query(&f) {
+        // Asked again of another project and as this one changes.
+        let _ = (project.get(), s.rev.get());
+        let query = is_query(&f);
+        if !query {
             query_ids.set(None);
             query_error.set(None);
-            return;
         }
-        let p = s.project();
-        spawn_local(async move {
-            let r = api::read(&p, "list", json!({"query": f, "obsolete": true})).await;
-            // A late answer to a filter since changed is dropped.
-            if s.filter.get_untracked() != f {
-                return;
+        let args = query.then(|| json!({"query": f, "obsolete": true}));
+        asked.read(0, "list", args, move |r| match r {
+            Ok(v) => {
+                let ids = v["items"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|i| i["id"].as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                query_ids.set(Some(ids));
+                query_error.set(None);
             }
-            match r {
-                Ok(v) => {
-                    let ids = v["items"]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|i| i["id"].as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    query_ids.set(Some(ids));
-                    query_error.set(None);
-                }
-                Err(e) => query_error.set(Some(e.message)),
-            }
+            Err(e) => query_error.set(Some(e.message)),
         });
     });
     // Text typed in the filter box replaces a ready-made filter (also a type's tile in
