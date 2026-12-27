@@ -274,6 +274,12 @@ switches the item pane and the diff between rendered and plain text. `z W` compa
 instead of lines, side by side or inline: in plain text a paragraph only re-wrapped is
 unchanged, and inline shows one running text with the removed words struck through.
 
+A changed field with a long value (a line break, or more than 40 characters) stands below the
+text under its own name, compared as the text is, so that a point added to an acceptance list
+is one added line; a field that isn't Markdown is always shown as written. The other fields
+and the links follow, a line each, wrapped. `n` and `N` stop at each of them, and again at a
+changed word far down a long paragraph. Impact and Review show a diff the same way.
+
 ### Model
 
 The model, read-only, in the words of `tyr model` and `tyr coverage`: the trace of the item

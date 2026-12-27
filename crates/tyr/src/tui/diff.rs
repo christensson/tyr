@@ -10,12 +10,14 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, ItemDiff, LinkChange, TextDiff};
+use tyr_core::api::diff::{
+    self, DiffArgs, DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff,
+};
 use tyr_core::diff::{Op, Options};
 
 use super::{mddiff, worddiff};
 
-use crate::difftext::{pieces, rows, version, wrap};
+use crate::difftext::{columns, pieces, rows, version, wrap};
 
 /// Narrower than this, the view starts inline.
 pub const SIDE_BY_SIDE_MIN: u16 = 100;
@@ -370,13 +372,39 @@ fn item_lines(
         out.push(Line::raw("No change between these versions."));
     }
 
-    if v.show.fields && !d.fields.is_empty() {
+    let opts = Options {
+        context: v.text_context(),
+        ignore_whitespace: v.ignore_whitespace,
+    };
+    let room = (width as usize).max(20);
+    let side = v.is_side_by_side(width);
+    if v.show.text
+        && let Some(t) = &d.text
+    {
+        out.push(Line::raw(""));
+        out.push(heading("Text"));
+        text_lines(out, changes, v, t, v.rendered, side, room);
+    }
+    // Then each long field, compared as the text is: as rendered only where it is Markdown.
+    let fields: &[FieldDiff] = if v.show.fields { &d.fields } else { &[] };
+    let mut short: Vec<&FieldDiff> = Vec::new();
+    for f in fields {
+        let Some(t) = f.text(&opts) else {
+            short.push(f);
+            continue;
+        };
+        out.push(Line::raw(""));
+        out.push(heading(&f.name));
+        text_lines(out, changes, v, &t, v.rendered && f.markdown, side, room);
+    }
+    // Short values on one line each, wrapped.
+    if !short.is_empty() {
         out.push(Line::raw(""));
         out.push(heading("Fields"));
         let one = |t: &str| t.replace('\n', " ⏎ ");
-        for f in &d.fields {
+        for f in short {
             changes.push(out.len() as u16);
-            out.push(match (&f.old, &f.new) {
+            let line = match (&f.old, &f.new) {
                 // A multiple field: the values it gained and lost.
                 (Some(_), Some(_)) if !f.added.is_empty() || !f.removed.is_empty() => {
                     let mut spans = vec![Span::raw(format!("~ {}:", f.name))];
@@ -397,7 +425,8 @@ fn item_lines(
                 (None, Some(n)) => Line::styled(format!("+ {}: {}", f.name, one(n)), add()),
                 (Some(o), None) => Line::styled(format!("- {}: {}", f.name, one(o)), del()),
                 (None, None) => Line::raw(""),
-            });
+            };
+            out.extend(mddiff::wrap(&line, room));
         }
     }
     if v.show.links && !d.links.is_empty() {
@@ -423,7 +452,7 @@ fn item_lines(
                 .as_ref()
                 .map(|p| format!("  [{p}]"))
                 .unwrap_or_default();
-            out.push(Line::from(vec![
+            let line = Line::from(vec![
                 Span::styled(format!("{sign} {} → ", l.link_type), style),
                 Span::raw(target),
                 Span::styled(project, dim()),
@@ -435,51 +464,98 @@ fn item_lines(
                     },
                     dim(),
                 ),
-            ]));
+            ]);
+            out.extend(mddiff::wrap(&line, room));
         }
     }
-    if v.show.text
-        && let Some(t) = &d.text
-    {
-        out.push(Line::raw(""));
-        out.push(heading("Text"));
-        let side = v.is_side_by_side(width);
-        let width = (width as usize).max(20);
-        if v.rendered || v.words {
-            styled_text(out, changes, v, t, side, width);
-            return;
+}
+
+/// A text compared, as the view shows texts: `rendered` or as written, by lines or words.
+fn text_lines(
+    out: &mut Vec<Line<'static>>,
+    changes: &mut Vec<u16>,
+    v: &DiffView,
+    t: &TextDiff,
+    rendered: bool,
+    side: bool,
+    width: usize,
+) {
+    let from = out.len();
+    let first = changes.len();
+    if rendered || v.words {
+        styled_text(out, changes, v, t, rendered, side, width);
+    } else {
+        written_text(out, changes, t, side, width);
+    }
+    far_changes(&out[from..], from as u16, changes, first);
+}
+
+/// The rows below a stop that are still in sight of it.
+const NEAR: u16 = 8;
+
+/// Add stops to `changes` (from its `first`): a changed word far below the last stop, as at
+/// the end of a long paragraph, is a stop of its own. `rows` are drawn from row `from` on.
+fn far_changes(rows: &[Line], from: u16, changes: &mut Vec<u16>, first: usize) {
+    let marked = |row: &Line| {
+        // In one running text, added words are only coloured, among words that are not.
+        let kept = |s: &Span| s.style.fg.is_none() && !s.content.trim().is_empty();
+        row.spans.iter().any(|s| {
+            let m = s.style.add_modifier;
+            m.contains(Modifier::REVERSED)
+                || m.contains(Modifier::CROSSED_OUT)
+                || s.style.fg == add().fg && row.spans.iter().any(kept)
+        })
+    };
+    let mut stops = changes.split_off(first).into_iter().peekable();
+    let mut last: Option<u16> = None;
+    for (at, row) in (from..).zip(rows) {
+        let known = stops.next_if_eq(&at).is_some();
+        let far = last.is_some_and(|l| at > l + NEAR);
+        if known || far && marked(row) {
+            changes.push(at);
+            last = Some(at);
         }
-        for (n, h) in t.hunks.iter().enumerate() {
-            if n > 0 {
-                out.push(Line::styled("⋯", dim()));
+    }
+}
+
+/// A text compared as written, by lines.
+fn written_text(
+    out: &mut Vec<Line<'static>>,
+    changes: &mut Vec<u16>,
+    t: &TextDiff,
+    side: bool,
+    width: usize,
+) {
+    for (n, h) in t.hunks.iter().enumerate() {
+        if n > 0 {
+            out.push(Line::styled("⋯", dim()));
+        }
+        let mut in_change = false;
+        for (left, right) in rows(&h.lines) {
+            let changed = !matches!((left, right), (Some(l), Some(_)) if l.op == Op::Equal);
+            if changed && !in_change {
+                changes.push(out.len() as u16);
             }
-            let mut in_change = false;
-            for (left, right) in rows(&h.lines) {
-                let changed = !matches!((left, right), (Some(l), Some(_)) if l.op == Op::Equal);
-                if changed && !in_change {
-                    changes.push(out.len() as u16);
-                }
-                in_change = changed;
-                if side {
-                    side_rows(out, left, right, width);
-                } else {
-                    // Inline: an unchanged line once, else the old line over the new.
-                    let both = [left, right];
-                    let shown = if changed { &both[..] } else { &both[..1] };
-                    for l in shown.iter().flatten() {
-                        let mark = match l.op {
-                            Op::Equal => "  ",
-                            Op::Delete => "- ",
-                            Op::Insert => "+ ",
-                        };
-                        for (i, row) in wrap(&pieces(l), width - 2).iter().enumerate() {
-                            let mut s = vec![Span::styled(
-                                if i == 0 { mark } else { "  " },
-                                op_style(l.op),
-                            )];
-                            s.extend(spans(l.op, row));
-                            out.push(Line::from(s));
-                        }
+            in_change = changed;
+            if side {
+                side_rows(out, left, right, width);
+            } else {
+                // Inline: an unchanged line once, else the old line over the new.
+                let both = [left, right];
+                let shown = if changed { &both[..] } else { &both[..1] };
+                for l in shown.iter().flatten() {
+                    let mark = match l.op {
+                        Op::Equal => "  ",
+                        Op::Delete => "- ",
+                        Op::Insert => "+ ",
+                    };
+                    for (i, row) in wrap(&pieces(l), width - 2).iter().enumerate() {
+                        let mut s = vec![Span::styled(
+                            if i == 0 { mark } else { "  " },
+                            op_style(l.op),
+                        )];
+                        s.extend(spans(l.op, row));
+                        out.push(Line::from(s));
                     }
                 }
             }
@@ -503,6 +579,7 @@ fn styled_text(
     changes: &mut Vec<u16>,
     v: &DiffView,
     t: &TextDiff,
+    as_rendered: bool,
     side: bool,
     width: usize,
 ) {
@@ -512,7 +589,7 @@ fn styled_text(
     };
     let rendered = || mddiff::compare(&t.old, &t.new, &opts);
     let hunks: Vec<Vec<worddiff::Row>> = if v.words {
-        worddiff::compare(&t.old, &t.new, v.rendered, opts.context)
+        worddiff::compare(&t.old, &t.new, as_rendered, opts.context)
     } else {
         rendered()
             .into_iter()
@@ -530,7 +607,7 @@ fn styled_text(
     };
     if hunks.is_empty() {
         if !t.hunks.is_empty() {
-            let note = match (v.rendered, v.words) {
+            let note = match (as_rendered, v.words) {
                 (true, false) => ONLY_MARKDOWN,
                 (true, true) if rendered().is_empty() => ONLY_WRITING,
                 _ => ONLY_SPACING,
@@ -644,7 +721,7 @@ fn side_rows(
                 return;
             };
             let row = rows.get(i).map(Vec::as_slice).unwrap_or_default();
-            let used: usize = row.iter().map(|p| p.1.chars().count()).sum();
+            let used: usize = row.iter().map(|p| columns(&p.1)).sum();
             let mark = match (line.op, i) {
                 (Op::Delete, 0) => "- ",
                 (Op::Insert, 0) => "+ ",
@@ -658,5 +735,189 @@ fn side_rows(
         s.push(Span::styled(" │ ", dim()));
         cell(&mut s, right, &r);
         out.push(Line::from(s));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tyr_core::api::ItemSummary;
+    use tyr_core::api::diff::Version;
+
+    /// A view of one item, its fields and text changed as given.
+    fn view(fields: Vec<FieldDiff>, text: Option<(&str, &str)>) -> DiffView {
+        let version = |label: &str| Version {
+            label: label.into(),
+            commit: None,
+        };
+        let mut v = DiffView::new(Some("id".into()), Versions::WorkingTree);
+        v.result = Some(DiffResult {
+            vcs: "git".into(),
+            base: version("old"),
+            head: version("new"),
+            scope: Vec::new(),
+            items: vec![ItemDiff {
+                item: ItemSummary {
+                    id: "id".into(),
+                    short_id: "1a2b3c4d".into(),
+                    key: Some("REQ-1".into()),
+                    item_type: "req".into(),
+                    title: "Title".into(),
+                    file: "a.md".into(),
+                    line: 3,
+                    end_line: 5,
+                    obsolete: false,
+                    project: None,
+                },
+                change: ItemChange::Modified,
+                moved: None,
+                formatting_only: false,
+                fields,
+                links: Vec::new(),
+                text_changed: false,
+                prose: None,
+                text: text.map(|(old, new)| TextDiff {
+                    old: old.into(),
+                    new: new.into(),
+                    hunks: tyr_core::diff::hunks(old, new, &Options::default()),
+                }),
+            }],
+            last_change: None,
+            model: Vec::new(),
+            notes: Vec::new(),
+        });
+        v
+    }
+
+    fn field(name: &str, old: &str, new: &str, markdown: bool) -> FieldDiff {
+        FieldDiff {
+            name: name.into(),
+            old: (!old.is_empty()).then(|| old.into()),
+            new: (!new.is_empty()).then(|| new.into()),
+            markdown,
+            ..FieldDiff::default()
+        }
+    }
+
+    fn drawn(v: &DiffView, width: u16) -> Vec<String> {
+        (lines(v, width).lines.iter().map(mddiff::plain))
+            .map(|l| l.trim_end().to_string())
+            .collect()
+    }
+
+    /// <tyr-item id="9346e80e-def7-4476-8f57-8fa16fd66a5f" type="unittest">
+    /// A long field in the diff pane: its last words are drawn at 160, 100 and 70
+    /// columns, wide characters too, and nothing is wider than the pane; a point added to
+    /// a list is one added line; the text comes first, then the long fields under their
+    /// names, then the short ones, wrapped; hiding the fields hides them all.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn long_fields_are_drawn_whole() {
+        let many = "The lamp goes out when the relay has opened. ".repeat(5);
+        let wide = "水泵应在两秒钟内停止运行并且记录原因".repeat(4);
+        let point = "- One.\n- Two *now*.\n- Three.";
+        let mut v = view(
+            vec![
+                field("status", "draft", "approved", false),
+                field(
+                    "rule",
+                    &format!("{many}before"),
+                    &format!("{many}after"),
+                    true,
+                ),
+                field(
+                    "note",
+                    &format!("{wide}开始"),
+                    &format!("{wide}结束"),
+                    false,
+                ),
+                field("acceptance", point, &format!("{point}\n- Four."), true),
+                field("source", &"a b ".repeat(9), &"c d ".repeat(9), false),
+            ],
+            Some(("Old text.", "New text.")),
+        );
+        for width in [160, 100, 70, 40] {
+            let d = lines(&v, width);
+            assert!(
+                d.lines.iter().all(|l| l.width() <= width as usize),
+                "{width}"
+            );
+            let all = drawn(&v, width).join("\n");
+            for end in ["before", "after", "开始", "结束", "Four.", "approved"] {
+                assert!(all.contains(end), "{end} at {width}: {all}");
+            }
+            // A stop for each change; more where a value fills many rows.
+            assert!(d.changes.len() >= 6, "{width}: {:?}", d.changes);
+        }
+        v.side_by_side = Some(false);
+        let l = drawn(&v, 100);
+        let at = |t: &str| {
+            l.iter()
+                .position(|x| x == t)
+                .unwrap_or_else(|| panic!("{t}: {l:?}"))
+        };
+        let order = ["Text", "rule", "note", "acceptance", "Fields"].map(at);
+        assert!(order.is_sorted(), "{order:?}");
+        // Rendered where it is Markdown, the point added the only change.
+        assert_eq!(
+            l[at("acceptance") + 1..at("acceptance") + 5],
+            ["  • One.", "  • Two now.", "  • Three.", "+ • Four."]
+        );
+        v.show.fields = false;
+        let l = drawn(&v, 100).join("\n");
+        assert!(!l.contains("Four.") && !l.contains("status"), "{l}");
+    }
+
+    /// <tyr-item id="6c0f226d-20eb-490a-ad65-dbb8ba64593b" type="unittest">
+    /// Text that is not Markdown is drawn as written, also while the diff is rendered.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_plain_value_is_drawn_as_written() {
+        let v = view(
+            vec![field("note", "a *b*\nc_d_e", "a *b*\nc_d_f", false)],
+            None,
+        );
+        let l = drawn(&v, 60);
+        assert_eq!(l[l.len() - 3..], ["  a *b*", "- c_d_e", "+ c_d_f"]);
+    }
+
+    /// <tyr-item id="bfd537da-4a77-4438-b827-517d93101f9f" type="unittest">
+    /// In a value of 3,000 characters the changed words are stops of their own, by lines
+    /// and by words: one at the end, and two far apart; a value all new is one stop.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn words_far_down_are_stops() {
+        let long = "and it goes on for a while ".repeat(111);
+        // The word stands at a stop, or a few rows below one: in sight.
+        let shows = |v: &DiffView, word: &str| {
+            let d = lines(v, 70);
+            d.changes.iter().any(|&c| {
+                (d.lines[c as usize..].iter().take(NEAR as usize + 1))
+                    .any(|l| mddiff::plain(l).contains(word))
+            })
+        };
+        let (old, new) = (format!("{long}first"), format!("{long}last"));
+        for words in [false, true] {
+            for markdown in [false, true] {
+                let mut v = view(vec![field("why", &old, &new, markdown)], None);
+                v.words = words;
+                assert!(
+                    shows(&v, "first") && shows(&v, "last"),
+                    "{words} {markdown}"
+                );
+                let two = (format!("alpha {long}omega"), format!("beta {long}psi"));
+                let mut v = view(vec![field("why", &two.0, &two.1, markdown)], None);
+                v.words = words;
+                for w in ["alpha", "beta", "omega", "psi"] {
+                    assert!(shows(&v, w), "{w} {words} {markdown}");
+                }
+            }
+        }
+        let added = view(vec![field("why", "", &long, true)], None);
+        assert_eq!(lines(&added, 70).changes.len(), 1);
     }
 }

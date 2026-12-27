@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use tyr_core::diff::{self, Op, Options};
 
 use super::markdown::render_unwrapped;
-use crate::difftext::{pieces, rows};
+use crate::difftext::{fitting, pieces, rows};
 
 /// A row of the comparison: the old line, the new line, or both; unwrapped and styled.
 #[derive(Debug, Clone)]
@@ -144,7 +144,7 @@ fn continuation(line: &Line<'static>) -> Vec<Span<'static>> {
     // A bullet, a task box or a number, and the blank after it.
     let rest: String = chars.clone().collect();
     let marker = rest.split(' ').next().unwrap_or("");
-    let is_marker = ["•", "◦", "▪", "☐", "☑", "-", "*", "+"].contains(&marker)
+    let is_marker = ["•", "◦", "▪", "☐", "☑", "-", "*", "+", "~"].contains(&marker)
         || (marker.len() > 1
             && marker.ends_with(['.', ')'])
             && marker[..marker.len() - 1]
@@ -184,7 +184,7 @@ pub fn wrap(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
         .iter()
         .flat_map(|s| s.content.chars().map(move |c| (s.style, c)))
         .collect();
-    if chars.len() <= width {
+    if fitting(&chars, width) == chars.len() {
         return vec![line.clone()];
     }
     let lead = continuation(line);
@@ -197,15 +197,15 @@ pub fn wrap(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
     let mut first = true;
     while at < chars.len() {
         let room = if first { width } else { width - lead_w };
-        let end = if chars.len() - at <= room {
-            chars.len()
+        let fits = at + fitting(&chars[at..], room);
+        let end = if fits == chars.len() {
+            fits
         } else {
             // The last blank that fits, else a cut.
-            (at + 1..=at + room)
+            (at + 1..=fits)
                 .rev()
                 .find(|&k| chars[k].1 == ' ')
-                .filter(|&k| k > at)
-                .unwrap_or(at + room)
+                .unwrap_or(fits)
         };
         let mut spans: Vec<Span<'static>> = if first { Vec::new() } else { lead.clone() };
         for &(st, c) in &chars[at..end] {
@@ -343,6 +343,27 @@ mod tests {
         let lines = render_unwrapped(t);
         for l in &lines {
             assert_eq!(wrap(l, 80), vec![l.clone()]);
+        }
+    }
+
+    /// <tyr-item id="5f1e77a9-0b53-4197-870b-1f3577e0f100" type="unittest">
+    /// A long table cell that changed is one changed row: the other rows of the table are
+    /// not padded to its length, so they stay as they are, without empty rows below them
+    /// once wrapped.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_cell_changes_its_row_only() {
+        let long = "goes on ".repeat(20);
+        let t = |end: &str| {
+            format!("| Signal | Meaning |\n|---|---|\n| on | {long}{end} |\n| off | short |")
+        };
+        let r = compare(&t("first"), &t("the very last"), &whole());
+        let c = changed(&r);
+        assert_eq!(c.len(), 1, "{c:?}");
+        assert_eq!(reversed(c[0].new.as_ref().unwrap()), ["the very last"]);
+        for row in r.iter().flatten().filter(|r| !r.changed) {
+            assert_eq!(wrap(row.new.as_ref().unwrap(), 40).len(), 1, "{row:?}");
         }
     }
 }

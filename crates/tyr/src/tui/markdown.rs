@@ -301,6 +301,9 @@ fn footnote_number(label: &str) -> Option<usize> {
 
 /// A width no rendered line reaches: [`render_unwrapped`].
 const UNWRAPPED: usize = 1 << 20;
+/// The widest a table's column is made to align its cells where there is no width: a longer
+/// cell stands out of it, so that its length changes no other row of the table.
+const COLUMN_UNWRAPPED: usize = 30;
 /// How long a rule is drawn where there is no width to fill.
 const RULE_UNWRAPPED: usize = 40;
 
@@ -495,7 +498,7 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
                 }
                 i += 1;
             }
-            out.extend(table(&rows, &align));
+            out.extend(table(&rows, &align, width));
             continue;
         }
         if line.trim_start().starts_with('>') {
@@ -641,7 +644,7 @@ fn heading_lines(level: usize, text: &str, width: usize) -> Vec<Line<'static>> {
     wrap(inline(text, base), width, vec![], vec![])
 }
 
-fn table(rows: &[Vec<String>], align: &[Align]) -> Vec<Line<'static>> {
+fn table(rows: &[Vec<String>], align: &[Align], width: usize) -> Vec<Line<'static>> {
     let cols = rows
         .iter()
         .map(Vec::len)
@@ -663,8 +666,16 @@ fn table(rows: &[Vec<String>], align: &[Align]) -> Vec<Line<'static>> {
         })
         .collect();
     let w = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
+    let unwrapped = width >= UNWRAPPED;
     let widths: Vec<usize> = (0..cols)
         .map(|c| cells.iter().map(|r| w(&r[c])).max().unwrap_or(0))
+        .map(|n| {
+            if unwrapped {
+                n.min(COLUMN_UNWRAPPED)
+            } else {
+                n
+            }
+        })
         .collect();
     let mut out = Vec::new();
     for (r, row) in cells.into_iter().enumerate() {
@@ -673,7 +684,7 @@ fn table(rows: &[Vec<String>], align: &[Align]) -> Vec<Line<'static>> {
             if c > 0 {
                 spans.push(Span::styled(" │ ", dim()));
             }
-            let gap = widths[c] - w(&cell);
+            let gap = widths[c].saturating_sub(w(&cell));
             let (l, rgt) = match align.get(c).copied().unwrap_or(Align::Left) {
                 Align::Left => (0, gap),
                 Align::Right => (gap, 0),
@@ -681,7 +692,10 @@ fn table(rows: &[Vec<String>], align: &[Align]) -> Vec<Line<'static>> {
             };
             spans.push(Span::raw(" ".repeat(l)));
             spans.extend(cell);
-            spans.push(Span::raw(" ".repeat(rgt)));
+            // Blanks after the last cell align nothing; wrapped, they were empty rows.
+            if !(unwrapped && c + 1 == cols) {
+                spans.push(Span::raw(" ".repeat(rgt)));
+            }
         }
         out.push(Line::from(spans));
         if r == 0 {
