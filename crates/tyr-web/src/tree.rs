@@ -235,9 +235,11 @@ fn roots(idx: &Index, obsolete: bool) -> Vec<usize> {
         .collect();
     let mut shown = Vec::with_capacity(types.len());
     for ty in 0..=idx.types.len() {
-        shown.extend(
-            (0..types.len()).filter(|&i| types[i] == ty && (obsolete || !idx.rows[i].obsolete)),
-        );
+        for (i, t) in types.iter().enumerate() {
+            if *t == ty && (obsolete || !idx.rows[i].obsolete) {
+                shown.push(i);
+            }
+        }
     }
     let ch = idx.children();
     tyr_core::graph::tree_roots(idx.rows.len(), &shown, &|i, each| {
@@ -248,16 +250,18 @@ fn roots(idx: &Index, obsolete: bool) -> Vec<usize> {
 /// Why item `i` is a root of the trace tree though something is above it, for its row's
 /// tooltip.
 pub fn root_note(idx: &Index, obsolete: bool, i: usize) -> Option<&'static str> {
-    let mut up = (idx.children().iter().enumerate())
-        .filter(|(p, ch)| *p != i && ch.contains(&i))
-        .map(|(p, _)| obsolete || !idx.rows[p].obsolete)
-        .peekable();
-    up.peek()?;
-    Some(if up.any(|shown| shown) {
-        "Its upstream links go round in a circle: shown as a root"
-    } else {
-        "Its upstream items are obsolete: shown as a root while obsolete items are hidden"
-    })
+    let mut note = None;
+    for (p, ch) in idx.children().iter().enumerate() {
+        if p != i && ch.contains(&i) {
+            if obsolete || !idx.rows[p].obsolete {
+                return Some("Its upstream links go round in a circle: shown as a root");
+            }
+            note = Some(
+                "Its upstream items are obsolete: shown as a root while obsolete items are hidden",
+            );
+        }
+    }
+    note
 }
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
@@ -286,22 +290,22 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
         return Vec::new();
     }
     let ch = idx.children();
-    // How far below each item the target is at least: the ones on a way to it.
+    // How far below each item the target is at least; MAX: not on a way to it.
     let mut up = vec![Vec::new(); ch.len()];
     for (p, c) in ch.iter().enumerate() {
         if obsolete || !idx.rows[p].obsolete {
             c.iter().for_each(|&c| up[c].push(p));
         }
     }
-    let mut far = vec![None; ch.len()];
-    far[target] = Some(0);
+    let mut far = vec![usize::MAX; ch.len()];
+    far[target] = 0;
     let mut next = vec![target];
     let mut at = 0;
     while let Some(&i) = next.get(at) {
         at += 1;
         for &p in &up[i] {
-            if far[p].is_none() {
-                far[p] = far[i].map(|n: usize| n + 1);
+            if far[p] == usize::MAX {
+                far[p] = far[i] + 1;
                 next.push(p);
             }
         }
@@ -312,14 +316,14 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
         i: usize,
         target: usize,
         ch: &[Vec<usize>],
-        far: &[Option<usize>],
+        far: &[usize],
         stack: &mut Vec<usize>,
         end: &mut Vec<usize>,
     ) -> bool {
-        let Some(n) = far[i].filter(|_| !stack.contains(&i)) else {
-            return false;
-        };
-        if !end.is_empty() && stack.len() + n > MAX_DEPTH {
+        if far[i] == usize::MAX
+            || stack.contains(&i)
+            || (!end.is_empty() && stack.len() + far[i] > MAX_DEPTH)
+        {
             return false;
         }
         if stack.len() > MAX_DEPTH {
@@ -383,30 +387,28 @@ pub fn path_of_row(rows: &[NavRow], at: usize) -> Vec<(String, String)> {
 /// an item deeper than the tree unfolds, the row that says so at the end of `kept`, the
 /// path to it.
 pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) -> Option<usize> {
-    let want = (kept.and_then(<[_]>::last))
-        .filter(|(_, x)| x == id)
-        .map(|(g, x)| place_in(g, x));
-    let mut first = None;
+    let last = kept.and_then(<[_]>::last);
+    let place = last.map_or(String::new(), |(g, x)| place_in(g, x));
+    let (mut first, mut end) = (None, None);
     for (i, r) in rows.iter().enumerate() {
-        if r.id != id || !matches!(r.kind, NavKind::Item { .. }) {
-            continue;
+        match &r.kind {
+            NavKind::Item { .. } if r.id == id => {
+                if r.place == place {
+                    return Some(i);
+                }
+                first = first.or(Some(i));
+            }
+            NavKind::Deeper { .. } if r.place.strip_prefix(DEEPER) == Some(place.as_str()) => {
+                end = Some(i);
+            }
+            _ => {}
         }
-        if want.as_deref() == Some(r.place.as_str()) {
-            return Some(i);
-        }
-        first = first.or(Some(i));
     }
-    first.or_else(|| {
-        let (group, last) = kept?.last()?;
-        let end = deeper_place(&place_in(group, last));
-        rows.iter().position(|r| r.place == end)
-    })
+    first.or(end)
 }
 
-/// The place of the row below the one at `place`, saying that the tree ends there.
-fn deeper_place(place: &str) -> String {
-    format!("deeper:{place}")
-}
+/// What the place of a row [`NavKind::Deeper`] starts with, before that of the row above it.
+const DEEPER: &str = "deeper:";
 
 /// Whether place `kept` is shown among `rows`.
 pub fn keeps(rows: &[NavRow], kept: &[(String, String)]) -> bool {
@@ -719,8 +721,8 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
         });
         if depth == MAX_DEPTH && !kids.is_empty() {
             out.push(NavRow {
-                id: deeper_place(&place),
-                place: deeper_place(&place),
+                id: format!("{DEEPER}{place}"),
+                place: format!("{DEEPER}{place}"),
                 depth: depth + 1,
                 kind: NavKind::Deeper { item: r.id.clone() },
                 dim: true,

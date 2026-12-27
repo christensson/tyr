@@ -546,32 +546,30 @@ pub fn tree_roots(n: usize, shown: &[usize], down: &Below) -> Vec<usize> {
             });
         }
     };
-    let mut roots: Vec<usize> = shown.iter().copied().filter(|&i| !has_up[i]).collect();
+    let mut order: Vec<usize> = shown.iter().copied().filter(|&i| !has_up[i]).collect();
+    let tops = order.len();
+    order.extend_from_slice(shown);
+    let mut roots = Vec::new();
     let mut seen = vec![false; n];
-    for &r in &roots {
-        reach(&mut seen, r);
-    }
-    // What no root reaches: a circle, or below one. Each item taken reaches none taken
-    // before it that is on its own circle, so going back over them leaves out those that
-    // only hang below a later one.
-    let mut circles = Vec::new();
-    for &i in shown {
+    for i in order {
         if !seen[i] {
-            circles.push(i);
+            roots.push(i);
             reach(&mut seen, i);
         }
     }
-    if circles.len() > 1 {
-        let mut below = vec![false; n];
-        for i in std::mem::take(&mut circles).into_iter().rev() {
+    // More than those with nothing above them: circles, and what hangs below one. Of these
+    // none reaches one taken after it, so going back over them leaves out those that only
+    // hang below a later one.
+    if roots.len() > tops + 1 {
+        let (mut below, mut first) = (vec![false; n], vec![false; n]);
+        for &i in roots.iter().rev() {
             if !below[i] {
-                circles.push(i);
+                first[i] = true;
                 reach(&mut below, i);
             }
         }
-        circles.reverse();
+        roots.retain(|&i| first[i]);
     }
-    roots.append(&mut circles);
     roots
 }
 

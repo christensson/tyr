@@ -37,6 +37,16 @@ pub fn is_status(name: &str) -> bool {
     name.eq_ignore_ascii_case("status")
 }
 
+/// The status among an item's `fields` as `show` gives them.
+pub fn status_in(fields: &Value) -> Option<&str> {
+    for (name, v) in fields.as_object()? {
+        if is_status(name) {
+            return v.as_str();
+        }
+    }
+    None
+}
+
 /// What the index reads of each item, in this order; its status too where the model has it.
 pub const INDEX_COLUMNS: [&str; 10] = [
     "id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids",
@@ -46,12 +56,12 @@ pub const INDEX_COLUMNS: [&str; 10] = [
 /// types spell it (`select` refuses a field the model lacks).
 pub fn index_select(model: &Value) -> Vec<String> {
     let mut c: Vec<String> = INDEX_COLUMNS.iter().map(|c| c.to_string()).collect();
-    let names = (model["items"].as_array().into_iter().flatten())
-        .flat_map(|t| t["fields"].as_array().into_iter().flatten())
-        .filter_map(|f| f["name"].as_str());
-    for n in names.filter(|n| is_status(n)) {
-        if !c.iter().any(|c| c == n) {
-            c.push(n.to_string());
+    for t in list(&model["items"]) {
+        for f in list(&t["fields"]) {
+            let n = f["name"].as_str().unwrap_or_default();
+            if is_status(n) && !c.iter().any(|c| c == n) {
+                c.push(n.to_string());
+            }
         }
     }
     c.extend(other_names(model));
@@ -65,19 +75,24 @@ pub fn other_names(model: &Value) -> Vec<String> {
     names
 }
 
+/// The values of a list, none of anything else.
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
 /// The names of the model's unique fields, each once, in the model's order. One named as
 /// an index column (`status`, `title`, …) is read as that column, not as a name: such a
 /// field's values are not left unlinked in the web UI (rare; the core does leave them).
 pub fn unique_fields(model: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for f in (model["items"].as_array().into_iter().flatten())
-        .flat_map(|t| t["fields"].as_array().into_iter().flatten())
-        .filter(|f| f["unique"] == true)
-    {
-        if let Some(n) = f["name"].as_str()
-            && !out.iter().any(|o| o == n)
-        {
-            out.push(n.to_string());
+    for t in list(&model["items"]) {
+        for f in list(&t["fields"]) {
+            if f["unique"] == true
+                && let Some(n) = f["name"].as_str()
+                && !out.iter().any(|o| o == n)
+            {
+                out.push(n.to_string());
+            }
         }
     }
     out

@@ -607,9 +607,7 @@ fn shown_now(id: String) -> AnyView {
         }
         Some(Ok(v)) => {
             let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
-            let status = (v["fields"].as_object().into_iter().flatten())
-                .find(|(k, _)| crate::state::is_status(k))
-                .and_then(|(_, st)| st.as_str())
+            let status = crate::state::status_in(&v["fields"])
                 .map(|st| crate::words::status_pill(v["type"].as_str().unwrap_or(""), st));
             let name = v["key"]
                 .as_str()

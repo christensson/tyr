@@ -662,11 +662,12 @@ pub(super) fn Navigator() -> impl IntoView {
                                 let is_focus = f.as_deref() == Some(r.id.as_str());
                                 // A root though something is above it (by files an item is never at the
                                 // top).
-                                let note = (row.depth == 0).then(|| s.index.with_untracked(|x| {
-                                    let i = *x.by_id.get(&r.id)?;
-                                    if x.is_root(i) { return None; }
-                                    crate::tree::root_note(x, s.show_obsolete.get_untracked(), i)
-                                })).flatten();
+                                let note = s.index.with_untracked(|x| match x.by_id.get(&r.id) {
+                                    Some(&i) if row.depth == 0 && !x.is_root(i) => {
+                                        crate::tree::root_note(x, s.show_obsolete.get_untracked(), i)
+                                    }
+                                    _ => None,
+                                });
                                 let name = r.name();
                                 let n2 = name.clone();
                                 let at = i;
@@ -686,27 +687,31 @@ pub(super) fn Navigator() -> impl IntoView {
                                     </div>
                                 }.into_any()
                             }
-                            // After "Fold all": the rows of a group left out.
-                            NavKind::More { group, n } => view! {
-                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
-                                    {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
-                                    title="Show the other rows" on:click=move |_| folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(&group))>
-                                    <span class="twisty"></span>
-                                    <span class="title">{format!("{n} more")}</span>
-                                </div>
-                            }.into_any(),
-                            // The deepest level: what is below shows in the item's own trace.
-                            NavKind::Deeper { item } => view! {
-                                // Less far in where the tree is narrow, so that its words fit.
-                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem"
-                                    style=format!("top:{}px;padding-left:min({}px, calc(100% - 200px))", i * ROW_H, 8 + row.depth * 14)
-                                    {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
-                                    title=format!("The tree ends at level {}: Current shows what is below this item", crate::tree::MAX_DEPTH + 1)
-                                    on:click=move |_| rows.with_untracked(|r| trace_of(r, i, &item))>
-                                    <span class="twisty"></span>
-                                    <span class="title">"More below: show its trace"</span>
-                                </div>
-                            }.into_any(),
+                            // After "Fold all" the rows of a group left out; at the deepest level what is
+                            // below, in the item's own trace. One view for both, for the wasm's size.
+                            kind @ (NavKind::More { .. } | NavKind::Deeper { .. }) => {
+                                let (pad, title, text) = match &kind {
+                                    NavKind::More { n, .. } => (pad, "Show the other rows".to_string(), format!("{n} more")),
+                                    // Less far in where the tree is narrow, so that its words fit.
+                                    _ => (
+                                        format!("top:{}px;padding-left:min({}px, calc(100% - 200px))", i * ROW_H, 8 + row.depth * 14),
+                                        format!("The tree ends at level {}: Current shows what is below this item", crate::tree::MAX_DEPTH + 1),
+                                        "More below: show its trace".to_string(),
+                                    ),
+                                };
+                                view! {
+                                    <div class="row more" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
+                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
+                                        title=title on:click=move |_| match &kind {
+                                            NavKind::More { group, .. } => folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(group)),
+                                            NavKind::Deeper { item } => rows.with_untracked(|r| trace_of(r, i, item)),
+                                            _ => {}
+                                        }>
+                                        <span class="twisty"></span>
+                                        <span class="title">{text}</span>
+                                    </div>
+                                }.into_any()
+                            }
                         }
                     }).collect_view();
                     view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
