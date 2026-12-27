@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "R-1",
         "line": 2,
-        "message": "'refines' link to S-1, which is obsolete (`tyr unlink R-1 refines S-1`, or link the item that replaced it)",
+        "message": "'refines' link to S-1, which is obsolete: link the item that replaced it, then remove this link (`tyr unlink R-1 refines S-1`); without a replacement, removing it ends this trace",
         "severity": "warning"
       }
     ],
@@ -154,7 +154,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 2,
-            "message": "'refines' link to S-1, which is obsolete (`tyr unlink R-1 refines S-1`, or link the item that replaced it)",
+            "message": "'refines' link to S-1, which is obsolete: link the item that replaced it, then remove this link (`tyr unlink R-1 refines S-1`); without a replacement, removing it ends this trace",
             "severity": "warning"
           }
         ]

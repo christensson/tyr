@@ -710,6 +710,7 @@ Malfunction it reveals: A link to nothing accepted, or a valid link reported.
 <tyr-field name="case">dangling-link</tyr-field>
 <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
 <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
 </tyr-item>
 ```
 
@@ -730,6 +731,7 @@ Malfunction it reveals: A reference to nothing accepted, or a valid reference re
 ```xml tyr
 <tyr-field name="case">dangling-ref</tyr-field>
 <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
 </tyr-item>
 ```
 
@@ -3548,5 +3550,26 @@ Malfunction it reveals: a link confirmed for a wording nobody read, so that a ch
 ```xml tyr
 <tyr-field name="case">run-time/review-as-read</tyr-field>
 <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cae9ee4b-aecd-43a2-ac2c-169af8e1b9af" type="case">
+```
+
+### A link to an item that another project's copy lacks is an error
+
+Fault: `R-2` links to an id that the external project `up` lacks, in the copy that the model's `path` leads to, and refers to it in its text.
+
+Near miss: `R-1` links to a need that is there.
+
+Expected: One `dangling-link` and one `dangling-ref` error for `R-2`, both asking whether that copy is up to date before anything else, with removing the link named last, as the end of its trace; and `missing-outgoing-link` for `R-2`, which names that link in place of a command that would add it again.
+
+Malfunction it reveals: A link that is right taken for a wrong one because the copy of the other project is old: missed, reported as another fault, or answered with only the command that removes it.
+
+```xml tyr
+<tyr-field name="case">dangling-link-external</tyr-field>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
 </tyr-item>
 ```

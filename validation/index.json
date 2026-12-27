@@ -354,21 +354,33 @@
     },
     {
       "case": "dangling-link",
-      "hash": "e3964187e9af9a39",
+      "hash": "a76c40c10d991f02",
       "id": "b61204cd-5dbc-4d98-ad71-a658fb4331f0",
       "title": "A link to an id that does not exist is an error",
       "verifies": [
         "SW-CHECK-1",
-        "SW-CHECK-5"
+        "SW-CHECK-5",
+        "SW-CHECK-21"
+      ]
+    },
+    {
+      "case": "dangling-link-external",
+      "hash": "d59c431a39c163c9",
+      "id": "cae9ee4b-aecd-43a2-ac2c-169af8e1b9af",
+      "title": "A link to an item that another project's copy lacks is an error",
+      "verifies": [
+        "SW-PROJ-4",
+        "SW-CHECK-21"
       ]
     },
     {
       "case": "dangling-ref",
-      "hash": "202d1746bf22f06b",
+      "hash": "7f1e6119f92d8092",
       "id": "8419dc2f-7f90-4f6e-8e3c-4375ad911e9f",
       "title": "A reference to a missing item is an error",
       "verifies": [
-        "SW-TREF-3"
+        "SW-TREF-3",
+        "SW-CHECK-21"
       ]
     },
     {
@@ -2291,6 +2303,24 @@
     },
     {
       "cases": [
+        "dangling-link",
+        "dangling-link-external",
+        "dangling-ref",
+        "duplicate-unique-value",
+        "link-to-obsolete",
+        "missing-links"
+      ],
+      "hash": "779e310aa45c21bd",
+      "id": "758dc8c9-0259-4352-8f5f-27d3e95f270f",
+      "key": "SW-CHECK-21",
+      "title": "A problem names its remedy",
+      "uses": [
+        "U2",
+        "U4"
+      ]
+    },
+    {
+      "cases": [
         "unscanned-tag"
       ],
       "hash": "4300a6af649d3eb2",
@@ -3114,6 +3144,7 @@
     },
     {
       "cases": [
+        "dangling-link-external",
         "external-unavailable",
         "external-unavailable-required",
         "fingerprint-across-projects",
@@ -3324,6 +3355,7 @@
         "SW-CHECK-16",
         "SW-CHECK-18",
         "SW-CHECK-20",
+        "SW-CHECK-21",
         "SW-CHECK-25",
         "SW-CHECK-26",
         "SW-CHECK-27",
@@ -3386,6 +3418,7 @@
       "name": "U4 suspect links",
       "requirements": [
         "SW-CHECK-9",
+        "SW-CHECK-21",
         "SW-CLI-14",
         "SW-MODEL-8",
         "SW-PARSE-8",

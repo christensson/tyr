@@ -177,7 +177,8 @@ fn review_skips_links_to_fix() {
     assert!(r.stdout.starts_with("not reviewed: T-2 "), "{}", r.stdout);
     assert!(
         r.stdout.contains(
-            ": the model does not allow it (`tyr unlink T-2 verifies T-1`, or link another item)"
+            ": the model does not allow it (link the item meant instead, or remove the link: \
+             `tyr unlink T-2 verifies T-1`)"
         ),
         "{}",
         r.stdout

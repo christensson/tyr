@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000a",
         "line": 2,
-        "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-0000000000ff, which does not exist: remove it (`tyr unlink aaaaaaaa-0000-4000-8000-00000000000a verifies aaaaaaaa-0000-4000-8000-0000000000ff`)",
+        "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-0000000000ff, which no item here has. If the item was lost in an edit or a merge, bring it back; if another took its place, link that one instead; or remove the link, which ends this trace (`tyr unlink aaaaaaaa-0000-4000-8000-00000000000a verifies aaaaaaaa-0000-4000-8000-0000000000ff`)",
         "severity": "error"
       }
     ],
@@ -87,7 +87,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-00000000000a",
             "line": 2,
-            "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-0000000000ff, which does not exist: remove it (`tyr unlink aaaaaaaa-0000-4000-8000-00000000000a verifies aaaaaaaa-0000-4000-8000-0000000000ff`)",
+            "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-0000000000ff, which no item here has. If the item was lost in an edit or a merge, bring it back; if another took its place, link that one instead; or remove the link, which ends this trace (`tyr unlink aaaaaaaa-0000-4000-8000-00000000000a verifies aaaaaaaa-0000-4000-8000-0000000000ff`)",
             "severity": "error"
           }
         ]

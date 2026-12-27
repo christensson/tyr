@@ -50,7 +50,7 @@ impl Text for ReviewResult {
                 last = Some(&l.item.id);
             }
             let unlink = s.cmd(&format!(
-                "(`tyr unlink {} {} {}`, or link another item)",
+                "(link the item meant instead, or remove the link: `tyr unlink {} {} {}`)",
                 l.item.name(),
                 l.link_type,
                 l.target.name()

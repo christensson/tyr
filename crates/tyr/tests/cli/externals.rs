@@ -119,8 +119,11 @@ fn links_into_another_project() {
     assert_eq!(r.code, 1);
     assert!(
         r.stdout.contains("error[dangling-link]")
-            && r.stdout
-                .contains("in project 'tyr/brake-customer-reqs', which does not exist there"),
+            && r.stdout.contains(
+                "which is not in project 'tyr/brake-customer-reqs' as found here. Is that copy up \
+                 to date (`tyr projects` shows where it is)? If it is, link what took the \
+                 item's place, or remove the link, which ends this trace (`tyr unlink "
+            ),
         "{}",
         r.stdout
     );
@@ -413,8 +416,9 @@ fn writes_into_an_external_report_this_projects_links() {
     assert!(
         out.contains(
             "warning[link-to-obsolete]: in project 'tyr/brake-example', the 'satisfies' link \
-             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item (`tyr unlink SYS-BRK-1 \
-             satisfies tyr/brake-customer-reqs:CUS-BRK-1`, or link the item that replaced it)"
+             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item: link the item that \
+             replaced it, then remove this link (`tyr unlink SYS-BRK-1 satisfies \
+             tyr/brake-customer-reqs:CUS-BRK-1`)"
         ),
         "{out}"
     );
@@ -423,7 +427,8 @@ fn writes_into_an_external_report_this_projects_links() {
     assert!(
         out.contains(
             "error[dangling-link]: in project 'tyr/brake-example', SYS-BRK-1's 'satisfies' link \
-             points to CUS-BRK-1, which is gone (`tyr unlink SYS-BRK-1 satisfies \
+             points to CUS-BRK-1, which is gone: link what took its place, or remove \
+             the link, which ends that trace (`tyr unlink SYS-BRK-1 satisfies \
              b87445d4-eba1-4e39-88c0-7eb57441c04c`)"
         ),
         "{out}"

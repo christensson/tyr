@@ -12,7 +12,10 @@ impl Text for ObsoleteResult {
         if !self.linked_from.is_empty() {
             out.push_str(&format!(
                 "{}\n",
-                s.warn("still linked from (retarget or remove these links):")
+                s.warn(
+                    "still linked from (link these to what replaced it; remove the links only if \
+                     nothing did):"
+                )
             ));
             for l in &self.linked_from {
                 out.push_str(&format!("  {}\n", l.one_line(s)));

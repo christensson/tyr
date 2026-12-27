@@ -38,6 +38,16 @@ pre-release and builds from source.
   --to TARGET --expected HASH` (MCP `expected`) does the same for scripts and assistants, HASH
   being the target's from `tyr show`. Without `--expected` the command confirms the target as it
   is, as before. New case `run-time/review-as-read`; no other case changed.
+- U2, U3, U5: words only. Following the advice of `check` no longer costs a link that is
+  right. `dangling-link` and `dangling-ref` said "remove it" also when an item was lost in an
+  edit or another project's copy was older than the link: they now ask for that first (for
+  another project, whether its copy is up to date), then for what took the item's place, and
+  name removing the link last, as the end of its trace. `link-to-obsolete` says to link the
+  replacement before it says to remove the link. `missing-outgoing-link` names a link of the
+  rule that leads to no item, in place of the command that would add it again. No code, count,
+  severity or verdict changed. Cases `dangling-link`, `dangling-ref`, `link-to-obsolete`,
+  `coverage-external-target` and `coverage-obsolete-target` changed accordingly; new case
+  `dangling-link-external`.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
   the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
   alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any

@@ -874,8 +874,10 @@ fn problems_name_their_remedy() {
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(&format!(
-            "error[dangling-link]: 8b8e724f: link 'relates' points to {gone}, which does not \
-             exist: remove it (`tyr unlink 8b8e724f relates {gone}`)"
+            "error[dangling-link]: 8b8e724f: link 'relates' points to {gone}, which no item \
+             here has. If the item was lost in an edit or a merge, bring it back; if another \
+             took its place, link that one instead; or remove the link, which ends this trace \
+             (`tyr unlink 8b8e724f relates {gone}`)"
         )),
         "{}",
         r.stdout
@@ -911,13 +913,14 @@ fn problems_name_their_remedy() {
         r.stdout
     );
 
-    // A link to an obsolete item: unlink it, or link the item that replaced it.
+    // A link to an obsolete item: link the item that replaced it, then remove this link.
     assert_eq!(tyr(p, &["obsolete", "SW-BRK-1"]).code, 0);
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(
-            "warning[link-to-obsolete]: 224333b9: 'relates' link to SW-BRK-1, which is obsolete \
-             (`tyr unlink 224333b9 relates SW-BRK-1`, or link the item that replaced it)"
+            "warning[link-to-obsolete]: 224333b9: 'relates' link to SW-BRK-1, which is obsolete: \
+             link the item that replaced it, then remove this link (`tyr unlink 224333b9 \
+             relates SW-BRK-1`); without a replacement, removing it ends this trace"
         ),
         "{}",
         r.stdout

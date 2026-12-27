@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "R-1",
         "line": 2,
-        "message": "reference to aaaaaaaa-0000-4000-8000-0000000000ff (it reads \"R-9\"), which does not exist: point it at the item meant or remove it (`tyr ref R-1 --remove aaaaaaaa-0000-4000-8000-0000000000ff`)",
+        "message": "reference to aaaaaaaa-0000-4000-8000-0000000000ff (it reads \"R-9\"), which no item here has: bring the item back if it was lost, point the reference at the item meant, or remove it (`tyr ref R-1 --remove aaaaaaaa-0000-4000-8000-0000000000ff`)",
         "severity": "error"
       }
     ],
@@ -98,7 +98,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 2,
-            "message": "reference to aaaaaaaa-0000-4000-8000-0000000000ff (it reads \"R-9\"), which does not exist: point it at the item meant or remove it (`tyr ref R-1 --remove aaaaaaaa-0000-4000-8000-0000000000ff`)",
+            "message": "reference to aaaaaaaa-0000-4000-8000-0000000000ff (it reads \"R-9\"), which no item here has: bring the item back if it was lost, point the reference at the item meant, or remove it (`tyr ref R-1 --remove aaaaaaaa-0000-4000-8000-0000000000ff`)",
             "severity": "error"
           }
         ]

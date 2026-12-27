@@ -4,6 +4,7 @@ mod common;
 use common::*;
 use serde_json::{Value, json};
 
+mod advice;
 mod answers;
 mod check;
 mod create;

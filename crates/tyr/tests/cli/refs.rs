@@ -186,7 +186,7 @@ fn references_are_checked_and_fixed() {
         "warning[stale-ref]: reference names SYS-BRK-2 by short id",
         "warning[stale-ref]: reference to a40ea637 has no text",
         "warning[stale-ref]: reference names tyr/brake-customer-reqs:CUS-BRK-1 by key",
-        "notes.md:5:7: error[dangling-ref]: reference to nope, which does not exist",
+        "notes.md:5:7: error[dangling-ref]: reference to nope, which no item here has",
         "notes.md:8:1: warning[misplaced-ref]: <tyr-ref> in an ```xml tyr block",
         "10 links, 14 references in",
     ] {
@@ -291,8 +291,8 @@ fn stale_queries_and_dangling_references_say_what_differs() {
     assert!(
         r.stdout.contains(&format!(
             "error[dangling-ref]: reference to {gone} (it reads \
-             \"[1cb97a70](../tests/test_latency.cpp#L4)\"), which does not exist: point it at \
-             the item meant or remove it (`tyr ref {f} --remove {gone}`)"
+             \"[1cb97a70](../tests/test_latency.cpp#L4)\"), which no item here has: bring the \
+             item back if it was lost, point the reference at the item meant, or remove it (`tyr ref {f} --remove {gone}`)"
         )),
         "{}",
         r.stdout

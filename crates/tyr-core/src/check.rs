@@ -258,6 +258,18 @@ fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &st
     }
 }
 
+/// Whether the link `l` of the opened project leads to no item, in a project that is loaded.
+fn dangling(w: &World, l: &crate::scan::Link) -> bool {
+    let own = w.own().project;
+    let loaded = crate::graph::is_local(own, l)
+        || (l.project.as_deref())
+            .and_then(|p| w.member(w.index_of(p)?))
+            .is_some();
+    loaded
+        && crate::linktext::by_id(w, 0, l).is_none()
+        && crate::linktext::by_key(w, 0, l).is_none()
+}
+
 /// Check the fields written on one item or document of type `def` in `file` (its tag at
 /// `line`, `col`): unknown, duplicated, invalid, repeated and non-unique values, and with
 /// `required` the required ones missing. `unique_seen` holds where each unique value was
@@ -1050,6 +1062,26 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     .collect();
                 let mut seen = std::collections::HashSet::new();
                 obsolete.retain(|k| seen.insert(k.clone()));
+                // A link of the rule to no item is reported as `dangling-link`, which says what
+                // to do: not also to add the link that is written.
+                let lost: Vec<String> = (it.links.iter())
+                    .filter(|l| l.link_type == c.link || c.any_of.contains(&l.link_type))
+                    .filter(|l| !l.target.is_empty() && dangling(w, l))
+                    .map(|l| crate::scan::short_id(&l.target).to_string())
+                    .collect();
+                let command = match lost.is_empty() {
+                    true => format!(
+                        " (`tyr link {} {} TARGET`)",
+                        crate::graph::unique_name(project, graph, it),
+                        c.link
+                    ),
+                    false => String::new(),
+                };
+                let lost = match lost.as_slice() {
+                    [] => String::new(),
+                    [one] => format!("; its link to {one} leads to no item"),
+                    many => format!("; its links to {} lead to no item", many.join(", ")),
+                };
                 let why = match obsolete.as_slice() {
                     [] => String::new(),
                     [one] => format!("; the link to {one} does not count: it is obsolete"),
@@ -1061,11 +1093,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingOutgoingLink,
                     format!(
-                        "needs at least one outgoing {} link{}{why} (`tyr link {} {} TARGET`)",
+                        "needs at least one outgoing {} link{}{why}{lost}{command}",
                         c.links_quoted(),
                         to_text(&c.other_types),
-                        crate::graph::unique_name(project, graph, it),
-                        c.link
                     ),
                 )
             };

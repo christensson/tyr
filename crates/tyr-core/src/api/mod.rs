@@ -1687,7 +1687,8 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
                 let Some(&t) = m.graph.by_id.get(&target) else {
                     out.push(format!(
                         "error[dangling-link]: {here}, {from}'s '{}' link points to {name}, \
-                         which is gone (`tyr unlink {from} {} {}`)",
+                         which is gone: link what took its place, or remove the link, which ends \
+                         that trace (`tyr unlink {from} {} {}`)",
                         l.link_type, l.link_type, l.target
                     ));
                     continue;
@@ -1696,8 +1697,8 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
                 if t.obsolete {
                     out.push(format!(
                         "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
-                         is to an obsolete item (`tyr unlink {from} {} {pid}:{name}`, or link \
-                         the item that replaced it)",
+                         is to an obsolete item: link the item that replaced it, then remove \
+                         this link (`tyr unlink {from} {} {pid}:{name}`)",
                         l.link_type, l.link_type
                     ));
                 } else if crate::review::link_review(&own.project.model, l, t, &m.project.model)

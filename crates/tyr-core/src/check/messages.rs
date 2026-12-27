@@ -90,14 +90,21 @@ pub(super) fn review_diags(
 }
 
 /// `dangling-link`: the link `l` of `from` to an item that is not in this project, or not in
-/// the project `pid`.
+/// the project `pid`. An item lost, or a copy of the project that is behind, is likelier
+/// than a wrong link, so removing the link comes last and is named as the loss it is.
 pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, pid: Option<&str>) -> String {
     let there = match pid {
-        Some(pid) => format!(" in project '{pid}', which does not exist there"),
-        None => ", which does not exist".to_string(),
+        Some(pid) => format!(
+            "is not in project '{pid}' as found here. Is that copy up to date (`tyr projects` \
+             shows where it is)? If it is, link what took the item's place,"
+        ),
+        None => "no item here has. If the item was lost in an edit or a merge, bring it back; \
+                 if another took its place, link that one instead;"
+            .to_string(),
     };
     format!(
-        "link '{}' points to {}{there}: remove it (`tyr unlink {from} {} {}`)",
+        "link '{}' points to {}, which {there} or remove the link, which ends this trace \
+         (`tyr unlink {from} {} {}`)",
         l.link_type, l.target, l.link_type, l.target
     )
 }
@@ -106,8 +113,9 @@ pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, pid: Option<&str>
 /// it; `to` as a command does) and its remedy.
 pub(super) fn obsolete_message(l: &crate::scan::Link, shown: &str, from: &str, to: &str) -> String {
     format!(
-        "'{}' link to {shown}, which is obsolete (`tyr unlink {from} {} {to}`, or link the \
-         item that replaced it)",
+        "'{}' link to {shown}, which is obsolete: link the item that replaced it, then remove \
+         this link (`tyr unlink {from} {} {to}`); without a replacement, removing it ends this \
+         trace",
         l.link_type, l.link_type
     )
 }

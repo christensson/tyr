@@ -2033,8 +2033,15 @@ fn dangling_message(w: &World, r: &Ref) -> String {
         Some(i) => crate::graph::unique_name(own.project, own.graph, &own.project.items[i]),
         None => r.file.clone(),
     };
-    let there = match &r.project {
-        Some(p) => format!(" in project '{p}', which does not exist there"),
+    match &r.project {
+        Some(p) => {
+            return format!(
+                "reference to {}{reads}, which is not in project '{p}' as found here. Is that \
+                 copy up to date (`tyr projects` shows where it is)? If it is, point the \
+                 reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
+                r.target, r.target
+            );
+        }
         None => {
             // Written without the project that has it.
             let has: Vec<&str> = (own.project.model.externals.iter())
@@ -2049,12 +2056,11 @@ fn dangling_message(w: &World, r: &Ref) -> String {
                     has.join(" and "),
                 );
             }
-            ", which does not exist".to_string()
         }
-    };
+    }
     format!(
-        "reference to {}{reads}{there}: point it at the item meant or remove it \
-         (`tyr ref {from} --remove {}`)",
+        "reference to {}{reads}, which no item here has: bring the item back if it was lost, \
+         point the reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
         r.target, r.target
     )
 }

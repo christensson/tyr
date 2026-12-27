@@ -46,7 +46,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `duplicate-link` | The same link is written twice on an item. |
 | `link-cycle` | Links of one type go round in a cycle (`A refines B`, `B refines A`, or a link to the item itself): reported once per cycle, on the link that closes it, with the path. A trace never ends there, and coverage counts it as met. Not for a link type whose rules name no types (`relates`, any to any), often written both ways. |
 | `unknown-link-type` | A link's type is not defined in the model. |
-| `dangling-link` | A link points to an id that no item has. |
+| `dangling-link` | A link points to an id that no item has (in its project, for a link into another project). The item may have been lost in an edit or a merge, or the copy of the other project found here may be older than the link (`tyr projects` shows which copy that is): bring the item or the copy back first. Else link what took its place; removing the link ends the trace. |
 | `link-not-allowed` | The model does not allow this link type between these item types. |
 | `missing-incoming-link` | A link rule requires the item to have an incoming link of a type that it lacks. |
 | `missing-outgoing-link` | A link rule requires the item to have an outgoing link of a type that it lacks. |
@@ -54,12 +54,12 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `stale-link-text` | With `link_text: true` in the model, the text between a link's tags is missing or is not its target's key; `tyr check --fix` writes it (ADR 0016). |
 | `unknown-project` | A link names a project (`project="…"`) that the model does not list under `externals`. |
 | `external-unavailable` | A project listed under `externals` could not be found or read, so links into it were not checked, and links from it do not count: an item here that needs one is reported as without it. `tyr projects` shows where it is looked for; `tyr check --require-externals` makes this an error. |
-| `link-to-obsolete` | An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule. |
+| `link-to-obsolete` | An item that is not obsolete links to an obsolete one: link the item that replaced it, then remove this link; without a replacement, removing it ends the trace. Such a link does not satisfy a required-link rule. |
 | `link-outside-selection` | A link into an external project whose items a selection item of this project selects (an item type marked `selection: true`, ADR 0047) names an item that no selection item selects, such as a need allocated to a part of a product the project does not use (a warning). Select the item in a selection item, or link to a selected one. Links into an external project no selection selects from are not checked. |
 | `suspect-link` | A link of a reviewed type (`review: true`) records a fingerprint of its target that no longer matches: the target's text or fields changed since the link was reviewed. Review the link and confirm it with `tyr review`. |
 | `old-fingerprint` | A reviewed link records its target's fingerprint in an older form (`sha256:…`, which did not count the item type) that still matches: the link stays reviewed, and `tyr check --fix` writes the fingerprint in the current form (`v2:sha256:…`). One that no longer matches is a suspect link. |
 | `unreviewed-link` | A link of a reviewed type (`review: true`) has never been reviewed: it records no fingerprint of its target. Review it and confirm it with `tyr review`. |
-| `dangling-ref` | A &lt;tyr-ref> names an item that does not exist (in its project, for a reference into another project). |
+| `dangling-ref` | A &lt;tyr-ref> names an item that does not exist (in its project, for a reference into another project). As for `dangling-link`, the item may have been lost, or the copy of the other project may be older. |
 | `stale-ref` | A &lt;tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it. |
 | `ref-to-obsolete` | A &lt;tyr-ref> outside an obsolete item names an obsolete item. |
 | `misplaced-ref` | A &lt;tyr-ref>, &lt;tyr-list> or &lt;tyr-query> is where it does not render: in an `xml tyr` block, over several lines, inside a &lt;tyr-field> or &lt;tyr-link>, or a &lt;tyr-query> outside a list; or a &lt;tyr-list> holds an item or another list. |
