@@ -1245,18 +1245,21 @@ fn item_link(key: &str, label: &str, title: Option<&str>) -> String {
 
 fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     // [text](url)
+    let b = s.as_bytes();
     let mut depth = 0;
     let mut close = None;
-    let mut escaped = false;
-    for (k, ch) in s.char_indices() {
-        if std::mem::take(&mut escaped) {
-            continue;
-        }
-        match ch {
-            // `\[` and `\]` are text (an autolink's escaped label).
-            '\\' => escaped = true,
-            '[' => depth += 1,
-            ']' => {
+    let mut k = 0;
+    while k < b.len() {
+        match b[k] {
+            // `\[` and `\]` are text (an autolink's escaped label), as brackets in code are.
+            b'\\' => k += 1,
+            b'`' => {
+                let n = b[k..].iter().take_while(|&&c| c == b'`').count();
+                let ends = s[k + n..].find(&s[k..k + n]);
+                k += n - 1 + ends.map_or(0, |e| e + n);
+            }
+            b'[' => depth += 1,
+            b']' => {
                 depth -= 1;
                 if depth == 0 {
                     close = Some(k);
@@ -1265,6 +1268,7 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
             }
             _ => {}
         }
+        k += 1;
     }
     let close = close?;
     let rest = &s[close + 1..];
@@ -1934,6 +1938,20 @@ mod tests {
         assert!(
             include_str!("wysiwyg.rs").contains("<div class=\"rich md\""),
             "the rich editor shares the Markdown rules"
+        );
+    }
+
+    /// <tyr-item id="fb8f22d3-926f-44fa-b6cc-488f6933f352" type="unittest">
+    /// A link's label with a bracket in a code span, as a title gives it, is read whole, and
+    /// escaped characters as themselves.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_label_with_a_bracket_in_code() {
+        let html = inline(r"[Ends at `]` \[°C\] \*a\*](https://x.org) now", &());
+        assert!(
+            html.ends_with(">Ends at <code>]</code> [°C] *a*</a> now"),
+            "{html}"
         );
     }
 

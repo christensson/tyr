@@ -27,6 +27,11 @@ fn cell(t: &str) -> String {
         .replace('|', "\\|")
 }
 
+/// The title of an item, plain text, for the same places: read as itself there.
+fn title(t: &str) -> String {
+    tyr_core::formats::title_as_markdown_in_html(t).replace('|', "\\|")
+}
+
 /// Text for a line of a list, with code spans: these as they are, the rest without HTML.
 fn spans(t: &str) -> String {
     (t.split('`').enumerate())
@@ -67,7 +72,7 @@ fn names(list: &[Named]) -> String {
 }
 
 fn named_line(n: &Named) -> String {
-    format!("**{}** {}", cell(&n.name), cell(&n.title))
+    format!("**{}** {}", cell(&n.name), title(&n.title))
 }
 
 fn count(n: usize, what: &str) -> String {
@@ -434,7 +439,7 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     let mut t = format!(
         "#### {} {} ({}, {}{}:{})\n\n",
         cell(&name),
-        cell(&it.title),
+        title(&it.title),
         change_word(c.change),
         it.project
             .as_ref()
@@ -775,7 +780,7 @@ impl Text for ReportResult {
                         cell(name),
                         if i.obsolete { " (obsolete)" } else { "" },
                         cell(&i.item_type),
-                        cell(&i.title)
+                        title(&i.title)
                     ));
                     for c in &cols {
                         t.push_str(&format!(
@@ -908,7 +913,7 @@ impl Text for ReportResult {
                     t.push_str(&format!(
                         "| {} {} | {} | {} | {}{}:{} |\n",
                         cell(&qualified(&c.item)),
-                        cell(&c.item.title),
+                        title(&c.item.title),
                         change_word(c.change),
                         c.parts.join(", "),
                         c.item
@@ -1238,7 +1243,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 b.push_str(&format!(
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&r.item)),
-                    cell(&r.item.title),
+                    title(&r.item.title),
                     match (r.outcome, r.changed_since.as_slice()) {
                         (None, _) => String::new(),
                         (Some(v), []) => v.word().to_string(),
@@ -1286,7 +1291,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 b.push_str(&format!(
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&i.item)),
-                    cell(&i.item.title),
+                    title(&i.item.title),
                     status,
                     from.join(", ")
                 ));

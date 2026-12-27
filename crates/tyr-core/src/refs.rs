@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::autolink::{Found, Which};
 use crate::diagnostic::{Code, Diagnostic, Severity};
-use crate::formats::Views;
+use crate::formats::{Views, title_as_markdown};
 use crate::graph::{ItemRef, World};
 use crate::model::AnchorStyle;
 use crate::parse::Parsed;
@@ -560,8 +560,8 @@ fn text_for(w: &World, file: &str, t: ItemRef, show: Show) -> String {
         return label;
     }
     match link(w, file, t) {
-        Some(url) => format!("[{}]({url})", escape_label(&label)),
-        None => escape_label(&label),
+        Some(url) => format!("[{}]({url})", title_as_markdown(&label)),
+        None => title_as_markdown(&label),
     }
 }
 
@@ -598,9 +598,9 @@ fn link(w: &World, file: &str, t: ItemRef) -> Option<String> {
     Some(format!("{}{fragment}", escape_url(&rel)))
 }
 
-/// Text for a Markdown link label: brackets and backslashes escaped, `<` as an entity so that
-/// no tag starts in it.
-fn escape_label(s: &str) -> String {
+/// A field's value as text of a table shown: brackets and backslashes escaped, `<` as an entity
+/// so that no tag starts in it. Its other Markdown stays the author's.
+fn value_as_markdown(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -1428,10 +1428,11 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
     if markdown {
         for (row, r) in cells.iter_mut().zip(rows) {
             for (c, v) in row.iter_mut().enumerate() {
-                *v = v
-                    .replace('\\', "\\\\")
-                    .replace('|', "\\|")
-                    .replace('<', "&lt;");
+                *v = match columns[c].as_str() {
+                    "title" => title_as_markdown(v),
+                    _ => v.replace('\\', "\\\\").replace('<', "&lt;"),
+                }
+                .replace('|', "\\|");
                 if let (Row::Item(t), "key") = (r, columns[c].as_str()) {
                     *v = text_for(w, &l.file, *t, Show::Key).replace('|', "\\|");
                 }
@@ -1822,11 +1823,11 @@ fn display_with(w: &World, k: usize, text: &str, which: Which, selection: Option
         match target_in(w, k, &target, project.as_deref()) {
             Target::Found { item, .. } => format!(
                 "[{}]({})",
-                escape_label(&label(w, item, show)),
+                title_as_markdown(&label(w, item, show)),
                 address(w, item)
             ),
             _ if target.is_empty() => String::new(),
-            _ => escape_label(&broken(&target, project.as_deref())),
+            _ => title_as_markdown(&broken(&target, project.as_deref())),
         }
     });
     without_tags(&out).into_owned()
@@ -1917,11 +1918,15 @@ fn display_tables<'a>(
         let mut cells = table_cells(w, &columns, &rows);
         for (row, r) in cells.iter_mut().zip(&rows) {
             for (c, v) in row.iter_mut().enumerate() {
-                *v = escape_label(v).replace('|', "\\|");
+                *v = match columns[c].as_str() {
+                    "title" => title_as_markdown(v),
+                    _ => value_as_markdown(v),
+                }
+                .replace('|', "\\|");
                 if let (Row::Item(t), "key") = (r, columns[c].as_str()) {
                     *v = format!(
                         "[{}]({})",
-                        escape_label(&cell(w, *t, "key")),
+                        title_as_markdown(&cell(w, *t, "key")),
                         address(w, *t)
                     )
                     .replace('|', "\\|");
@@ -2001,7 +2006,7 @@ fn display_queries<'a>(
                 .map(|&t| {
                     format!(
                         "- [{}]({})",
-                        escape_label(&label(w, t, show)),
+                        title_as_markdown(&label(w, t, show)),
                         address(w, t)
                     )
                 })

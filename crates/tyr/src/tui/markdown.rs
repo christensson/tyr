@@ -1032,6 +1032,12 @@ fn link(text: &str, start: usize) -> Option<(String, String, usize)> {
     let close = loop {
         match b.get(j)? {
             b'\\' => j += 1,
+            // Brackets in code are text.
+            b'`' => {
+                let n = b[j..].iter().take_while(|&&c| c == b'`').count();
+                let ends = text[j + n..].find(&text[j..j + n]);
+                j += n - 1 + ends.map_or(0, |e| e + n);
+            }
             b'[' => depth += 1,
             b']' => {
                 depth -= 1;
@@ -1417,5 +1423,15 @@ mod tests {
         assert_eq!(t, ["a **b and `c and [d"]);
         let t = text(&render("a &lt;tyr-item> `&lt;`", 80));
         assert_eq!(t, ["a <tyr-item> &lt;"]);
+    }
+
+    /// <tyr-item id="3581c8a1-9252-42f1-9c3f-f47dd6bb391e" type="unittest">
+    /// A link's label with a bracket in a code span, as a title gives it, is read whole.
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_label_with_a_bracket_in_code() {
+        let lines = render(r"[R-1: Ends at `]` \[°C\]](r.md#x) now", 80);
+        assert_eq!(text(&lines), ["R-1: Ends at ] [°C] now"]);
     }
 }

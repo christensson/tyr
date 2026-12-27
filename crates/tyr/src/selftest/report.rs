@@ -2,6 +2,8 @@
 //! requirements and their cases, the known issues of its version, and every case with what
 //! it shows.
 
+use tyr_core::formats::title_as_markdown;
+
 use super::{CaseResult, Report};
 
 /// The report's head: what ran where, and the verdict.
@@ -144,7 +146,7 @@ pub(super) fn markdown(r: &Report) -> String {
             out += &format!(
                 "| {} {} | {} | {} |\n",
                 q.key,
-                cell(&q.title),
+                cell(&title_as_markdown(&q.title)),
                 cases.join(", "),
                 q.verdict
             );
@@ -213,7 +215,7 @@ fn known_issues(r: &Report) -> String {
         out += &format!(
             "\n### {}: {}\n\n{about}.\n\n{}\n",
             k.key,
-            k.title,
+            title_as_markdown(&k.title),
             k.text.trim_end()
         );
     }
@@ -230,7 +232,7 @@ fn cases(list: &[CaseResult]) -> String {
     for c in list {
         let mut parts = vec![format!("### `{}`: {}", c.case, c.verdict)];
         if !c.title.is_empty() {
-            parts.push(format!("**{}**", c.title));
+            parts.push(format!("**{}**", title_as_markdown(&c.title)));
         }
         if !c.verifies.is_empty() {
             parts.push(format!("Verifies {}.", c.verifies.join(", ")));

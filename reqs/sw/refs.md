@@ -20,7 +20,7 @@ tyr shall read a `<tyr-ref target="…">` node, with optional `project` and `sho
 
 ### Reference text
 
-tyr shall write as a reference's text the target's key, else its short id, followed by a colon and its title for `show="key-title"`. In a Markdown file the text shall be a link to the target's file, relative to the referring file, with the anchor of the target's first heading (named as the file type's `anchors` setting says: `github`, the default, or `gitlab`) or, for an item in a source file, the line of its opening tag (`#L12`). An item of an external project shall be linked only when the model gives that project's `path`.
+tyr shall write as a reference's text the target's key, else its short id, followed by a colon and its title for `show="key-title"`. In a Markdown file the text shall be a link to the target's file, relative to the referring file, with the anchor of the target's first heading (named as the file type's `anchors` setting says: `github`, the default, or `gitlab`) or, for an item in a source file, the line of its opening tag (`#L12`). A title written into Markdown (a reference, the rows of a list or a table, a report) shall read there as itself: outside code spans, brackets, backslashes and the `*` and `_` that would be emphasis get a backslash, and one between two letters or digits only where it would be lost otherwise. An anchor made by an earlier version of tyr, which left out some `_` that code hosts keep, shall still lead to its heading when only one fits. An item of an external project shall be linked only when the model gives that project's `path`.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-2</tyr-field>
