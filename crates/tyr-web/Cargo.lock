@@ -2048,6 +2048,7 @@ dependencies = [
 name = "tyr-web"
 version = "0.2.0"
 dependencies = [
+ "any_spawner",
  "js-sys",
  "leptos",
  "proc-macro2",

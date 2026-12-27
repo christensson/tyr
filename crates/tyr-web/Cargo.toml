@@ -24,6 +24,8 @@ web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlE
 [dev-dependencies]
 # Reads this app's own source in `names.rs`; Leptos' macros bring it in any case.
 proc-macro2 = { version = "1", features = ["span-locations"] }
+# Runs a resource by hand in `effects.rs`; Leptos brings it too, with the same features.
+any_spawner = "0.3"
 
 [profile.release]
 opt-level = "z"
