@@ -31,6 +31,9 @@ pub struct Graph {
     pub unique_values: HashMap<String, Vec<usize>>,
     /// The ids sorted, made when first asked for ([`Graph::sorted_ids`]).
     sorted_ids: std::sync::OnceLock<crate::autolink::Ids>,
+    /// The items of [`Graph::by_id`] in the order of their ids, made when a prefix is first
+    /// looked up ([`Graph::first_with_id`]).
+    in_id_order: std::sync::OnceLock<Vec<usize>>,
 }
 
 impl Graph {
@@ -87,6 +90,7 @@ impl Graph {
             incoming,
             unique_values,
             sorted_ids: std::sync::OnceLock::new(),
+            in_id_order: std::sync::OnceLock::new(),
         }
     }
 
@@ -96,16 +100,25 @@ impl Graph {
     }
 
     /// The item `id` (or a unique prefix) means where it is only read or shown: the first,
-    /// where several have it.
+    /// where several have it. A key or a short id is found without a look at every item: a
+    /// report asks it for each of its findings.
     pub fn first_with_id(&self, items: &[Item], id: &str) -> Option<usize> {
         if let Some(&i) = self.by_id.get(id) {
             return Some(i);
         }
-        let mut found = (self.by_id.iter()).filter(|(x, _)| x.starts_with(id));
-        match (found.next(), found.next()) {
-            (Some((_, &i)), None) if id.len() >= 8 => Some(i),
-            _ => self.resolve(items, id).ok(),
+        if id.len() >= 8 {
+            let ordered = self.in_id_order.get_or_init(|| {
+                let mut all: Vec<usize> = self.by_id.values().copied().collect();
+                all.sort_unstable_by(|&a, &b| items[a].id.cmp(&items[b].id));
+                all
+            });
+            let at = ordered.partition_point(|&i| items[i].id.as_str() < id);
+            let mut found = (ordered[at..].iter()).take_while(|&&i| items[i].id.starts_with(id));
+            if let (Some(&i), None) = (found.next(), found.next()) {
+                return Some(i);
+            }
         }
+        self.resolve(items, id).ok()
     }
 
     /// The refusal of item `i` by its id, when several items have it: the id names none of
@@ -633,6 +646,54 @@ pub fn unique_name(project: &Project, graph: &Graph, it: &Item) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a55a26ce-0fcf-4086-b84d-4ca7e3f8eab1" type="unittest">
+    /// The item a name means where it is only shown: by its id, the first where two have it;
+    /// by a prefix of 8 or more characters that one id has, before a key that reads the
+    /// same; by its key, also one shorter than 8; nothing for a prefix two ids have, a key
+    /// two items have and a name nobody has.
+    /// <tyr-link type="verifies" target="396137ba-c69b-4aed-b86a-7c9e4dab008b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn names_find_their_item() {
+        let d = tempfile::tempdir().unwrap();
+        let ids = [
+            ("aaaaaaaa-0000-4000-8000-000000000001", "K-1"),
+            ("aaaaaaaa-0000-4000-8000-000000000002", "bbbbbbbb"),
+            ("bbbbbbbb-0000-4000-8000-000000000003", "LONG-KEY-3"),
+            ("cccccccc-0000-4000-8000-000000000004", "twice"),
+            ("dddddddd-0000-4000-8000-000000000005", "twice"),
+            ("dddddddd-0000-4000-8000-000000000005", "K-6"),
+        ];
+        let text: String = (ids.iter())
+            .map(|(id, key)| {
+                format!("<tyr-item id=\"{id}\" type=\"req\" key=\"{key}\">\nText.\n</tyr-item>\n\n")
+            })
+            .collect();
+        let model =
+            "items:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n";
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let ws = crate::api::Workspace::open(d.path(), crate::api::Access::ReadOnly).unwrap();
+        let find = |name: &str| ws.graph().first_with_id(&ws.project().items, name);
+        for (name, want) in [
+            (ids[1].0, Some(1)),
+            ("aaaaaaaa-0000-4000-8000-000000000002", Some(1)),
+            ("aaaaaaaa", None),
+            ("aaaaaaaa-0000-4000-8000-00000000000", None),
+            ("K-1", Some(0)),
+            ("bbbbbbbb", Some(2)),
+            ("LONG-KEY-3", Some(2)),
+            ("cccccccc", Some(3)),
+            ("dddddddd", Some(4)),
+            (ids[5].0, Some(4)),
+            ("K-6", Some(5)),
+            ("twice", None),
+            ("zzzzzzzz-nobody", None),
+        ] {
+            assert_eq!(find(name), want, "{name}");
+        }
+    }
 
     /// <tyr-item id="c244bba1-6246-447f-bbf5-18215edc49d4" type="unittest">
     /// The roots of a trace tree, over small graphs: items with nothing shown above them,

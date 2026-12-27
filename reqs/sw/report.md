@@ -101,3 +101,18 @@ The report shall be Markdown made to be posted, its first line `<!-- tyr-report 
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="396137ba-c69b-4aed-b86a-7c9e4dab008b" type="sw-req" status="implemented">
+```
+
+### The findings of two large versions matched in linear time
+
+Matching the findings of two versions for `report --base` shall take time that grows with the number of findings, not with its product with the number of items: the item a finding names by its key or a short id shall be found without a look at every item, so that a change in a project of 20,000 items with a finding on each is reported in seconds.
+
+```xml tyr
+<tyr-field name="key">SW-REP-8</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

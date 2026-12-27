@@ -812,6 +812,53 @@ mod tests {
         assert!(ok, "git {args:?}");
     }
 
+    /// <tyr-item id="c6e9f1f6-a3be-4185-8f38-edc2c854509b" type="unittest">
+    /// Matching the findings of two versions with a finding on each of 4,000 items takes
+    /// less than 64 times as long as with 250, best of nine, for items named by their key
+    /// and by a short id: finding each item does not go through all of them (quadratic: 256).
+    /// <tyr-link type="verifies" target="396137ba-c69b-4aed-b86a-7c9e4dab008b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn findings_are_matched_in_linear_time() {
+        use crate::growth::{LIMIT, growth};
+        for key in [true, false] {
+            let projects = [250, 4000].map(|n| {
+                let d = tempfile::tempdir().unwrap();
+                let model = "items:\n  - {name: req, required_words: [shall], fields: [{name: key, type: string, unique: true}]}\n";
+                std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+                let items: String = (0..n)
+                    .map(|n| {
+                        // Ids that differ from their first digits on, as random ones do.
+                        let id = (n as u32).wrapping_mul(0x9e37_79b1);
+                        let key = match key {
+                            true => format!(" key=\"R-{n}\""),
+                            false => String::new(),
+                        };
+                        format!("<tyr-item id=\"{id:08x}-0000-4000-8000-000000000000\" type=\"req\"{key}>\nIt does.\n</tyr-item>\n\n")
+                    })
+                    .collect();
+                std::fs::write(d.path().join("r.md"), items).unwrap();
+                let mut ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+                let args = crate::api::check::CheckArgs::default();
+                let found = crate::api::check::run(&mut ws, &args).unwrap().diagnostics
+                    .unwrap();
+                assert_eq!(found.len(), n);
+                (d, ws, found)
+            });
+            let delta = |k: usize| {
+                let (_, ws, found) = &projects[k];
+                let (new, closed, same) = super::findings_delta(ws, found, ws, found);
+                assert_eq!((new.len(), closed.len(), same), (0, 0, found.len()));
+            };
+            let g = growth(|| delta(0), || delta(1));
+            eprintln!("250 findings, 4000 findings (key: {key}): {g}");
+            assert!(
+                g.ratio() < LIMIT,
+                "250 findings, 4000 findings (key: {key}): {g}"
+            );
+        }
+    }
+
     fn item(id: &str, title: &str) -> String {
         format!(
             "```xml tyr\n<tyr-item id=\"{id}\" type=\"sw_req\" asil=\"B\" status=\"draft\">\n```\n\n### {title}\n\nThe software shall {title}.\n\n```xml tyr\n</tyr-item>\n```\n"

@@ -469,6 +469,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr report --base` took time that grew with the square of the items in a project with a
+  finding on many of them: 11 s for 20,000 items with a finding each, now half a second. The
+  report is the same.
 - `tyr doc FILE --add TEXT --under HEADING` (MCP `tyr_edit_doc`) whose text holds a heading that
   ends the chapter said that the text is under HEADING, though what followed was not. The answer
   names that heading now; it is written as before, and both UIs still refuse it.
