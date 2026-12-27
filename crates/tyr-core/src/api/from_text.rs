@@ -219,10 +219,21 @@ pub(super) type Version<'a> = (&'a str, &'a [Item]);
 
 /// The lines of `v` outside its items, each with how often it stands there.
 fn outside<'a>(v: Version<'a>) -> HashMap<&'a str, usize> {
+    let lines: Vec<&str> = v.0.lines().collect();
+    // How many items begin at each line (1-based) less how many ended before it: the sum
+    // up to a line is how many items it is in, without a look at every item per line.
+    let mut change = vec![0i32; lines.len() + 2];
+    for it in v.1 {
+        #[cfg(test)]
+        crate::growth::step();
+        change[it.line.min(lines.len() + 1)] += 1;
+        change[(it.end_line + 1).min(lines.len() + 1)] -= 1;
+    }
     let mut out: HashMap<&str, usize> = HashMap::new();
-    let inside = |k: usize| v.1.iter().any(|it| it.line <= k && k <= it.end_line);
-    for (k, line) in v.0.lines().enumerate() {
-        if !inside(k + 1) {
+    let mut inside = 0;
+    for (line, change) in lines.iter().zip(&change[1..]) {
+        inside += change;
+        if inside == 0 {
             *out.entry(line.trim()).or_default() += 1;
         }
     }

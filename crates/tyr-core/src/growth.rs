@@ -1,7 +1,24 @@
 //! How much longer a piece of code takes for more data, for the tests that fail when a
 //! step compares everything with everything. It takes the time, best of several runs; where
-//! the work can be counted (allocations, [`crate::alloc_count`]; the lines a history reads),
-//! count it instead: a count does not depend on the machine's load.
+//! the work can be counted (allocations, [`crate::alloc_count`]; the steps of a loop,
+//! [`steps`]), count it instead: a count does not depend on the machine's load.
+
+thread_local! {
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a step on this thread: called, in tests only, by a loop that must not grow with
+/// the square of its data.
+pub(crate) fn step() {
+    STEPS.with(|n| n.set(n.get() + 1));
+}
+
+/// `f`'s result and the steps it counted on this thread.
+pub(crate) fn steps<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let before = STEPS.with(|n| n.get());
+    let out = f();
+    (out, STEPS.with(|n| n.get()) - before)
+}
 
 /// The bound on [`growth`] for 16 times as much: linear is 16, quadratic 256, and 64
 /// lies midway between them (their geometric mean), clear of both load and a

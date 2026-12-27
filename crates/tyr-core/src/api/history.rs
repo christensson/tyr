@@ -200,8 +200,6 @@ impl ScanCache {
 thread_local! {
     /// The files `scan_version` read on this thread, in order, for tests to count.
     static PARSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// The lines `lines_of` gave on this thread, for tests to count.
-    static LINES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The files read on this thread since the last call.
@@ -278,7 +276,7 @@ pub(super) fn item_lines<'t>(v: &'t Scanned, it: &Item) -> impl Iterator<Item = 
 fn lines_of(text: &str) -> impl Iterator<Item = &str> {
     let lines = text.split_inclusive('\n');
     #[cfg(test)]
-    let lines = lines.inspect(|_| LINES_READ.with(|n| n.set(n.get() + 1)));
+    let lines = lines.inspect(|_| crate::growth::step());
     lines
 }
 
@@ -2679,9 +2677,10 @@ mod tests {
 
     /// <tyr-item id="adf13b85-c298-42cd-8370-09e2d5f953aa" type="unittest">
     /// For four times as many items in one file, `log`, `diff` and `impact` of commits that
-    /// change one item in ten read less than six times as many of the file's lines to
-    /// compare its items, and allocate less than six times as often (quadratic: sixteen
-    /// times). Both are counted, not timed, so the machine's load does not matter.
+    /// change one item in ten, add one and remove one take less than six times as many
+    /// steps (lines read to compare the items, items looked at to tell the text outside
+    /// them) and allocate less than six times as often (quadratic: sixteen times). Both are
+    /// counted, not timed, so the machine's load does not matter.
     /// <tyr-link type="verifies" target="0ee3eb32-e0b0-4c3c-b0d1-1bc843dccabb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2692,9 +2691,11 @@ mod tests {
             return;
         }
         let text = |items: usize, version: usize| -> String {
+            // The last item is another one in each version.
             (0..items)
+                .chain([items + version])
                 .map(|n| {
-                    let v = if n % 10 == 0 { version } else { 0 };
+                    let v = if n % 10 == 0 && n < items { version } else { 0 };
                     format!(
                         "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n\n### Thing {n}\n\nIt does thing {v}.\n\n</tyr-item>\n\n",
                         id(n + 1)
@@ -2702,7 +2703,7 @@ mod tests {
                 })
                 .collect()
         };
-        // The lines read and the allocations of `log`, `diff` and `impact`.
+        // The steps and the allocations of `log`, `diff` and `impact`.
         let work = |items: usize| -> [(&str, u64, u64); 3] {
             let tmp = tempfile::tempdir().unwrap();
             let dir = tmp.path();
@@ -2720,10 +2721,11 @@ mod tests {
             let ws = Workspace::open(dir, crate::api::Access::ReadOnly).unwrap();
             let base = || Some("HEAD~1".to_string());
             let count = |name, f: &dyn Fn() -> usize| {
-                LINES_READ.with(|n| n.set(0));
-                let (changed, allocations) = crate::alloc_count::allocations(f);
-                assert_eq!(changed, items / 10, "{name}");
-                (name, LINES_READ.with(|n| n.get()), allocations)
+                let ((changed, allocations), steps) =
+                    crate::growth::steps(|| crate::alloc_count::allocations(f));
+                // Those reworded, the one added and the one removed.
+                assert_eq!(changed, items / 10 + 2, "{name}");
+                (name, steps, allocations)
             };
             [
                 count("log", &|| {
@@ -2748,22 +2750,16 @@ mod tests {
             ]
         };
         let (small, large) = (work(100), work(400));
-        for ((name, lines, allocations), (_, more_lines, more_allocations)) in
+        for ((name, steps, allocations), (_, more_steps, more_allocations)) in
             small.into_iter().zip(large)
         {
-            eprintln!(
-                "{name}: lines {lines}, {more_lines}; allocations {allocations}, {more_allocations}"
+            let what = format!(
+                "{name}: steps {steps}, {more_steps}; allocations {allocations}, {more_allocations}"
             );
-            // Every item is compared, line by line.
-            assert!(lines >= 100, "{name}: {lines} lines");
-            assert!(
-                more_lines < 6 * lines,
-                "{name}: {lines}, {more_lines} lines"
-            );
-            assert!(
-                more_allocations < 6 * allocations,
-                "{name}: {allocations}, {more_allocations} allocations"
-            );
+            eprintln!("{what}");
+            assert!(steps >= 100, "{what}");
+            assert!(more_steps < 6 * steps, "{what}");
+            assert!(more_allocations < 6 * allocations, "{what}");
         }
     }
 }
