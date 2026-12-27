@@ -258,3 +258,17 @@ A folder among the files of a project can be laid out as a git repository (`HEAD
 <tyr-link type="refines" target="fda65c7d-010c-4f20-aba0-6ebfcdc3a8ef"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="21a84a45-0952-4a3c-b540-934f9dbf4731" type="sw-req" status="implemented">
+```
+
+### Tags and branches from the version control layer
+
+The version control layer shall list the tags and the branches of a repository, those of its remotes too, newest first (a tag by when it was made, a branch by its last commit): each with its name, its kind, the commit it names, also through an annotated tag, and a revision that reads that one alone where a tag and a branch share a name. A name that only repeats another (`origin/HEAD`) and a tag of something other than a commit shall be left out. A repository without commits, and a backend without such names, shall have none.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-19</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```

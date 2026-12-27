@@ -106,6 +106,38 @@ pub struct Commit {
     pub committed: String,
 }
 
+/// What a [`Ref`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefKind {
+    Tag,
+    /// A branch, also one of a remote (`origin/main`).
+    Branch,
+}
+
+impl RefKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            RefKind::Tag => "tag",
+            RefKind::Branch => "branch",
+        }
+    }
+}
+
+/// A tag or a branch: a name for a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ref {
+    /// As people write it: `v1.2`, `main`, `origin/main`.
+    pub name: String,
+    pub kind: RefKind,
+    /// The name as a revision, which reads no other one: `name`, or longer where a tag and a
+    /// branch share it (`heads/v1.2`).
+    pub rev: String,
+    /// The id of the commit it names.
+    pub commit: String,
+    /// ISO 8601: when the tag was made, or the commit of a branch.
+    pub date: String,
+}
+
 /// The version the files of a project are at: the last commit, and whether the files under
 /// the project's root differ from it ([`Vcs::revision`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
@@ -244,6 +276,11 @@ pub trait Vcs {
     /// included (another worktree of the repository has its own); `None` when it cannot be
     /// told.
     fn repository(&self) -> Option<std::path::PathBuf>;
+    /// The tags and branches, newest first, those of remotes too; none where the backend has
+    /// no such names.
+    fn refs(&self) -> Result<Vec<Ref>> {
+        Ok(Vec::new())
+    }
     /// The files and directories whose change means the history or the last commit
     /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch.
     /// Nothing outside this module knows what they are.

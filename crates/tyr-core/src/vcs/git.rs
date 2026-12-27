@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
-    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Position, Revision, Vcs,
-    When,
+    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Position, Ref, RefKind,
+    Revision, Vcs, When,
 };
 use crate::{Result, bail, err};
 
@@ -504,6 +504,63 @@ impl Vcs for Git {
             }
             Err(_) => Vec::new(),
         }
+    }
+
+    fn refs(&self) -> Result<Vec<Ref>> {
+        // An annotated tag is an object of its own: `*` reads what it names.
+        let out = self.run(&[
+            "for-each-ref",
+            "--sort=-creatordate",
+            concat!(
+                "--format=%(refname)%00%(refname:short)%00%(objecttype)%00%(objectname)%00",
+                "%(*objecttype)%00%(*objectname)%00%(creatordate:iso-strict)"
+            ),
+            "refs/tags",
+            "refs/heads",
+            "refs/remotes",
+        ])?;
+        let mut refs = Vec::new();
+        for line in out.lines() {
+            let f: Vec<&str> = line.split('\0').collect();
+            let [full, short, kind, id, peeled_kind, peeled, date] = f[..] else {
+                continue;
+            };
+            let (kind_of, name) = if let Some(n) = full.strip_prefix("refs/tags/") {
+                (RefKind::Tag, n)
+            } else if let Some(n) = full.strip_prefix("refs/heads/") {
+                (RefKind::Branch, n)
+            } else if let Some(n) = full.strip_prefix("refs/remotes/") {
+                // `origin/HEAD` only repeats another one.
+                if n.ends_with("/HEAD") {
+                    continue;
+                }
+                (RefKind::Branch, n)
+            } else {
+                continue;
+            };
+            let commit = match (kind, peeled_kind) {
+                ("commit", _) => id.to_string(),
+                ("tag", "commit") => peeled.to_string(),
+                // A tag of a tag, which git before 2.45 peels once.
+                ("tag", "tag") => {
+                    let rev = format!("{full}^{{commit}}");
+                    match self.run(&["rev-parse", "--verify", "--quiet", &rev]) {
+                        Ok(id) => id.trim().to_string(),
+                        Err(_) => continue,
+                    }
+                }
+                // A tag of a file or a tree is no version.
+                _ => continue,
+            };
+            refs.push(Ref {
+                name: name.to_string(),
+                kind: kind_of,
+                rev: short.to_string(),
+                commit,
+                date: date.to_string(),
+            });
+        }
+        Ok(refs)
     }
 
     fn head(&self) -> &'static str {
@@ -1600,5 +1657,87 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert!(g.last_written("t.md", &many).unwrap().is_empty());
         assert_eq!(searches(crate::vcs::take_runs()), 2);
+    }
+
+    /// <tyr-item id="fd548251-af78-4c4e-845b-f405d5b0cbef" type="unittest">
+    /// `refs` lists tags, annotated or not, and branches, also of a remote, newest first, each
+    /// with the commit it names; a tag and a branch of one name each get a revision that reads
+    /// that one; `origin/HEAD` and a tag of a file are left out, and before the first commit
+    /// there are none.
+    /// <tyr-link type="verifies" target="21a84a45-0952-4a3c-b540-934f9dbf4731"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn refs_lists_tags_and_branches() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        git(root, &["init", "-q"]);
+        let g = Git::open(root).unwrap();
+        assert_eq!(g.refs().unwrap(), []);
+        let commit = |text: &str, day: u32| {
+            std::fs::write(root.join("f.md"), text).unwrap();
+            git(root, &["add", "-A"]);
+            // The committer's date orders branches and plain tags.
+            let date = format!("2026-01-{day:02}T12:00:00+00:00");
+            let ok = crate::vcs::command_outside_repository("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(["-c", "commit.gpgsign=false", "commit", "-qm", text])
+                .current_dir(root)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", root.join(".no-global-gitconfig"))
+                .env("GIT_COMMITTER_DATE", &date)
+                .env("GIT_AUTHOR_DATE", &date)
+                .status()
+                .is_ok_and(|s| s.success());
+            assert!(ok);
+            g.revision().unwrap().commit.unwrap()
+        };
+        let first = commit("one", 1);
+        git(root, &["tag", "v1"]);
+        git(root, &["branch", "v1"]);
+        git(root, &["tag", "of-a-file", "HEAD:f.md"]);
+        let second = commit("two", 2);
+        git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let head = [
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ];
+        git(root, &head);
+        // Made now, so newer than the commits.
+        git(root, &["tag", "-a", "-m", "Two", "v2"]);
+        git(root, &["tag", "-a", "-m", "Of the tag", "v2-again", "v2"]);
+        commit("three", 3);
+
+        let refs = g.refs().unwrap();
+        let find = |name: &str, kind: RefKind| {
+            let found = refs.iter().find(|r| r.name == name && r.kind == kind);
+            found.unwrap_or_else(|| panic!("no {name}: {refs:?}"))
+        };
+        assert_eq!(refs.len(), 6, "{refs:?}");
+        for (name, kind, id) in [
+            ("v1", RefKind::Tag, &first),
+            ("v1", RefKind::Branch, &first),
+            ("v2", RefKind::Tag, &second),
+            ("v2-again", RefKind::Tag, &second),
+            ("origin/main", RefKind::Branch, &second),
+        ] {
+            let r = find(name, kind);
+            assert_eq!(&r.commit, id, "{r:?}");
+            assert_eq!(&g.show(&r.rev).unwrap().commit.id, id, "{r:?}");
+        }
+        let (tag, branch) = (find("v1", RefKind::Tag), find("v1", RefKind::Branch));
+        assert_ne!(tag.rev, branch.rev);
+        assert!(tag.date.starts_with("2026-01-01"), "{tag:?}");
+        let at = |name: &str| refs.iter().position(|r| r.name == name).unwrap();
+        assert!(at("v2") < at("main") && at("main") < at("origin/main"));
+        assert!(at("origin/main") < at("v1"), "{refs:?}");
     }
 }
