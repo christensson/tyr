@@ -112,7 +112,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
   server's `ops/places`, ADR 0051), `moving.rs` (Move…), `chapters.rs` (a heading's ⋯ menu and its chapter's
-  Move…, ADR 0053), `rich.rs` `wysiwyg.rs`
+  Move…, ADR 0053; in `chapters/`: `menu.rs`, `asking.rs` what is chosen, `form.rs`,
+  `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
