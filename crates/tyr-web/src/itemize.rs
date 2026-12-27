@@ -807,6 +807,8 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
 
 /// The form for items of the chosen text is opened.
 fn open_form() {
+    // One asked for before, of a chapter say, no longer opens over it.
+    new_item::OPENS.with(crate::latest::Latest::forget);
     st().home.set(store().project());
     st().form.set(true);
 }
@@ -1223,6 +1225,19 @@ mod tests {
             "padding-left",
         );
         assert!(pad + gutter >= ring - left, "{pad} {gutter}");
+    }
+
+    /// <tyr-item id="d994d6a4-897a-495c-b098-08e29bbdac52" type="unittest">
+    /// The form for chosen text forgets a form asked for before it that is still on its way,
+    /// a chapter's or a new item's: two are never open.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_of_chosen_text_forget_the_form_on_its_way() {
+        let src = include_str!("itemize.rs");
+        let open = &src[src.find("\nfn open_form() {").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        assert!(open.contains("new_item::OPENS.with(crate::latest::Latest::forget)"));
     }
 
     /// <tyr-item id="05b7cdeb-e9fb-43c0-8efd-5660fab9e790" type="unittest">

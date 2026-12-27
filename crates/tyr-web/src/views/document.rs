@@ -531,6 +531,26 @@ fn prose_kept(project: &str, file: &str) -> Vec<(String, Prose, String)> {
         .collect()
 }
 
+thread_local! {
+    /// The draft of a document's text to go on with once that is drawn: its name, the file.
+    static GO_ON: ArcRwSignal<Option<(String, String)>> = ArcRwSignal::new(None);
+}
+
+/// Continue of the text typed for `file` and not saved, the draft `name`.
+pub fn go_on_prose(name: &str, file: &str) {
+    let s = store();
+    GO_ON.with(|g| g.set(Some((name.to_string(), file.to_string()))));
+    s.go(crate::state::Route {
+        persp: Persp::Document,
+        item: None,
+        file: Some(file.to_string()),
+        q: None,
+        view: None,
+        sort: None,
+        ..s.route.get_untracked()
+    });
+}
+
 /// Said of a draft whose text is no longer in the document: it is there to be copied.
 fn lost_text(of: Of) -> AnyView {
     let p = store().project();
@@ -1024,6 +1044,23 @@ fn doc_body(
         false => Vec::new(),
     });
     let file3 = file.clone();
+    let shown = file.clone();
+    crate::effects::effect(move || {
+        let Some((name, _)) = GO_ON.with(|g| g.get()).filter(|(_, f)| *f == shown) else {
+            return;
+        };
+        GO_ON.with(|g| g.set(None));
+        let at = unsaved.with_untracked(|u| u.iter().find(|(n, _)| *n == name)?.1);
+        // One whose text is gone is named above the document.
+        if let Some(line) = at {
+            items_only.set(false);
+            request_animation_frame(move || {
+                if let Some(b) = crate::keyboard::shown(&format!("#l{line} > .edit-prose")) {
+                    b.click();
+                }
+            });
+        }
+    });
     let close_prose = Callback::new(move |()| {
         let Some(line) = editing.get_untracked() else {
             return;

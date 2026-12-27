@@ -931,6 +931,12 @@ shows its error and a link to the Source.
   form's `data-save` button, from its other buttons too; what disables that holds for the key). Enter
   in a box of one line saves as well where the form has no text to write: the fields, Rename…,
   Move…'s new path. In New item it goes from the title on to the text, as Tab does.
+- **Texts not saved are named** over Browse and Document (`unsaved.rs`, with the lines of what
+  is not finished, `.left-form`): "Text of SW-7: not saved.", "Rationale of SW-7", "Fields of
+  SW-7", "Text in FILE", each with **Continue**, which opens that form where it belongs, and
+  **Drop it**. More than three are a `details`, "5 texts not saved". Not named: what is open on
+  the page, and a text of the document shown, which says so at the text. An item that is gone
+  has **Copy it** in place of Continue.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
   key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it

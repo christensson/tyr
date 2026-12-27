@@ -1087,7 +1087,7 @@ fn go_on(name: String) {
 
 /// A line of what is not finished is gone: the keyboard to the next, else to the tree.
 pub fn to_next_line() {
-    crate::keyboard::to(&[".left-form button, .tree"]);
+    crate::keyboard::to(&[".left-form button", ".tree"]);
 }
 
 /// What is not finished: a new item's draft, a chapter's move, or items of chosen text.
@@ -1175,7 +1175,7 @@ pub fn unfinished() -> AnyView {
             })
             .collect_view()
     };
-    lines.into_any()
+    view! { {lines}{crate::unsaved::lines()} }.into_any()
 }
 
 /// The item a form in Browse was opened from.

@@ -300,6 +300,8 @@ pre-release and builds from source.
 
 ### Added
 
+- In the browser a line over Browse and Document names the texts and fields you typed and did not
+  save ("Text of SW-7: not saved."), with **Continue** and **Drop it**, also after a reload.
 - `tyr doc --move` and `--add` take `--under HEADING` (MCP `under`): a chapter becomes that
   heading's last subchapter, added text goes after the heading's own text.
 - `tyr doc --move`, `--replace` and `--add` name the ordinary links (`kettle.md#heating`) that

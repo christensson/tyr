@@ -616,6 +616,7 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 .prose { grid-column: 2; }
 .form-slot, .nothing { grid-column: 2; min-width: 0; }
 .item-page > .form-slot { margin-top: var(--s5); }
+details.left-forms > summary { cursor: pointer; margin: var(--s3) var(--s6) 0; }
 p.left-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) var(--s6) 0; }
 /* A <tyr-table>: its rows as they are now, behind the dashed bar of what is held elsewhere. */
 .doc-table { grid-column: 2; min-width: 0; border-left: 1px dashed var(--border); padding-left: var(--s3); margin: .4em 0; }

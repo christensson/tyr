@@ -469,7 +469,7 @@ pub fn editor_route(r: &Route, name: &str, shown: bool) -> Option<Route> {
 /// Whether the main pane shows item `id` where an editor can open in place: Browse its
 /// focused item, Search its chosen items read, Document its items (`text`: those written in
 /// it; a listed item's text is edited where it is written).
-fn shown_here(id: &str, text: bool) -> bool {
+pub fn shown_here(id: &str, text: bool) -> bool {
     let s = store();
     let r = s.route.get_untracked();
     let row = s.index.with_untracked(|x| x.find(id).cloned());
@@ -503,6 +503,8 @@ thread_local! {
     /// The user just opened a text editor: the next one drawn takes the keyboard, one drawn
     /// again for another reason does not.
     static OPENED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [`go_on_fields`] waits for the form to be drawn, to give it the keyboard.
+    static GOES_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The text editors on the page, rich text or Markdown, where the keyboard goes.
@@ -786,6 +788,43 @@ fn open_form(of: &Of, open: bool) {
     }
 }
 
+/// The form of the fields of `id`, an item or a document's path, with its draft: where the
+/// item is shown its button is pressed, else it opens as the item comes.
+pub fn go_on_fields(id: &str) {
+    let of = Of::Fields(id.to_string());
+    let button = crate::keyboard::opener(&of.key());
+    if let Some(b) = crate::keyboard::shown(&button) {
+        b.click();
+        return;
+    }
+    let s = store();
+    open_form(&of, true);
+    let r = s.route.get_untracked();
+    let to = match s.index.with_untracked(|x| x.find(id).map(|r| r.name())) {
+        // Focused already, in a pane folded away: drawn with its form.
+        Some(name) if r.item.as_deref() == Some(&name) => None,
+        Some(name) => editor_route(&r, &name, false),
+        None => Some(Route {
+            persp: Persp::Document,
+            item: None,
+            file: Some(id.to_string()),
+            q: None,
+            view: None,
+            sort: None,
+            ..r
+        }),
+    };
+    if let Some(to) = to {
+        s.go(to);
+    }
+    GOES_ON.with(|g| g.set(true));
+}
+
+/// The keyboard to the form of the fields.
+pub fn to_fields() {
+    crate::keyboard::to(&[FIRST_FIELD]);
+}
+
 /// The forms of `id`, an item or a document's path, are left: closed, their drafts kept.
 pub fn leave_forms(id: &str) {
     for of in [Of::Fields(id.to_string()), Of::Link(id.to_string())] {
@@ -957,6 +996,9 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     };
     if editing.get_untracked() {
         start();
+        if GOES_ON.with(|g| g.replace(false)) {
+            to_fields();
+        }
     }
     crate::effects::effect(move || {
         // What a save writes comes back as a change: looked at once it has answered.

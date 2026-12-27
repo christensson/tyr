@@ -68,7 +68,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "e",
-        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves; not within a typed word",
+        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves, Escape leaves it; not within a typed word",
     ),
     (
         "R",

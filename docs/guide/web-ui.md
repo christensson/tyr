@@ -622,7 +622,10 @@ and fields, a link
 you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
 open the same form again, whose button says so (**Edit text (unsaved draft)**, **Edit
-(unsaved)** also in an item's margin in Document, **Add link (unfinished)**). What you don't go on with for 30 days is dropped. The browser keeps it per
+(unsaved)** also in an item's margin in Document, **Add link (unfinished)**). In Browse and Document a line names
+each text and the fields not saved elsewhere, "Text of SW-7: not saved.", with **Continue** and
+**Drop it** (after a second click); more than three are one line, "5 texts not saved", which
+opens to the list. Of an item that is gone, **Copy it** gives you the text. What you don't go on with for 30 days is dropped. The browser keeps it per
 address, so after a new start of `tyr webui` it is found only on the same port: set one
 with `--port` or [`webui.port`](configuration.md).
 

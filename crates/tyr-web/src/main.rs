@@ -34,6 +34,7 @@ mod sort;
 mod state;
 mod topbar;
 mod tree;
+mod unsaved;
 mod views;
 mod wdiff;
 mod words;

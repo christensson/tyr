@@ -60,6 +60,29 @@ impl Of {
             Of::Chapter(n) => format!("{CHAPTER}{n}"),
         }
     }
+
+    /// What the draft of `key` is of; `None` for a key of another tyr's.
+    pub fn of_key(key: &str) -> Option<Of> {
+        let Some((kind, rest)) = key.split_once('/') else {
+            return Some(match key.split_once(':') {
+                Some((id, f)) => Of::Field(id.into(), f.into()),
+                None => Of::Text(key.into()),
+            });
+        };
+        Some(match kind {
+            "fields" => Of::Fields(rest.into()),
+            "link" => Of::Link(rest.into()),
+            "many" => Of::Many,
+            "prose" => {
+                let (n, file) = rest.split_once('/')?;
+                Of::Prose(n.into(), file.into())
+            }
+            "model" => Of::Model,
+            "new" => Of::New(rest.into()),
+            "chapter" => Of::Chapter(rest.into()),
+            _ => return None,
+        })
+    }
 }
 
 /// A draft: what it started from (the item's or file's hash, or more where a form needs it)
@@ -293,6 +316,11 @@ mod tests {
         assert_eq!(keys[5], "tyr-draft:demo/pump:prose/7/d/a.md");
         let one: std::collections::BTreeSet<&String> = keys.iter().collect();
         assert_eq!(one.len(), keys.len());
+        // And the key says what it is of.
+        for of in &of {
+            assert_eq!(Of::of_key(&of.key()).as_ref(), Some(of));
+        }
+        assert_eq!(Of::of_key("other/1"), None);
         let d = Draft {
             base: "h".into(),
             text: "a \"b\"\n".into(),
