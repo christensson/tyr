@@ -973,7 +973,8 @@ shows its error and a link to the Source.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms
   for 5000 items: no request); a query runs on Enter, as `list` with `select: ["id"]`,
   200 at a time, the next page read as the rows in view near the end. The added columns
-  are read for the rows in view, after they stop moving (100 ms), cached by hash; the
+  are read for the rows in view, after they stop moving (100 ms), cached by hash, and again
+  when an item or the columns changed while they were read (`Asked`); the
   chosen items' text and placed values in one `list` (`select: [id, hash, laid, text]`),
   not a `show` each. An answer to an older search is dropped (a sequence number), and
   one for words after the box was switched to CEL. The chosen items no longer matched

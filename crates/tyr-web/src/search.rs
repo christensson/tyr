@@ -152,7 +152,7 @@ pub struct SearchState {
     pruning: StoredValue<u64>,
     /// The words' request for the items whose text holds them, debounced.
     texting: StoredValue<u64>,
-    /// Bumped when items were read, so that one changed meanwhile is read again.
+    /// Bumped when something changed while it was read ([`Asked::outdated`]).
     read_again: RwSignal<u64>,
     /// Chosen items a narrower search let go, with the search they were last kept by:
     /// chosen again when the box returns to it ([`returns_to`]).
@@ -1762,6 +1762,68 @@ fn refocus(id: String, other: Option<String>) {
     crate::keyboard::to(&sels.collect::<Vec<_>>());
 }
 
+/// Whether an item is to be read: the index has it (`now`, its hash), and what is `kept` of
+/// it is not of that hash. One that is gone lacks nothing: no answer would hold it.
+fn lacks(now: Option<&String>, kept: Option<&String>) -> bool {
+    now.is_some() && now != kept
+}
+
+/// What was asked for: the items at the hashes the index had, and the columns.
+struct Asked {
+    project: String,
+    hashes: HashMap<String, Option<String>>,
+    cols: Vec<String>,
+}
+
+impl Asked {
+    fn now(ids: &[String], cols: &[String]) -> Asked {
+        Asked {
+            project: store().project(),
+            hashes: ids.iter().map(|id| (id.clone(), hash_now(id))).collect(),
+            cols: cols.to_vec(),
+        }
+    }
+
+    /// Whether what was asked for changed since: these items were skipped meanwhile, being
+    /// on their way. An answer newer than the index is no reason to ask again: the index
+    /// follows, and asking until it has would never rest.
+    fn outdated(
+        &self,
+        project: &str,
+        cols: &[String],
+        now: impl Fn(&String) -> Option<String>,
+    ) -> bool {
+        self.project != project
+            || cols.iter().any(|c| !self.cols.contains(c))
+            || (self.hashes.iter()).any(|(id, asked)| lacks(now(id).as_ref(), asked.as_ref()))
+    }
+
+    /// Once answered: looks again at what is to be read, if anything changed.
+    fn look_again(&self) {
+        let st = state();
+        let cols: Vec<String> = match self.cols.is_empty() {
+            true => Vec::new(),
+            false => st.columns.with_untracked(|c| read_columns(c)),
+        };
+        if self.outdated(&store().project(), &cols, hash_now) {
+            st.read_again.update(|n| *n += 1);
+        }
+    }
+}
+
+/// Item `id`'s hash as the index has it.
+fn hash_now(id: &String) -> Option<String> {
+    (store().index).with_untracked(|i| i.find(id).map(|r| r.hash.clone()))
+}
+
+/// Those of `columns` the index does not hold.
+fn read_columns(columns: &[String]) -> Vec<String> {
+    (columns.iter())
+        .filter(|c| !LOCAL_COLUMNS.contains(&c.as_str()))
+        .cloned()
+        .collect()
+}
+
 /// Read the added columns' values for the rows in view that lack them, a moment after
 /// the list stops moving.
 fn fill_values() {
@@ -1769,13 +1831,9 @@ fn fill_values() {
     let st = state();
     let token = StoredValue::new(0u64);
     crate::effects::effect(move || {
+        st.read_again.track();
         let (a, b) = st.view.get();
-        let cols: Vec<String> = st
-            .columns
-            .get()
-            .into_iter()
-            .filter(|c| !LOCAL_COLUMNS.contains(&c.as_str()))
-            .collect();
+        let cols = st.columns.with(|c| read_columns(c));
         if cols.is_empty() {
             return;
         }
@@ -1790,10 +1848,11 @@ fn fill_values() {
         let missing: Vec<String> = st.values.with_untracked(|v| {
             ids.iter()
                 .filter(|id| {
+                    let kept = v
+                        .get(*id)
+                        .filter(|(_, m)| cols.iter().all(|c| m.contains_key(c)));
                     !st.asking.with_value(|a| a.contains(&format!("v:{id}")))
-                        && v.get(*id).is_none_or(|(h, m)| {
-                            Some(h) != hashes.get(*id) || cols.iter().any(|c| !m.contains_key(c))
-                        })
+                        && lacks(hashes.get(*id), kept.map(|(h, _)| h))
                 })
                 .cloned()
                 .collect()
@@ -1803,6 +1862,7 @@ fn fill_values() {
         }
         later(100, token, move || {
             let project = s.project();
+            let asked = Asked::now(&missing, &cols);
             st.asking.update_value(|a| {
                 a.extend(missing.iter().map(|i| format!("v:{i}")));
             });
@@ -1816,6 +1876,7 @@ fn fill_values() {
                         a.remove(&format!("v:{i}"));
                     }
                 });
+                asked.look_again();
                 if let Ok(v) = answer {
                     let names: Vec<String> = (v["columns"].as_array().into_iter().flatten())
                         .filter_map(|c| c.as_str().map(str::to_string))
@@ -1869,9 +1930,8 @@ fn fill_laid() {
             st.laid.with_untracked(|l| {
                 ids.iter()
                     .filter(|id| {
-                        let hash = i.find(id).map(|r| r.hash.clone());
                         !st.asking.with_value(|a| a.contains(&format!("l:{id}")))
-                            && l.get(*id).map(|r| r.hash.clone()) != hash
+                            && lacks(i.find(id).map(|r| &r.hash), l.get(*id).map(|r| &r.hash))
                     })
                     .cloned()
                     .collect()
@@ -1881,6 +1941,7 @@ fn fill_laid() {
             return;
         }
         let project = s.project();
+        let asked = Asked::now(&missing, &[]);
         st.asking.update_value(|a| {
             a.extend(missing.iter().map(|i| format!("l:{i}")));
         });
@@ -1892,8 +1953,8 @@ fn fill_laid() {
                     a.remove(&format!("l:{i}"));
                 }
             });
+            asked.look_again();
             if let Ok(v) = answer {
-                st.read_again.update(|n| *n += 1);
                 st.laid.update(|l| {
                     if l.len() > 2000 {
                         l.clear();
@@ -2401,5 +2462,51 @@ mod tests {
             grid[end..menu].lines().count() <= 3,
             "the menu is drawn right after the matches' scroller"
         );
+    }
+
+    /// <tyr-item id="1a118711-4e5f-4838-b204-bb69a8bae460" type="unittest">
+    /// What Search reads is read again when an item or the columns changed while it was read,
+    /// not for an answer newer than the index, nor for an item that is gone: asking would never
+    /// end.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_changed_while_it_was_read_is_read_again() {
+        let s = |x: &str| x.to_string();
+        let asked = Asked {
+            project: s("p"),
+            hashes: [(s("a"), Some(s("1"))), (s("b"), Some(s("1")))].into(),
+            cols: vec![s("asil")],
+        };
+        let outdated = |project: &str, cols: &[&str], a: Option<&str>| {
+            let cols: Vec<String> = cols.iter().map(|c| s(c)).collect();
+            asked.outdated(project, &cols, |id| match id.as_str() {
+                "a" => a.map(s),
+                _ => Some(s("1")),
+            })
+        };
+        // The index is as it was, whatever the answer holds.
+        assert!(!outdated("p", &["asil"], Some("1")));
+        // Changed, gone, a column more, a column less, another project.
+        assert!(outdated("p", &["asil"], Some("2")));
+        assert!(!outdated("p", &["asil"], None));
+        assert!(outdated("p", &["asil", "owner"], Some("1")));
+        assert!(!outdated("p", &[], Some("1")));
+        assert!(outdated("q", &["asil"], Some("1")));
+
+        let (one, two) = (s("1"), s("2"));
+        assert!(lacks(Some(&one), None) && lacks(Some(&one), Some(&two)));
+        assert!(!lacks(Some(&one), Some(&one)));
+        assert!(!lacks(None, None) && !lacks(None, Some(&one)));
+        // Both reads look again after their answer, also one that failed.
+        let code = include_str!("search.rs");
+        for reads in ["fn fill_values() {", "fn fill_laid() {"] {
+            let f = &code[code.find(reads).unwrap()..];
+            let at = |x: &str| f.find(x).unwrap_or_else(|| panic!("{reads} {x}"));
+            assert!(at("st.read_again.track();") < at("Asked::now("));
+            assert!(at("a.remove(") < at("asked.look_again();"));
+            assert!(at("asked.look_again();") < at("if let Ok(v) = answer {"));
+        }
     }
 }
