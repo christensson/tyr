@@ -537,6 +537,9 @@ pre-release and builds from source.
   definitions from is missing: each project with its place, and for the missing one what is taken
   from it and what to run. `tyr projects add` records a project that needs a missing one itself, so
   that two projects that take from each other can be recorded.
+- `tyr check` says in one line that more than four listed projects are not available, where it
+  printed one line for each: a product that lists 20 projects filled the screen with them. The counts
+  and the JSON are as before.
 - For scripts: the error of a missing project no longer starts with `invalid model`. Its kind, over
   MCP and HTTP, is `unavailable` instead of `model` (HTTP status 503 instead of 500).
 - In the browser **Cancel** asks once more before it drops what you typed, as `Escape` does, in

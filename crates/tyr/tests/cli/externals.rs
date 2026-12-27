@@ -1529,3 +1529,66 @@ fn projects_that_need_each_other_are_recorded() {
     assert_eq!(run("a", &["projects", "add"]).code, 0);
     assert_eq!(run("b", &["check"]).code, 0);
 }
+
+/// <tyr-item id="11e453c6-8ee8-4b50-8df2-83c1b6450527" type="integrationtest">
+/// A product that lists 20 projects, none of them there: `check` says so in one line, names
+/// three of them in the message of each requirement whose link may be there, and still shows
+/// the product's own fault; the summary line and the JSON count one warning for each project.
+/// Four missing projects have a line each.
+/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
+/// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn twenty_missing_projects_are_one_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let model = |n: usize| {
+        let list: String = (1..=n)
+            .map(|i| format!("  - {{id: demo/v{i}, path: ../v{i}}}\n"))
+            .collect();
+        format!(
+            "id: demo/product\nexternals:\n{list}items:\n  - name: req\n  - name: sw\nlinks:\n  \
+             - {{name: meets, from: sw, to: req, require_incoming: true}}\n"
+        )
+    };
+    write_file(&top, "p/tyr-model.yaml", &model(20));
+    let item = |n: usize, ty: &str| {
+        format!(
+            "```xml tyr\n<tyr-item id=\"{}\" type=\"{ty}\">\n```\n\nItem {n}\n\n```xml tyr\n</tyr-item>\n```\n",
+            used_id('a', n)
+        )
+    };
+    write_file(
+        &top,
+        "p/r.md",
+        &format!("{}\n{}", item(1, "req"), item(2, "reqq")),
+    );
+    let p = top.join("p");
+    let r = tyr(&p, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{}", r.stdout);
+    let has = |want: &str| assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    has("it may be in demo/v1, demo/v2, demo/v3 or 17 more, which are not available");
+    has("error[unknown-item-type]");
+    has(
+        "tyr-model.yaml:1:1: warning[external-unavailable]: 20 projects are not available: \
+         demo/v1, demo/v2, demo/v3 and 17 more; links into them were not checked (`tyr projects` \
+         says why each, `tyr info` how many links)\n",
+    );
+    has("2 errors, 20 warnings");
+    let j = tyr(&p, &["check", "--format", "json"]).json();
+    let missing = (j["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == "external-unavailable")
+        .count();
+    assert_eq!(missing, 20);
+
+    write_file(&top, "p/tyr-model.yaml", &model(4));
+    let r = tyr(&p, &["check"]);
+    assert_eq!(
+        r.stdout.matches("warning[external-unavailable]").count(),
+        4,
+        "{}",
+        r.stdout
+    );
+}
