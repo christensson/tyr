@@ -6,6 +6,8 @@
 //! rules apply. Comment text is then read as Markdown (Rust doc comments are, and most
 //! comments read that way): tags inside `code spans` and fenced blocks are examples.
 
+use std::borrow::Cow;
+
 use super::{CommentStyle, Format, Layout, Views, apply_mask, markdown_views, memchr_nl};
 
 /// The comment and string syntax of a language.
@@ -198,8 +200,15 @@ impl Format for CommentFormat {
 
     /// Comment text is read as Markdown, so its first heading is the title; else its first
     /// sentence, which a comment often wraps over lines.
-    fn title(&self, data: &str) -> Option<String> {
-        super::markdown::markdown_heading(data).or_else(|| super::first_sentence_title(data))
+    fn title_as_written<'a>(&self, data: &'a str) -> Option<Cow<'a, str>> {
+        super::markdown::heading_as_written(data, super::title::clean_comment_title)
+            .map(Cow::Borrowed)
+            .or_else(|| super::first_sentence_as_written(data))
+    }
+
+    /// `__init__` in a comment is a name, not bold text.
+    fn plain_title(&self, written: &str) -> String {
+        super::title::clean_comment_title(written)
     }
 
     fn is_markdown(&self) -> bool {

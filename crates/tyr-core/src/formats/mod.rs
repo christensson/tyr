@@ -22,13 +22,17 @@ pub mod comment;
 #[cfg(test)]
 mod conformance;
 mod markdown;
+mod title;
 
+use std::borrow::Cow;
 use std::fmt::Debug;
 use std::sync::Arc;
 
 pub use comment::{BlockComment, CommentFormat, CommentSpec, LineComment, StringRule};
 pub(crate) use markdown::markdown_heading;
 pub use markdown::{MarkdownFormat, is_tag_block_info, markdown_title, tag_block_fence};
+pub(crate) use title::title_in_heading;
+pub use title::{clean_title, title_as_markdown, title_as_markdown_in_html};
 
 /// The two views of a file that the tag parser works on.
 pub struct Views {
@@ -139,7 +143,16 @@ pub trait Format: Send + Sync + Debug {
     /// The title of an item from its text (tags excluded). By default the first non-empty
     /// line, without inline Markdown.
     fn title(&self, data: &str) -> Option<String> {
-        first_line_title(data)
+        self.title_as_written(data).map(|t| self.plain_title(&t))
+    }
+    /// The Markdown that [`Format::title`] is the plain text of, as it stands in the text, the
+    /// lines it is wrapped over joined by spaces.
+    fn title_as_written<'a>(&self, data: &'a str) -> Option<Cow<'a, str>> {
+        first_line_as_written(data, clean_title).map(Cow::Borrowed)
+    }
+    /// The plain text of a title written in this format.
+    fn plain_title(&self, written: &str) -> String {
+        clean_title(written)
     }
     /// The comment styles new items can be written in; the first is the primary one.
     fn comment_styles(&self) -> Vec<CommentStyle> {
@@ -192,27 +205,44 @@ impl Registry {
     }
 }
 
-/// The first non-empty line of `data`, without leading `#`s, a list entry's bullet and inline
-/// Markdown.
-pub fn first_line_title(data: &str) -> Option<String> {
-    data.lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(|l| l.strip_prefix("- ").or(l.strip_prefix("+ ")).unwrap_or(l))
-        .map(|l| clean_title(l.trim_start_matches('#')))
-        .filter(|t| !t.is_empty())
+/// Where a title starts in the line of text `l`: after its `#`s, or a list entry's bullet and
+/// task box.
+pub(crate) fn title_start(l: &str) -> usize {
+    let Some(entry) = ["- ", "* ", "+ "].iter().find_map(|b| l.strip_prefix(b)) else {
+        return l.len() - l.trim_start_matches('#').len();
+    };
+    let entry = entry.trim_start();
+    let text = (["[ ] ", "[x] ", "[X] "].iter())
+        .find_map(|b| entry.strip_prefix(b))
+        .unwrap_or(entry);
+    l.len() - text.trim_start_matches('#').trim_start().len()
 }
 
-/// The longest title [`first_sentence_title`] makes, in characters.
+/// The first non-empty line of `data`, without leading `#`s, a list entry's bullet and task
+/// box, and inline Markdown.
+pub fn first_line_title(data: &str) -> Option<String> {
+    first_line_as_written(data, clean_title).map(clean_title)
+}
+
+/// The first non-empty line as [`first_line_title`] reads it, with its inline Markdown;
+/// `None` when `plain` leaves nothing of it.
+fn first_line_as_written(data: &str, plain: fn(&str) -> String) -> Option<&str> {
+    let line = data.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let text = line[title_start(line)..].trim_start();
+    (!title::is_blank(text, plain)).then_some(text)
+}
+
+/// The longest title a sentence of a comment makes, in characters.
 pub const SENTENCE_MAX: usize = 200;
 
-/// The first line as title, or, when that line ends no sentence and the paragraph goes on,
-/// the paragraph up to the end of its first sentence (`.`, `?` or `!` before a space or
-/// the end, not in `e.g.`, `i.e.`, `etc.`, `cf.`, `vs.`), its lines joined by spaces: a
-/// comment wraps a sentence over lines. The paragraph ends at a blank line or a line
-/// starting a list item, fence, heading, quote, table or tag. The first line alone when
-/// no sentence ends within [`SENTENCE_MAX`] characters.
-pub fn first_sentence_title(data: &str) -> Option<String> {
+/// The first line as title in a comment, with its inline Markdown, or, when that line ends no
+/// sentence and the paragraph goes on, the paragraph up to the end of its first sentence (`.`,
+/// `?` or `!` before a space or the end, not in `e.g.`, `i.e.`, `etc.`, `cf.`, `vs.`), its
+/// lines joined by spaces: a comment wraps a sentence over lines. The paragraph ends at a
+/// blank line or a line starting a list item, fence, heading, quote, table or tag. The first
+/// line alone when no sentence ends within [`SENTENCE_MAX`] characters.
+fn first_sentence_as_written(data: &str) -> Option<Cow<'_, str>> {
+    let plain = title::clean_comment_title;
     let mut lines = data.lines().map(str::trim).skip_while(|l| l.is_empty());
     let first = lines.next()?;
     if sentence_end(first).is_none() {
@@ -221,9 +251,10 @@ pub fn first_sentence_title(data: &str) -> Option<String> {
             text.push(' ');
             text.push_str(l);
             if let Some(end) = sentence_end(&text) {
-                let title = clean_title(text[..end].trim_start_matches('#'));
-                if title.chars().count() <= SENTENCE_MAX {
-                    return Some(title);
+                text.truncate(end);
+                let written = text.split_off(title_start(&text));
+                if plain(&written).chars().count() <= SENTENCE_MAX {
+                    return Some(Cow::Owned(written));
                 }
                 break;
             }
@@ -232,7 +263,7 @@ pub fn first_sentence_title(data: &str) -> Option<String> {
             }
         }
     }
-    first_line_title(data)
+    first_line_as_written(data, plain).map(Cow::Borrowed)
 }
 
 /// Where the first sentence of `s` ends: after a `.`, `?` or `!` followed by a space or
@@ -265,88 +296,6 @@ fn starts_block(l: &str) -> bool {
         || ["- ", "* ", "+ ", "```", "~~~", "#", ">", "|", "<"]
             .iter()
             .any(|p| l.starts_with(p))
-}
-
-/// A title as plain text: emphasis markers removed, links and images reduced to their text,
-/// whitespace collapsed. Code spans are kept with their backticks, since titles often name
-/// commands; inside them nothing is removed. `*` and `_` between two letters or digits stay
-/// (`snake_case`, `2*3`).
-pub fn clean_title(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    // Whitespace collapses as text is written: one space between words, none around them.
-    let mut space = false;
-    let mut put = |out: &mut String, t: &str| {
-        for c in t.chars() {
-            if c.is_whitespace() {
-                space = !out.is_empty();
-            } else {
-                if space {
-                    out.push(' ');
-                    space = false;
-                }
-                out.push(c);
-            }
-        }
-    };
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            // Copy a code span unchanged.
-            b'`' => match s[i + 1..].find('`') {
-                Some(n) => {
-                    put(&mut out, &s[i..i + n + 2]);
-                    i += n + 2;
-                }
-                None => {
-                    put(&mut out, "`");
-                    i += 1;
-                }
-            },
-            b'!' if b.get(i + 1) == Some(&b'[') => i += 1,
-            b'[' => i += 1,
-            b']' if b.get(i + 1) == Some(&b'(') => {
-                // Skip the link destination.
-                let mut depth = 0;
-                i += 1;
-                while i < b.len() {
-                    match b[i] {
-                        b'(' => depth += 1,
-                        b')' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                    i += 1;
-                }
-                i += 1;
-            }
-            b']' => i += 1,
-            c @ (b'*' | b'_') => {
-                let j = i + b[i..].iter().take_while(|&&x| x == c).count();
-                let before = s[..i].chars().next_back();
-                let after = s[j..].chars().next();
-                if before.is_some_and(char::is_alphanumeric)
-                    && after.is_some_and(char::is_alphanumeric)
-                {
-                    put(&mut out, &s[i..j]);
-                }
-                i = j;
-            }
-            // Plain text, up to the next character that may be markup.
-            _ => {
-                let end = (b[i + 1..].iter())
-                    .position(|c| matches!(c, b'`' | b'!' | b'[' | b']' | b'*' | b'_'))
-                    .map_or(b.len(), |p| i + 1 + p);
-                put(&mut out, &s[i..end]);
-                i = end;
-            }
-        }
-    }
-    out
 }
 
 /// Views of Markdown-like text: `data` is the text that counts (the whole file, or only
@@ -574,14 +523,18 @@ mod tests {
             (md("* a"), md("+ a"), md("-a")),
             ("a".into(), "a".into(), "-a".into())
         );
+        assert_eq!((md("- [ ] a"), md("- [x] [b]")), ("a".into(), "[b]".into()));
+        assert_eq!(md("[x] a"), "[x] a");
         assert_eq!(md("# C# and snake_case"), "C# and snake_case");
+        // Characters that are no markup stay.
+        assert_eq!(md("# Range [°C] \\#\n"), "Range [°C] #");
         assert_eq!(md("\n\n"), "");
         assert_eq!(clean_title("![alt](i.png)  __x__  2*3"), "alt x 2*3");
         // Code spans whole, links with parentheses, markers in words of any script, and
         // every kind of white space (tab, no-break space) collapsed.
         assert_eq!(
             clean_title(" a\t`x  *y*` [l](u(v)w) é_é *é*\u{a0}! [x] `"),
-            "a `x *y*` l é_é é ! x `"
+            "a `x *y*` l é_é é ! [x] `"
         );
 
         let rust = Registry::builtin().get("rust").unwrap();
@@ -636,6 +589,12 @@ mod tests {
         assert_eq!(
             rust.title(&long).as_deref(),
             Some(long.lines().next().unwrap())
+        );
+        // A name with underscores around it, also in a list entry wrapped over lines.
+        assert_eq!(
+            rust.title("* `a[0]` of __init__\n  is *set*. More.")
+                .as_deref(),
+            Some("`a[0]` of __init__ is set.")
         );
         // Markdown items keep their first line.
         let md = Registry::builtin().get("markdown").unwrap();

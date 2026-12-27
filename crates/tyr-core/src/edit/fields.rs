@@ -225,7 +225,8 @@ fn removed_with(doc: &Doc, span: Range<usize>) -> Range<usize> {
 /// the item is read ([`by_lines`]: without trailing spaces, a run of blank lines as one);
 /// the lines `new` keeps then keep their bytes. The file is parsed again before it is written, and the
 /// edit is refused if the item's tags, fields or links, or the other items, would change.
-/// Returns `false` when `old` and `new` are the same. With `dry`, nothing is written.
+/// Returns `false` when `old` and `new` are the same, unless `old` is a `title`: one as it
+/// is shown, which may be written with markup that `new` leaves out. With `dry`, nothing is written.
 pub fn replace_text(
     model: &Model,
     path: &Path,
@@ -257,7 +258,7 @@ fn text_replaced(
     if old.is_empty() {
         bail!(InvalidInput, "the text to replace is empty");
     }
-    if old == new {
+    if old == new && !title {
         return Ok(None);
     }
     if has_structure_tags(old) || has_structure_tags(new) {
@@ -408,7 +409,7 @@ fn text_replaced(
             .is_none_or(|d| d.title.is_none());
     if title && from_format && title_of(raw).as_deref() == Some(old) {
         let now = title_of(check.item(id)?).unwrap_or_default();
-        if now != crate::formats::clean_title(new) {
+        if now != doc.format.plain_title(new) {
             bail!(
                 InvalidInput,
                 "the title would read \"{now}\": end it with a full stop, or put a blank line after it"
@@ -597,13 +598,21 @@ fn title_span(
     let in_tag = |at: usize| tags.iter().any(|t| t.start <= at && at < t.end);
     // Each line's content in the body: from its first character (in the scan view, so
     // without the comment marker) to its end, trailing whitespace left out.
+    // A code span is blank in the scan view: one that starts a line is found in the data view.
+    let data = doc.format.views(&doc.text).data;
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut ls = body.start;
     while ls < body.end {
         let le = doc.line_end(ls).min(body.end);
-        let first = doc.scan_view[ls..le]
-            .find(|c: char| !c.is_whitespace() && c != '\u{feff}')
-            .map_or(le, |p| ls + p);
+        let first_in = |view: &str| {
+            (view[ls..le].find(|c: char| !c.is_whitespace() && c != '\u{feff}'))
+                .map_or(le, |p| ls + p)
+        };
+        let shown = first_in(&data);
+        let first = match doc.text[shown..le].starts_with('`') {
+            true => shown,
+            false => first_in(&doc.scan_view),
+        };
         let end = first + doc.text[first..le].trim_end().len();
         lines.push(first..end);
         ls = le + 1;
@@ -630,9 +639,12 @@ fn title_span(
         }
         let span = if heading { 1 } else { usize::MAX };
         let content = &doc.text[line.clone()];
-        let hashes = content.len() - content.trim_start_matches('#').len();
+        let marks = match heading {
+            true => content.len() - content.trim_start_matches('#').len(),
+            false => crate::formats::title_start(content),
+        };
         let start =
-            line.start + hashes + (content[hashes..].len() - content[hashes..].trim_start().len());
+            line.start + marks + (content[marks..].len() - content[marks..].trim_start().len());
         // The lines joined by spaces, and for each line where it starts in `joined` and in
         // the file.
         let mut joined = String::new();
@@ -659,7 +671,7 @@ fn title_span(
                 .filter(|&p| part[p..].is_empty() || part[p..].starts_with(char::is_whitespace))
                 .chain([closing, part.len()]);
             for e in ends {
-                if crate::formats::clean_title(&joined[..at + e]) == title
+                if doc.format.plain_title(&joined[..at + e]) == title
                     && !tags.iter().any(|t| t.start < from + e && start < t.end)
                 {
                     let rest = &doc.text[from + e..next.end];

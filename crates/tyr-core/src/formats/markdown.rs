@@ -4,10 +4,12 @@
 //! `` `<tyr-link type="refines" target="..."/>` ``. Rendered Markdown shows it as code, where a
 //! bare tag would be dropped as unknown HTML.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use super::{
-    Format, Layout, Views, apply_mask, clean_title, first_line_title, markdown_views, memchr_nl,
+    Format, Layout, Views, apply_mask, clean_title, first_line_as_written, first_line_title,
+    markdown_views, memchr_nl,
 };
 
 #[derive(Debug)]
@@ -33,8 +35,10 @@ impl Format for MarkdownFormat {
         }
     }
 
-    fn title(&self, data: &str) -> Option<String> {
-        markdown_title(data)
+    fn title_as_written<'a>(&self, data: &'a str) -> Option<Cow<'a, str>> {
+        heading_as_written(data, clean_title)
+            .or_else(|| first_line_as_written(data, clean_title))
+            .map(Cow::Borrowed)
     }
 }
 
@@ -46,6 +50,11 @@ pub fn markdown_title(data: &str) -> Option<String> {
 
 /// The first heading of `data` (ATX or setext, not in a code fence), as plain text.
 pub fn markdown_heading(data: &str) -> Option<String> {
+    heading_as_written(data, clean_title).map(clean_title)
+}
+
+/// The first heading of `data` with its inline Markdown, one that `plain` leaves something of.
+pub(super) fn heading_as_written(data: &str, plain: fn(&str) -> String) -> Option<&str> {
     let mut fence: Option<(char, usize)> = None;
     let mut prev: Option<&str> = None;
     for line in data.lines() {
@@ -81,9 +90,8 @@ pub fn markdown_heading(data: &str) -> Option<String> {
                     if stripped.is_empty() || stripped.ends_with([' ', '\t']) {
                         text = stripped.trim_end();
                     }
-                    let title = clean_title(text);
-                    if !title.is_empty() {
-                        return Some(title);
+                    if !super::title::is_blank(text, plain) {
+                        return Some(text);
                     }
                 }
             }
@@ -91,9 +99,9 @@ pub fn markdown_heading(data: &str) -> Option<String> {
             if let Some(p) = prev
                 && (underline('=') || underline('-'))
             {
-                let title = clean_title(p.trim());
-                if !title.is_empty() {
-                    return Some(title);
+                let text = p.trim();
+                if !super::title::is_blank(text, plain) {
+                    return Some(text);
                 }
             }
         }

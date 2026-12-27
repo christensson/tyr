@@ -166,6 +166,8 @@ fn views_of_every_format() {
             );
             assert!(!f.layout().markdown || name == "markdown");
             assert_eq!(f.title("Title\n\nmore").as_deref(), Some("Title"), "{name}");
+            let title = f.title("Range \\+4 [°C], 2 * *3*\n\nmore");
+            assert_eq!(title.as_deref(), Some("Range +4 [°C], 2 * 3"), "{name}");
         }
     }
 }
