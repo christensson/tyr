@@ -20,7 +20,7 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-23 and KI-26, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-23 and KI-26
+  KI-1 to KI-24 and KI-26, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24 and KI-26
   are fixed in this version.
 - U5: an item's title keeps the characters it is written with. `[`, `]`, `*` and `_` were left
   out also where they are no markup, and the backslash of an escaped character was shown:
@@ -44,6 +44,12 @@ pre-release and builds from source.
   0.2.0). `check --strict` can fail now for a project it passed. An obsolete item's key counts
   as there; a key only left out (`!=`), a prefix and a project that is not available are not
   reported. New case `unknown-key`; no other case changed.
+- U4: `tyr review --list` finds the version a suspect link was reviewed against also after the
+  model changed: a renamed value of a field with several values, a renamed number field, a
+  renamed item type with a field that is `suspect: false`. It named none, and Review in both UIs
+  said that it was not among the target's commits, which was not true (KI-24, found and fixed
+  in 0.2.0). Where none is found they now say what may have happened. Which links are suspect
+  is as before. New case `review-renamed-value`; no other case changed.
 - U4: `tyr review --list` names a commit that changed the target as the version a suspect link
   was reviewed against; it could be one that only moved a chapter around it, or none after the
   target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as

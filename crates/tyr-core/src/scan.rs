@@ -648,6 +648,27 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     scan_text_views(model, path, rel, text).map(|(fs, _)| fs)
 }
 
+/// The values of the fields written in an item of type `ty`, as its model types them: the
+/// first of a name counts; `check` reports the others.
+pub(crate) fn typed_fields(
+    ty: Option<&crate::model::ItemType>,
+    raw: &[RawFieldValue],
+) -> BTreeMap<String, Value> {
+    let mut fields = BTreeMap::new();
+    for f in raw {
+        // A blank value is no value (ADR 0038); `raw_fields` keeps it as written.
+        if fields.contains_key(&f.name) || f.value.trim().is_empty() {
+            continue;
+        }
+        let v = ty
+            .and_then(|d| d.field(&f.name))
+            .and_then(|d| d.parse(&f.value).ok())
+            .unwrap_or_else(|| Value::String(f.value.clone()));
+        fields.insert(f.name.clone(), v);
+    }
+    fields
+}
+
 /// [`scan_text`], with the views of the text it was parsed from, for an edit, which reads
 /// them too.
 pub(crate) fn scan_text_views(
@@ -818,20 +839,8 @@ pub(crate) fn scan_text_views(
             }
         }
 
-        // Typed values, first occurrence wins; check.rs reports duplicates.
         let it_def = model.item_type(&item_type);
-        let mut fields = BTreeMap::new();
-        for f in &raw_fields {
-            // A blank value is no value (ADR 0038); `raw_fields` keeps it as written.
-            if fields.contains_key(&f.name) || f.value.trim().is_empty() {
-                continue;
-            }
-            let v = it_def
-                .and_then(|d| d.field(&f.name))
-                .and_then(|d| d.parse(&f.value).ok())
-                .unwrap_or_else(|| Value::String(f.value.clone()));
-            fields.insert(f.name.clone(), v);
-        }
+        let fields = typed_fields(it_def, &raw_fields);
 
         // The item type's title source, else the file type's, else the format's default;
         // from the text without reference and list tags (their content stays).

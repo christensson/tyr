@@ -1,6 +1,10 @@
 //! What changed in the model between two versions, for `diff` and `log`: its file, and the
 //! definitions it takes from other projects (ADR 0048).
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use super::At;
 use crate::Result;
 use crate::model::Model;
@@ -88,6 +92,81 @@ pub(super) fn of_every_side(
         }
     }
     Ok(out)
+}
+
+/// A project's models as its commits have them, each read once.
+pub(super) struct PastModels<'a> {
+    vcs: &'a dyn Vcs,
+    /// Opened with the first model that is read.
+    repositories: OnceCell<Repositories<'a>>,
+    /// By commit; `None`: as it is now, or it does not load there.
+    at: HashMap<String, Option<Rc<Model>>>,
+    /// By the text's hash, those that take nothing from other projects: the text alone
+    /// makes them.
+    by_text: HashMap<String, Option<Rc<Model>>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The commits whose model was parsed on this thread, in order, for tests to count.
+    static MODELS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The commits whose model was parsed on this thread since the last call.
+#[cfg(test)]
+pub(in crate::api) fn take_models() -> Vec<String> {
+    MODELS.with(|m| std::mem::take(&mut *m.borrow_mut()))
+}
+
+impl<'a> PastModels<'a> {
+    pub(super) fn new(vcs: &'a dyn Vcs) -> PastModels<'a> {
+        PastModels {
+            vcs,
+            repositories: OnceCell::new(),
+            at: HashMap::new(),
+            by_text: HashMap::new(),
+        }
+    }
+
+    /// The model of the project of `now`, its model as it is now, at `commit`; `None` when it
+    /// is the same, and when the commit has none that loads.
+    pub(super) fn at(&mut self, now: &Model, commit: &str) -> Option<Rc<Model>> {
+        if let Some(m) = self.at.get(commit) {
+            return m.clone();
+        }
+        crate::stop::here();
+        let m = self.read(now, commit);
+        self.at.insert(commit.to_string(), m.clone());
+        m
+    }
+
+    fn read(&mut self, now: &Model, commit: &str) -> Option<Rc<Model>> {
+        let rel = now.rel_path(&now.model_path);
+        let text = self.vcs.read_at(Some(commit), &rel).ok().flatten()?;
+        let hash = crate::model::sha256_hex(text.as_bytes());
+        if hash == now.sha256 && now.taken.is_empty() {
+            return None;
+        }
+        if let Some(m) = self.by_text.get(&hash) {
+            return m.clone();
+        }
+        #[cfg(test)]
+        MODELS.with(|m| m.borrow_mut().push(commit.to_string()));
+        let repositories = (self.repositories).get_or_init(|| Repositories::new(self.vcs));
+        let read = Model::from_str_in(&text, &now.root, &now.model_path, repositories, commit);
+        // One that does not load may at another commit, by what it takes there.
+        let own = match &read {
+            Ok(m) => m.taken.is_empty(),
+            Err(_) => crate::model::shared::takes(&text) == Some(false),
+        };
+        let m = (read.ok())
+            .filter(|m| m.sha256 != now.sha256 || m.taken != now.taken)
+            .map(Rc::new);
+        if own {
+            self.by_text.insert(hash, m.clone());
+        }
+        m
+    }
 }
 
 /// The change of the model's file among `changes`.

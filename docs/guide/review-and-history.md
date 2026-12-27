@@ -48,7 +48,11 @@ links written in ITEM: after a change of R-1, `tyr review R-1` says
 are written in. `tyr review` alone lists what needs review: with
 version control, each suspect link with the commit it was reviewed against, and the
 `tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
-whether the target's history can be read at all).
+whether the target's history can be read at all). It finds that version also when a value, a
+field or an item type was renamed in the model since: each version is read by the model of
+its time. When it finds none, it names no commit, and both UIs say why that can be: the
+target was reviewed before it was committed, the history was rewritten, or the model of that
+time cannot be read.
 
 A review counts for the wording that was read. When someone changes the target while you look
 at it, both UIs mark nothing, say `K-1 changed while you read it: look again, then R` and show

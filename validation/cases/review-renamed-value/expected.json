@@ -1,0 +1,95 @@
+{
+  "args": [],
+  "review": {
+    "links": [
+      {
+        "history": true,
+        "item": {
+          "end_line": 4,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "title": "Holds on a slope.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 3,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "title": "The brake shall hold.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": true,
+        "item": {
+          "end_line": 9,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 6,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "title": "Releases.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 7,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "title": "The brake shall release.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": true,
+        "item": {
+          "end_line": 14,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 11,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "title": "Sounds.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 11,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "title": "The horn shall sound.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

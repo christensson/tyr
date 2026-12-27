@@ -670,9 +670,9 @@ pub enum Command {
     /// the baseline `report`, `review --list` and `events` where the case expects them,
     /// as JSON, tyr's environment variables cleared; the change cases,
     /// `report-change-*`, instead `report --base` and `--since` on a git history it
-    /// builds, and `events-change-*` `events` and `report` on a run of an earlier commit
-    /// of one), each twice, compares the whole reports and exit statuses with the
-    /// expected ones, and reports each classified use (U2–U5 and U7, U5 the reports)
+    /// builds, `events-change-*` `events` and `report` on a run of an earlier commit
+    /// of one, and `review-*` `review --list` on one), each twice, compares the whole
+    /// reports and exit statuses with the expected ones, and reports each classified use (U2–U5 and U7, U5 the reports)
     /// with its requirements, their cases and a verdict, and a digest of the results (`results_sha256`) that two runs of one
     /// binary share. A control case whose expected report is wrong on purpose must be
     /// found to differ, or the run fails. Cases a system cannot build are listed as not

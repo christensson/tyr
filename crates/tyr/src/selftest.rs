@@ -667,7 +667,7 @@ fn line_diff(want: &str, got: &str) -> String {
 /// statuses, and the reports as given (compared with those of the other run).
 fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    if change::has_history(&case.name) {
+    if change::has_history(case) {
         return change::run(env, case, dir);
     }
     case.lay_out(dir)?;

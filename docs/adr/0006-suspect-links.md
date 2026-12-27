@@ -81,6 +81,14 @@ links as *suspect* until someone confirms them.
   same, and "Reviewed at" now names the version reviewed. Naming the newest one again is
   open for a future version: `reviewed_from` chooses where the walk starts, and starting
   it at the last commit gives that answer.
+- Each version is compared by the model as it is now, then by the models of its time (added
+  2026-12, KI-24): a fingerprint depends on the model, which says what a field's values are
+  and which fields count. After a value was renamed the model of today does not give an old
+  version the fingerprint it had. The models are those of the commit that changed the target,
+  of the one that wrote the fingerprint (the model may have changed where the target did not)
+  and of the last commit. Reading by more than one model names no wrong version: equal
+  fingerprints mean equal content. One that does not load is passed over, and then the reason
+  given for a version not found says what may have happened, not what did.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

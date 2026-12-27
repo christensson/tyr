@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
-use super::history::{ReviewedCache, reviewed_version};
+use super::history::{ReviewedCache, reviewed_in, reviewed_version};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::{ItemRef, World};
 use crate::review::{LinkReview, fingerprint_in, is_fingerprint, link_review};
-use crate::vcs::Commit;
+use crate::vcs::{Commit, Vcs};
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -78,8 +78,8 @@ pub struct ReviewLink {
     /// When listed, for a suspect link with version control: the commit after which the
     /// target was as the link records it, the version it was reviewed against. What
     /// changed since is `tyr diff TARGET --base` that commit (for a target of another
-    /// project, a commit of that project's history). Absent when it is not in the history
-    /// (reviewed before it was committed).
+    /// project, a commit of that project's history). Absent when it is not found in the
+    /// history (reviewed before it was committed, say).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_version: Option<Commit>,
     /// When listed: whether the target's history can be read (its project has version
@@ -93,9 +93,10 @@ pub struct ReviewLink {
 /// review: the target's project has no version control (no history to read).
 pub const NO_VCS: &str = "no version control: what changed cannot be shown";
 /// Why a listed link's target is shown as it is now: the version reviewed is not in the
-/// target's history.
-pub const NOT_IN_HISTORY: &str = "the reviewed version is not among the target's commits \
-     (reviewed before it was committed, or the history was rewritten)";
+/// target's history, as far as tyr can tell.
+pub const NOT_IN_HISTORY: &str = "the reviewed version was not found among the target's \
+     commits (it may have been reviewed before it was committed, the history rewritten, or \
+     the model of that time not readable)";
 /// Why a listed link's target is shown as it is now: the link was never reviewed.
 pub const NEVER: &str = "unreviewed: the link records no version of its target";
 
@@ -530,8 +531,15 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     // The reviewed versions, looked up once per target, fingerprint and start.
     type Lookup = (ItemRef, String, Option<String>);
     let mut found: HashMap<Lookup, Option<Commit>> = HashMap::new();
-    // Each commit and each version of a target's file is read once, for all the targets
-    // of a project.
+    // The history of each project with a suspect target, opened once.
+    let mut opened: HashMap<usize, Option<Box<dyn Vcs>>> = HashMap::new();
+    for p in pending.iter().filter(|_| versions) {
+        if p.state == LinkReview::Suspect && !opened.contains_key(&p.target.project) {
+            opened.insert(p.target.project, reviewed_in(ws, p.target)?);
+        }
+    }
+    // Each commit, each version of a target's file and each model is read once, for all
+    // the targets of a project.
     let mut caches: HashMap<_, ReviewedCache> = HashMap::new();
     // Whether each target's project has a history, opened once per project, only when
     // listed.
@@ -548,9 +556,17 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
                 match found.get(&key) {
                     Some(v) => v.clone(),
                     None => {
-                        let cache = caches.entry(p.target.project).or_default();
-                        let c = key.2.as_deref();
-                        let v = reviewed_version(ws, p.target, recorded, c, cache)?;
+                        let project = p.target.project;
+                        let v = match opened.get(&project).and_then(|v| v.as_deref()) {
+                            Some(vcs) => {
+                                let cache = (caches.entry(project))
+                                    .or_insert_with(|| ReviewedCache::new(vcs));
+                                let c = key.2.as_deref();
+                                reviewed_version(ws, p.target, recorded, c, cache)?
+                                    .map(|(commit, _)| commit)
+                            }
+                            None => None,
+                        };
                         found.insert(key, v.clone());
                         v
                     }
@@ -1402,6 +1418,278 @@ mod tests {
         assert_eq!(versions, want.map(|(_, _, v)| v));
         let runs = crate::vcs::take_runs();
         assert_eq!(runs.iter().filter(|r| r[0] == "diff").count(), 1);
+    }
+
+    /// A project for the models of then and now: two requirements and two links to each,
+    /// reviewed in commit "Reviewed", which `later` commits follow.
+    struct Then {
+        tmp: tempfile::TempDir,
+        /// The project's directory in the repository, with a `/` at its end.
+        at: &'static str,
+    }
+
+    impl Then {
+        /// `models` are the files of the models, `first` what the requirements are at first,
+        /// `reviewed` in the commit of the review.
+        fn new(at: &'static str, models: &[(&str, &str)], first: &str, reviewed: &str) -> Then {
+            use crate::vcs::testing::{commit_all, git};
+            let tmp = tempfile::tempdir().unwrap();
+            let t = Then { tmp, at };
+            let source = |n: usize| item(n, "Tests it.", &[1, 2]).replace("\"req\"", "\"test\"");
+            let mut files = t.files(models, Some(first));
+            files.push((format!("{at}s.md"), source(11) + &source(12)));
+            git(t.dir(), &["init", "-q"]);
+            commit_all(t.dir(), &[("First".into(), files)]);
+            if reviewed != first {
+                commit_all(t.dir(), &[("Changed".into(), t.files(&[], Some(reviewed)))]);
+            }
+            let mut ws = Workspace::open(&t.dir().join(at), Access::ReadWrite).unwrap();
+            let all = ReviewArgs {
+                items: vec![".".into()],
+                ..Default::default()
+            };
+            assert_eq!(run(&mut ws, &all).unwrap().links.len(), 4);
+            git(t.dir(), &["commit", "-qam", "Reviewed"]);
+            t
+        }
+
+        fn dir(&self) -> &Path {
+            self.tmp.path()
+        }
+
+        /// The models and the requirements, both as `tag` says, to commit.
+        fn files(&self, models: &[(&str, &str)], tag: Option<&str>) -> Vec<(String, String)> {
+            let models = models.iter().map(|(f, m)| (f.to_string(), m.to_string()));
+            let reqs = tag.map(|tag| {
+                let one = |n| {
+                    format!(
+                        "<tyr-item id=\"{}\" {tag}>\nIt holds.\n</tyr-item>\n\n",
+                        id(n)
+                    )
+                };
+                (format!("{}t.md", self.at), one(1) + &one(2))
+            });
+            models.chain(reqs).collect()
+        }
+
+        fn commit(&self, summary: &str, models: &[(&str, &str)], tag: Option<&str>) {
+            let commit = (summary.to_string(), self.files(models, tag));
+            crate::vcs::testing::commit_all(self.dir(), &[commit]);
+        }
+
+        /// The version each suspect link was reviewed against (`-`: why there is none), and
+        /// the commits whose model was parsed.
+        fn found(&self) -> (Vec<String>, Vec<String>) {
+            let mut ws = Workspace::open(&self.dir().join(self.at), Access::ReadOnly).unwrap();
+            let list = ReviewArgs {
+                list: true,
+                ..Default::default()
+            };
+            crate::api::history::take_models();
+            let links = run(&mut ws, &list).unwrap().links;
+            let of = |l: &ReviewLink| match &l.reviewed_version {
+                Some(c) => c.summary.clone(),
+                None => format!("- {}", l.no_diff_reason().unwrap()),
+            };
+            let models = (crate::api::history::take_models().iter())
+                .map(|c| crate::vcs::testing::git(self.dir(), &["log", "-1", "--format=%s", c]))
+                .map(|s| s.trim().to_string())
+                .collect();
+            (links.iter().map(of).collect(), models)
+        }
+    }
+
+    /// The model of [`Then`]'s projects: `req` with its `fields`, and what tests it.
+    fn model_of(req: &str, fields: &str) -> String {
+        format!(
+            "vcs: git\nitems:\n  - name: {req}\n    fields:\n{fields}  - name: test\n    fields:\n      - {{name: key, type: string, unique: true}}\nlinks:\n  - {{name: refines, from: test, to: {req}, review: true}}\n"
+        )
+    }
+
+    /// <tyr-item id="11655700-83c9-4ee6-a512-f5704023bd01" type="unittest">
+    /// A suspect link's reviewed version is found though the model changed since what makes
+    /// the fingerprint: a value of a field with several values renamed; a number field
+    /// renamed; an item type renamed that has a field with `suspect: false`; a field that
+    /// counts only since; and a field given several values in a commit that left the item as it
+    /// was, the review after it. The version named is the target's last change before the
+    /// review, and each earlier model is parsed once for all the links.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reviewed_version_by_its_own_model() {
+        if !crate::vcs::testing::has_git() {
+            return;
+        }
+        let on = |values: &str| {
+            format!(
+                "      - {{name: on, type: {{type: enum, values: [{values}]}}, multiple: true}}\n"
+            )
+        };
+        let int = |name: &str| format!("      - {{name: {name}, type: int}}\n");
+        let status = "      - {name: status, type: string, suspect: false}\n";
+        let cases = [
+            (
+                "a value",
+                model_of("req", &on("high, low")),
+                r#"type="req" on="high, low""#,
+                model_of("req", &on("essential, low")),
+                r#"type="req" on="essential, low""#,
+            ),
+            (
+                "a field",
+                model_of("req", &int("limit")),
+                r#"type="req" limit="5""#,
+                model_of("req", &int("most")),
+                r#"type="req" most="5""#,
+            ),
+            (
+                "a type",
+                model_of("req", status),
+                r#"type="req" status="draft""#,
+                model_of("sw_req", status),
+                r#"type="sw_req" status="draft""#,
+            ),
+            (
+                "what counts",
+                model_of("req", status),
+                r#"type="req" status="draft""#,
+                model_of("req", &status.replace(", suspect: false", "")),
+                r#"type="req" status="draft""#,
+            ),
+        ];
+        for (name, then, was, now, is) in &cases {
+            let t = Then::new("", &[("tyr-model.yaml", then)], &was.replace('5', "4"), was);
+            let wanted = match was.contains('5') {
+                true => "Changed",
+                false => "First",
+            };
+            t.commit("Renamed", &[("tyr-model.yaml", now)], Some(is));
+            let (found, models) = t.found();
+            assert_eq!(found, [wanted; 4], "{name}");
+            assert_eq!(models.len(), 1, "{name}: {models:?}");
+            // Another model since, which is not asked for.
+            let more = format!("{now}  - {{name: relates}}\n");
+            t.commit(
+                "More",
+                &[("tyr-model.yaml", &more)],
+                Some(&is.replace("5", "6")),
+            );
+            let (found, models) = t.found();
+            assert_eq!(found, [wanted; 4], "{name}");
+            assert_eq!(models.len(), 1, "{name}: {models:?}");
+            // The links in a file no commit has: the walk begins at the last commit and
+            // passes "Renamed" on its way, if that changed the items; its model and that
+            // of then are read once each.
+            std::fs::rename(t.dir().join("s.md"), t.dir().join("s2.md")).unwrap();
+            let (found, models) = t.found();
+            assert_eq!(found, [wanted; 4], "{name}");
+            let read = &["Renamed", wanted][usize::from(was == is)..];
+            assert_eq!(models, read, "{name}");
+        }
+
+        // The model alone changed before the review: the model of the review tells.
+        let one = "      - {name: on, type: string}\n";
+        let t = Then::new(
+            "",
+            &[("tyr-model.yaml", &model_of("req", one))],
+            r#"type="req" on="high, low""#,
+            r#"type="req" on="high, low""#,
+        );
+        t.commit(
+            "Several",
+            &[("tyr-model.yaml", &model_of("req", &on("high, low")))],
+            None,
+        );
+        let mut ws = Workspace::open(t.dir(), Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        assert_eq!(run(&mut ws, &all).unwrap().links.len(), 4);
+        crate::vcs::testing::git(t.dir(), &["commit", "-qam", "Again"]);
+        let now = model_of("req", &on("essential, low"));
+        t.commit(
+            "Renamed",
+            &[("tyr-model.yaml", &now)],
+            Some(r#"type="req" on="essential, low""#),
+        );
+        assert_eq!(t.found().0, ["First"; 4]);
+    }
+
+    /// <tyr-item id="e010fe81-faa0-4ea2-8b95-677fbd8800dd" type="unittest">
+    /// Where the model of a commit does not load, the versions before it are still found,
+    /// and a link reviewed with that model says that its version was not found and that the
+    /// model of that time may be why, never that it is not among the commits.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_model_of_then_that_does_not_load() {
+        use crate::vcs::testing::git;
+        if !crate::vcs::testing::has_git() {
+            return;
+        }
+        let on = |values: &str| {
+            let on = format!(
+                "      - {{name: on, type: {{type: enum, values: [{values}]}}, multiple: true}}\n"
+            );
+            model_of("req", &on)
+        };
+        let (then, now) = (on("high, low"), on("essential, low"));
+        let (was, is) = (
+            r#"type="req" on="high, low""#,
+            r#"type="req" on="essential, low""#,
+        );
+        let t = Then::new("", &[("tyr-model.yaml", &then)], was, was);
+        t.commit(
+            "Broken",
+            &[("tyr-model.yaml", "items: [")],
+            Some(&was.replace("high, ", "")),
+        );
+        t.commit("Renamed", &[("tyr-model.yaml", &now)], Some(is));
+        assert_eq!(t.found().0, ["First"; 4]);
+
+        // The same history with a model at the review that does not load.
+        git(t.dir(), &["checkout", "-q", "--orphan", "other", "main~2"]);
+        std::fs::write(t.dir().join("tyr-model.yaml"), "items: [").unwrap();
+        git(t.dir(), &["commit", "-qam", "Unread"]);
+        std::fs::write(t.dir().join("tyr-model.yaml"), &now).unwrap();
+        let reqs = t.files(&[], Some(is)).remove(0);
+        std::fs::write(t.dir().join(reqs.0), reqs.1).unwrap();
+        git(t.dir(), &["commit", "-qam", "Renamed"]);
+        let (found, _) = t.found();
+        assert_eq!(found, vec![format!("- {NOT_IN_HISTORY}"); 4]);
+        assert!(NOT_IN_HISTORY.contains("the model of that time not readable"));
+    }
+
+    /// <tyr-item id="090048f3-e6f1-4ab6-ba3b-222b0ae147f9" type="unittest">
+    /// A value renamed in a definition that another project gives, in the same repository,
+    /// is read as that project had it at the commit, though the project's own model file
+    /// never changed: the reviewed version is found.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reviewed_version_by_definitions_taken_then() {
+        if !crate::vcs::testing::has_git() {
+            return;
+        }
+        let lib = |values: &str| {
+            format!(
+                "id: tyr/lib\nfield_types:\n  - {{name: level, type: enum, values: [{values}]}}\n"
+            )
+        };
+        let own = "id: tyr/home\n".to_string()
+            + &model_of("req", "      - {name: on, type: level, multiple: true}\n")
+            + "externals:\n  - {id: tyr/lib, path: ../lib, uses: {field_types: [level]}}\n";
+        let was = r#"type="req" on="high, low""#;
+        let models: [(&str, &str); 2] = [
+            ("home/tyr-model.yaml", &own),
+            ("lib/tyr-model.yaml", &lib("high, low")),
+        ];
+        let t = Then::new("home/", &models, was, was);
+        let now = lib("essential, low");
+        let is = was.replace("high", "essential");
+        t.commit("Renamed", &[("lib/tyr-model.yaml", &now)], Some(&is));
+        assert_eq!(t.found().0, ["First"; 4]);
     }
 
     /// <tyr-item id="6a7ef424-6f14-452e-8afb-84bad2d7503d" type="unittest">

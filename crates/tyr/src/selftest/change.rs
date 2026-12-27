@@ -3,7 +3,8 @@
 //! committed in a new git repository, the head laid over it, and this binary gives
 //! `report --base HEAD` and `report --since HEAD` there. Of a run made on another commit
 //! (`events-change-NAME`) `base/` is the version the run names: the head is committed too, and
-//! this binary gives `events` and `report --events`. Without git they are not run.
+//! this binary gives `events` and `report --events`. Of links reviewed in an earlier version
+//! (`review-NAME`) it gives `review --list`. Without git they are not run.
 
 use std::path::Path;
 
@@ -20,9 +21,16 @@ const PREFIX: &str = "report-change-";
 /// The start of the name of a case of a run made on another commit.
 const EVENTS_PREFIX: &str = "events-change-";
 
-/// Whether the case `name` has a history to build.
-pub(super) fn has_history(name: &str) -> bool {
-    name.starts_with(PREFIX) || name.starts_with(EVENTS_PREFIX)
+/// The start of the name of a case of links reviewed in an earlier version.
+const REVIEW_PREFIX: &str = "review-";
+
+/// Whether `case` has a history to build: by its name, and for `review-NAME`, which a team
+/// may have named a case of its own, by its `base/` too.
+pub(super) fn has_history(case: &Case) -> bool {
+    let named = |p: &str| case.name.starts_with(p);
+    named(PREFIX)
+        || named(EVENTS_PREFIX)
+        || named(REVIEW_PREFIX) && case.files.iter().any(|(f, _)| f.starts_with("base/"))
 }
 
 /// Run git in `dir` without the user's or the system's configuration, with the same author
@@ -104,6 +112,9 @@ pub(super) fn run(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Va
     if case.name.starts_with(EVENTS_PREFIX) {
         return run_events(env, case, dir, &commit);
     }
+    if case.name.starts_with(REVIEW_PREFIX) {
+        return run_review(env, case, dir, &commit);
+    }
     let roots = roots(dir);
     let wanted = case.wanted();
     let mut got = serde_json::Map::new();
@@ -130,6 +141,35 @@ pub(super) fn run(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Va
     let got = Value::Object(got);
     wrong.splice(0..0, differences(&wanted, &got));
     Ok((wrong, json!({"reports": got, "codes": codes})))
+}
+
+/// Run the case `case` of links reviewed in the version committed as `base`, the head's
+/// files over it in `dir`; its time is written `<date>`, which versions of git write
+/// differently.
+fn run_review(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<String>, Value)> {
+    let wanted = case.wanted();
+    let (_, args) = (commands(&case.args(), true)?.into_iter())
+        .find(|(name, _)| *name == "review")
+        .context("no command that lists the links to review")?;
+    let mut out = env.run(dir, &args)?;
+    normalised(&mut out.value, &roots(dir));
+    with_commit(&mut out.value, base, "<base>");
+    for l in out.value["links"].as_array_mut().into_iter().flatten() {
+        if let Some(date) = l.pointer_mut("/reviewed_version/date") {
+            *date = json!("<date>");
+        }
+    }
+    let waiting = ["links", "skipped"].iter().any(|k| {
+        let list = wanted["review"][k].as_array();
+        list.is_some_and(|l| !l.is_empty())
+    });
+    let want = i32::from(waiting && args.iter().any(|a| a == "--strict"));
+    let got = json!({"review": out.value});
+    let mut wrong = differences(&wanted, &got);
+    if out.code != want {
+        wrong.push(format!("review: exit status {}, expected {want}", out.code));
+    }
+    Ok((wrong, json!({"reports": got, "codes": [out.code]})))
 }
 
 /// Run the case `case` of a run made on another commit, its history in `dir` up to the

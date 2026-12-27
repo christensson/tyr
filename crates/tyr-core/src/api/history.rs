@@ -15,7 +15,7 @@ use crate::diff::Options;
 use crate::graph::{ItemRef, World};
 use crate::model::shared::Repositories;
 use crate::model::{Direction, MODEL_NAMES, Model};
-use crate::scan::{Item, line_starts, scan_text};
+use crate::scan::{Item, line_starts, scan_text, typed_fields};
 use crate::users::Listed;
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
@@ -26,8 +26,10 @@ mod next;
 mod reach;
 use item::Place;
 pub(super) use item::{ItemReads, ItemWalk};
+#[cfg(test)]
+pub(super) use model::take_models;
 pub(super) use model::{Between, ModelDiff, model_diff};
-use model::{TakenFrom, commit_name, model_file_in, of_every_side};
+use model::{PastModels, TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
 use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, modified_words, review_mark};
@@ -680,12 +682,26 @@ pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn
 /// by path: git names no content for these.
 type UncommittedVersions = HashMap<(String, bool), Option<Rc<Scanned>>>;
 
+/// The version control the history of `t`'s project is read through, for the versions its
+/// items were reviewed against; `None`: no history to look in.
+pub(super) fn reviewed_in(ws: &Workspace, t: ItemRef) -> Result<Option<Box<dyn Vcs>>> {
+    if !t.is_local() {
+        return Ok(vcs_of(ws, t).ok());
+    }
+    // Its own version control fails loudly; without one, the home repository's (opened as
+    // an external), else no history.
+    match ws.vcs() {
+        Ok(v) => Ok(Some(v)),
+        Err(_) if ws.project().model.vcs.is_none() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// What [`reviewed_version`] read, for the next lookup in the same project (one per
 /// project: its files are read with its model, its commits from its history).
-#[derive(Default)]
-pub(super) struct ReviewedCache {
-    /// The project's version control, opened once; `None` in it: no history to look in.
-    vcs: OnceCell<Option<Box<dyn Vcs>>>,
+pub(super) struct ReviewedCache<'a> {
+    /// The project's version control ([`reviewed_in`]).
+    vcs: &'a dyn Vcs,
     reads: ItemReads,
     /// Each file at a commit, by commit and path: the handle of its content.
     at: HashMap<(String, String), Option<String>>,
@@ -693,26 +709,42 @@ pub(super) struct ReviewedCache {
     /// these files.
     changed: OnceCell<Option<Vec<FileChange>>>,
     versions: UncommittedVersions,
+    models: PastModels<'a>,
+}
+
+impl<'a> ReviewedCache<'a> {
+    pub(super) fn new(vcs: &'a dyn Vcs) -> ReviewedCache<'a> {
+        ReviewedCache {
+            vcs,
+            reads: ItemReads::default(),
+            at: HashMap::new(),
+            changed: OnceCell::new(),
+            versions: HashMap::new(),
+            models: PastModels::new(vcs),
+        }
+    }
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
-/// against (ADR 0006). `written`: the commit that last wrote that fingerprint into the
-/// link's file, when it is known and in the item's history. When the item has the
-/// fingerprint there, the walk starts there ([`reviewed_from`]): the item's last change
-/// at or before it. Otherwise the newest of the commits that changed the item after
-/// which it had that fingerprint, read from the last commit back to the item's first.
-/// `None` without version control, for an item without an id, and when no such commit
-/// is in its history (reviewed while uncommitted, or the history was rewritten). An item
-/// of an external project is looked up in its history, read as `log` reads it
-/// ([`vcs::open_external`]). Each list of commits and each version of a file is read once
-/// for all the lookups that share `cache`.
+/// against (ADR 0006): the commit, and the item as it was. `written`: the commit that last
+/// wrote that fingerprint into the link's file, when it is known and in the item's
+/// history. When the item has the fingerprint there, the walk starts there
+/// ([`reviewed_from`]): the item's last change at or before it. Otherwise the newest of
+/// the commits that changed the item after which it had that fingerprint, read from the
+/// last commit back to the item's first. A fingerprint depends on the model too, so each
+/// version is read by the model as it is now, then by those of its time ([`as_recorded`]).
+/// `None` for an item without an id, and when no such commit is found in its history
+/// (reviewed while uncommitted, the history was rewritten, the model of then does not
+/// load). An item of an external project is looked up in its history, read as `log`
+/// reads it ([`vcs::open_external`]). Each list of commits, each version of a file and each
+/// model is read once for all the lookups that share `cache`.
 pub(super) fn reviewed_version(
     ws: &Workspace,
-    t: crate::graph::ItemRef,
+    t: ItemRef,
     recorded: &str,
     written: Option<&str>,
     cache: &mut ReviewedCache,
-) -> Result<Option<Commit>> {
+) -> Result<Option<(Commit, Item)>> {
     let snap = ws.snapshot();
     let w = snap.world();
     let Some(m) = w.member(t.project) else {
@@ -729,39 +761,35 @@ pub(super) fn reviewed_version(
         at,
         changed,
         versions,
+        models,
     } = cache;
-    if vcs.get().is_none() {
-        let opened = if t.is_local() {
-            // Its own version control fails loudly; without one, the home repository's
-            // (opened as an external), else no history.
-            match ws.vcs() {
-                Ok(v) => Some(v),
-                Err(_) if model.vcs.is_none() => None,
-                Err(e) => return Err(e),
-            }
-        } else {
-            vcs_of(ws, t).ok()
-        };
-        let _ = vcs.set(opened);
-    }
-    let Some(vcs) = vcs.get().and_then(|v| v.as_deref()) else {
-        return Ok(None);
-    };
+    let vcs = *vcs;
     let history = (model, vcs);
-    let first_with = |reads: &mut ItemReads, start: Option<&str>, paths: Vec<String>| {
+    // `then`: commits whose models may have made the fingerprint, beside that of the commit
+    // that changed the item: the model can change where the item does not.
+    let first_with = |reads: &mut ItemReads,
+                      models: &mut PastModels,
+                      start: Option<&str>,
+                      paths: Vec<String>,
+                      then: &[&str]| {
         let mut walk = ItemWalk::new(history, reads, &it.id, paths, start);
         while let Some(c) = walk.next()? {
-            if (c.now.as_ref()).is_some_and(|now| crate::review::matches(model, recorded, now)) {
-                return Ok(Some(c.commit));
+            let Some(now) = c.now else { continue };
+            let then: Vec<&str> = (std::iter::once(c.commit.id.as_str()))
+                .chain(then.iter().copied())
+                .collect();
+            if let Some(found) = as_recorded(model, models, recorded, now, &then) {
+                return Ok(Some((c.commit, found)));
             }
         }
         Ok(None)
     };
     if let Some(c) = written
         && let Some(v) = reads.at_commit(history, at, c, &it.file)?
-        && (v.items.iter().find(|v| v.id == it.id))
-            .is_some_and(|found| crate::review::matches(model, recorded, found))
-        && let Some(found) = first_with(reads, reviewed_from(c), vec![it.file.clone()])?
+        && let Some(there) = v.items.iter().find(|v| v.id == it.id)
+        && as_recorded(model, models, recorded, there.clone(), &[c]).is_some()
+        && let Some(found) =
+            first_with(reads, models, reviewed_from(c), vec![it.file.clone()], &[c])?
     {
         return Ok(Some(found));
     }
@@ -774,7 +802,39 @@ pub(super) fn reviewed_version(
             committed(model, vcs, it, changed.as_deref().ok_or(()), versions)?.1
         }
     };
-    first_with(reads, None, paths)
+    let then: Vec<&str> = written.into_iter().chain([vcs.head()]).collect();
+    first_with(reads, models, None, paths, &then)
+}
+
+/// Item `it` of an earlier version as the fingerprint `recorded` was made of it, if it was:
+/// read by `model`, the model as it is now, which it was read with, else by the model of
+/// one of the commits `then`. A renamed value, field or type is told only by its own model:
+/// what a field's values are, and which fields count.
+fn as_recorded(
+    model: &Model,
+    models: &mut PastModels,
+    recorded: &str,
+    mut it: Item,
+    then: &[&str],
+) -> Option<Item> {
+    if crate::review::matches(model, recorded, &it) {
+        return Some(it);
+    }
+    let mut tried: Vec<Rc<Model>> = Vec::new();
+    for commit in then {
+        let Some(m) = models.at(model, commit) else {
+            continue;
+        };
+        if tried.iter().any(|t| Rc::ptr_eq(t, &m)) {
+            continue;
+        }
+        it.fields = typed_fields(m.item_type(&it.item_type), &it.raw_fields);
+        if crate::review::matches(&m, recorded, &it) {
+            return Some(it);
+        }
+        tried.push(m);
+    }
+    None
 }
 
 /// Where the walk for the reviewed version starts once the item is known to have the

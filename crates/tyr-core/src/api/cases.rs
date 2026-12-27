@@ -220,6 +220,10 @@ pub(crate) const CHANGE_PREFIX: &str = "report-change-";
 /// made on in `base/` and the last commit beside it, with the run's files.
 pub(crate) const EVENTS_CHANGE_PREFIX: &str = "events-change-";
 
+/// The cases of links reviewed in an earlier version: `review-NAME`, that version in
+/// `base/` and the head beside it.
+pub(crate) const REVIEW_PREFIX: &str = "review-";
+
 /// Run git in `dir` as the cases build their history: no configuration of the user's,
 /// the same author and dates every time.
 fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
@@ -308,6 +312,25 @@ pub(crate) fn events_change_report(
     let mut v = json!({"events": all["events"].take(), "report": all["report"].take()});
     with_commit(&mut v, &base, "<base>");
     with_commit(&mut v, &head, "<head>");
+    Ok(v)
+}
+
+/// What `review --list` gives for the case at `dir`, links reviewed in the version in `base/`:
+/// its history built at `work`, the head laid over it, uncommitted; the base's commit
+/// written `<base>`, its time `<date>`, which versions of git write differently.
+pub(crate) fn review_change_report(
+    dir: &Path,
+    work: &Path,
+    args: &[String],
+) -> std::result::Result<Value, String> {
+    let base = change_history(dir, work)?;
+    let mut v = json!({"review": report(work, args)["review"].take()});
+    for l in v["review"]["links"].as_array_mut().into_iter().flatten() {
+        if let Some(date) = l.pointer_mut("/reviewed_version/date") {
+            *date = json!("<date>");
+        }
+    }
+    with_commit(&mut v, &base, "<base>");
     Ok(v)
 }
 
@@ -450,12 +473,14 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
     let have = std::fs::read_to_string(&path).unwrap();
     let (args, list, pins) = case_args(name, &have);
     let events_change = name.starts_with(EVENTS_CHANGE_PREFIX);
-    let got = match name.starts_with(CHANGE_PREFIX) || events_change {
+    let review = name.starts_with(REVIEW_PREFIX);
+    let got = match name.starts_with(CHANGE_PREFIX) || events_change || review {
         true => {
             let t = tempfile::tempdir().unwrap();
             let work = t.path().join("case");
             let built = match events_change {
                 true => events_change_report(&dir, &work, &list),
+                false if review => review_change_report(&dir, &work, &list),
                 false => change_report(&dir, &work, &list),
             };
             match built {
@@ -818,9 +843,13 @@ mod tests {
     #[test]
     fn diagnostic_cases() {
         let diagnostic = |n: &str| {
-            !["coverage-", CHANGE_PREFIX, EVENTS_CHANGE_PREFIX]
-                .iter()
-                .any(|p| n.starts_with(p))
+            let others = [
+                "coverage-",
+                CHANGE_PREFIX,
+                EVENTS_CHANGE_PREFIX,
+                REVIEW_PREFIX,
+            ];
+            !others.iter().any(|p| n.starts_with(p))
         };
         let (mut failed, mut seen) = run_cases(diagnostic, |_| true);
         seen.extend(BUILT_AT_RUN_TIME.iter().map(|c| c.as_str().to_string()));
@@ -885,6 +914,20 @@ mod tests {
     fn events_change_cases() {
         let change = |n: &str| n.starts_with(EVENTS_CHANGE_PREFIX);
         assert_passed(&run_cases(change, change).0);
+    }
+
+    /// <tyr-item id="35b44cd5-a4ef-46d6-9d8d-165742e43818" type="unittest">
+    /// Every case of links reviewed in an earlier version (`review-*`: that version in
+    /// `base/`, committed in a new repository at run time, and the head laid over it) gives
+    /// the `review --list` its `expected.json` holds: the commit of the version reviewed,
+    /// also where the model changed since, and none where no commit had that version.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_change_cases() {
+        let review = |n: &str| n.starts_with(REVIEW_PREFIX);
+        assert_passed(&run_cases(review, review).0);
     }
 
     /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest" runs_on="linux, macos">

@@ -8,7 +8,7 @@ Each case of `validation/cases` is a small project with a fault, usually beside 
 
 ### What is checked over every case
 
-Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info`, `report` and, with `--events`, `events` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info`, `report` and, with `--events`, `events` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. A case of links reviewed in an earlier version (`review-*`) holds that version in `base/` in the same way, and gives `review --list` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
 
 Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
 
@@ -3160,6 +3160,27 @@ Malfunction it reveals: A run that needs to show less than before, with no line 
 ```xml tyr
 <tyr-field name="case">report-change-event-rules</tyr-field>
 <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b43a53b2-ddff-4420-aab1-89dd9e141e96" type="case">
+```
+
+### The reviewed version of a target whose value was renamed in the model
+
+Fault: `goals` of `R-1`, a field with several values, held `safety` when its link was reviewed; the head renames that value to `protection` in the model and in the item. Read by the head's model, the version at the base does not have the fingerprint the link records.
+
+Near miss: `R-2` has only the value `comfort`, which was not renamed, and another text since: its version is found by either model. `R-3` was reviewed with a text that no commit has.
+
+Expected: `review --list` lists the three links as suspect and names the base as the version reviewed for those to `R-1` and `R-2`, and none for that to `R-3`.
+
+Malfunction it reveals: A reviewed version said not to be in the history though it is, so that what changed since the review is not shown, or a version named that is not the one reviewed.
+
+```xml tyr
+<tyr-field name="case">review-renamed-value</tyr-field>
+<tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"/>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
 </tyr-item>
 ```
 

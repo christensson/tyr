@@ -416,6 +416,24 @@ A tag whose name tyr does not know, such as `<tyr-itme>` or `<tyr-lnik>`, or one
 ```
 
 ```xml tyr
+<tyr-item id="9ade3fd3-4bff-4b62-a856-b3bc811b1c1a" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U4">
+```
+
+### `tyr review --list` did not find the reviewed version after a value was renamed in the model
+
+When a value of a field with several values was renamed in the model and in the items, or a field of another type than text, or an item type that has a field with `suspect: false`, `tyr review --list` named no commit for the links that became suspect. It said, and Review in both UIs said, that the reviewed version was not among the target's commits, which was not true, and showed no change. The verdict on the links was right: they are suspect. Notice it by a suspect link without `reviewed against` though it was reviewed after a commit. Workaround: `tyr log ITEM` of the target lists its versions. Fixed: each version is compared by the model of its time too, and when none is found the reasons are given as possible ones.
+
+```xml tyr
+<tyr-field name="key">KI-24</tyr-field>
+<tyr-link type="affects" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="6708296b-3df3-4472-a6e6-3648dd703b20" type="known-issue"
   fixed_in="0.2.0"
   found_in="0.2.0"

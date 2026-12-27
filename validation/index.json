@@ -3,7 +3,7 @@
   "cases": [
     {
       "case": "*",
-      "hash": "62cab2701a332aad",
+      "hash": "5d030795e62f2f55",
       "id": "dd461d98-f900-4257-8646-ed618482dfcd",
       "title": "What is checked over every case",
       "verifies": [
@@ -1570,6 +1570,16 @@
       ]
     },
     {
+      "case": "review-renamed-value",
+      "hash": "0f183defd0d992e9",
+      "id": "b43a53b2-ddff-4420-aab1-89dd9e141e96",
+      "title": "The reviewed version of a target whose value was renamed in the model",
+      "verifies": [
+        "SW-VCS-14",
+        "SW-CLI-14"
+      ]
+    },
+    {
       "case": "reviewed-links",
       "hash": "7acbcf5b0045f5f7",
       "id": "78bb9822-b982-4a3f-8940-fd415784e9e3",
@@ -2324,6 +2334,22 @@
     },
     {
       "affects": [
+        "SW-CLI-14"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "56c8eb6bfcc01bd5",
+      "id": "9ade3fd3-4bff-4b62-a856-b3bc811b1c1a",
+      "key": "KI-24",
+      "kind": "malfunction",
+      "text": "When a value of a field with several values was renamed in the model and in the items, or a field of another type than text, or an item type that has a field with `suspect: false`, `tyr review --list` named no commit for the links that became suspect. It said, and Review in both UIs said, that the reviewed version was not among the target's commits, which was not true, and showed no change. The verdict on the links was right: they are suspect. Notice it by a suspect link without `reviewed against` though it was reviewed after a commit. Workaround: `tyr log ITEM` of the target lists its versions. Fixed: each version is compared by the model of its time too, and when none is found the reasons are given as possible ones.",
+      "title": "`tyr review --list` did not find the reviewed version after a value was renamed in the model",
+      "uses": [
+        "U4"
+      ]
+    },
+    {
+      "affects": [
         "SW-REP-1"
       ],
       "fixed_in": "0.2.0",
@@ -2729,9 +2755,10 @@
         "coverage-strict-met",
         "fingerprint-across-projects",
         "fingerprint-differs",
+        "review-renamed-value",
         "run-time/review-as-read"
       ],
-      "hash": "e222e3cecadc3567",
+      "hash": "b34696cb82c504a0",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",
