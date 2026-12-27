@@ -31,6 +31,8 @@ pub(super) fn with_ids(text: &str, opens: &mut [usize]) -> (String, Vec<String>)
     let mut from = 0;
     for (o, id) in opens.iter().zip(&ids) {
         let at = o + "<tyr-item".len();
+        #[cfg(test)]
+        crate::growth::step_by(at - from);
         out.push_str(&text[from..at]);
         out.push_str(" id=\"");
         out.push_str(id);

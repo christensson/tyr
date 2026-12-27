@@ -93,7 +93,11 @@ impl<'a> Code<'a> {
         };
         // Whether one of `ranges` holds the whole of `r`.
         let within = |ranges: &[Range<usize>]| {
-            let i = ranges.partition_point(|x| x.start <= r.start);
+            let i = ranges.partition_point(|x| {
+                #[cfg(test)]
+                crate::growth::step();
+                x.start <= r.start
+            });
             i > 0 && r.end <= ranges[i - 1].end
         };
         match &self.source {

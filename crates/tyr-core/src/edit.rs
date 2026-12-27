@@ -163,11 +163,19 @@ impl BlockIndex {
         let (opens, closes) = &self.0[k];
         let at = *opens.get(
             opens
-                .partition_point(|&p| p + open.len() <= offset)
+                .partition_point(|&p| {
+                    #[cfg(test)]
+                    crate::growth::step();
+                    p + open.len() <= offset
+                })
                 .checked_sub(1)?,
         )?;
         // The closer starting first after the opener also ends first.
-        let next = closes.partition_point(|&p| p < at + open.len());
+        let next = closes.partition_point(|&p| {
+            #[cfg(test)]
+            crate::growth::step();
+            p < at + open.len()
+        });
         let closed = closes.get(next).is_some_and(|&c| c + close.len() <= offset);
         (!closed).then_some(at)
     }
@@ -1927,8 +1935,8 @@ mod tests {
     /// <tyr-item id="24b1c883-b8ef-4cd1-bdf0-5fc33e3d86af" type="unittest">
     /// Missing ids are given in one pass: each item without an id gets its own, in the
     /// order of the file, with the rest of the file (CRLF included) as it was; and writing
-    /// the ids into 16 times as many items takes less than 64 times as long (quadratic:
-    /// 256), best of nine, not a copy of the rest of the file per item.
+    /// the ids into 16 times as many items copies less than 64 times as much (quadratic:
+    /// 256), not the rest of the file per item.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1957,43 +1965,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), expected);
         assert!(assign_ids(&m, &p).unwrap().is_empty());
 
-        // Writing the ids into 16 times as many items of a 16 times larger text takes less
-        // than 64 times as long (linear: 16), not a copy of the rest of the text per item
-        // (quadratic: 256); 64 lies midway between them (their geometric mean). In turn,
-        // so that load elsewhere slows both alike; best of nine, as a burst more often
-        // catches the longer run.
-        let texts: Vec<(String, Vec<usize>)> = [1000, 16000]
-            .map(|n| {
-                let text: String = (0..n).map(item).collect();
-                let opens = text.match_indices("<tyr-item").map(|(o, _)| o).collect();
-                (text, opens)
-            })
-            .into();
-        let time = |(text, opens): &(String, Vec<usize>)| {
-            let mut opens = opens.clone();
-            let t = std::time::Instant::now();
+        // The rest of the text copied per item would be quadratic.
+        let [small, large] = [1000, 16000].map(|n| (0..n).map(item).collect::<String>());
+        let write = |text: &str| {
+            let mut opens: Vec<usize> = text.match_indices("<tyr-item").map(|(o, _)| o).collect();
             let (out, ids) = with_ids(text, &mut opens);
-            let e = t.elapsed();
             assert_eq!(ids.len(), opens.len());
             assert_eq!(
                 out.len(),
                 text.len() + ids.len() * " id=\"\"".len() + 36 * ids.len()
             );
-            e
         };
-        let (mut small, mut large) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..9 {
-            small = small.min(time(&texts[0]));
-            large = large.min(time(&texts[1]));
-        }
-        let ratio = large.as_secs_f64() / small.as_secs_f64();
-        eprintln!("1000 items {small:?}, 16000 items {large:?}: {ratio:.1}");
-        // Measured: median 16 to 18, up to 43 under load; a copy of the rest of the text
-        // per item: 152 to 229.
-        assert!(
-            ratio < 64.0,
-            "1000 items {small:?}, 16000 items {large:?}: {ratio:.1}"
-        );
+        let g = crate::growth::growth(1000, || write(&small), || write(&large));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 
     /// <tyr-item id="6ba79d64-7aca-463e-94e6-5cfa407b5c97" type="unittest">

@@ -65,6 +65,8 @@ fn clean(s: &str, names: bool) -> String {
     let mut brackets: Vec<Bracket> = Vec::new();
     let mut i = 0;
     while i < b.len() {
+        #[cfg(test)]
+        crate::growth::step();
         match b[i] {
             b'\\' if b.get(i + 1).is_some_and(u8::is_ascii_punctuation) => {
                 pieces.push(&s[i + 1..i + 2]);
@@ -108,7 +110,11 @@ fn clean(s: &str, names: bool) -> String {
                     // Those before one that is not active are not either.
                     let links = brackets.iter_mut().rev().filter(|o| !o.image);
                     links
-                        .take_while(|o| o.active)
+                        .take_while(|o| {
+                            #[cfg(test)]
+                            crate::growth::step();
+                            o.active
+                        })
                         .for_each(|o| o.active = false);
                 }
                 i = end;
@@ -179,6 +185,8 @@ fn pair(pieces: &mut [&str], delimiters: &mut Vec<Delimiter>, from: usize) {
         if c.closes && c.left > 0 {
             let low = &mut bottom[usize::from(c.byte == b'_')][usize::from(c.opens)][c.written % 3];
             let fits = |k: usize| {
+                #[cfg(test)]
+                crate::growth::step();
                 let o = &delimiters[k];
                 // The "multiple of 3" rule keeps `*foo**bar*` one emphasis.
                 let odd = (o.closes || c.opens)
@@ -256,6 +264,8 @@ fn code_span(b: &[u8], i: usize) -> Option<usize> {
     let n = run(b, i);
     let mut k = i + n;
     while k < b.len() {
+        #[cfg(test)]
+        crate::growth::step();
         if b[k] != b'`' {
             k += 1;
             continue;
@@ -272,9 +282,11 @@ fn code_span(b: &[u8], i: usize) -> Option<usize> {
 /// The length of the `<address>` that starts `b`, whose characters are no markup.
 fn autolink(b: &[u8]) -> Option<usize> {
     // An address holds no blank and no other `<`.
-    let end = 1 + b[1..]
-        .iter()
-        .position(|&c| c <= b' ' || matches!(c, b'<' | b'>'))?;
+    let end = 1 + b[1..].iter().position(|&c| {
+        #[cfg(test)]
+        crate::growth::step();
+        c <= b' ' || matches!(c, b'<' | b'>')
+    })?;
     if b[end] != b'>' {
         return None;
     }
@@ -567,8 +579,8 @@ mod tests {
     }
 
     /// <tyr-item id="ad30c172-3c5b-4e39-abab-878f41e614a3" type="unittest">
-    /// A very long line with much markup, paired or not, is read in time that grows with its
-    /// length, not with its square.
+    /// Reading a line 16 times as long with much markup, paired or not, takes less than 64
+    /// times the counted steps and allocations (quadratic: 256 times).
     /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -578,15 +590,20 @@ mod tests {
         let unclosed = |n: usize| "_ <<<".repeat(n);
         let links = |n: usize| format!("{}{}", "[".repeat(n), "a](u)".repeat(n));
         let mixed = |n: usize| "*a _b ".repeat(n) + &"c** ".repeat(n);
+        // Closing marks without an opening one of their kind, and links after open brackets.
+        let strangers = |n: usize| "*a ".repeat(n) + &"b_ ".repeat(n);
+        let brackets = |n: usize| "[".repeat(n) + &"[a](u) ".repeat(n);
         for (name, of) in [
-            ("nested", &nested as &dyn Fn(usize) -> String),
+            ("strangers", &strangers as &dyn Fn(usize) -> String),
+            ("brackets", &brackets),
+            ("nested", &nested),
             ("unclosed", &unclosed),
             ("links", &links),
             ("mixed", &mixed),
         ] {
             let (small, large) = (of(500), of(8000));
             let read = |t: &str| drop(std::hint::black_box(clean_title(t)));
-            let g = growth(|| read(&small), || read(&large));
+            let g = growth(500, || read(&small), || read(&large));
             assert!(g.ratio() < LIMIT, "{name}: {g}");
         }
     }

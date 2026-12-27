@@ -565,8 +565,8 @@ mod tests {
     /// dense one, the diagram's lines cross no more than measured, pass no box and no other
     /// line's label, no label meets a box or another label, and only a link turned to break
     /// a cycle points down; it draws the same bytes twice, the model with cycles crosses as
-    /// often with its types listed the other way round, and the dense one is laid out in a
-    /// moment.
+    /// often with its types listed the other way round, and the dense one is laid out with
+    /// fewer than 30,000 comparisons of two arcs.
     /// <tyr-link type="verifies" target="7ef9c381-2dec-4e25-8917-f25a2838e3d2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -603,10 +603,10 @@ mod tests {
         assert_eq!(one.crossings, other.crossings);
 
         let s = stress();
-        let t = std::time::Instant::now();
+        super::layout::COMPARED.set(0);
         layout(&s, &count);
-        let took = t.elapsed();
-        assert!(took.as_millis() < 50, "{took:?}");
+        let compared = super::layout::COMPARED.get();
+        assert!((1..30_000).contains(&compared), "{compared}");
     }
 
     /// <tyr-item id="70a8edc1-3cfa-4f05-9f37-33f3f6d67196" type="unittest">

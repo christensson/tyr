@@ -79,8 +79,14 @@ fn parts(text: &str, r: &Range<usize>) -> Option<Parts> {
 
 /// Those of `tags`, which are in order, that start in `r`.
 fn within<'a>(tags: &'a [ItemTag], r: &Range<usize>) -> &'a [ItemTag] {
-    let from = tags.partition_point(|t| t.span.start < r.start);
-    let to = tags.partition_point(|t| t.span.start < r.end);
+    let before = |at: usize| {
+        tags.partition_point(|t| {
+            #[cfg(test)]
+            crate::growth::step();
+            t.span.start < at
+        })
+    };
+    let (from, to) = (before(r.start), before(r.end));
     &tags[from..to.max(from)]
 }
 
@@ -156,7 +162,13 @@ fn tags_of(
 
 /// Which of the conflicts `all`, in order, holds the offset `at`.
 fn holding(all: &[Range<usize>], at: usize) -> Option<usize> {
-    let k = all.partition_point(|r| r.start <= at).checked_sub(1)?;
+    let k = all
+        .partition_point(|r| {
+            #[cfg(test)]
+            crate::growth::step();
+            r.start <= at
+        })
+        .checked_sub(1)?;
     all[k].contains(&at).then_some(k)
 }
 
@@ -857,8 +869,9 @@ mod tests {
     }
 
     /// <tyr-item id="2be7c0d4-93f1-4a68-b5e2-71d8f6a40c39" type="unittest">
-    /// The time to say what to do about the conflicts of a file grows with the file, not
-    /// with its square: sixteen times as many, each with two items that share an end.
+    /// The work to say what to do about the conflicts of a file grows with the file, not
+    /// with its square: sixteen times as many, each with two items that share an end, take
+    /// less than 64 times the steps and allocations.
     /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -890,7 +903,7 @@ mod tests {
             );
         };
         let (small, large) = (text(100), text(1600));
-        let g = growth(|| run(&small), || run(&large));
+        let g = growth(100, || run(&small), || run(&large));
         assert!(g.ratio() < LIMIT, "{g}");
     }
 }

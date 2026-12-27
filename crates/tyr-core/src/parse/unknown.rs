@@ -87,6 +87,8 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
     let word = &after[..after
         .find(|c| ends_name(c) || c == '<')
         .unwrap_or(after.len())];
+    #[cfg(test)]
+    crate::growth::step_by(name.len() + word.len());
     let other = word.contains('@')
         || after.starts_with(['.', ':'])
         || (after.starts_with('/') && !after.starts_with("/>"));
@@ -110,6 +112,8 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
             let end = rest
                 .find(['<', '>'])
                 .map(|p| p + usize::from(rest[p..].starts_with('>')));
+            #[cfg(test)]
+            crate::growth::step_by(end.unwrap_or(rest.len()));
             (false, after + end.unwrap_or(rest.len()))
         }
     };
@@ -256,6 +260,8 @@ fn explain_lone_tags(out: &mut Parsed, s: &str) {
         };
         let own = TAGS.iter().find(|(_, t)| *t == Some(name));
         let between = &s[opened.end..span.start];
+        #[cfg(test)]
+        crate::growth::step_by(between.len());
         if own.is_some_and(|(n, _)| !between.contains(n) && !between.contains("tyr-item")) {
             out.unknown[u].partner = Some(partner.clone());
             explained.insert(issue);

@@ -166,8 +166,16 @@ fn loop_room(s: &Schema, t: usize) -> f32 {
         })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The pairs of arcs compared on this thread: the work of a layout, for its test.
+    pub(super) static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Crossings between the arcs of `u` and of `v` on one side, `u` left of `v`.
 fn cross(nu: &[(usize, f32)], nv: &[(usize, f32)], pos: &[usize]) -> usize {
+    #[cfg(test)]
+    COMPARED.set(COMPARED.get() + nu.len() * nv.len());
     let mut n = 0;
     for &(a, _) in nu {
         for &(b, _) in nv {

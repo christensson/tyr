@@ -330,6 +330,8 @@ fn next_tag(s: &str, from: usize, out: &mut Parsed) -> Option<Tag> {
     let mut i = from;
     while let Some(p) = s[i..].find('<') {
         let start = i + p;
+        #[cfg(test)]
+        crate::growth::step_by(p + 1);
         let (closing, name_at) = if b.get(start + 1) == Some(&b'/') {
             (true, start + 2)
         } else {
@@ -475,8 +477,10 @@ pub(crate) fn parse_attrs(
                     _ => return Err(format!("the value of attribute '{name}' must be quoted")),
                 };
                 let vstart = i + 1;
-                let vend = s[vstart..]
-                    .find(q as char)
+                let vend = s[vstart..].find(q as char);
+                #[cfg(test)]
+                crate::growth::step_by(vend.unwrap_or(s.len() - vstart));
+                let vend = vend
                     .map(|p| vstart + p)
                     .ok_or_else(|| format!("the value of attribute '{name}' is not terminated"))?;
                 if attrs.iter().any(|a| a.name == name) {
@@ -634,6 +638,8 @@ pub fn parse(views: &Views) -> Parsed {
                         .find("</tyr-item>")
                         .map(|p| tag.span.end + p)
                         .unwrap_or(s.len());
+                    #[cfg(test)]
+                    crate::growth::step_by(limit - tag.span.end);
                     match s[tag.span.end..limit].find(close) {
                         Some(p) => {
                             let cstart = tag.span.end + p;
@@ -1249,8 +1255,9 @@ Some text with <b>html</b> and a < b.
     }
 
     /// <tyr-item id="b10d4b12-0ebe-4447-b32b-e6d0d91b0678" type="unittest">
-    /// Looking for unknown tags takes seconds at most for 20,000 of them, whatever the text
-    /// repeats: that search does not read on from each to the end of the file.
+    /// Looking for 8,000 unknown tags takes less than 64 times the steps and allocations of
+    /// 500 (quadratic: 256 times), whatever the text repeats: that search does not read on
+    /// from each to the end of the file.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1268,14 +1275,10 @@ Some text with <b>html</b> and a < b.
             "<tyr-item></tyr-itme>",
             "<tyr-link/>x</tyr-lnik>",
         ] {
-            let text = part.repeat(20_000);
-            let started = std::time::Instant::now();
-            p("markdown", &text);
-            assert!(
-                started.elapsed().as_secs() < 5,
-                "{part}: {:?}",
-                started.elapsed()
-            );
+            let [small, large] = [500, 8000].map(|n| part.repeat(n));
+            let parse = |text: &str| drop(p("markdown", text));
+            let g = crate::growth::growth(500, || parse(&small), || parse(&large));
+            assert!(g.ratio() < crate::growth::LIMIT, "{part}: {g}");
         }
     }
 

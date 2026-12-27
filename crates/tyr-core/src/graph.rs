@@ -103,6 +103,8 @@ impl Graph {
     /// where several have it. A key or a short id is found without a look at every item: a
     /// report asks it for each of its findings.
     pub fn first_with_id(&self, items: &[Item], id: &str) -> Option<usize> {
+        #[cfg(test)]
+        crate::growth::step();
         if let Some(&i) = self.by_id.get(id) {
             return Some(i);
         }
@@ -112,7 +114,11 @@ impl Graph {
                 all.sort_unstable_by(|&a, &b| items[a].id.cmp(&items[b].id));
                 all
             });
-            let at = ordered.partition_point(|&i| items[i].id.as_str() < id);
+            let at = ordered.partition_point(|&i| {
+                #[cfg(test)]
+                crate::growth::step();
+                items[i].id.as_str() < id
+            });
             let mut found = (ordered[at..].iter()).take_while(|&&i| items[i].id.starts_with(id));
             if let (Some(&i), None) = (found.next(), found.next()) {
                 return Some(i);
@@ -271,7 +277,11 @@ impl Graph {
         let matches: Vec<usize> = self
             .by_id
             .iter()
-            .filter(|(id, _)| id.starts_with(&lower) || id.replace('-', "").starts_with(&lower))
+            .filter(|(id, _)| {
+                #[cfg(test)]
+                crate::growth::step();
+                id.starts_with(&lower) || id.replace('-', "").starts_with(&lower)
+            })
             .map(|(_, &i)| i)
             .collect();
         match matches.len() {

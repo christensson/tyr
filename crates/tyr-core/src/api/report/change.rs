@@ -816,8 +816,8 @@ mod tests {
 
     /// <tyr-item id="c6e9f1f6-a3be-4185-8f38-edc2c854509b" type="unittest">
     /// Matching the findings of two versions with a finding on each of 4,000 items takes
-    /// less than 64 times as long as with 250, best of nine, for items named by their key
-    /// and by a short id: finding each item does not go through all of them (quadratic: 256).
+    /// less than 64 times the steps and allocations of 250, for items named by their key and
+    /// by a short id: finding each item does not go through all of them (quadratic: 256).
     /// <tyr-link type="verifies" target="396137ba-c69b-4aed-b86a-7c9e4dab008b"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -852,8 +852,7 @@ mod tests {
                 let (new, closed, same) = super::findings_delta(ws, found, ws, found);
                 assert_eq!((new.len(), closed.len(), same), (0, 0, found.len()));
             };
-            let g = growth(|| delta(0), || delta(1));
-            eprintln!("250 findings, 4000 findings (key: {key}): {g}");
+            let g = growth(250, || delta(0), || delta(1));
             assert!(
                 g.ratio() < LIMIT,
                 "250 findings, 4000 findings (key: {key}): {g}"

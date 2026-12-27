@@ -263,7 +263,11 @@ pub(crate) fn set_anchors(items: &mut [Item], text: &str, style: AnchorStyle) {
     // Headings come in line order: an item's first is the first after its open tag's line.
     // Items do not nest: a heading is one item's at most, so it is moved, not copied.
     for it in items.iter_mut() {
-        let first = anchors.partition_point(|(l, _)| *l <= it.line);
+        let first = anchors.partition_point(|(l, _)| {
+            #[cfg(test)]
+            crate::growth::step();
+            *l <= it.line
+        });
         it.anchor = anchors
             .get_mut(first)
             .filter(|(l, _)| *l <= it.end_line)

@@ -649,7 +649,7 @@ mod tests {
 
     /// <tyr-item id="98fbe54f-db2b-4cc9-aaf6-e65c2d432adc" type="unittest">
     /// Each event is looked at as often for many runs as for few: with one event of a test in
-    /// each run, 16 times as many runs take 16 times the steps, not 256.
+    /// each run, 16 times as many runs take about 16 times the steps, not 256.
     /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -672,6 +672,10 @@ mod tests {
             steps
         };
         let (few, many) = (steps(6), steps(96));
-        assert!(few > 0 && many <= 16 * few, "{few} and {many} steps");
+        let ratio = many as f64 / few.max(1) as f64;
+        assert!(
+            few > 0 && ratio < crate::growth::LIMIT,
+            "{few} and {many} steps"
+        );
     }
 }

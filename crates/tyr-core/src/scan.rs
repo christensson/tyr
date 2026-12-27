@@ -512,6 +512,8 @@ impl LineIndex {
     pub fn pos(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.line(offset);
         let start = self.starts[line - 1];
+        #[cfg(test)]
+        crate::growth::step_by(offset.saturating_sub(start));
         let col = text[start..offset.min(text.len())]
             .trim_start_matches('\u{feff}')
             .chars()
@@ -529,11 +531,17 @@ impl LineIndex {
         if s[line - 1] <= offset {
             let near = (line + 16).min(s.len());
             while line < near && s[line] <= offset {
+                #[cfg(test)]
+                crate::growth::step();
                 line += 1;
             }
         }
         if s[line - 1] > offset || s.get(line).is_some_and(|&n| n <= offset) {
-            line = s.partition_point(|&n| n <= offset);
+            line = s.partition_point(|&n| {
+                #[cfg(test)]
+                crate::growth::step();
+                n <= offset
+            });
         }
         self.last.set(line);
         line
@@ -1998,34 +2006,33 @@ mod tests {
     }
 
     /// <tyr-item id="20e8b74f-0a7d-4773-9acb-da378aad6b5b" type="unittest">
-    /// Scanning one file of 4,000 items takes less than 64 times as long as one of 250
-    /// (16 times as many; quadratic: 256 times as long), best of nine each, taken in turn:
-    /// no step compares every tag, heading or item with every other, which made it grow
-    /// with the square of the items.
+    /// Scanning one file of 4,000 items takes less than 64 times the allocations and
+    /// counted steps of one of 250 (16 times as many; quadratic: 256 times): finding the
+    /// next tag, and the line, the tag block and the heading of each, does not go through
+    /// all of them, which made it grow with the square of the items.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_large_file_scans_in_linear_time() {
-        // The model is read once, so that only the scan is timed.
+        // The model is read once, so that only the scan is counted.
         let d = tempfile::tempdir().unwrap();
         let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
         let path = d.path().join("r.md");
         let [small, large] = [250, 4000].map(|n| (0..n).map(item).collect::<String>());
         let count = |text: &str| scan_text(&model, &path, "r.md", text).unwrap().items.len();
         let g = growth(
+            250,
             || assert_eq!(count(&small), 250),
             || assert_eq!(count(&large), 4000),
         );
-        eprintln!("250 items, 4000 items: {g}");
-        // Measured: median 15 to 20, at most 25 under load; a look at the whole text per
-        // item: 124 to 243.
         assert!(g.ratio() < LIMIT, "250 items, 4000 items: {g}");
     }
 
     /// <tyr-item id="e8c18169-1fbc-4a6c-9984-2bedc9f8568a" type="unittest">
     /// Scanning a C file of 4,000 items in `/** … */` comments, each with a self-closing
-    /// link, takes less than 64 times as long as one of 250, best of nine: finding the
-    /// comment that holds each tag does not search the text before it (quadratic: 256).
+    /// link, takes less than 64 times the allocations and counted steps of one of 250:
+    /// finding the comment that holds each tag does not search the text before it
+    /// (quadratic: 256).
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2048,12 +2055,10 @@ mod tests {
                 .count()
         };
         let g = growth(
+            250,
             || assert_eq!(self_closing(&small), 250),
             || assert_eq!(self_closing(&large), 4000),
         );
-        eprintln!("self-closing tags in block comments: {g}");
-        // Measured: median 17 to 20, at most 25 under load; a search of the text before each
-        // tag: 133 to 291.
         assert!(
             g.ratio() < LIMIT,
             "self-closing tags in block comments: {g}"
@@ -2095,10 +2100,9 @@ mod tests {
 
     /// <tyr-item id="f4e5584e-fa70-46b2-af68-90b6f337f2a0" type="unittest">
     /// Each lookup a scan makes per tag or item grows with the file, not with its square:
-    /// for 16 times as many items (quadratic: 256 times as long), asking for the tag block
-    /// of every tag takes less than 80 times as long (a bisection each: 16 times as many,
-    /// each a little dearer) and giving every item its heading's anchor less than 64 times,
-    /// best of nine.
+    /// for 16 times as many items (quadratic: 256 times), asking for the tag block of every
+    /// tag and giving every item its heading's anchor each take less than 64 times the
+    /// steps and allocations (a bisection each: 16 times as many, each a little dearer).
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2114,24 +2118,16 @@ mod tests {
                 .count();
             assert_eq!(n, tags[k].len());
         };
-        let g = growth(|| blocks(0), || blocks(1));
-        eprintln!("tag blocks: {g}");
-        // A bisection each: 16 times as many, each a little dearer, 16 log 8000 / log 500
-        // = 23; 80 lies midway between that and quadratic, 256 (their geometric mean).
-        // Measured: median 19, up to 60 under heavy load; a look at every block per tag:
-        // 290.
-        assert!(g.ratio() < 80.0, "tag blocks: {g}");
+        let g = growth(500, || blocks(0), || blocks(1));
+        // A bisection each: 16 log 8000 / log 500 = 23.
+        assert!(g.ratio() < LIMIT, "tag blocks: {g}");
 
-        // Each call sets every item's anchor anew: the same items serve every round.
         let [mut a, mut b] = [&small, &large].map(|t| scan(t).items);
         let anchors = |items: &mut Vec<Item>, text: &str| {
             crate::refs::set_anchors(items, text, Default::default());
             assert!(items.iter().all(|i| i.anchor.is_some()));
         };
-        let g = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
-        eprintln!("anchors: {g}");
-        // Measured: median 16, at most 23 under load; a look at the whole text per item:
-        // 243 to 352.
+        let g = growth(500, || anchors(&mut a, &small), || anchors(&mut b, &large));
         assert!(g.ratio() < LIMIT, "anchors: {g}");
     }
 

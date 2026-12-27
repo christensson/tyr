@@ -209,7 +209,10 @@ impl Autolinks {
             let rule = &self.rules[r];
             let mut at = 0;
             while at <= text.len() {
-                let Some(c) = rule.re.captures_at(text, at) else {
+                let c = rule.re.captures_at(text, at);
+                #[cfg(test)]
+                crate::growth::step_by(c.as_ref().map_or(text.len(), |c| c.get_match().end()) - at);
+                let Some(c) = c else {
                     break;
                 };
                 let m = c.get(0).expect("whole match");
@@ -1281,8 +1284,8 @@ mod tests {
 
     /// <tyr-item id="6f36487d-9c4e-4630-b95d-d8a0cde6a146" type="unittest">
     /// Finding links in 5000 item texts with three rules, most texts mentioning nothing,
-    /// each match asked whether it names one of 5000 items, takes a few milliseconds in a
-    /// release build; a rule rejected over a long text costs one pass over it.
+    /// each match asked whether it names one of 5000 items, searches only the texts that
+    /// mention something, each once; a rule rejected over a long text costs one pass over it.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1319,18 +1322,16 @@ mod tests {
             .collect();
         let ids = Ids::new(ids.iter().map(String::as_str));
         let known = |s: &str| names_an_item(s, |v| keys.contains(v), [&ids]);
-        let start = std::time::Instant::now();
-        let mut n = 0;
-        for t in &texts {
-            n += a.find(t, Which::All, &known).len();
-        }
-        let took = start.elapsed();
+        let find_all =
+            || -> usize { (texts.iter().map(|t| a.find(t, Which::All, &known).len())).sum() };
+        let (n, steps) = crate::growth::steps(find_all);
         assert_eq!(n, 500);
-        // Generous: a debug build is many times slower than the few ms of a release build.
-        let limit = if cfg!(debug_assertions) { 2000 } else { 50 };
-        assert!(took.as_millis() < limit, "{took:?}");
+        let mentioning: usize = (texts.iter().filter(|t| t.contains("BUG")))
+            .map(String::len)
+            .sum();
+        assert!((1..=mentioning as u64).contains(&steps), "{steps} bytes");
         // Rules whose matches are rejected over long runs (lines, code, words) cost one
-        // pass, not one per character: 20 000 characters each in well under a second.
+        // pass, not one per character, of 20 000 each.
         let greedy = Autolinks::compile(vec![
             spec("all", r"(?s)X.+", "https://example.com/$0", None),
             spec("word", r"\w+-\d+", "https://example.com/$0", None),
@@ -1342,11 +1343,10 @@ mod tests {
             format!("q{}-1", "w".repeat(20_000)),
             format!("{}-1x", "w".repeat(20_000)),
         ];
-        let start = std::time::Instant::now();
         for t in &long {
-            greedy.find(t, Which::All, &no_key);
+            let (_, steps) = crate::growth::steps(|| greedy.find(t, Which::All, &no_key));
+            let once = t.len() as u64;
+            assert!((1..=3 * once).contains(&steps), "{steps} bytes of {once}");
         }
-        let took = start.elapsed();
-        assert!(took.as_millis() < limit, "{took:?}");
     }
 }

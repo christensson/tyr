@@ -1,7 +1,7 @@
-//! How much longer a piece of code takes for more data, for the tests that fail when a
-//! step compares everything with everything. It takes the time, best of several runs; where
-//! the work can be counted (allocations, [`crate::alloc_count`]; the steps of a loop,
-//! [`steps`]), count it instead: a count does not depend on the machine's load.
+//! How much more work a piece of code does for more data, for the tests that fail when a
+//! step compares everything with everything. The work is counted, never timed: its
+//! allocations ([`crate::alloc_count`]) and the steps that the loops and lookups at risk
+//! count themselves ([`step`]), so that a loaded machine changes nothing.
 
 thread_local! {
     static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -10,7 +10,12 @@ thread_local! {
 /// Counts a step on this thread: called, in tests only, by a loop that must not grow with
 /// the square of its data.
 pub(crate) fn step() {
-    STEPS.with(|n| n.set(n.get() + 1));
+    step_by(1);
+}
+
+/// Counts `n` steps: the bytes a search or a copy goes over.
+pub(crate) fn step_by(n: usize) {
+    STEPS.with(|s| s.set(s.get() + n as u64));
 }
 
 /// `f`'s result and the steps it counted on this thread.
@@ -20,40 +25,50 @@ pub(crate) fn steps<T>(f: impl FnOnce() -> T) -> (T, u64) {
     (out, STEPS.with(|n| n.get()) - before)
 }
 
-/// The bound on [`growth`] for 16 times as much: linear is 16, quadratic 256, and 64
-/// lies midway between them (their geometric mean), clear of both load and a
-/// quadratic regression.
+/// The bound on [`growth`] for 16 times as much: linear is 16, a bisection each a little
+/// more, quadratic 256, and 64 lies midway between them (their geometric mean).
 pub(crate) const LIMIT: f64 = 64.0;
 
-/// The best times of a small and a large run, shown with their ratio.
-pub(crate) struct Growth(std::time::Duration, std::time::Duration);
+/// The steps and the allocations of a small and a large run, shown with their ratios.
+pub(crate) struct Growth {
+    steps: [u64; 2],
+    allocations: [u64; 2],
+}
 
 impl Growth {
-    /// How many times longer the large run took.
+    /// How many times the work of the small run the large one did, in steps or in
+    /// allocations, whichever grew more.
     pub(crate) fn ratio(&self) -> f64 {
-        self.1.as_secs_f64() / self.0.as_secs_f64()
+        let of = |[s, l]: [u64; 2]| l as f64 / s.max(1) as f64;
+        of(self.steps).max(of(self.allocations))
     }
 }
 
 impl std::fmt::Display for Growth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} and {:?}: {:.1}", self.0, self.1, self.ratio())
+        let ([s, l], [a, b]) = (self.steps, self.allocations);
+        write!(
+            f,
+            "{s} and {l} steps, {a} and {b} allocations: {:.1}",
+            self.ratio()
+        )
     }
 }
 
-/// How long `small` and `large` take, best of nine each, taken in turn so that a burst
-/// of load elsewhere slows both alike; nine, as a burst more often catches the longer
-/// run.
-pub(crate) fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> Growth {
-    let time = |f: &mut dyn FnMut()| {
-        let t = std::time::Instant::now();
-        f();
-        t.elapsed()
-    };
-    let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
-    for _ in 0..9 {
-        s = s.min(time(&mut small));
-        l = l.min(time(&mut large));
+/// The work of `small`, which handles `n` things, and of `large`. Each of the `n` must count
+/// a step at least: code written anew without its count fails here, not unseen.
+pub(crate) fn growth(n: u64, small: impl FnOnce(), large: impl FnOnce()) -> Growth {
+    fn work(f: impl FnOnce()) -> (u64, u64) {
+        let (((), allocations), steps) = steps(|| crate::alloc_count::allocations(f));
+        (steps, allocations)
     }
-    Growth(s, l)
+    let ((s, a), (l, b)) = (work(small), work(large));
+    assert!(
+        s >= n,
+        "{s} steps counted for {n}: does the code still count them?"
+    );
+    Growth {
+        steps: [s, l],
+        allocations: [a, b],
+    }
 }

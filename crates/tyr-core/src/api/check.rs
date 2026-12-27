@@ -278,10 +278,18 @@ fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diag
         // The innermost item holding the line; of two starting on one line, the later:
         // back from the last item starting on or before it, while one so far reaches it.
         let found = by_file.get(d.file.as_str()).and_then(|(order, reach)| {
-            let starts = order.partition_point(|&i| items[i].line <= d.line);
+            let starts = order.partition_point(|&i| {
+                #[cfg(test)]
+                crate::growth::step();
+                items[i].line <= d.line
+            });
             (0..starts)
                 .rev()
-                .take_while(|&k| reach[k] >= d.line)
+                .take_while(|&k| {
+                    #[cfg(test)]
+                    crate::growth::step();
+                    reach[k] >= d.line
+                })
                 .map(|k| &items[order[k]])
                 .find(|it| d.line <= it.end_line)
         });
@@ -1219,9 +1227,9 @@ pub(crate) mod tests {
     }
 
     /// <tyr-item id="b9999d34-133f-44cf-82ef-fce6c48eca65" type="unittest">
-    /// Naming the item of a diagnostic on every item of one file takes less than 200 times
-    /// as long for 32 times as many items (quadratic: 1,024 times), best of nine: each is
-    /// found by bisection, not by a look at every item of the file.
+    /// Naming the item of a diagnostic on every item of one file of 8,000 items takes less
+    /// than 64 times the steps and allocations of one of 500 (quadratic: 256 times): each
+    /// is found by bisection, not by a look at every item of the file.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1248,32 +1256,14 @@ pub(crate) mod tests {
             assert_eq!(diags.len(), n);
             (d, ws, diags)
         };
-        let (small, large) = (setup(500), setup(16000));
+        let (small, large) = (setup(500), setup(8000));
         let name = |(_, ws, diags): &(tempfile::TempDir, Workspace, Vec<Diagnostic>)| {
             let mut diags = diags.clone();
             name_items(ws.snapshot(), &mut diags);
             assert!(diags.iter().all(|d| d.item.is_some()));
         };
-        let time = |f: &dyn Fn()| {
-            let t = std::time::Instant::now();
-            f();
-            t.elapsed()
-        };
-        // In turn, so that a burst of load elsewhere slows both alike; best of nine, as a
-        // burst more often catches the longer run.
-        let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..9 {
-            s = s.min(time(&|| name(&small)));
-            l = l.min(time(&|| name(&large)));
-        }
-        let ratio = l.as_secs_f64() / s.as_secs_f64();
-        eprintln!("500 items {s:?}, 16000 items {l:?}: {ratio:.1}");
-        // Measured: 33 to 36; on a loaded machine 32 to 54 (best of five: up to 98); a look
-        // at every item: 1,469.
-        assert!(
-            ratio < 200.0,
-            "500 items {s:?}, 16000 items {l:?}: {ratio:.1}"
-        );
+        let g = crate::growth::growth(500, || name(&small), || name(&large));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 
     /// `diagnostics` as it was, without the snapshot's check: a check of its own each call.

@@ -72,7 +72,11 @@ pub(crate) fn tag_block_at(
     blocks: &[std::ops::Range<usize>],
     offset: usize,
 ) -> Option<std::ops::Range<usize>> {
-    let i = blocks.partition_point(|r| r.start <= offset);
+    let i = blocks.partition_point(|r| {
+        #[cfg(test)]
+        crate::growth::step();
+        r.start <= offset
+    });
     i.checked_sub(1)
         .map(|i| blocks[i].clone())
         .filter(|r| r.contains(&offset))
