@@ -134,11 +134,23 @@ pub(super) fn review_diags(
             Code::SuspectLink,
             match conflict {
                 Some(c) => format!("'{}' link to {to} is suspect: {c}", l.link_type),
-                None => format!(
-                    "'{}' link to {to} is suspect: {to} changed since the link was reviewed \
-                     (`tyr review {from} --to {to_command}`)",
-                    l.link_type
-                ),
+                None => {
+                    // Another project's copy may be older than the review, not newer.
+                    let why = match there.pid {
+                        Some(pid) => format!(
+                            "{to} reads otherwise in project '{pid}' as found here than when the \
+                             link was reviewed. Is that copy up to date (`tyr projects`)? Then \
+                             see"
+                        ),
+                        None => format!("{to} changed since the link was reviewed. See"),
+                    };
+                    format!(
+                        "'{}' link to {to} is suspect: {why} what changed (`tyr review --list \
+                         --to {to_command}`); if the link still holds, confirm it (`tyr review \
+                         {from} --to {to_command}`)",
+                        l.link_type
+                    )
+                }
             },
         )),
         Some(crate::review::LinkReview::Current)
@@ -168,7 +180,8 @@ pub(super) fn review_diags(
             match conflict {
                 Some(c) => format!("'{}' link to {to} has not been reviewed: {c}", l.link_type),
                 None => format!(
-                    "'{}' link to {to} has not been reviewed (`tyr review {from}`)",
+                    "'{}' link to {to} has not been reviewed: read both items, then confirm it \
+                     (`tyr review {from} --to {to_command}`)",
                     l.link_type
                 ),
             },

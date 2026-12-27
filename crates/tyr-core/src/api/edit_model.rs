@@ -170,14 +170,15 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
                 "items may not fit the new model: `tyr check --summary` shows what to change";
             match unreviewed(&old, &model, dir, locations) {
                 Some((n, types)) => {
-                    let (links, are, targets) = if n == 1 {
-                        ("link", "is", "its target as it is")
+                    let (links, are, them) = if n == 1 {
+                        ("link", "is", "it")
                     } else {
-                        ("links", "are", "their targets as they are")
+                        ("links", "are", "them all")
                     };
                     format!(
-                        "{n} {links} of {types} {are} not reviewed yet: `tyr review .` records \
-                         {targets} now; {check}"
+                        "{n} {links} of {types} {are} not reviewed yet (`tyr review --list`); \
+                         `tyr review .` confirms {them} unread, which fits once, when you turn \
+                         review on; {check}"
                     )
                 }
                 None => check.into(),

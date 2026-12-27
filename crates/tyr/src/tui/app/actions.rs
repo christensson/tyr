@@ -207,9 +207,15 @@ impl App {
                 },
                 // Opens Review, also where nothing may be written: `R` there says why.
                 blocked: match f.is_local() {
-                    true => counts
-                        .is_empty()
-                        .then(|| "its links are reviewed".to_string()),
+                    // Those to it wait in the items they are written in.
+                    true => counts.is_empty().then(|| {
+                        match tyr_core::api::review::to_these(&self.ws, &[f.item], None) {
+                            Some(t) => {
+                                format!("its own links are reviewed; {}: 5 Review", t.waiting())
+                            }
+                            None => "its links are reviewed".to_string(),
+                        }
+                    }),
                     false => w(Some(
                         "it is in another project: its links are reviewed there".to_string(),
                     )),

@@ -21,7 +21,10 @@ fn suspect_link_into_another_project() {
     assert!(
         r.stdout.contains(concat!(
             "warning[suspect-link]: SYS-BRK-1: 'satisfies' link to CUS-BRK-2 is suspect: ",
-            "CUS-BRK-2 changed since the link was reviewed ",
+            "CUS-BRK-2 reads otherwise in project 'tyr/brake-customer-reqs' as found here than ",
+            "when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what ",
+            "changed (`tyr review --list --to tyr/brake-customer-reqs:CUS-BRK-2`); if the link ",
+            "still holds, confirm it ",
             "(`tyr review SYS-BRK-1 --to tyr/brake-customer-reqs:CUS-BRK-2`)"
         )),
         "{}",
@@ -283,14 +286,14 @@ fn review_checks() {
     let suspect = codes("suspect-link");
     assert_eq!(suspect.len(), 1, "{suspect:?}");
     assert!(
-        suspect[0].contains(&format!("{sw}:30:1: warning[suspect-link]: SW-BRK-1: 'refines' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed (`tyr review SW-BRK-1 --to SYS-BRK-1`)")),
+        suspect[0].contains(&format!("{sw}:30:1: warning[suspect-link]: SW-BRK-1: 'refines' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-1`); if the link still holds, confirm it (`tyr review SW-BRK-1 --to SYS-BRK-1`)")),
         "{suspect:?}"
     );
     let unreviewed = codes("unreviewed-link");
     assert_eq!(unreviewed.len(), 1, "{unreviewed:?}");
     assert!(
         unreviewed[0]
-            .contains("'refines' link to SYS-BRK-2 has not been reviewed (`tyr review SW-BRK-2`)"),
+            .contains("'refines' link to SYS-BRK-2 has not been reviewed: read both items, then confirm it (`tyr review SW-BRK-2 --to SYS-BRK-2`)"),
         "{unreviewed:?}"
     );
     // relates is not reviewed; verifies neither.
@@ -391,7 +394,10 @@ fn review_command() {
          3 links to review (2 suspect, 1 unreviewed)\n"
     );
     assert!(
-        r.stderr.contains("give ITEM|PATH to mark these reviewed"),
+        r.stderr.contains(
+            "hint: after reading both items, `tyr review ITEM --to TARGET` confirms one link, \
+             `tyr review ITEM` all of ITEM's"
+        ),
         "{}",
         r.stderr
     );

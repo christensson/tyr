@@ -156,6 +156,10 @@ pub struct ReviewResult {
     pub skipped: Vec<ReviewSkip>,
     /// Whether the links were marked reviewed (false with `list`).
     pub reviewed: bool,
+    /// When the items named have no link of their own to review: the links of this project
+    /// *to* them that wait, which are reviewed in the items they are written in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_these: Option<ToThese>,
     /// Once marked: what the write changed in the check about the items reviewed, one line
     /// each as `check` prints it without the place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -172,6 +176,98 @@ pub struct ReviewResult {
     /// With `stamp`: which tyr, model and commit made the result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<super::stamp::Stamp>,
+}
+
+/// The links to items named for review whose own links are all current.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct ToThese {
+    /// The items that the links go to, by key (else short id).
+    pub items: Vec<String>,
+    /// How many of the links are suspect.
+    #[serde(default, skip_serializing_if = "none")]
+    pub suspect: usize,
+    /// How many were never reviewed.
+    #[serde(default, skip_serializing_if = "none")]
+    pub unreviewed: usize,
+    /// The command that lists them; with several `items`, every link that waits.
+    pub command: String,
+}
+
+fn none(n: &usize) -> bool {
+    *n == 0
+}
+
+impl ToThese {
+    /// `nothing to review in R-1's own links; 2 links to it are suspect
+    /// (`tyr review --list --to R-1`)`.
+    pub fn words(&self) -> String {
+        match self.items.as_slice() {
+            [one] => format!(
+                "nothing to review in {one}'s own links; {} (`{}`)",
+                self.waiting(),
+                self.command
+            ),
+            many => format!(
+                "nothing to review in the items' own links; {} (`{}`, for {})",
+                self.waiting(),
+                self.command,
+                many.join(", ")
+            ),
+        }
+    }
+
+    /// `2 links to it are suspect`, in the words every front end uses.
+    pub fn waiting(&self) -> String {
+        let to = if self.items.len() == 1 { "it" } else { "them" };
+        let count = |n: usize, state: &str| match n {
+            1 => format!("1 link to {to} is {state}"),
+            n => format!("{n} links to {to} are {state}"),
+        };
+        match (self.suspect, self.unreviewed) {
+            (s, 0) => count(s, "suspect"),
+            (0, u) => count(u, "unreviewed"),
+            (s, u) => format!("{}, {u} unreviewed", count(s, "suspect")),
+        }
+    }
+}
+
+/// The links of this project to `items` (its own) that wait for review, of type `link_type`
+/// when given; `None` when none does.
+pub fn to_these(ws: &Workspace, items: &[usize], link_type: Option<&str>) -> Option<ToThese> {
+    let w = ws.snapshot().world();
+    let mut out = ToThese {
+        items: Vec::new(),
+        suspect: 0,
+        unreviewed: 0,
+        command: "tyr review --list".to_string(),
+    };
+    for &i in items {
+        let me = ItemRef::local(i);
+        let before = (out.suspect, out.unreviewed);
+        for e in w.edges(me) {
+            if e.outgoing
+                || !e.other.is_local()
+                || e.other == me
+                || link_type.is_some_and(|t| t != w.link(&e).link_type)
+            {
+                continue;
+            }
+            match crate::review::edge_word(&w, me, &e) {
+                Some("suspect") => out.suspect += 1,
+                Some(_) => out.unreviewed += 1,
+                None => {}
+            }
+        }
+        if (out.suspect, out.unreviewed) != before {
+            let name = crate::graph::unique_name(ws.project(), ws.graph(), ws.item(i));
+            out.items.push(name);
+        }
+    }
+    // `--to` takes one item: with more, the whole list, grouped by what changed.
+    if let [one] = out.items.as_slice() {
+        out.command = format!("tyr review --list --to {}", super::command_word(one));
+    }
+    (!out.items.is_empty()).then_some(out)
 }
 
 /// The links of another project to this one's items that wait for review there.
@@ -331,6 +427,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
                 links: Vec::new(),
                 skipped: Vec::new(),
                 reviewed: false,
+                to_these: None,
                 findings: Vec::new(),
                 elsewhere: elsewhere(ws, &items, to),
                 note: Some(OPT_IN.to_string()),
@@ -459,10 +556,15 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         } else {
             Vec::new()
         };
+        // Items named one by one, not a file: whoever changed one expects its reviews here.
+        let to_these = (links.is_empty() && to.is_none() && args.items.len() == named.len())
+            .then(|| to_these(ws, &named, args.link_type.as_deref()))
+            .flatten();
         return Ok(ReviewResult {
             links,
             skipped,
             reviewed: false,
+            to_these,
             findings: Vec::new(),
             elsewhere,
             note: None,
@@ -521,6 +623,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         links,
         skipped,
         reviewed: true,
+        to_these: None,
         findings,
         elsewhere: Vec::new(),
         note: None,

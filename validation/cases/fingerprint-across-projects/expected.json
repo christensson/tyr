@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 7,
-        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
         "severity": "warning"
       },
       {
@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 9,
-        "message": "'verifies' link to N-2 is suspect: N-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to up:N-2`)",
+        "message": "'verifies' link to N-2 is suspect: N-2 reads otherwise in project 'up' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to up:N-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to up:N-2`)",
         "severity": "warning"
       }
     ],
@@ -119,7 +119,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 7,
-            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
             "severity": "warning"
           },
           {
@@ -128,7 +128,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 9,
-            "message": "'verifies' link to N-2 is suspect: N-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to up:N-2`)",
+            "message": "'verifies' link to N-2 is suspect: N-2 reads otherwise in project 'up' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to up:N-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to up:N-2`)",
             "severity": "warning"
           }
         ]

@@ -58,6 +58,14 @@ pre-release and builds from source.
   that project (`--to PROJECT:KEY`), since the key alone may name an item here. New case
   `dangling-in-conflict`; cases `fingerprint-across-projects` and `report-change-input` changed
   in that command only.
+- U4, U5: words only. The messages of suspect and unreviewed links lead to what changed before
+  they lead to confirming: `suspect-link` gives `tyr review --list --to TARGET` first, and for a
+  target of another project asks whether the copy found here is up to date; `unreviewed-link`
+  gives the command for that one link, where it confirmed every link of the item. The hint after
+  suspect links names three items and how many more. Cases `coverage-strict`,
+  `fingerprint-across-projects`, `fingerprint-differs`, `old-fingerprint`, `reviewed-links`,
+  `report-change-findings` and `report-change-input` changed in these texts, in no code, count or
+  verdict.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
   the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
   alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any
@@ -407,6 +415,11 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr review ITEM` whose own links are current says when links *to* it wait
+  (``nothing to review in R-1's own links; 2 links to it are suspect
+  (`tyr review --list --to R-1`)``, `to_these` in JSON), where it said `nothing to review`; the
+  terminal UI's actions menu says it too. The hints after `tyr review` and after turning
+  `review: true` on no longer suggest confirming everything unread.
 - The web UI's filter **Changed** is named **New since you looked**: it keeps the items that an
   agent or a change on disk touched since you looked. The terminal UI's **Changed since …**
   keeps those changed since a version, and keeps its name.

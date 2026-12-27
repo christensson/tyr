@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000a",
         "line": 2,
-        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
         "severity": "warning"
       },
       {
@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000a",
         "line": 4,
-        "message": "'verifies' link to R-3 has not been reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a`)",
+        "message": "'verifies' link to R-3 has not been reviewed: read both items, then confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-3`)",
         "severity": "warning"
       },
       {
@@ -144,7 +144,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-00000000000a",
             "line": 2,
-            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
             "severity": "warning"
           },
           {
@@ -153,7 +153,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-00000000000a",
             "line": 4,
-            "message": "'verifies' link to R-3 has not been reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a`)",
+            "message": "'verifies' link to R-3 has not been reviewed: read both items, then confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-3`)",
             "severity": "warning"
           },
           {

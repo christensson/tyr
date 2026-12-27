@@ -75,6 +75,9 @@ impl Text for ReviewResult {
         if let Some(note) = &self.note {
             // A model that reviews no link type: nothing can wait for review here.
             out.push_str(&format!("nothing to review ({})\n", s.cmd(note)));
+        } else if let Some(t) = &self.to_these {
+            // The items named have nothing to review, but what links to them has.
+            out.push_str(&format!("{}{skipped}\n", t.words()));
         } else if n == 0 {
             out.push_str(&format!("nothing to review{skipped}\n"));
         } else if self.reviewed {

@@ -2984,6 +2984,15 @@ fn review_links() {
     assert_eq!(item.label, "review links");
     assert_eq!(item.blocked.as_deref(), Some("its links are reviewed"));
     app.handle_key(key(KeyCode::Esc));
+    // The item that changed: its own links are current, one to it still waits.
+    app.focus_key_for_test("SYS-BRK-1");
+    app.handle_key(key(KeyCode::Char(' ')));
+    let item = (menu(&app).items.iter()).find(|i| i.key == 'r').unwrap();
+    assert_eq!(
+        item.blocked.as_deref(),
+        Some("its own links are reviewed; 1 link to it is suspect: 5 Review")
+    );
+    app.handle_key(key(KeyCode::Esc));
 
     // Read-only: Review opens all the same, and R says why it cannot mark.
     let mut app = open(tyr_core::api::Access::ReadOnly);

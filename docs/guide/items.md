@@ -220,7 +220,7 @@ editor, or one that is [derived](model.md#derived-fields) from the title or a do
 field, `tyr check --fix` writes the references.
 
 `tyr review .` confirms every link that waits for review, so run it only when nothing else
-does; `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test
+does (`tyr review --list` shows it); `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test
 reports, the issue tracker, documents tyr does not read) stay as they are: for an item that
 was released, keep the key.
 

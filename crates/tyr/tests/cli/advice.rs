@@ -361,3 +361,82 @@ fn a_conflict_in_another_project_holds_commands_back() {
         assert!(l.ends_with(says) && commands(&l).is_empty(), "{l}");
     }
 }
+
+/// <tyr-item id="46bde682-3bc8-4349-8b51-cf16098e6f18" type="integrationtest">
+/// `tyr review` of an item whose own links are current names the links to it that wait and
+/// the command that lists them, in text and as `to_these` in JSON, with the one hint after
+/// the list that confirms a link; not for a path, and not with `--to`. The message of a
+/// suspect link gives the command that shows what changed before the one that confirms
+/// that link alone; both followed, no other link is confirmed.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_review_leads_to_what_changed_first() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = model("", "test", "req").replace("vcs: git\n", "");
+    write_file(p, "tyr-model.yaml", &model);
+    let reqs = item(1, "req", "R-1", "The pump shall stop within 3 s.", "")
+        + &item(2, "req", "R-2", "The fan shall stop within 3 s.", "");
+    write_file(p, "reqs.md", &reqs);
+    let tests = item(3, "test", "T-1", "Run it.", "") + &item(4, "test", "T-2", "Look.", "");
+    write_file(p, "tests.md", &tests);
+    for args in [
+        ["link", "T-1", "verifies", "R-1", "R-2"].as_slice(),
+        &["link", "T-2", "verifies", "R-1", "--unreviewed"],
+    ] {
+        assert_eq!(tyr(p, args).code, 0);
+    }
+    write_file(p, "reqs.md", &reqs.replace("3 s", "2 s"));
+    let says = "nothing to review in R-1's own links; 1 link to it is suspect, 1 unreviewed \
+                (`tyr review --list --to R-1`)\n";
+    assert_eq!(tyr(p, &["review", "R-1"]).stdout, says);
+    let listed = follow(p, &commands(says)[0]);
+    assert!(
+        listed.ends_with("2 links to review (1 suspect, 1 unreviewed)\n"),
+        "{listed}"
+    );
+    let both = tyr(p, &["review", "R-1", "R-2"]).stdout;
+    assert_eq!(
+        both,
+        "nothing to review in the items' own links; 2 links to them are suspect, 1 unreviewed \
+         (`tyr review --list`, for R-1, R-2)\n"
+    );
+    let j = tyr(p, &["review", "R-1", "--format", "json"]).json();
+    assert_eq!(
+        j["to_these"],
+        json!({"items": ["R-1"], "suspect": 1, "unreviewed": 1,
+               "command": "tyr review --list --to R-1"})
+    );
+    for args in [
+        ["review", "reqs.md"].as_slice(),
+        &["review", "R-1", "--to", "R-2"],
+    ] {
+        assert_eq!(tyr(p, args).stdout, "nothing to review\n", "{args:?}");
+    }
+    // The suspect link to R-1: look, then that link alone.
+    let out = tyr(p, &["check"]).stdout;
+    let l = (out
+        .lines()
+        .find(|l| l.contains("T-1: 'verifies' link to R-1")))
+    .unwrap();
+    assert!(
+        l.ends_with(
+            "is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review \
+             --list --to R-1`); if the link still holds, confirm it (`tyr review T-1 --to R-1`)"
+        ),
+        "{l}"
+    );
+    let outs: Vec<String> = commands(l).iter().map(|c| follow(p, c)).collect();
+    assert!(outs[1].ends_with("reviewed 1 link\n"), "{outs:?}");
+    // The unreviewed one the same: one link of the item.
+    let l = line(p, "unreviewed-link");
+    assert!(
+        l.ends_with("read both items, then confirm it (`tyr review T-2 --to R-1`)"),
+        "{l}"
+    );
+    follow(p, &commands(&l)[0]);
+    let l = line(p, "suspect-link");
+    assert!(l.contains("T-1: 'verifies' link to R-2"), "{l}");
+}

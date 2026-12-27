@@ -447,7 +447,12 @@ as in the other commands.
 
 The list has the suspect and unreviewed links, then counts those external projects write to
 items here, reviewed there. A link the model does not allow, or one to an obsolete item, is
-not reviewed: it is listed under `not reviewed:`, to be removed or retargeted.
+not reviewed: it is listed under `not reviewed:`, to be linked to the item meant or removed. So
+is, when marking a file's or a directory's links, one to an item whose file holds an unresolved
+merge conflict; a review of ITEM itself is then refused (exit status 2).
+
+It confirms the links written in ITEM. When those are all current and links *to* ITEM wait, it
+says so with the command that lists them.
 
 - With version control a suspect link names the version it was reviewed against, which
   `--no-reviewed-version` leaves out, reading no history.

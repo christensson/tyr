@@ -19,7 +19,7 @@
         "file": "r.md",
         "item": "cccccccc-0000-4000-8000-00000000000a",
         "line": 10,
-        "message": "'verifies' link to R-1 has not been reviewed (`tyr review cccccccc-0000-4000-8000-00000000000a`)",
+        "message": "'verifies' link to R-1 has not been reviewed: read both items, then confirm it (`tyr review cccccccc-0000-4000-8000-00000000000a --to R-1`)",
         "severity": "warning"
       }
     ],
@@ -156,7 +156,7 @@
             "file": "r.md",
             "item": "cccccccc-0000-4000-8000-00000000000a",
             "line": 10,
-            "message": "'verifies' link to R-1 has not been reviewed (`tyr review cccccccc-0000-4000-8000-00000000000a`)",
+            "message": "'verifies' link to R-1 has not been reviewed: read both items, then confirm it (`tyr review cccccccc-0000-4000-8000-00000000000a --to R-1`)",
             "severity": "warning"
           }
         ]

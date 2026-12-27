@@ -2348,7 +2348,9 @@ fn run_project(
                 }
             }
             if bare && f == Format::Text && !r.links.is_empty() {
-                eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
+                eprintln!(
+                    "hint: after reading both items, `tyr review ITEM --to TARGET` confirms one link, `tyr review ITEM` all of ITEM's"
+                );
             }
             if strict && !r.none_waiting() {
                 return Ok(ExitCode::from(1));

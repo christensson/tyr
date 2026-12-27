@@ -274,7 +274,11 @@ The tool descriptions are short; what they leave out is here.
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
-source if needed, then confirm with `tyr_review {items: [source], to: target}`. A link
+source if needed, then confirm with `tyr_review {items: [source], to: target}`. Give
+`expected` too, the target's `hash` from `tyr_show`, so that a text changed since you read it
+is not confirmed. Never remove a link only to end a finding: its target may be missing because
+an item was lost, a merge is not finished or another project's copy is old (`tyr_projects`), so
+ask the user when a target is missing. A link
 another project writes to an item here is reviewed in that project: `tyr_review {list:
 true}` counts them in `elsewhere`, by project (`project`), with the command that lists them there
 (`command`). Turning

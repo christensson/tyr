@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000a",
         "line": 3,
-        "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-2`)",
+        "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed. See what changed (`tyr review --list --to R-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-2`)",
         "severity": "warning"
       }
     ],
@@ -131,7 +131,7 @@
             "file": "r.md",
             "item": "aaaaaaaa-0000-4000-8000-00000000000a",
             "line": 3,
-            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-2`)",
+            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed. See what changed (`tyr review --list --to R-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-2`)",
             "severity": "warning"
           }
         ]

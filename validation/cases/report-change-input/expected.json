@@ -104,7 +104,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 2,
-            "message": "'satisfies' link to N-1 is suspect: N-1 changed since the link was reviewed (`tyr review R-1 --to up:N-1`)",
+            "message": "'satisfies' link to N-1 is suspect: N-1 reads otherwise in project 'up' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to up:N-1`); if the link still holds, confirm it (`tyr review R-1 --to up:N-1`)",
             "severity": "warning"
           }
         ]
@@ -338,7 +338,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 2,
-            "message": "'satisfies' link to N-1 is suspect: N-1 changed since the link was reviewed (`tyr review R-1 --to up:N-1`)",
+            "message": "'satisfies' link to N-1 is suspect: N-1 reads otherwise in project 'up' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to up:N-1`); if the link still holds, confirm it (`tyr review R-1 --to up:N-1`)",
             "severity": "warning"
           }
         ]

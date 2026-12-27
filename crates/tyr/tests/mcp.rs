@@ -1003,7 +1003,8 @@ fn guide_by_section() {
 /// change is written with its comments kept, an invalid one writes nothing and reports
 /// every problem, `check` only validates, a broken model can be repaired, and `edits`
 /// makes several changes in one call. Turning `review: true` on for a link type with
-/// links, the hint says how many are not reviewed yet and the `tyr_review` that records them.
+/// links, the hint says how many are not reviewed yet, the `tyr_review` that lists them
+/// and the one that confirms them unread.
 /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1104,7 +1105,10 @@ fn change_the_model_over_mcp() {
     );
     let hint = r["structuredContent"]["hint"].as_str().unwrap_or_default();
     assert!(
-        hint.starts_with("1 link of 'verifies' is not reviewed yet: `tyr_review (.)` records"),
+        hint.starts_with(
+            "1 link of 'verifies' is not reviewed yet (`tyr_review (list: true)`); \
+             `tyr_review (.)` confirms it unread, which fits once, when you turn review on; "
+        ),
         "{r}"
     );
 }

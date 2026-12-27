@@ -1071,7 +1071,17 @@ pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
     Some(match items.as_slice() {
         [] => head,
         [one] => format!("{head} (`tyr trace {one} --down`)"),
-        many => format!("{head} (`tyr trace KEY --down` for {})", many.join(", ")),
+        [first @ .., last] if first.len() < 3 => {
+            format!(
+                "{head} (`tyr trace KEY --down` for {}, {last})",
+                first.join(", ")
+            )
+        }
+        many => format!(
+            "{head} (`tyr trace KEY --down`, for {} and {} more)",
+            many[..3].join(", "),
+            many.len() - 3
+        ),
     })
 }
 
@@ -1079,6 +1089,38 @@ pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
 pub(crate) mod tests {
     use super::*;
     use crate::api::Access;
+
+    /// <tyr-item id="65f30c51-216d-46a6-8824-14bbfd078673" type="unittest">
+    /// The hint after suspect links names up to three items whose trace to look at, and of
+    /// more the first three and how many there are besides.
+    /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn suspect_hint_names_three_items() {
+        let hint = |n: usize| {
+            let all: Vec<Diagnostic> = (1..=n)
+                .map(|i| Diagnostic {
+                    item: Some(format!("SW-{i}")),
+                    file: "a.md".into(),
+                    line: i,
+                    col: 1,
+                    severity: Severity::Warning,
+                    code: crate::diagnostic::Code::SuspectLink,
+                    message: String::new(),
+                })
+                .collect();
+            let text = suspect_hint(&all).unwrap_or_default();
+            text.split_once(" (").map_or("", |(_, t)| t).to_string()
+        };
+        assert_eq!(hint(0), "");
+        assert_eq!(hint(1), "`tyr trace SW-1 --down`)");
+        assert_eq!(hint(2), "`tyr trace KEY --down` for SW-1, SW-2)");
+        assert_eq!(hint(3), "`tyr trace KEY --down` for SW-1, SW-2, SW-3)");
+        assert_eq!(
+            hint(5),
+            "`tyr trace KEY --down`, for SW-1, SW-2, SW-3 and 2 more)"
+        );
+    }
 
     /// `name_items` as it was: each diagnostic looked up among every item.
     fn name_items_quadratic(ws: &Workspace, diagnostics: &mut [Diagnostic]) {

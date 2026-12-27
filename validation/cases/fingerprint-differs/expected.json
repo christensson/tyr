@@ -8,7 +8,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 19,
-        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
         "severity": "warning"
       },
       {
@@ -17,7 +17,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 20,
-        "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
+        "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed. See what changed (`tyr review --list --to R-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
         "severity": "warning"
       },
       {
@@ -26,7 +26,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 21,
-        "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
+        "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed. See what changed (`tyr review --list --to R-3`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
         "severity": "warning"
       },
       {
@@ -35,7 +35,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 22,
-        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
+        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed. See what changed (`tyr review --list --to R-4`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
         "severity": "warning"
       },
       {
@@ -44,7 +44,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 23,
-        "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
+        "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed. See what changed (`tyr review --list --to R-5`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
         "severity": "warning"
       },
       {
@@ -53,7 +53,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 24,
-        "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
+        "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed. See what changed (`tyr review --list --to R-6`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
         "severity": "warning"
       },
       {
@@ -62,7 +62,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 25,
-        "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
+        "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed. See what changed (`tyr review --list --to R-7`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
         "severity": "warning"
       },
       {
@@ -71,7 +71,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 26,
-        "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
+        "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed. See what changed (`tyr review --list --to R-8`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
         "severity": "warning"
       },
       {
@@ -80,7 +80,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 27,
-        "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
+        "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed. See what changed (`tyr review --list --to R-9`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
         "severity": "warning"
       },
       {
@@ -89,7 +89,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 28,
-        "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
+        "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed. See what changed (`tyr review --list --to R-10`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
         "severity": "warning"
       },
       {
@@ -98,7 +98,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 29,
-        "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
+        "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed. See what changed (`tyr review --list --to R-99`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
         "severity": "warning"
       },
       {
@@ -107,7 +107,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 30,
-        "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
+        "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed. See what changed (`tyr review --list --to R-12`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
         "severity": "warning"
       },
       {
@@ -116,7 +116,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 31,
-        "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
+        "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed. See what changed (`tyr review --list --to R-13`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
         "severity": "warning"
       },
       {
@@ -125,7 +125,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 32,
-        "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
+        "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed. See what changed (`tyr review --list --to R-14`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
         "severity": "warning"
       },
       {
@@ -134,7 +134,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 33,
-        "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
+        "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed. See what changed (`tyr review --list --to R-15`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
         "severity": "warning"
       },
       {
@@ -143,7 +143,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-0000000001",
         "line": 34,
-        "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
+        "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed. See what changed (`tyr review --list --to R-16`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
         "severity": "warning"
       }
     ],
@@ -363,7 +363,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 19,
-            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed. See what changed (`tyr review --list --to R-1`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
             "severity": "warning"
           },
           {
@@ -372,7 +372,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 20,
-            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
+            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed. See what changed (`tyr review --list --to R-2`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
             "severity": "warning"
           },
           {
@@ -381,7 +381,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 21,
-            "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
+            "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed. See what changed (`tyr review --list --to R-3`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
             "severity": "warning"
           },
           {
@@ -390,7 +390,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 22,
-            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
+            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed. See what changed (`tyr review --list --to R-4`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
             "severity": "warning"
           },
           {
@@ -399,7 +399,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 23,
-            "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
+            "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed. See what changed (`tyr review --list --to R-5`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
             "severity": "warning"
           },
           {
@@ -408,7 +408,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 24,
-            "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
+            "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed. See what changed (`tyr review --list --to R-6`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
             "severity": "warning"
           },
           {
@@ -417,7 +417,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 25,
-            "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
+            "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed. See what changed (`tyr review --list --to R-7`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
             "severity": "warning"
           },
           {
@@ -426,7 +426,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 26,
-            "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
+            "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed. See what changed (`tyr review --list --to R-8`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
             "severity": "warning"
           },
           {
@@ -435,7 +435,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 27,
-            "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
+            "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed. See what changed (`tyr review --list --to R-9`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
             "severity": "warning"
           },
           {
@@ -444,7 +444,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 28,
-            "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
+            "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed. See what changed (`tyr review --list --to R-10`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
             "severity": "warning"
           },
           {
@@ -453,7 +453,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 29,
-            "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
+            "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed. See what changed (`tyr review --list --to R-99`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
             "severity": "warning"
           },
           {
@@ -462,7 +462,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 30,
-            "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
+            "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed. See what changed (`tyr review --list --to R-12`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
             "severity": "warning"
           },
           {
@@ -471,7 +471,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 31,
-            "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
+            "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed. See what changed (`tyr review --list --to R-13`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
             "severity": "warning"
           },
           {
@@ -480,7 +480,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 32,
-            "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
+            "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed. See what changed (`tyr review --list --to R-14`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
             "severity": "warning"
           },
           {
@@ -489,7 +489,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 33,
-            "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
+            "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed. See what changed (`tyr review --list --to R-15`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
             "severity": "warning"
           },
           {
@@ -498,7 +498,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-0000000001",
             "line": 34,
-            "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
+            "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed. See what changed (`tyr review --list --to R-16`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
             "severity": "warning"
           }
         ]

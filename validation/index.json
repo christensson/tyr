@@ -2323,7 +2323,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "779e310aa45c21bd",
+      "hash": "0db2305686221362",
       "id": "758dc8c9-0259-4352-8f5f-27d3e95f270f",
       "key": "SW-CHECK-21",
       "title": "A problem names its remedy",
@@ -2425,7 +2425,7 @@
         "fingerprint-differs",
         "run-time/review-as-read"
       ],
-      "hash": "f72fbe792ec18f7c",
+      "hash": "9f2bf047b160108a",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",

@@ -33,13 +33,19 @@ fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `
 and the terminal UI mark such links `(suspect)` and `(unreviewed)`.
 
 A link the model does not allow, or one to an obsolete item, gets neither: `check` reports
-it on its own, and `tyr review` leaves it out (`not reviewed:`), since it is to be removed
-or retargeted.
+it on its own, and `tyr review` leaves it out (`not reviewed:`), since it is to go to another
+item, or if none is meant to be removed.
 
 ### Reviewing
 
-After reviewing, `tyr review ITEM` (in the UIs `R` in Review, one link at a time) writes
-the current fingerprint on its links. `tyr review` alone lists what needs review: with
+First look at what changed: `tyr review --list --to TARGET` lists the links to one changed
+item, and names the `tyr diff` that shows the change. After reading both items,
+`tyr review ITEM --to TARGET` confirms one link, and `tyr review ITEM` all of ITEM's (in the UIs
+`R` in Review, one link at a time), by writing the current fingerprint on them. It confirms the
+links written in ITEM: after a change of R-1, `tyr review R-1` says
+``nothing to review in R-1's own links; 2 links to it are suspect
+(`tyr review --list --to R-1`)`` (`to_these` in JSON), since those are judged in the items they
+are written in. `tyr review` alone lists what needs review: with
 version control, each suspect link with the commit it was reviewed against, and the
 `tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
 whether the target's history can be read at all).
@@ -79,7 +85,8 @@ It is opt-in per link type:
 
 1. add `review: true` to the link types to review (and `suspect: false` to fields that
    should not count); `tyr check` now lists every such link as unreviewed;
-2. run `tyr review .` once to record the targets as they are, and commit.
+2. run `tyr review .` once, which confirms them all unread, and commit. This fits only here,
+   when review is turned on; later, read before you confirm.
 
 ## Version control
 
@@ -134,6 +141,12 @@ three lines, before any other change to the file. For a table tyr generates, `ty
 does it: the table is written anew, and what else there is to fix in that file by a second run.
 This needs no version control. To show a conflict in a document, put it in a code fence or
 indent it.
+
+While a conflict is open, `check` reports the links it may break and names the file to resolve
+in place of a command: an item inside a conflict is not read, so a link to it looks like one to
+nothing, and is right again once the conflict is resolved. `tyr review` confirms no link to an
+item in such a file (`tyr review .` lists it under `not reviewed:`), since what stands there is
+both sides at once.
 
 An item that both branches moved, each to another place, can stand twice after a merge
 without a conflict. `tyr check` reports the second one (`duplicate-id`), says whether the two

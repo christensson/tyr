@@ -94,6 +94,24 @@ stays missing it, and the project is named, as the link may be there
 ([below](#coverage-in-the-project-that-others-use)). Use `tyr check
 --require-externals` in CI and for releases, where every link must have been checked.
 
+### When the other project's copy is older
+
+Links are judged against the copy of the other project that tyr finds on this machine. One
+that is behind, say a library whose new version you have not fetched, lacks items that your
+links name, or has them with an older text: `check` reports `dangling-link` and `suspect-link`
+for links that are right. So both messages first ask whether that copy is up to date. Look
+with `tyr projects`, which shows where each project was found:
+
+```sh
+tyr projects                          # ../lib is still at v1.0
+git -C ../lib checkout v2.0           # the version the links were made for
+tyr check                             # clean, with every link as it was
+```
+
+Removing the link (`tyr unlink`) or confirming it (`tyr review`) would make the check clean
+too, and lose the trace or the review. Do that only when the copy is the right one: link what
+took the item's place; remove the link when nothing did.
+
 A project that states which part of another it uses in selection items (an item type
 marked `selection: true`, see [Selections](items.md#selections)) also gets a
 `link-outside-selection` warning for a link into that project to an item no selection item

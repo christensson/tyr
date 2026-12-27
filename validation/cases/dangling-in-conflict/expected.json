@@ -52,7 +52,7 @@
         "file": "t.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000c",
         "line": 13,
-        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
+        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed. See what changed (`tyr review --list --to R-4`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
         "severity": "warning"
       }
     ],
@@ -227,7 +227,7 @@
             "file": "t.md",
             "item": "aaaaaaaa-0000-4000-8000-00000000000c",
             "line": 13,
-            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
+            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed. See what changed (`tyr review --list --to R-4`); if the link still holds, confirm it (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
             "severity": "warning"
           }
         ]
