@@ -9,7 +9,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "1 – 8",
-        "Browse, Document, Search, Check, Review, Impact, Log, Model",
+        "Browse, Document, Search (in its box when nothing is searched), Check, Review, Impact, Log, Model",
     ),
     (
         "↑ ↓, j k",

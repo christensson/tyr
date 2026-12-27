@@ -180,7 +180,9 @@ is never loaded, and front matter shows as written.
 
 Search finds items by words from their titles, keys or text (the text's matches after the
 others), matched as you type, or by a query as in `tyr list -q`, run with Enter; a chip says
-which it took and switches it. `Esc` empties the box, and again leaves it.
+which it took and switches it. `Esc` empties the box, and again leaves it. Opened
+with nothing searched, Search starts in the box; with words or a query there, the matches have
+the keys.
 
 The matches are listed with the columns you add; choose several (a click one alone, Ctrl or
 Space adds, Shift a range, Ctrl+A all) and read them below as their documents show them. A
@@ -651,7 +653,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 |---|---|
 | Ctrl+K, `/` | Go to an item, a document (by path) or a command (**Go to…** in the top bar) |
 | Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
-| `1` – `8` | Browse, Document, Search, Check, Review, Impact, Log, Model |
+| `1` – `8` | Browse, Document, Search (in its box when nothing is searched), Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more); in Log, Impact and Review, the previous or next row of the list, as a click on it |
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |

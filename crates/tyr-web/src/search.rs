@@ -1074,6 +1074,10 @@ pub fn search() -> AnyView {
     });
     fill_values();
     fill_laid();
+    let asked = s.route.with_untracked(|r| r.q.clone());
+    if starts_in_box(&st.text.get_untracked(), asked.as_deref()) {
+        crate::keyboard::at_once(&["#search-input"]);
+    }
     // The builder and the help close by a key, a button or the query applied: the keyboard to
     // the button that opens them.
     for (open, key) in [(st.builder, "builder"), (st.help, "search-help")] {
@@ -1646,6 +1650,12 @@ fn row_name_is(name: &str, id: &str) -> bool {
         .with_untracked(|i| i.find(name).is_some_and(|r| r.id == id))
 }
 
+/// Whether Search, opened, has the keyboard in its box, as the TUI's: nothing is searched yet,
+/// by its `text` or the address's. Else the matches have the keys.
+fn starts_in_box(text: &str, address: Option<&str>) -> bool {
+    text.trim().is_empty() && address.is_none_or(|q| q.trim().is_empty())
+}
+
 /// The columns one may add: the properties, then the model's fields.
 fn columns_offered() -> Vec<String> {
     let s = store();
@@ -2122,6 +2132,22 @@ mod tests {
         d.title = Some("Brake old".into());
         d.obsolete = true;
         vec![a, b, c, d]
+    }
+
+    /// <tyr-item id="bbc25396-ca0b-49b0-bbea-5638ccaadf7a" type="unittest">
+    /// Search opened with nothing searched starts in its box; with words or a query there, or
+    /// in the address, the matches have the keys.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_starts_in_its_box() {
+        assert!(starts_in_box("", None));
+        assert!(starts_in_box(" ", Some("")));
+        assert!(!starts_in_box("brake", None));
+        assert!(!starts_in_box("", Some("type == \"need\"")));
+        let code = include_str!("search.rs");
+        let view = &code[code.find("pub fn search() -> AnyView").unwrap()..];
+        assert!(view[..view.find("search_bar()").unwrap()].contains("if starts_in_box("));
     }
 
     /// <tyr-item id="1c52624e-dab5-4877-8ace-7f5a17b062e4" type="unittest">

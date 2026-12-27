@@ -650,7 +650,10 @@ fn keys() {
             s.palette.set(false);
             s.help.set(false);
             s.feed.set(false);
-            s.panes.drawer.set(None);
+            if let Some(p) = s.panes.drawer.get_untracked() {
+                s.panes.drawer.set(None);
+                crate::panes::left(p);
+            }
             s.search.builder.set(false);
             s.search.help.set(false);
             if s.search.columns_menu.get_untracked() {
@@ -692,6 +695,8 @@ fn keys() {
             "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => {
                 let p = Persp::ALL[k.parse::<usize>().unwrap_or(1) - 1];
                 if views::available(p, served.as_ref()) {
+                    // Search's box has the keyboard at once: the digit is not for it.
+                    e.prevent_default();
                     s.persp(p);
                 }
             }

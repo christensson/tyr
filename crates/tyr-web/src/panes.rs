@@ -511,6 +511,7 @@ pub fn toggle(p: Pane) {
     let ps = &store().panes;
     if untrack(|| is_drawer(p)) {
         ps.drawer.set(None);
+        left(p);
         return;
     }
     let (own, doc) = untrack(persp);
@@ -534,6 +535,17 @@ pub fn toggle(p: Pane) {
     let at = choice_at(p, own);
     ps.choices.update(|c| c[at] = Some(open));
     save(CHOICE_KEYS[at], if open { "1" } else { "0" });
+    if !open {
+        left(p);
+    }
+}
+
+/// `p` closed: the keyboard, if it was in there, to the button that opens it, else the item.
+pub fn left(p: Pane) {
+    let id = format!("#{}", p.id());
+    if crate::keyboard::is_in(&id) {
+        crate::keyboard::after(&[&format!("{id} > .rail")]);
+    }
 }
 
 /// The width of `p` when open, as laid out now.

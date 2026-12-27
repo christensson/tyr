@@ -80,6 +80,7 @@ fn first<'a>(around: Option<&Element>, mut sels: impl Iterator<Item = &'a str>) 
 /// The keyboard to the first of `sels` that takes it, once it is drawn. For what the user
 /// opened: letters typed before a click into it would run as shortcuts.
 pub fn to(sels: &[&str]) {
+    over();
     let sels: Vec<String> = sels.iter().map(|s| s.to_string()).collect();
     drawn(move || {
         first(None, sels.iter().map(String::as_str));
@@ -90,6 +91,16 @@ pub fn to(sels: &[&str]) {
 pub fn within(around: Option<Element>, sel: &'static str) {
     drawn(move || {
         first(around.as_ref(), std::iter::once(sel));
+    });
+}
+
+/// [`to`], as soon as it is drawn: the next key, typed at once, is for it.
+pub fn at_once(sels: &'static [&'static str]) {
+    over();
+    queue_microtask(move || {
+        if !now(sels) {
+            to(sels);
+        }
     });
 }
 
