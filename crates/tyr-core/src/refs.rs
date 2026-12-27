@@ -2023,7 +2023,7 @@ pub fn state(w: &World, r: &Ref) -> State {
 
 /// `dangling-ref`: the target as written, the text it reads (the key it meant, often),
 /// and the command that removes it from where it is written.
-fn dangling_message(w: &World, r: &Ref) -> String {
+fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> String {
     let own = w.own();
     let reads = match r.content.as_deref().map(str::trim) {
         Some(c) if !c.is_empty() && c != r.target => format!(" (it reads \"{c}\")"),
@@ -2035,6 +2035,10 @@ fn dangling_message(w: &World, r: &Ref) -> String {
     };
     match &r.project {
         Some(p) => {
+            let hidden = w.index_of(p).and_then(|k| conflicts.hiding(k, Some(p)));
+            if let Some(hidden) = hidden {
+                return format!("reference to {}{reads}, {hidden}", r.target);
+            }
             return format!(
                 "reference to {}{reads}, which is not in project '{p}' as found here. Is that \
                  copy up to date (`tyr projects` shows where it is)? If it is, point the \
@@ -2057,6 +2061,9 @@ fn dangling_message(w: &World, r: &Ref) -> String {
                 );
             }
         }
+    }
+    if let Some(hidden) = conflicts.hiding(0, None) {
+        return format!("reference to {}{reads}, {hidden}", r.target);
     }
     format!(
         "reference to {}{reads}, which no item here has: bring the item back if it was lost, \
@@ -2099,6 +2106,7 @@ fn query_difference(have: &[String], want: &[String]) -> String {
 /// references into each external project that is not loaded.
 pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<String, usize>) {
     let own = w.own().project;
+    let conflicts = crate::check::Conflicts::of(w);
     for r in &own.refs {
         let d = |sev, code, message| Diagnostic {
             item: None,
@@ -2130,7 +2138,7 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
                 out.push(d(
                     Severity::Error,
                     Code::DanglingRef,
-                    dangling_message(w, r),
+                    dangling_message(w, &conflicts, r),
                 ));
                 continue;
             }

@@ -136,16 +136,22 @@ pub struct ReviewSkip {
     #[serde(rename = "type")]
     pub link_type: String,
     pub target: ItemSummary,
-    /// Why: `its target is obsolete` or `the model does not allow it`.
+    /// Why: `its target is obsolete` or `the model does not allow it`, or where a conflict is
+    /// open (`conflict`).
     pub reason: String,
+    /// The target's file holds an unresolved merge conflict: the link may be right, and is
+    /// judged once that is resolved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflict: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ReviewResult {
     /// The links that needed review: marked reviewed now, unless `list`.
     pub links: Vec<ReviewLink>,
-    /// Links that would need review but are not reviewed: their target is obsolete or the
-    /// model does not allow them (`check` reports them); left unchanged.
+    /// Links that would need review but are not reviewed: their target is obsolete, the
+    /// model does not allow them (`check` reports them), or, when marking, their target's
+    /// file holds an unresolved merge conflict; left unchanged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<ReviewSkip>,
     /// Whether the links were marked reviewed (false with `list`).
@@ -309,7 +315,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
 
 fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     // First: an item of an external project is reviewed there, whatever this model reviews.
-    let items = items(ws, args)?;
+    let (items, named) = items(ws, args)?;
     let reviewed = ws.project().model.reviewed_types();
     if reviewed.is_empty() {
         // Listed: nothing here can wait for review, so the list is empty and says why
@@ -365,14 +371,31 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             ),
         }
     }
-    let (pending, skipped) = pending(ws, &items, args.link_type.as_deref(), to);
+    let (pending, skipped) = pending(ws, &items, args.link_type.as_deref(), to, list);
+    // An item named is refused, so that nobody takes its link for reviewed; of a file or a
+    // directory the other links are reviewed and these are listed.
+    if let Some(s) = skipped
+        .iter()
+        .find(|s| s.conflict && named.contains(&s.item))
+        && !list
+    {
+        bail!(
+            Conflict,
+            "{}: resolve it, then judge the link {} {} → {}",
+            s.reason,
+            ws.summary(s.item).name(),
+            ws.item(s.item).links[s.link].link_type,
+            ws.summary_ref(s.target).name()
+        );
+    }
     let skipped: Vec<ReviewSkip> = skipped
         .into_iter()
-        .map(|(i, l, target, reason)| ReviewSkip {
-            item: ws.summary(i),
-            link_type: ws.item(i).links[l].link_type.clone(),
-            target: ws.summary_ref(target),
-            reason: reason.to_string(),
+        .map(|s| ReviewSkip {
+            item: ws.summary(s.item),
+            link_type: ws.item(s.item).links[s.link].link_type.clone(),
+            target: ws.summary_ref(s.target),
+            reason: s.reason,
+            conflict: s.conflict,
         })
         .collect();
     // Where the walk for each reviewed version starts: the commit that wrote the
@@ -602,15 +625,16 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
 }
 
 /// The local items the arguments name, each once, in project order; every item without
-/// arguments. An item of another project is refused: it is reviewed in its own project,
+/// arguments. Second, those named themselves, not by a file or a directory. An item of another project is refused: it is reviewed in its own project,
 /// as the hint's `tyr --project ID review …` does.
-fn items(ws: &Workspace, review: &ReviewArgs) -> Result<Vec<usize>> {
+fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)> {
     let args = &review.items;
     let n = ws.project().items.len();
     if args.is_empty() {
-        return Ok((0..n).collect());
+        return Ok(((0..n).collect(), Vec::new()));
     }
     let mut keep = vec![false; n];
+    let mut named = Vec::new();
     for a in args {
         let is_path = a.contains(['*', '?', '[', '{']) || crate::store::exists(&ws.locate(a));
         if is_path {
@@ -629,10 +653,12 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<Vec<usize>> {
                     ws.tyr_in(project)
                 )
             };
-            keep[ws.resolve_own_hinted(a, "review the links of", there)?] = true;
+            let i = ws.resolve_own_hinted(a, "review the links of", there)?;
+            keep[i] = true;
+            named.push(i);
         }
     }
-    Ok((0..n).filter(|&i| keep[i]).collect())
+    Ok(((0..n).filter(|&i| keep[i]).collect(), named))
 }
 
 /// `--to TARGET` as given here, named as project `there` names it: an item of this project
@@ -655,24 +681,36 @@ fn target_there(ws: &Workspace, target: &str, there: &str) -> String {
     }
 }
 
-/// A link left out of review: item, link index, target, why.
-type Skipped = (usize, usize, ItemRef, &'static str);
+/// A link left out of review: its item, its index there, its target and why.
+struct Skipped {
+    item: usize,
+    link: usize,
+    target: ItemRef,
+    reason: String,
+    conflict: bool,
+}
 
 /// The links of `items` that need review, in item and then link order. Links from
 /// obsolete items, dangling links and links of types that are not reviewed are left out,
 /// as `check` leaves them out; links that would need review but are not reviewable
-/// (`review::not_reviewable`) come second, with the reason.
+/// (`review::not_reviewable`) come second, with the reason, and with them those whose
+/// target's file holds an unresolved merge conflict: its fingerprint would be of a text
+/// with both sides in it. A list (`list`) has the latter as waiting, which they are.
 fn pending(
     ws: &Workspace,
     items: &[usize],
     link_type: Option<&str>,
     to: Option<ItemRef>,
+    list: bool,
 ) -> (Vec<Pending>, Vec<Skipped>) {
     let snap = ws.snapshot();
     let w = snap.world();
     let model = &ws.project().model;
     let mut out = Vec::new();
     let mut skipped = Vec::new();
+    let conflicts: Vec<_> = (w.members.iter())
+        .map(|m| m.map(|m| m.project.open_conflicts()).unwrap_or_default())
+        .collect();
     for &i in items {
         let it = ws.item(i);
         if it.obsolete {
@@ -694,12 +732,30 @@ fn pending(
                 continue;
             };
             let state = link_review(model, link, w.item(e.other), &m.project.model);
-            if let Some(LinkReview::Suspect | LinkReview::Unreviewed) = state
-                && let Some(reason) =
-                    crate::review::not_reviewable(ws.project(), it, link, w.item(e.other))
-            {
-                skipped.push((i, e.link, e.other, reason));
-            } else if let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state {
+            let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state else {
+                continue;
+            };
+            let not = crate::review::not_reviewable(ws.project(), it, link, w.item(e.other));
+            let file = &w.item(e.other).file;
+            let conflict = conflicts[e.other.project].get(file.as_str());
+            if not.is_some() || (conflict.is_some() && !list) {
+                let reason = match (conflict, w.ids[e.other.project]) {
+                    (None, _) => not.unwrap_or_default().to_string(),
+                    (Some(line), Some(pid)) if !e.other.is_local() => format!(
+                        "{file}:{line} of project '{pid}' holds an unresolved merge conflict"
+                    ),
+                    (Some(line), _) => {
+                        format!("{file}:{line} holds an unresolved merge conflict")
+                    }
+                };
+                skipped.push(Skipped {
+                    item: i,
+                    link: e.link,
+                    target: e.other,
+                    reason,
+                    conflict: conflict.is_some(),
+                });
+            } else {
                 out.push(Pending {
                     item: i,
                     link: e.link,

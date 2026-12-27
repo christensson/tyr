@@ -1,0 +1,325 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "conflict-marker",
+        "col": 1,
+        "file": "r.md",
+        "line": 5,
+        "message": "a merge conflict is not resolved (to line 11): keep one side, or both joined, and delete the marker lines",
+        "severity": "error"
+      },
+      {
+        "code": "nested-item",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 9,
+        "message": "<tyr-item> inside another item (item aaaaaaaa is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+        "severity": "error"
+      },
+      {
+        "code": "dangling-ref",
+        "col": 56,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 2,
+        "message": "reference to aaaaaaaa-0000-4000-8000-000000000003 (it reads \"R-3\"), which is not read: r.md holds an unresolved merge conflict, which may hide it. Resolve that first",
+        "severity": "error"
+      },
+      {
+        "code": "dangling-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 3,
+        "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-000000000003, which is not read: r.md holds an unresolved merge conflict, which may hide it. Resolve that first",
+        "severity": "error"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000b",
+        "line": 8,
+        "message": "'verifies' link to R-1 is suspect: r.md, which holds R-1, has an unresolved merge conflict. Resolve that first, then judge the link",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000c",
+        "line": 13,
+        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 4,
+    "hint": "2 suspect links: items further down may need a look too (`tyr trace KEY --down` for aaaaaaaa-0000-4000-8000-00000000000b, aaaaaaaa-0000-4000-8000-00000000000c)",
+    "items": 6,
+    "links": 3,
+    "ok": false,
+    "refs": 1,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 3
+      },
+      "total": 3,
+      "with_items": 3,
+      "without_items": 0
+    },
+    "files_scanned": 4,
+    "items": 6,
+    "items_by_type": {
+      "req": 3,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0,
+    "refs": {
+      "dangling": 1,
+      "in_items": 1,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 0,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 1
+    },
+    "review": {
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  },
+  "report": {
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "09e0d4531dece20a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "In the file with the conflict, outside it.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d42cea211631d297",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 6,
+          "title": "New on this branch.",
+          "type": "req"
+        },
+        {
+          "file": "s.md",
+          "hash": "edd907d8aac85bd2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 1,
+          "title": "In a file without a conflict.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "5544af3640dc6154",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "title": "Links to an item the conflict hides, and refers to it: R-3.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "6b7aac3bac2e6d7c",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 6,
+          "title": "Reviewed against another text than the file with the conflict has now.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "b2acc1166bea9d00",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "line": 11,
+          "title": "Reviewed against another text than the file without a conflict has now.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bf6436e5ac6e10a56fd575172cbb1195e2673b1ff8f7affe1378d32f92b06002"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 6,
+        "rows": [
+          {
+            "code": "conflict-marker",
+            "col": 1,
+            "file": "r.md",
+            "line": 5,
+            "message": "a merge conflict is not resolved (to line 11): keep one side, or both joined, and delete the marker lines",
+            "severity": "error"
+          },
+          {
+            "code": "nested-item",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 9,
+            "message": "<tyr-item> inside another item (item aaaaaaaa is read as part of it, so it is missing); is the previous item missing </tyr-item>?",
+            "severity": "error"
+          },
+          {
+            "code": "dangling-ref",
+            "col": 56,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 2,
+            "message": "reference to aaaaaaaa-0000-4000-8000-000000000003 (it reads \"R-3\"), which is not read: r.md holds an unresolved merge conflict, which may hide it. Resolve that first",
+            "severity": "error"
+          },
+          {
+            "code": "dangling-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 3,
+            "message": "link 'verifies' points to aaaaaaaa-0000-4000-8000-000000000003, which is not read: r.md holds an unresolved merge conflict, which may hide it. Resolve that first",
+            "severity": "error"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000b",
+            "line": 8,
+            "message": "'verifies' link to R-1 is suspect: r.md, which holds R-1, has an unresolved merge conflict. Resolve that first, then judge the link",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000c",
+            "line": 13,
+            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000c --to R-4`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "aaaaaaaa-0000-4000-8000-00000000000b",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-00000000000c",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-4",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "ok": false,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  },
+  "review": {
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 9,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 6,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "title": "Reviewed against another text than the file with the conflict has now.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 3,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "title": "In the file with the conflict, outside it.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 14,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "line": 11,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "title": "Reviewed against another text than the file without a conflict has now.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 3,
+          "file": "s.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "title": "In a file without a conflict.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

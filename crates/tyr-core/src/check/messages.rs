@@ -1,9 +1,92 @@
 //! What `check` says of links, references' targets and copies, and what to do about them:
 //! a text per diagnostic, for links within the project and into another alike.
 
+use std::collections::BTreeMap;
+
 use super::diag;
 use crate::diagnostic::{Code, Diagnostic, Severity};
+use crate::graph::World;
 use crate::scan::{Item, Project};
+
+/// The files with an unresolved merge conflict, of each project of the world: found once
+/// for a check. While one is open, no message gives a command that takes the reader's word
+/// for what stands there.
+pub(crate) struct Conflicts<'a>(Vec<BTreeMap<&'a str, usize>>);
+
+impl<'a> Conflicts<'a> {
+    pub(crate) fn of(w: &World<'a>) -> Conflicts<'a> {
+        Conflicts(
+            (w.members.iter())
+                .map(|m| m.map(|m| m.project.open_conflicts()).unwrap_or_default())
+                .collect(),
+        )
+    }
+
+    /// The end of a message on an item that project `k` lacks, when a conflict there may
+    /// hide it; `pid`: its id, when it is not the opened project.
+    pub(crate) fn hiding(&self, k: usize, pid: Option<&str>) -> Option<String> {
+        let files = self.0.get(k)?;
+        let first = files.keys().next()?;
+        let (what, there) = match pid {
+            Some(pid) => (
+                format!("is not in project '{pid}' as found here"),
+                " of that project",
+            ),
+            None => ("is not read".to_string(), ""),
+        };
+        Some(match files.len() - 1 {
+            0 => format!(
+                "which {what}: {first}{there} holds an unresolved merge conflict, which may \
+                 hide it. Resolve that first"
+            ),
+            n => format!(
+                "which {what}: {first} and {n} more{there} hold unresolved merge conflicts, \
+                 which may hide it. Resolve them first"
+            ),
+        })
+    }
+
+    /// The end of a message on a link to `target` (as the message names it: `to`) of
+    /// project `k`, when its file holds a conflict; `pid` as for [`Conflicts::hiding`].
+    fn around(&self, k: usize, pid: Option<&str>, target: &Item, to: &str) -> Option<String> {
+        self.0.get(k)?.get(target.file.as_str())?;
+        let there = match pid {
+            Some(pid) => format!(" of project '{pid}'"),
+            None => String::new(),
+        };
+        Some(format!(
+            "{}{there}, which holds {to}, has an unresolved merge conflict. Resolve that first, \
+             then judge the link",
+            target.file
+        ))
+    }
+}
+
+/// Where a link's target is: a project of the world by its place there, and its id when it is
+/// not the opened one.
+#[derive(Clone, Copy)]
+pub(super) struct There<'a> {
+    pub project: &'a Project,
+    pub graph: &'a crate::graph::Graph,
+    pub k: usize,
+    pub pid: Option<&'a str>,
+    pub conflicts: &'a Conflicts<'a>,
+}
+
+impl There<'_> {
+    /// `it`, an item there, as a message names it and as a command does.
+    fn names(&self, it: &Item) -> (String, String) {
+        let name = crate::graph::unique_name(self.project, self.graph, it);
+        match self.pid {
+            Some(pid) => (name.clone(), format!("{pid}:{name}")),
+            None => (name.clone(), name),
+        }
+    }
+
+    fn conflict(&self, target: &Item, to: &str) -> Option<String> {
+        self.conflicts.around(self.k, self.pid, target, to)
+    }
+}
 
 /// For a link of a reviewed type written in `it` (of `src`) to `target` (of `dst`): a
 /// fingerprint tyr cannot read, a suspect link, or one never reviewed. Nothing for other
@@ -14,7 +97,7 @@ pub(super) fn review_diags(
     (src, src_graph): (&Project, &crate::graph::Graph),
     it: &Item,
     l: &crate::scan::Link,
-    (dst, dst_graph): (&Project, &crate::graph::Graph),
+    there: &There,
     target: &Item,
 ) {
     if it.obsolete
@@ -23,10 +106,9 @@ pub(super) fn review_diags(
     {
         return;
     }
-    let (from, to) = (
-        crate::graph::unique_name(src, src_graph, it),
-        crate::graph::unique_name(dst, dst_graph, target),
-    );
+    let from = crate::graph::unique_name(src, src_graph, it);
+    let (to, to_command) = there.names(target);
+    let conflict = there.conflict(target, &to);
     if let Some(r) = &l.reviewed
         && !crate::review::is_fingerprint(r)
     {
@@ -38,23 +120,26 @@ pub(super) fn review_diags(
             Code::MalformedTag,
             format!(
                 "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits): review \
-                 the link again (`tyr review {from} --to {to}`)"
+                 the link again (`tyr review {from} --to {to_command}`)"
             ),
         ));
         return;
     }
-    match crate::review::link_review(&src.model, l, target, &dst.model) {
+    match crate::review::link_review(&src.model, l, target, &there.project.model) {
         Some(crate::review::LinkReview::Suspect) => out.push(diag(
             it,
             l.line,
             l.col,
             Severity::Warning,
             Code::SuspectLink,
-            format!(
-                "'{}' link to {to} is suspect: {to} changed since the link was reviewed \
-                 (`tyr review {from} --to {to}`)",
-                l.link_type
-            ),
+            match conflict {
+                Some(c) => format!("'{}' link to {to} is suspect: {c}", l.link_type),
+                None => format!(
+                    "'{}' link to {to} is suspect: {to} changed since the link was reviewed \
+                     (`tyr review {from} --to {to_command}`)",
+                    l.link_type
+                ),
+            },
         )),
         Some(crate::review::LinkReview::Current)
             if l.reviewed
@@ -80,20 +165,25 @@ pub(super) fn review_diags(
             l.col,
             Severity::Warning,
             Code::UnreviewedLink,
-            format!(
-                "'{}' link to {to} has not been reviewed (`tyr review {from}`)",
-                l.link_type
-            ),
+            match conflict {
+                Some(c) => format!("'{}' link to {to} has not been reviewed: {c}", l.link_type),
+                None => format!(
+                    "'{}' link to {to} has not been reviewed (`tyr review {from}`)",
+                    l.link_type
+                ),
+            },
         )),
         _ => {}
     }
 }
 
-/// `dangling-link`: the link `l` of `from` to an item that is not in this project, or not in
-/// the project `pid`. An item lost, or a copy of the project that is behind, is likelier
+/// `dangling-link`: the link `l` of `from` to an item that is not `there`. An item lost, or a copy of the project that is behind, is likelier
 /// than a wrong link, so removing the link comes last and is named as the loss it is.
-pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, pid: Option<&str>) -> String {
-    let there = match pid {
+pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, there: &There) -> String {
+    if let Some(hidden) = there.conflicts.hiding(there.k, there.pid) {
+        return format!("link '{}' points to {}, {hidden}", l.link_type, l.target);
+    }
+    let there = match there.pid {
         Some(pid) => format!(
             "is not in project '{pid}' as found here. Is that copy up to date (`tyr projects` \
              shows where it is)? If it is, link what took the item's place,"
@@ -109,9 +199,24 @@ pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, pid: Option<&str>
     )
 }
 
-/// `link-to-obsolete`: the link `l` of `from` to `shown` (the target as the message names
-/// it; `to` as a command does) and its remedy.
-pub(super) fn obsolete_message(l: &crate::scan::Link, shown: &str, from: &str, to: &str) -> String {
+/// `link-to-obsolete`: the link `l` of `from` to the item `target` `there`, and its remedy.
+pub(super) fn obsolete_message(
+    l: &crate::scan::Link,
+    from: &str,
+    there: &There,
+    target: &Item,
+) -> String {
+    let (name, to) = there.names(target);
+    let shown = match there.pid {
+        Some(pid) => format!("{name} in project '{pid}'"),
+        None => name.clone(),
+    };
+    if let Some(c) = there.conflict(target, &name) {
+        return format!(
+            "'{}' link to {shown}, which is obsolete as read here, but {c}",
+            l.link_type
+        );
+    }
     format!(
         "'{}' link to {shown}, which is obsolete: link the item that replaced it, then remove \
          this link (`tyr unlink {from} {} {to}`); without a replacement, removing it ends this \

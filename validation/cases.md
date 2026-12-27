@@ -3573,3 +3573,25 @@ Malfunction it reveals: A link that is right taken for a wrong one because the c
 <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7b2f588c-7d35-485a-8ba1-d41b6d420e14" type="case">
+```
+
+### A link into a file with an open conflict is not to be repaired yet
+
+Fault: `r.md` holds an unresolved merge conflict whose sides are two new items, of which one is not read. A test links to that one and refers to it; another test's reviewed link goes to an item of the same file whose text changed.
+
+Near miss: A third test's link is suspect too, and its target's file holds no conflict.
+
+Expected: `conflict-marker` in `r.md`; `dangling-link` and `dangling-ref` for the hidden item and `suspect-link` for the second test, each naming the file with the conflict to resolve first and no command; `suspect-link` for the third test with the command that confirms the link.
+
+Malfunction it reveals: A link to an item that a merge hides answered with the command that removes it, a link confirmed against a text with both sides of a conflict in it, or a finding left out while a conflict is open.
+
+```xml tyr
+<tyr-field name="case">dangling-in-conflict</tyr-field>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
+<tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+<tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+</tyr-item>
+```

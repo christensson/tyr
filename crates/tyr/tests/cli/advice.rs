@@ -218,3 +218,146 @@ fn a_lost_item_is_brought_back_first() {
     assert_eq!(links.len(), 1, "{j}");
     assert_eq!(links[0]["item"]["key"], "R-2", "{j}");
 }
+
+/// <tyr-item id="7dcc58ba-a66f-4960-a7ab-82d2c6b579c6" type="integrationtest">
+/// After a merge in which two branches each added a requirement at one place, a test's
+/// link to the one the conflict hides is reported with the file to resolve first and no
+/// command, and so is a suspect link into that file. `tyr review` refuses a link to an item
+/// of that file when its item is named, and leaves it out, with the reason and no
+/// `tyr unlink`, of a review of everything. Both sides kept, as the conflict's own message
+/// says, the check is clean and every link is as it was.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_open_conflict_holds_commands_back() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(p, "tyr-model.yaml", &model("", "test", "req"));
+    let first = item(1, "req", "R-1", "The pump shall stop.", "");
+    write_file(p, "reqs.md", &first);
+    write_file(
+        p,
+        "more.md",
+        &item(4, "req", "R-4", "The fan shall stop.", ""),
+    );
+    let tests = item(5, "test", "T-1", "Run it.", "") + &item(6, "test", "T-2", "Look.", "");
+    write_file(p, "tests.md", &tests);
+    let link = |from: &str, to: &str| {
+        let r = tyr(p, &["link", from, "verifies", to]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    };
+    link("T-2", "R-1");
+    let commit = |m: &str| git(p, &["add", "-A"]) && git(p, &["commit", "-qm", m]);
+    if !(git(p, &["init", "-q"]) && commit("base")) {
+        return;
+    }
+    // On another branch R-3 and the test of it; here R-2 at the same place.
+    assert!(git(p, &["switch", "-qc", "other"]));
+    let third = item(3, "req", "R-3", "The pump shall start.", "");
+    write_file(p, "reqs.md", &(first.clone() + &third));
+    link("T-1", "R-3");
+    assert!(commit("R-3") && git(p, &["switch", "-q", "main"]));
+    let second = item(2, "req", "R-2", "The pump shall wait.", "");
+    write_file(p, "reqs.md", &(first.clone() + &second));
+    assert!(commit("R-2"));
+    assert!(!git(p, &["merge", "-q", "other"]), "a conflict");
+    let merged = read(p, "tests.md");
+    let l = line(p, "dangling-link");
+    assert!(
+        l.ends_with(&format!(
+            "T-1: link 'verifies' points to {}, which is not read: reqs.md holds an unresolved \
+             merge conflict, which may hide it. Resolve that first",
+            id(3)
+        )),
+        "{l}"
+    );
+    // The target of T-2's link changed meanwhile, in the file with the conflict.
+    let conflict = read(p, "reqs.md");
+    write_file(
+        p,
+        "reqs.md",
+        &conflict.replace("pump shall stop", "pump shall halt"),
+    );
+    let l = line(p, "suspect-link");
+    assert!(
+        l.ends_with(
+            "T-2: 'verifies' link to R-1 is suspect: reqs.md, which holds R-1, has an \
+             unresolved merge conflict. Resolve that first, then judge the link"
+        ),
+        "{l}"
+    );
+    let at = 1
+        + (read(p, "reqs.md").lines())
+            .position(|l| l.starts_with("<<<<<<<"))
+            .unwrap();
+    let holds = format!("reqs.md:{at} holds an unresolved merge conflict");
+    let r = tyr(p, &["review", "T-2"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains(&format!(
+            "{holds}: resolve it, then judge the link T-2 verifies → R-1"
+        )),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["review", "."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains(&format!(": {holds} (resolve it, then judge the link)"))
+            && !r.stdout.contains("unlink")
+            && r.stdout.ends_with("nothing to review; 1 not reviewed\n"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["review", ".", "--format", "json"]).json();
+    assert_eq!(j["skipped"][0]["conflict"], true, "{j}");
+    // Listed it waits, as before.
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    assert_eq!(j["links"][0]["state"], "suspect", "{j}");
+    assert_eq!(read(p, "tests.md"), merged);
+    // Both sides kept.
+    write_file(p, "reqs.md", &(first + &second + &third));
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(read(p, "tests.md"), merged);
+}
+
+/// <tyr-item id="da58108a-b796-4cf1-b52a-b17e843bd3b8" type="integrationtest">
+/// While a file of another project holds an unresolved conflict, a link and a reference to
+/// an item it lacks and links to an obsolete item of that file name the conflict there and
+/// no command.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_conflict_in_another_project_holds_commands_back() {
+    let Some(d) = library_and_app() else { return };
+    let (lib, app) = (d.path().join("lib"), d.path().join("app"));
+    write_file(&app, "notes.md", "See L-2.\n");
+    assert_eq!(tyr(&app, &["ref", "notes.md", "L-2"]).code, 0);
+    let text = read(&lib, "lib.md");
+    let at = text
+        .find("<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002")
+        .unwrap();
+    let conflict = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n";
+    let text = text[..at].replace("key=\"L-1\"", "key=\"L-1\" obsolete=\"true\"") + conflict;
+    write_file(&lib, "lib.md", &text);
+    for (code, says) in [
+        (
+            "dangling-link",
+            "which is not in project 'demo/lib' as found here: lib.md of that project holds an \
+             unresolved merge conflict, which may hide it. Resolve that first",
+        ),
+        ("dangling-ref", "which may hide it. Resolve that first"),
+        (
+            "link-to-obsolete",
+            "link to L-1 in project 'demo/lib', which is obsolete as read here, but lib.md of \
+             project 'demo/lib', which holds L-1, has an unresolved merge conflict. Resolve that \
+             first, then judge the link",
+        ),
+    ] {
+        let l = line(&app, code);
+        assert!(l.ends_with(says) && commands(&l).is_empty(), "{l}");
+    }
+}

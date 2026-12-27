@@ -435,10 +435,7 @@ pub fn add_unscanned(scope: &Scope, found: &[Diagnostic], diagnostics: &mut Vec<
 
 /// The files with an unresolved merge conflict.
 fn in_conflict(p: &crate::scan::Project) -> std::collections::HashSet<String> {
-    (p.diagnostics.iter())
-        .filter(|d| d.code == crate::diagnostic::Code::ConflictMarker)
-        .map(|d| d.file.clone())
-        .collect()
+    p.open_conflicts().into_keys().map(String::from).collect()
 }
 
 /// The files that `--fix` leaves as they are while it repairs the others.

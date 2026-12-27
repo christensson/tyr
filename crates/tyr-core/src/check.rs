@@ -9,7 +9,8 @@ use crate::scan::{Item, Project};
 
 mod messages;
 
-use messages::{dangling_link, duplicate_id, obsolete_message, review_diags};
+pub(crate) use messages::Conflicts;
+use messages::{There, dangling_link, duplicate_id, obsolete_message, review_diags};
 
 /// What a `link-not-allowed` message adds: the link types allowed between the two types,
 /// else what the source type may link to at all.
@@ -699,6 +700,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     }
 
     // Links
+    let conflicts = Conflicts::of(w);
+    let here = There {
+        project,
+        graph,
+        k: 0,
+        pid: None,
+        conflicts: &conflicts,
+    };
     let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
     // The opened project's selections, once a link into another project asks (ADR 0047).
     let selections = std::cell::OnceCell::new();
@@ -756,6 +765,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     *unchecked.entry(pid).or_insert(0) += 1;
                     continue;
                 };
+                let there = There {
+                    project: m.project,
+                    graph: m.graph,
+                    k: w.index_of(pid).unwrap_or(0),
+                    pid: Some(pid),
+                    conflicts: &conflicts,
+                };
                 let Some(&t) = m.graph.by_id.get(&l.target) else {
                     if let Some(r) = crate::linktext::by_key(w, 0, l) {
                         out.push(link_by_key(w, model, it, l, r));
@@ -767,19 +783,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         l.col,
                         e,
                         Code::DanglingLink,
-                        dangling_link(l, &crate::graph::unique_name(project, graph, it), Some(pid)),
+                        dangling_link(l, &crate::graph::unique_name(project, graph, it), &there),
                     ));
                     continue;
                 };
                 let target = &m.project.items[t];
-                review_diags(
-                    &mut out,
-                    (project, graph),
-                    it,
-                    l,
-                    (m.project, m.graph),
-                    target,
-                );
+                review_diags(&mut out, (project, graph), it, l, &there, target);
                 if model.link_text {
                     let r = ItemRef {
                         project: w.index_of(pid).unwrap_or(0),
@@ -796,15 +805,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         Code::LinkToObsolete,
                         obsolete_message(
                             l,
-                            &format!(
-                                "{} in project '{pid}'",
-                                crate::graph::unique_name(m.project, m.graph, target)
-                            ),
                             &crate::graph::unique_name(project, graph, it),
-                            &format!(
-                                "{pid}:{}",
-                                crate::graph::unique_name(m.project, m.graph, target)
-                            ),
+                            &there,
+                            target,
                         ),
                     ));
                 }
@@ -862,13 +865,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             l.link_type, l.target
                         )
                     } else {
-                        dangling_link(l, &crate::graph::unique_name(project, graph, it), None)
+                        dangling_link(l, &crate::graph::unique_name(project, graph, it), &here)
                     },
                 ));
                 continue;
             };
             let target = &items[t];
-            review_diags(&mut out, (project, graph), it, l, (project, graph), target);
+            review_diags(&mut out, (project, graph), it, l, &here, target);
             if model.link_text {
                 stale_link_text(&mut out, w, it, l, ItemRef::local(t));
             }
@@ -881,9 +884,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     Code::LinkToObsolete,
                     obsolete_message(
                         l,
-                        &crate::graph::unique_name(project, graph, target),
                         &crate::graph::unique_name(project, graph, it),
-                        &crate::graph::unique_name(project, graph, target),
+                        &here,
+                        target,
                     ),
                 ));
             }

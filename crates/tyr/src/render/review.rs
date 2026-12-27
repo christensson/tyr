@@ -18,7 +18,7 @@ fn review_mark(s: &Styles, state: &str) -> String {
 
 impl Text for ReviewResult {
     /// Each item once, with its links below it as `tyr link` shows them, then the links not
-    /// reviewed with the reason and the `tyr unlink` that removes one, then a count.
+    /// reviewed with the reason and what to do about each, then a count.
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
         let mut last: Option<&str> = None;
@@ -49,12 +49,17 @@ impl Text for ReviewResult {
                 out.push_str(&format!("not reviewed: {}\n", l.item.one_line(s)));
                 last = Some(&l.item.id);
             }
-            let unlink = s.cmd(&format!(
-                "(link the item meant instead, or remove the link: `tyr unlink {} {} {}`)",
-                l.item.name(),
-                l.link_type,
-                l.target.name()
-            ));
+            // Judged by a file with a conflict in it: the link may be right.
+            let unlink = if l.conflict {
+                s.cmd("(resolve it, then judge the link)")
+            } else {
+                s.cmd(&format!(
+                    "(link the item meant instead, or remove the link: `tyr unlink {} {} {}`)",
+                    l.item.name(),
+                    l.link_type,
+                    l.target.name()
+                ))
+            };
             out.push_str(&format!(
                 "  {} → {}: {} {unlink}\n",
                 s.link(&l.link_type),

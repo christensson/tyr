@@ -48,6 +48,16 @@ pre-release and builds from source.
   severity or verdict changed. Cases `dangling-link`, `dangling-ref`, `link-to-obsolete`,
   `coverage-external-target` and `coverage-obsolete-target` changed accordingly; new case
   `dangling-link-external`.
+- U2, U4: while a merge conflict is open, `check` names the file to resolve in place of a
+  command for a link or a reference that the conflict may break (`dangling-link`,
+  `dangling-ref`, `link-to-obsolete`, `suspect-link`, `unreviewed-link`): an item inside a
+  conflict is not read, and the command removed the link to it. Every finding stays. `tyr
+  review` refuses to confirm a link to an item whose file holds a conflict, whose fingerprint
+  was taken of a text with both sides in it; `tyr review .` leaves such links out and says so
+  (`skipped`, `conflict` in JSON). The command of a suspect link into another project names
+  that project (`--to PROJECT:KEY`), since the key alone may name an item here. New case
+  `dangling-in-conflict`; cases `fingerprint-across-projects` and `report-change-input` changed
+  in that command only.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
   the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
   alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any

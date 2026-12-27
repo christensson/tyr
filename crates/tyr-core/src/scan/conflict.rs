@@ -1,6 +1,7 @@
 //! Merge conflicts left in a file: the three marker lines that `git merge` and other merge
 //! programs write around the two sides.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::formats::Format;
@@ -64,6 +65,22 @@ fn marker(line: &str) -> Option<char> {
     let rest = line.trim_start_matches(c);
     (line.len() - rest.len() == 7 && (rest.is_empty() || (c != '=' && rest.starts_with(' '))))
         .then_some(c)
+}
+
+impl super::Project {
+    /// The files that hold an unresolved merge conflict, each with the line of its first.
+    /// What stands in them is not to be judged: an item inside a conflict is read as part
+    /// of its neighbour, or not at all.
+    pub fn open_conflicts(&self) -> BTreeMap<&str, usize> {
+        let mut out: BTreeMap<&str, usize> = BTreeMap::new();
+        for d in &self.diagnostics {
+            if d.code == crate::diagnostic::Code::ConflictMarker {
+                let line = out.entry(&d.file).or_insert(d.line);
+                *line = d.line.min(*line);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]

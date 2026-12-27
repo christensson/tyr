@@ -353,6 +353,17 @@
       ]
     },
     {
+      "case": "dangling-in-conflict",
+      "hash": "012b07b150f00a57",
+      "id": "7b2f588c-7d35-485a-8ba1-d41b6d420e14",
+      "title": "A link into a file with an open conflict is not to be repaired yet",
+      "verifies": [
+        "SW-CHECK-21",
+        "SW-CHECK-9",
+        "SW-CHECK-29"
+      ]
+    },
+    {
       "case": "dangling-link",
       "hash": "a76c40c10d991f02",
       "id": "b61204cd-5dbc-4d98-ad71-a658fb4331f0",
@@ -2221,6 +2232,7 @@
     },
     {
       "cases": [
+        "dangling-in-conflict",
         "fingerprint-differs",
         "fingerprint-same",
         "old-fingerprint",
@@ -2303,6 +2315,7 @@
     },
     {
       "cases": [
+        "dangling-in-conflict",
         "dangling-link",
         "dangling-link-external",
         "dangling-ref",
@@ -2381,6 +2394,7 @@
     {
       "cases": [
         "conflict-marker",
+        "dangling-in-conflict",
         "no-conflict-marker"
       ],
       "hash": "679dbc466f443e69",

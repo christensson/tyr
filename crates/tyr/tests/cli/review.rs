@@ -22,7 +22,7 @@ fn suspect_link_into_another_project() {
         r.stdout.contains(concat!(
             "warning[suspect-link]: SYS-BRK-1: 'satisfies' link to CUS-BRK-2 is suspect: ",
             "CUS-BRK-2 changed since the link was reviewed ",
-            "(`tyr review SYS-BRK-1 --to CUS-BRK-2`)"
+            "(`tyr review SYS-BRK-1 --to tyr/brake-customer-reqs:CUS-BRK-2`)"
         )),
         "{}",
         r.stdout
