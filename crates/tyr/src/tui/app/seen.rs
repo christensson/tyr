@@ -11,6 +11,8 @@ pub(in crate::tui) enum What {
     Field { of: String, name: String },
     /// The title of an item, by id.
     Title(String),
+    /// Whether an item, by id, is obsolete.
+    Obsolete(String),
 }
 
 /// A value as it was when its question opened; `None`: not set. The value alone: another
@@ -30,6 +32,7 @@ impl App {
                 name: name.clone(),
             },
             (WizardKind::Title, []) => What::Title(w.origin.clone()),
+            (WizardKind::Obsolete, []) => What::Obsolete(w.origin.clone()),
             _ => return None,
         };
         let was = self.value_now(&what).ok()?;
@@ -47,6 +50,17 @@ impl App {
                 (self.field_def(of, name)).map_or_else(|| name.clone(), |f| self.name_shown(f))
             }
             What::Title(_) => "title".into(),
+            // The other way round now, which is what was asked for.
+            What::Obsolete(id) => {
+                let name = self.ws.resolve(id).map(|i| self.name_of(i));
+                let name = name.unwrap_or_else(|_| id.clone());
+                let is = match now.as_deref() {
+                    Some("true") => "obsolete",
+                    _ => "active",
+                };
+                let said = format!("{name} is already {is}: nothing written");
+                return Err(Already(said).into());
+            }
         };
         let now = match (&now, &seen.what) {
             (None, _) => anyhow::bail!("its {name} was removed meanwhile: nothing written"),
@@ -62,7 +76,7 @@ impl App {
 
     /// The value as the project holds it now; an error when what has it is gone.
     fn value_now(&self, what: &What) -> Result<Option<String>> {
-        let (What::Field { of, .. } | What::Title(of)) = what;
+        let (What::Field { of, .. } | What::Title(of) | What::Obsolete(of)) = what;
         let project = self.ws.project();
         let item = (self.ws.graph().by_id.get(of)).map(|&i| self.ws.item(i));
         let raw = match (item, project.doc(of)) {
@@ -75,6 +89,7 @@ impl App {
                 .find(|r| r.name == *name)
                 .map(|r| r.value.trim().to_string()),
             What::Title(_) => item.map(|it| it.title.clone()),
+            What::Obsolete(_) => item.map(|it| it.obsolete.to_string()),
         })
     }
 
@@ -87,3 +102,15 @@ impl App {
         }
     }
 }
+
+/// What was asked for is so already: the dialog closes with it, and it is no error.
+#[derive(Debug)]
+pub(super) struct Already(pub String);
+
+impl std::fmt::Display for Already {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Already {}

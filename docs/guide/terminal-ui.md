@@ -474,7 +474,8 @@ What somebody else changes while a question is open is never overwritten unseen.
 field or title you are setting has another value by then, nothing is written: the question
 says so (`its Status was changed meanwhile, to draft: nothing written`), shows the new value
 and keeps what you chose or typed, and `Enter` again writes yours. A change of another field
-does not stop you, and stays.
+does not stop you, and stays. An item somebody else marked obsolete, or brought back, before you
+answered is left so.
 
 ### Change many items
 

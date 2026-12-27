@@ -189,6 +189,42 @@ fn a_document_field_is_set_only_over_the_value_seen() {
     assert!(!d.path().join(SYS).exists());
 }
 
+/// <tyr-item id="f772e77a-650e-4aeb-a014-7f916750349f" type="unittest">
+/// "Mark obsolete?" and "Bring back?" do what they ask, never the opposite: when another
+/// program did it while the question was open, nothing is written and the status line says
+/// that the item is so already.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn obsolete_never_turns_round() {
+    let (d, mut app) = example();
+    app.focus_key_for_test("SW-BRK-1");
+    let (active, retired) = (r#"latency_ms="10">"#, r#"latency_ms="10" obsolete="true">"#);
+    act(&mut app, 'o');
+    assert_eq!(question(&app).0, "Mark SW-BRK-1 obsolete?");
+    edit_later(&d, SW, active, retired);
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let said = "SW-BRK-1 is already obsolete: nothing written";
+    assert!(app.status.starts_with(said), "{}", app.status);
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(read(&d, SW), theirs);
+
+    app.focus_key_for_test("SW-BRK-1");
+    act(&mut app, 'o');
+    assert_eq!(question(&app).0, "Bring SW-BRK-1 back?");
+    edit_later(&d, SW, retired, active);
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let said = "SW-BRK-1 is already active: nothing written";
+    assert!(app.status.starts_with(said), "{}", app.status);
+    assert_eq!(read(&d, SW), theirs);
+    act(&mut app, 'o');
+    press(&mut app, KeyCode::Enter);
+    let done = "SW-BRK-1 is obsolete";
+    assert!(app.status.starts_with(done), "{}", app.status);
+}
+
 /// Select the row of `file` in the tree by files.
 fn select_file(app: &mut App, file: &str) {
     app.tree.visible = true;

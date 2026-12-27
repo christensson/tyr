@@ -1,5 +1,6 @@
 use super::many::counted;
 use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
+use super::seen::Already;
 use super::*;
 use tyr_core::api::place::{At, Place};
 
@@ -239,6 +240,10 @@ impl App {
                     }
                     (Err(e), Some(msg)) => {
                         self.status = self.after_write(format!("{msg} · error: {e:#}"));
+                        return;
+                    }
+                    (Err(e), None) if e.is::<Already>() => {
+                        self.status = self.after_write(format!("{e:#}"));
                         return;
                     }
                     (Err(e), None) => e,

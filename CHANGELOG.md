@@ -557,6 +557,9 @@ pre-release and builds from source.
   written now; the question says `its Status was changed meanwhile, to draft: nothing written`,
   shows the new value and keeps your answer, and `Enter` again writes it. A change of another
   field does not stop the write.
+- "Mark K-1 obsolete?" in the terminal UI brought the item back when somebody else had marked it
+  while the question was open, and the other way round. It now does what it asked, or says
+  `K-1 is already obsolete: nothing written`.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
