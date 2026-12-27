@@ -29,11 +29,12 @@
 //! when rustup has their targets for that Rust).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
-//! split over the building lanes as cargo's jobs: several runs at once (agents in their
-//! own worktrees) then share the machine instead of each taking all of it. The 70 % costs
-//! a run alone no measurable time (the plan's Results). The tests take their own count of
-//! threads (`TYR_TEST_THREADS`, else [`TEST_THREADS`] or the lane's share if more): most
-//! of them wait (sleeps, child processes, watchers) rather than compute.
+//! split over the building lanes as cargo's jobs (the web lane, which has the most to
+//! build, takes half): several runs at once (agents in their own worktrees) then share the
+//! machine instead of each taking all of it. The 70 % costs a run alone no measurable time
+//! (the plan's Results). The tests take their own count of threads (`TYR_TEST_THREADS`,
+//! else [`TEST_THREADS`] or the lane's share if more): most of them wait (sleeps, child
+//! processes, watchers) rather than compute.
 //!
 //! One line per step; a failing step's output is shown trimmed to its end, the whole of
 //! it is in `<target>/verify/<step>.log`.
@@ -140,11 +141,21 @@ fn threads_for(jobs: usize, threads: Option<usize>) -> usize {
     threads.unwrap_or(TEST_THREADS.max(jobs))
 }
 
-/// `budget` split over `lanes` lanes, at least 1 each, the first ones taking the rest.
-fn split(budget: usize, lanes: usize) -> Vec<usize> {
-    (0..lanes)
-        .map(|i| (budget / lanes + usize::from(i < budget % lanes)).max(1))
-        .collect()
+/// `budget` split over the building lanes, at least 1 each: default and slim, and with
+/// `web` the web lane. That one has the most to build, one step after the other, so it
+/// takes half, rounded up, but leaves the others their 1; the default lane takes the odd
+/// job of the rest.
+fn split(budget: usize, web: bool) -> Vec<usize> {
+    let web_jobs = match web {
+        true => budget.div_ceil(2).min(budget.saturating_sub(2)).max(1),
+        false => 0,
+    };
+    let rest = budget.saturating_sub(web_jobs);
+    let mut shares = vec![rest.div_ceil(2).max(1), (rest / 2).max(1)];
+    if web {
+        shares.push(web_jobs);
+    }
+    shares
 }
 
 /// Limits every command of `steps` to `jobs` of cargo's build jobs, and sets their test
@@ -178,11 +189,11 @@ pub fn usage() -> &'static str {
      clippy on that Rust too, its release build on it and its size budgets,\n            \
      5 MB and 2 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
-     --jobs N  the run's jobs (cargo's -j), split over the lanes; env\n            \
-     TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default\n            \
-     unless several runs share the machine: then cores / runs each. Each\n            \
-     lane's tests run on 8 threads, or its jobs if more (most tests wait);\n            \
-     env TYR_TEST_THREADS sets them"
+     --jobs N  the run's jobs (cargo's -j), split over the lanes, half of\n            \
+     them to the web lane; env TYR_VERIFY_JOBS; default 70 % of the\n            \
+     cores. Leave it at the default unless several runs share the\n            \
+     machine: then cores / runs each. Each lane's tests run on 8 threads,\n            \
+     or its jobs if more (most tests wait); env TYR_TEST_THREADS sets them"
 }
 
 /// What a step does: a command, or a check in this process.
@@ -1075,7 +1086,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     ];
     // The budget goes to the lanes that build (fmt's lane is light), and whole to the
     // steps after them.
-    let shares = split(jobs, if opts.web { 3 } else { 2 });
+    let shares = split(jobs, opts.web);
     let mut names = vec!["default", "slim", "web"];
     names.truncate(shares.len());
     let each: Vec<String> = names
@@ -1250,6 +1261,43 @@ mod tests {
         assert_eq!(threads_for(2, None), 8);
         assert_eq!(threads_for(12, None), 12);
         assert_eq!(threads_for(12, Some(3)), 3);
+    }
+
+    /// <tyr-item id="4d6e6cb8-eb66-49ff-8539-d0d8aa436ab3" type="unittest">
+    /// With the web lane, it gets half of a run's jobs, rounded up, and the other two share
+    /// the rest; each lane gets at least 1, and together they never take more than the
+    /// run's jobs (from 3 on).
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_web_lane_gets_half_of_the_jobs() {
+        let shares: Vec<Vec<usize>> = (1..=16).map(|jobs| split(jobs, true)).collect();
+        assert_eq!(
+            shares,
+            [
+                [1, 1, 1],
+                [1, 1, 1],
+                [1, 1, 1],
+                [1, 1, 2],
+                [1, 1, 3],
+                [2, 1, 3],
+                [2, 1, 4],
+                [2, 2, 4],
+                [2, 2, 5],
+                [3, 2, 5],
+                [3, 2, 6],
+                [3, 3, 6],
+                [3, 3, 7],
+                [4, 3, 7],
+                [4, 3, 8],
+                [4, 4, 8],
+            ]
+        );
+        for (jobs, shares) in (3..=16).zip(&shares[2..]) {
+            assert_eq!(shares.iter().sum::<usize>(), jobs);
+        }
+        assert_eq!(split(1, false), [1, 1]);
+        assert_eq!(split(11, false), [6, 5]);
     }
 
     /// <tyr-item id="7375686f-9b25-4ffa-b66a-a0406f436e6a" type="unittest">

@@ -314,8 +314,9 @@ cargo xtask test-events --check             # their events per test item, checke
 
 `cargo xtask verify` runs clippy and the tests with and without default features in
 parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` (or
-`TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores, while
-each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
+`TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores (with
+`--web`, half of them go to the browser app's checks), while each lane's tests run on 8
+threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
 `--web` adds the browser app's checks and quick build; `--full` adds CI's feature matrix,
 tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
 Windows and macOS when those targets are installed. Its last step, "test events", turns

@@ -62,7 +62,8 @@ the end of its output; all of it is in `target/verify/`. Its last step, "test ev
 writes the tests' results as events per test item in `target/tyr-events/` and judges them
 with `tyr events` (`--strict` with `--web`): a test without an item or an item whose test
 never reported fails it (`cargo xtask test-events --check` lists them).
-Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
+Leave `--jobs` at its default (70 % of the cores, split over the lanes, half
+of them to the web lane with `--web`); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
 It limits cargo's build jobs; each lane's tests run on 8 threads (or its jobs, if more),
 since most tests wait rather than compute; `TYR_TEST_THREADS` sets that count.
