@@ -17,7 +17,8 @@ working day, from writing items to reviewing and sharing them.
 | change an item's key | `tyr set ITEM key=NEW` | [Changing a key](items.md#changing-a-key) |
 | rename an item type, a field or a value | `tyr model --from` | [Renaming](model.md#renaming-a-type-a-field-or-a-value) |
 | review a link whose target changed | `tyr review` | [Reviewed links](review-and-history.md#reviewed-links) |
-| see what a change reaches | `tyr impact` | [Version control](review-and-history.md#version-control) |
+| see what a planned change would reach | `tyr trace ITEM --down` | [Commands](commands.md#commands) |
+| see what a change already made reaches | `tyr impact` | [Version control](review-and-history.md#version-control) |
 | see test results per requirement | `tyr events` | [Events](events.md) |
 | stop a merge that breaks the rules | `tyr check --strict` | [CI checks](../ci-check-setup.md) |
 | use another project's requirements | `tyr projects` | [Several projects](several-projects.md) |

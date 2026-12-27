@@ -21,6 +21,9 @@ impl Text for ImpactResult {
         }
         if self.changed.is_empty() {
             out.push_str(&format!("No item changed from {base} to {head}.\n"));
+            if let Some(n) = &self.note {
+                out.push_str(&format!("{}\n", s.cmd(n)));
+            }
             for n in &self.notes {
                 out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
             }

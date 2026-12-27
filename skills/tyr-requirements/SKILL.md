@@ -190,6 +190,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | The largest values first | `tyr_list {sort: ["-priority", "key"], select: ["key", "priority"], limit: 20}`: `-NAME` descending, an enum in the model's order, items without the value last |
 | Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |
 | One item in full, with its links | `tyr_show {item}` |
+| What would a change of this item reach? | `tyr_trace {item, down: true}`; then search the texts for the number or word that changes. `tyr_impact` follows changes already made |
 | Coverage per rule | `tyr_coverage {summary: true}` (numbers only); `rules`, `types` narrow it |
 | Which items lack a link? | `tyr_coverage {rules: ["verifies"]}` |
 | What does the project hold? | `tyr_info`: documents, items, links, references, externals, check and coverage in numbers |

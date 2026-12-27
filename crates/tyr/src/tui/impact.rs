@@ -42,6 +42,8 @@ pub struct Impact {
     /// What the comparison leaves out, and why: an external project not available, or in
     /// another repository.
     pub notes: Vec<String>,
+    /// When nothing changed: what shows the reach of a change not yet made.
+    pub note: Option<String>,
     /// Why there is nothing to show, when the comparison failed.
     pub error: Option<String>,
     pub selected: usize,
@@ -78,6 +80,7 @@ impl Impact {
             .into_iter())
         .chain(res.notes)
         .collect();
+        r.note = res.note;
         let w = ws.snapshot().world();
         let at = |i: &ItemSummary| {
             let project = (i.project.as_deref()).map_or(Some(0), |p| w.index_of(p))?;

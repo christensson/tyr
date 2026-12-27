@@ -132,6 +132,9 @@ links stand in the working tree, also with `--head`. tyr runs the `git` program 
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
+Before a change, `tyr trace ITEM --down` shows what one of that item would reach; `tyr impact`
+says so when nothing changed.
+
 `tyr log ITEM` finds the item by its id in every version, so it lists each commit that changed
 the item and none that only moved the text around it, and goes on in the file the item came
 from after `tyr move`, a renamed file or a document split in two. An item moved in two commits,

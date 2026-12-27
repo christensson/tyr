@@ -856,11 +856,12 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
     // Below the rows, what the comparison leaves out.
     let area = below_rows(f, r.notes.clone(), r.rows.len().max(2), inner);
     if r.rows.is_empty() {
-        let p = Paragraph::new(vec![
+        let mut lines = vec![
             Line::styled(format!(" No item changed since {base}."), faint),
             Line::styled(" Press b to compare with another version.", faint),
-        ])
-        .wrap(Wrap { trim: false });
+        ];
+        lines.extend((r.note.iter()).map(|n| Line::styled(format!(" {n}"), faint)));
+        let p = Paragraph::new(lines).wrap(Wrap { trim: false });
         f.render_widget(p, area);
         return;
     }

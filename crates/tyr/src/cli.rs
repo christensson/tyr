@@ -411,6 +411,9 @@ pub enum Command {
     Edit(EditCli),
 
     /// Show the tree upstream and downstream of an item.
+    ///
+    /// With `--down`, what a change of the item would reach, before it is made; `tyr impact`
+    /// shows what the changes already made reach.
     Trace(TraceCli),
 
     /// Show changed items and the items they affect.
@@ -1789,6 +1792,7 @@ Examples:
   tyr impact                     uncommitted changes
   tyr impact --base main         everything this branch changed
   tyr impact --base v1.0 --head v1.1 reqs/
+  tyr trace SW-1 --down          before a change: what one of SW-1 would reach
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
 

@@ -4843,7 +4843,8 @@ fn impact_marks_what_needs_work() {
 /// <tyr-item id="ac266cbc-8f88-42db-9165-77648c910125" type="unittest">
 /// Impact says below its rows what the comparison leaves out and why: an external
 /// project in another repository with a base chosen, one not available without, also when
-/// no item changed and in a narrow terminal, where the rows keep half of the pane.
+/// no item changed and in a narrow terminal, where the rows keep half of the pane. With no
+/// item changed it names the command that shows what a change would reach.
 /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -4877,6 +4878,8 @@ fn impact_shows_what_is_left_out() {
     app.open_impact(None);
     let s = flat(&screen(&app, 160, 40));
     assert!(s.contains("No item changed since the last commit"), "{s}");
+    let before = "`tyr trace ITEM --down` shows what a change of an item would reach";
+    assert!(s.contains(before), "{s}");
     assert!(s.contains("it is not available ("), "{s}");
 }
 

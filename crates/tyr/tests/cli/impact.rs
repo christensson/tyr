@@ -213,3 +213,30 @@ fn reports_mark_what_a_change_affects() {
         }
     }
 }
+
+/// <tyr-item id="d09a7fc0-ce65-40b5-871f-31d911031f98" type="integrationtest">
+/// When no item changed, `impact` names the command that shows what a change of an item would
+/// reach, also with a base and in JSON; when one changed it does not.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_empty_impact_points_to_trace() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    let says = "`tyr trace ITEM --down` shows what a change of an item would reach";
+    for more in [&[][..], &["--base", "HEAD"], &["reqs.md"]] {
+        let r = tyr(p, &[&["impact"], more].concat());
+        assert!(
+            r.stdout.contains("No item changed") && r.stdout.contains(says),
+            "{}",
+            r.stdout
+        );
+        let j = tyr(p, &[&["impact", "--format", "json"], more].concat()).json();
+        assert!(j["note"].as_str().unwrap().contains(says), "{j}");
+    }
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    assert_eq!(j.get("note"), None, "{j}");
+}

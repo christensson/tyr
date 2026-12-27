@@ -124,6 +124,9 @@ pub struct ImpactResult {
     /// Changed items of this project, then of the projects its model lists (each compared
     /// in its own repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
+    /// When nothing changed: the command that answers what a change not yet made would reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Items downstream of the changed ones (and items linking to removed ones), nearest
     /// first: this project's, and those of the projects its model lists that are reached
     /// through this one's (`item.project`). An item that was only reviewed is among them;
@@ -325,6 +328,10 @@ fn reviewed_only(before: &Scanned, b: &Item, now: &Scanned, it: &Item) -> bool {
     strip(before, b).eq(strip(now, it))
 }
 
+/// What `impact` says when nothing changed: who plans a change asks another command.
+const BEFORE_A_CHANGE: &str = "impact follows changes already made: `tyr trace ITEM --down` \
+     shows what a change of an item would reach";
+
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let project = ws.project();
     let model = &project.model;
@@ -401,6 +408,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         base: base.to_string(),
         head: head.unwrap_or("working tree").to_string(),
         scope: scope.labels().to_vec(),
+        note: changed.is_empty().then(|| BEFORE_A_CHANGE.to_string()),
         changed,
         affected,
         also_changed,

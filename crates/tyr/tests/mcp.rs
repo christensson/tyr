@@ -2166,6 +2166,48 @@ fn the_projects_text_is_not_renamed() {
     );
 }
 
+/// Run git in `dir` without the user's or the system's configuration.
+fn git(dir: &std::path::Path, args: &[&str]) -> bool {
+    tyr_core::vcs::command_outside_repository("git")
+        .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// <tyr-item id="1a7c4ae7-3d3a-4186-b318-93032cb99b53" type="integrationtest">
+/// When no item changed, `tyr_impact` names the tool that shows what a change would reach, in
+/// the text and in the structured result.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_empty_impact_names_the_tool() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    let r = Client::start(p, true).call("tyr_impact", json!({}));
+    let says = "`tyr_trace (ITEM, down: true)` shows what a change of an item would reach";
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(says), "{text}");
+    let note = r["structuredContent"]["note"].as_str().unwrap();
+    assert!(note.contains(says), "{note}");
+}
+
 /// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
 /// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
 /// call with the same arguments and that `next` lists the older commits, until the
@@ -2175,22 +2217,6 @@ fn the_projects_text_is_not_renamed() {
 /// </tyr-item>
 #[test]
 fn log_goes_on_over_mcp() {
-    let git = |dir: &std::path::Path, args: &[&str]| -> bool {
-        tyr_core::vcs::command_outside_repository("git")
-            .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "init.defaultBranch=main",
-            ])
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
-            .output()
-            .is_ok_and(|o| o.status.success())
-    };
     let d = example();
     let p = d.path();
     if !git(p, &["--version"]) {

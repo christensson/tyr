@@ -464,6 +464,10 @@ async fn blocking<T: Send + 'static>(
 fn finish(out: Output, writes: bool, files: bool) -> tyr_core::Result<(Value, String)> {
     let (mut value, mut text) = (out.to_json(), text(&out));
     tools_in_json(&mut value);
+    // A result's own `note` is tyr's; one further in may be the user's (a pin's, a place's).
+    if let Some(Value::String(note)) = value.get_mut("note") {
+        *note = for_tools(note);
+    }
     let size = value.to_string().len().max(text.len());
     if size > MAX_RESULT && !writes {
         return Err(tyr_core::err!(
