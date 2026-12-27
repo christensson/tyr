@@ -239,6 +239,78 @@ fn self_test_runs_and_blesses_a_teams_cases() {
     assert_eq!(read(&dir, "acc/new/expected.json"), original);
 }
 
+/// <tyr-item id="036d9aaf-80da-40b1-aa8c-da9b8960c455" type="integrationtest">
+/// `--bless` writes nothing for a team's case whose every command gives an error (a path
+/// that is not there), which fails with the error and how to accept it; one that says
+/// `"expects": "error"` gets it written and passes after, as does one written before; one
+/// that says so and gives reports fails, and so does another value of `expects`. The
+/// verdict names the cases that expect an error.
+/// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn self_test_does_not_bless_only_errors() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    for (name, expected) in [
+        ("about-it", r#"{"args": ["nowhere"], "expects": "error"}"#),
+        ("mistyped", r#"{"args": ["nowhere"]}"#),
+        ("no-error", r#"{"args": [], "expects": "error"}"#),
+        ("other", r#"{"args": [], "expects": "eror"}"#),
+    ] {
+        copy_dir(&cases.join("link-cycle"), &dir.join("acc").join(name));
+        std::fs::write(dir.join("acc").join(name).join("expected.json"), expected).unwrap();
+    }
+    let run = |more: &[&str]| {
+        let mut args = vec!["self-test", "--cases", "acc", "--format", "json"];
+        args.extend(more);
+        let r = tyr(&dir, &args).json();
+        let team = r["results"]["team_cases"].as_array().unwrap().clone();
+        let of = |c: &serde_json::Value| {
+            let first = c["differences"][0].as_str().unwrap_or_default();
+            (
+                c["verdict"].as_str().unwrap().to_string(),
+                first.to_string(),
+            )
+        };
+        team.iter().map(of).collect::<Vec<_>>()
+    };
+    let r = run(&["--bless"]);
+    assert_eq!(r[0].0, "blessed", "{r:?}");
+    for (k, want) in [
+        (
+            1,
+            "every command gave an error: no file or directory 'nowhere'",
+        ),
+        (1, "add `\"expects\": \"error\"` to expected.json"),
+        (2, "but not every command gave only an error"),
+        (3, "`expects` takes only \"error\", not \"eror\""),
+    ] {
+        assert!(
+            r[k].0 == "fail" && r[k].1.contains(want),
+            "{want}: {:?}",
+            r[k]
+        );
+    }
+    assert_eq!(
+        read(&dir, "acc/mistyped/expected.json"),
+        r#"{"args": ["nowhere"]}"#
+    );
+    let blessed = read(&dir, "acc/about-it/expected.json");
+    assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
+    // As `--bless` wrote it before it refused.
+    let before = blessed.replace("  \"expects\": \"error\",\n", "");
+    assert_ne!(before, blessed);
+    std::fs::write(dir.join("acc/mistyped/expected.json"), before).unwrap();
+    for name in ["no-error", "other"] {
+        std::fs::remove_dir_all(dir.join("acc").join(name)).unwrap();
+    }
+    let r = tyr(&dir, &["self-test", "--cases", "acc"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let want = "your 2 cases: 2 passed; 2 of your cases expect an error: `about-it`, `mistyped`";
+    assert!(r.stdout.contains(want), "{}", r.stdout);
+}
+
 /// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest" runs_on="linux, macos">
 /// Self-test passes without git: where git cannot be run, the change cases are listed as
 /// not run, with their requirements, and the verdict still passes.

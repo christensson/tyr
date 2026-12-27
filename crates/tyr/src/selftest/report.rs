@@ -79,6 +79,18 @@ fn verdict(r: &Report) -> String {
             );
         }
         parts.push(team);
+        let errors: Vec<String> = (res.team_cases.iter())
+            .filter(|c| c.expects_error)
+            .map(|c| format!("`{}`", c.case))
+            .collect();
+        if !errors.is_empty() {
+            parts.push(format!(
+                "{} of your cases expect{} an error: {}",
+                errors.len(),
+                if errors.len() == 1 { "s" } else { "" },
+                errors.join(", ")
+            ));
+        }
     }
     let open: Vec<String> = (res.uses.iter())
         .flat_map(|u| &u.requirements)

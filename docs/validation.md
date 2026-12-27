@@ -212,6 +212,9 @@ hand:
 An `args` entry no command of the case takes fails the case. It may name `codes`, the
 diagnostic codes its `check` or `events` must give. `--bless` writes the reports of a case
 that has none, from the run, and never changes one that has them; that run does not pass.
+When every command gives only an error, such as for a mistyped path in `args`, it writes
+nothing and the case fails with that error; if the case is about the error, add
+`"expects": "error"` to its `expected.json`. The verdict names the cases that expect one.
 Read what it wrote before committing it: it is what the case will hold tyr to; then run
 without `--bless`. Your cases are reported apart, as team cases, and one that fails fails
 the run.

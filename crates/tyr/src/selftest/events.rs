@@ -75,6 +75,7 @@ mod tests {
             verdict: verdict.into(),
             reason: reason.map(String::from),
             differences: Vec::new(),
+            expects_error: false,
         }
     }
 

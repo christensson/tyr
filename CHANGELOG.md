@@ -60,6 +60,11 @@ pre-release and builds from source.
   one that needs the link, a project not available, no rule) says so in its last line
   (`failed: 1 rule holds for no item yet, and --strict asks for at least one`), which read
   `covered: …`. Words only: the exit status and JSON are as before. No case changed.
+- `tyr self-test --cases DIR --bless` no longer writes the expected report of a case of yours
+  whose every command gives an error: a mistyped path in its `args` was pinned as what tyr must
+  say, and passed from then on. The case fails with the error; `"expects": "error"` in its
+  `expected.json` accepts it. Cases blessed before still pass, and the verdict names those
+  that expect an error: look at them once.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer

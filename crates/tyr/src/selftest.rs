@@ -127,6 +127,9 @@ pub(crate) struct CaseResult {
     /// What differed from the expected report, one entry per report.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<String>,
+    /// A team's case that expects an error of every command, and no report.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub expects_error: bool,
 }
 
 /// Where and when it ran: what differs between runs.
@@ -280,9 +283,25 @@ impl Case {
         if let Some(o) = want.as_object_mut() {
             o.remove("args");
             o.remove("codes");
+            o.remove("expects");
         }
         want
     }
+
+    /// Whether it says by hand that its commands give an error (`"expects": "error"`).
+    fn expects_error(&self) -> bool {
+        self.expected["expects"] == "error"
+    }
+}
+
+/// The error of `reports` when each of them is only an error, the first command's.
+fn only_error(reports: &Value) -> Option<&str> {
+    let all = reports.as_object()?;
+    let errors: Vec<&str> = (all.values())
+        .filter(|v| v.as_object().is_some_and(|o| o.len() == 1))
+        .filter_map(|v| v["error"].as_str())
+        .collect();
+    (errors.len() == all.len()).then(|| errors.first().copied())?
 }
 
 /// Whether a case runs `review --list`: as its `expected.json` says, or, for a team's new
@@ -1003,6 +1022,7 @@ fn results(
             verdict: verdict.to_string(),
             reason,
             differences,
+            expects_error: false,
         });
     }
     // What is checked over every case: each passed, twice the same.
@@ -1016,6 +1036,7 @@ fn results(
                 verdict: if every.is_empty() { "pass" } else { "fail" }.to_string(),
                 reason: None,
                 differences: (every.iter()).map(|n| format!("case {n} failed")).collect(),
+                expects_error: false,
             },
         );
     }
@@ -1142,7 +1163,8 @@ fn read_files(dir: &Path, prefix: &str, files: &mut Vec<(String, Vec<u8>)>) -> R
 }
 
 /// The verdict of each team case from its two runs; with `--bless`, the expected report
-/// of each new one written, when its two runs agree.
+/// of each new one written, when its two runs agree and it is a report, or the error that
+/// the case says it expects: a mistyped path would else be pinned as what tyr must say.
 fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<Vec<CaseResult>> {
     let mut runs: BTreeMap<String, Vec<Ran>> = BTreeMap::new();
     for (name, _, r) in found {
@@ -1152,8 +1174,38 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
     for case in cases {
         let runs = runs.remove(&case.name).unwrap_or_default();
         let (mut verdict, reason, mut differences) = verdict_of(&runs);
+        if let Some(other) = case
+            .expected
+            .get("expects")
+            .filter(|_| !case.expects_error())
+        {
+            verdict = "fail";
+            differences.push(format!(
+                "expected.json: `expects` takes only \"error\", not {other}"
+            ));
+        }
         if !case.has_report() && verdict == "pass" {
+            let error = match runs.first() {
+                Some(Ok((_, given))) => only_error(&given["reports"]),
+                _ => None,
+            };
+            let unexpected = match (error, case.expects_error()) {
+                (Some(e), false) => Some(format!(
+                    "every command gave an error: {e}\nIf the case is about that error, add \
+                     `\"expects\": \"error\"` to expected.json"
+                )),
+                (None, true) => Some(
+                    "expected.json says `\"expects\": \"error\"`, but not every command gave \
+                     only an error"
+                        .to_string(),
+                ),
+                _ => None,
+            };
             match (options.bless, options.cases.as_ref(), runs.first()) {
+                (true, _, _) if unexpected.is_some() => {
+                    verdict = "fail";
+                    differences.extend(unexpected);
+                }
                 (true, Some(dir), Some(Ok((_, given)))) => {
                     let path = dir.join(&case.name).join("expected.json");
                     let text = expected_text(&case.expected, &given["reports"]);
@@ -1185,12 +1237,13 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
             verdict: verdict.to_string(),
             reason,
             differences,
+            expects_error: only_error(&case.wanted()).is_some(),
         });
     }
     Ok(results)
 }
 
-/// A case's `expected.json`: what was written by hand (`args`, `codes`) and the reports,
+/// A case's `expected.json`: what was written by hand (`args`, `codes`, `expects`) and the reports,
 /// as tyr's own cases are written.
 fn expected_text(hand: &Value, reports: &Value) -> String {
     let mut o = serde_json::Map::new();
@@ -1200,6 +1253,9 @@ fn expected_text(hand: &Value, reports: &Value) -> String {
     );
     if let Some(codes) = hand.get("codes") {
         o.insert("codes".into(), codes.clone());
+    }
+    if let Some(expects) = hand.get("expects") {
+        o.insert("expects".into(), expects.clone());
     }
     if let Some(r) = reports.as_object() {
         o.extend(r.clone());
