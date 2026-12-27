@@ -622,7 +622,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "projects",
             title: "Projects",
-            description: "The opened project and its external projects, with each one's directory, and why one is unavailable.",
+            description: "The opened project and its external projects, with each one's directory and version (tag or commit), and why one is unavailable.",
             kind: Kind::Read,
             args_schema: schema::<ProjectsArgs>,
             result_schema: schema::<ProjectsResult>,

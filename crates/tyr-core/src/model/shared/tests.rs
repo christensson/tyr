@@ -449,6 +449,14 @@ events:
         e.contains("default_event: 'rann' is not an event type"),
         "{e}"
     );
+
+    // A rule on a source that is read is checked, whatever became of another.
+    let read = model
+        .replace("sources: [bench]", "sources: [rig]")
+        .replace("sources: 'v ==", "sources: 'lnae ==");
+    project(&a, &read);
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("'lnae' is no field of event source rig"), "{e}");
 }
 
 /// <tyr-item id="068b7b71-1c28-4921-8a40-e60ff8cba14b" type="unittest">

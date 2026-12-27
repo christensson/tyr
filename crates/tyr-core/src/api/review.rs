@@ -13,7 +13,7 @@ use super::history::{ReviewedCache, reviewed_version};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::{ItemRef, World};
-use crate::review::{LinkReview, fingerprint_in, link_review};
+use crate::review::{LinkReview, fingerprint_in, is_fingerprint, link_review};
 use crate::vcs::Commit;
 use crate::{Result, bail};
 
@@ -476,11 +476,15 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         .find(|s| s.conflict && named.contains(&s.item))
         && !list
     {
+        let item = ws.summary(s.item).name();
+        let others = match pending.iter().any(|p| p.item == s.item) {
+            true => format!("; its other links one at a time: `tyr review {item} --to TARGET`"),
+            false => String::new(),
+        };
         bail!(
             Conflict,
-            "{}: resolve it, then judge the link {} {} → {}",
+            "{}: resolve it, then judge the link {item} {} → {}{others}",
             s.reason,
-            ws.summary(s.item).name(),
             ws.item(s.item).links[s.link].link_type,
             ws.summary_ref(s.target).name()
         );
@@ -835,6 +839,16 @@ fn pending(
                 continue;
             };
             let state = link_review(model, link, w.item(e.other), &m.project.model);
+            // A fingerprint tyr cannot read is an error of `check`, which gives the command
+            // that names this link: only that one confirms it.
+            let unreadable = !list
+                && to.is_some()
+                && model.reviewed_type(&link.link_type)
+                && (link.reviewed.as_deref()).is_some_and(|r| !is_fingerprint(r));
+            let state = match unreadable {
+                true => Some(LinkReview::Unreviewed),
+                false => state,
+            };
             let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state else {
                 continue;
             };

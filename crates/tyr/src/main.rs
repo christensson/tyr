@@ -2694,11 +2694,10 @@ fn init(
     id: Option<String>,
     index: Option<String>,
 ) -> Result<ExitCode> {
-    // Only here: over MCP `force` stays an argument that nothing suggests.
-    let over = match &index {
-        Some(i) => format!("tyr init --index {} --force", api::command_word(i)),
-        None => "tyr init --force".to_string(),
-    };
+    // Only here: over MCP `force` stays an argument that nothing suggests. The command as
+    // given, `-C DIR` and all: elsewhere it would start another model over.
+    let given: Vec<String> = std::env::args().skip(1).map(|a| shell_word(&a)).collect();
+    let over = format!("tyr {} --force", given.join(" "));
     let args = api::init::InitArgs { force, id, index };
     let r = api::init::run_locking(dir, &args, &write_lock).map_err(|mut e| {
         if e.message.contains(api::init::NOT_WRITTEN) {

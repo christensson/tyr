@@ -75,9 +75,9 @@ impl ProjectInfo {
         let commit = vcs.commit.as_deref()?;
         let short = &commit[..commit.len().min(8)];
         let name = self.describe.as_deref().unwrap_or(short);
-        // A name that ends in the commit says it already.
+        // A name that ends in the commit says it already (a tag may hold `-g` itself).
         let id = name.rsplit_once("-g").map_or(name, |(_, id)| id);
-        let at = match commit.starts_with(id) {
+        let at = match id.len() >= short.len() && commit.starts_with(id) {
             true => format!("at {name}"),
             false => format!("at {name} ({short})"),
         };

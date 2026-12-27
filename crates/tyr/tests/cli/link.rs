@@ -325,7 +325,7 @@ fn link_unreviewed() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
         r.stdout.contains("Brake on pedal press (unreviewed)")
-            && r.stdout.contains("warning[unreviewed-link]: 'refines' link to SYS-BRK-1 has not been reviewed (`tyr review SW-BRK-2`)"),
+            && r.stdout.contains("warning[unreviewed-link]: 'refines' link to SYS-BRK-1 has not been reviewed: read both items, then confirm it (`tyr review SW-BRK-2 --to SYS-BRK-1`)"),
         "{}",
         r.stdout
     );

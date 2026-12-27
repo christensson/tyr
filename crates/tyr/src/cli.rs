@@ -422,7 +422,8 @@ pub enum Command {
 
     /// Show this project and the projects it links into.
     ///
-    /// With where each was found. Subcommands record where projects are on this machine.
+    /// With where each was found and, under version control, at which version: its tag or
+    /// commit, and whether files differ from it. Subcommands record where projects are on this machine.
     #[command(after_help = PROJECTS_HELP)]
     Projects(ProjectsCli),
 
@@ -554,8 +555,11 @@ pub enum Command {
     /// targets' current fingerprints on the links of the items given, or of the items in
     /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
     /// lists the links to review and changes nothing. A link the model does not allow, or
-    /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be
-    /// removed or retargeted. Marking ends with what the write changed in `tyr check`'s
+    /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to link
+    /// the item meant instead or, last, to remove. Nor is one to an item whose file holds an
+    /// unresolved merge conflict; a review of ITEM itself is then refused. When the items'
+    /// own links are current and links to them wait, it says so (`to_these` in JSON).
+    /// Marking ends with what the write changed in `tyr check`'s
     /// report about the items reviewed (`findings` in JSON). A listing ends with the links
     /// external projects write to these items that wait for review there, one line per
     /// project with the command that lists them (`elsewhere` in JSON): they are reviewed

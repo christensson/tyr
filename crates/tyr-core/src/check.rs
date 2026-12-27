@@ -783,7 +783,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         l.col,
                         e,
                         Code::DanglingLink,
-                        dangling_link(l, &crate::graph::unique_name(project, graph, it), &there),
+                        dangling_link(
+                            l,
+                            it,
+                            &crate::graph::unique_name(project, graph, it),
+                            &there,
+                        ),
                     ));
                     continue;
                 };
@@ -805,6 +810,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         Code::LinkToObsolete,
                         obsolete_message(
                             l,
+                            it,
                             &crate::graph::unique_name(project, graph, it),
                             &there,
                             target,
@@ -865,7 +871,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             l.link_type, l.target
                         )
                     } else {
-                        dangling_link(l, &crate::graph::unique_name(project, graph, it), &here)
+                        dangling_link(l, it, &crate::graph::unique_name(project, graph, it), &here)
                     },
                 ));
                 continue;
@@ -884,6 +890,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     Code::LinkToObsolete,
                     obsolete_message(
                         l,
+                        it,
                         &crate::graph::unique_name(project, graph, it),
                         &here,
                         target,

@@ -43,14 +43,16 @@ pre-release and builds from source.
   edit or another project's copy was older than the link: they now ask for that first (for
   another project, whether its copy is up to date), then for what took the item's place, and
   name removing the link last, as the end of its trace. `link-to-obsolete` says to link the
-  replacement before it says to remove the link. `missing-outgoing-link` names a link of the
+  replacement before it says to remove the link, and of an item of another project asks for its
+  copy first, as `tyr review` does under `not reviewed:`. `missing-outgoing-link` names a link of the
   rule that leads to no item, in place of the command that would add it again. No code, count,
   severity or verdict changed. Cases `dangling-link`, `dangling-ref`, `link-to-obsolete`,
   `coverage-external-target` and `coverage-obsolete-target` changed accordingly; new case
   `dangling-link-external`.
 - U2, U4: while a merge conflict is open, `check` names the file to resolve in place of a
   command for a link or a reference that the conflict may break (`dangling-link`,
-  `dangling-ref`, `link-to-obsolete`, `suspect-link`, `unreviewed-link`): an item inside a
+  `dangling-ref`, `link-to-obsolete`, `suspect-link`, `unreviewed-link`, a fingerprint it cannot
+  read; also when the conflict is in the file that holds the link): an item inside a
   conflict is not read, and the command removed the link to it. Every finding stays. `tyr
   review` refuses to confirm a link to an item whose file holds a conflict, whose fingerprint
   was taken of a text with both sides in it; `tyr review .` leaves such links out and says so
@@ -527,6 +529,8 @@ pre-release and builds from source.
   `refs`, no `.git` folder), as a clone can bring one, could start a program that its settings
   name when tyr read the history. With git 2.38 or later tyr now starts nothing there, and says
   why there is no history.
+- `tyr review ITEM --to TARGET`, the command `check` gives for a fingerprint it cannot read,
+  confirms that link; it said that there was nothing to review.
 - `tyr mcp` with a model it cannot read (a typo, or a project it takes definitions from that is
   not found) said that there was none and offered `tyr_init`, whose refusal named `force`:
   followed, the starter model replaced the team's. Its instructions and standard error now give

@@ -477,7 +477,86 @@ fn projects_shows_the_version_of_each_copy() {
     );
     assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "Note"]));
     assert_eq!(ends(&app, "demo/lib"), format!("  at v2.0-1-g{}", short()));
-    assert!(git(&lib, &["tag", "-d", "v1.0", "v2.0"]));
+    // A tag that looks like git's name for a commit after one.
+    assert!(git(&lib, &["tag", "rel-g"]));
+    assert_eq!(ends(&app, "demo/lib"), format!("  at rel-g ({})", short()));
+    assert!(git(&lib, &["tag", "-d", "v1.0", "v2.0", "rel-g"]));
     assert_eq!(ends(&app, "demo/lib"), format!("  at {}", short()));
     assert_eq!(ends(&lib, "demo/lib"), format!("  at {}", short()));
+}
+
+/// <tyr-item id="c75dcbd7-1cea-4225-b221-cf2d5a8ac52b" type="integrationtest">
+/// A link to an item that is obsolete in another project's copy: `check` and `tyr review`
+/// ask whether that copy is up to date before they name removing the link, with the project
+/// in the command, so that it is found beside an item of the same key here. While the file
+/// that holds the link has an open merge conflict, `check` gives no command for it.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_obsolete_item_elsewhere_asks_for_the_copy_first() {
+    let Some(d) = library_and_app() else { return };
+    let (lib, app) = (d.path().join("lib"), d.path().join("app"));
+    let text = read(&lib, "lib.md").replace("key=\"L-1\"", "key=\"L-1\" obsolete=\"true\"");
+    write_file(&lib, "lib.md", &text.replace("2 s", "1 s"));
+    write_file(&app, "own.md", &item(5, "req", "L-1", "Another one.", ""));
+    let l = line(&app, "link-to-obsolete");
+    let asks = l.find("Is that copy up to date (`tyr projects`)? If it is, link the item");
+    let removes = l.find("`tyr unlink A-1 verifies demo/lib:L-1`");
+    assert!(asks.is_some() && asks < removes, "{l}");
+    let r = tyr(&app, &["review", "--list"]).stdout;
+    // Changed since its review, and obsolete now: listed as not reviewed.
+    let asks = r.find("is that project's copy up to date (`tyr projects`)? If it is, link");
+    let removes = r.find("which ends this trace: `tyr unlink A-1 verifies demo/lib:L-1`");
+    assert!(asks.is_some() && asks < removes, "{r}");
+    // The command names the link that is meant.
+    let before = read(&app, "a1.md");
+    let r = tyr(&app, &["unlink", "A-1", "verifies", "demo/lib:L-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let conflict = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n";
+    write_file(&app, "a1.md", &(before + conflict));
+    let l = line(&app, "link-to-obsolete");
+    assert!(
+        l.ends_with(
+            "but a1.md, which holds the link, has an unresolved merge conflict. Resolve that \
+             first, then judge the link"
+        ),
+        "{l}"
+    );
+}
+
+/// <tyr-item id="3d0c2f64-4469-47b5-8109-a549b0552e29" type="integrationtest">
+/// A link whose fingerprint tyr cannot read is confirmed by the command `check` gives for
+/// it. `tyr init` over a model names the command that starts over with the directory it was
+/// given, so that it never replaces the model of another one.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
+/// </tyr-item>
+#[test]
+fn advice_works_as_given() {
+    let Some(d) = library_and_app() else { return };
+    let app = d.path().join("app");
+    let text = read(&app, "a1.md");
+    let at = text.find("reviewed=\"").unwrap() + "reviewed=\"".len();
+    let end = at + text[at..].find('"').unwrap();
+    write_file(
+        &app,
+        "a1.md",
+        &format!("{}nonsense{}", &text[..at], &text[end..]),
+    );
+    let l = line(&app, "malformed-tag");
+    let command = commands(&l).pop().unwrap();
+    assert_eq!(command, ["review", "A-1", "--to", "demo/lib:L-1"], "{l}");
+    follow(&app, &command);
+    assert_eq!(read(&app, "a1.md"), text);
+
+    let r = tyr(d.path(), &["-C", "lib", "init", "--id", "x/y"]);
+    assert_eq!(r.code, 2);
+    let command = commands(&r.stderr).pop().unwrap();
+    // As `tyr` runs it here: its own `-C` first.
+    assert!(
+        command.join(" ").ends_with("-C lib init --id x/y --force"),
+        "{}",
+        r.stderr
+    );
 }

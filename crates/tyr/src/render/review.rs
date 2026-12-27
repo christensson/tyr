@@ -50,14 +50,21 @@ impl Text for ReviewResult {
                 last = Some(&l.item.id);
             }
             // Judged by a file with a conflict in it: the link may be right.
+            // Another project's items are named with it, as the command needs.
+            let (first, target) = match &l.target.project {
+                Some(p) => (
+                    "is that project's copy up to date (`tyr projects`)? If it is, ",
+                    format!("{p}:{}", l.target.name()),
+                ),
+                None => ("", l.target.name()),
+            };
             let unlink = if l.conflict {
                 s.cmd("(resolve it, then judge the link)")
             } else {
                 s.cmd(&format!(
-                    "(link the item meant instead, or remove the link: `tyr unlink {} {} {}`)",
+                    "({first}link the item meant instead, or remove the link, which ends this trace: `tyr unlink {} {} {target}`)",
                     l.item.name(),
                     l.link_type,
-                    l.target.name()
                 ))
             };
             out.push_str(&format!(

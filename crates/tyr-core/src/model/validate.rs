@@ -1721,6 +1721,11 @@ fn events(
                     })
                 }
             };
+            // What the fields of a source left out are is not known.
+            let sources_read = match sources_named.is_empty() {
+                true => dropped_sources.is_empty(),
+                false => !sources_named.iter().any(|s| dropped_sources.contains(s)),
+            };
             let mut def = EventType {
                 name: e.name,
                 label,
@@ -1736,7 +1741,7 @@ fn events(
                 &what,
                 &def,
                 &except::Scope::every(known, items, documents),
-                (&sources, dropped_sources.is_empty()),
+                (&sources, sources_read),
                 (project, &selection_types),
             )
             .unwrap_or_else(|mut e| {
