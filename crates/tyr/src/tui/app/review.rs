@@ -161,11 +161,17 @@ impl App {
             self.status = "nothing to review".into();
             return Action::None;
         };
+        // Moved to with no time to read it: nothing of it was shown.
+        let Some(read) = r.target_hash.clone() else {
+            self.status = tyr_core::api::review::STILL_READING.into();
+            return Action::Load;
+        };
         let before = r.links.len();
         let args = tyr_core::api::review::ReviewArgs {
             items: vec![l.item.id.clone()],
             link_type: Some(l.link_type.clone()),
-            to: Some(l.target.id.clone()),
+            to: Some(super::review::target(&l)),
+            expected: Some(read),
             ..Default::default()
         };
         let done = self.locked(|app| {
@@ -178,6 +184,10 @@ impl App {
             super::review::name(&l.target)
         );
         let msg = match done {
+            // Another writer reviewed it, or took it out, since the list was read.
+            Ok(d) if d.links.is_empty() => {
+                self.not_waiting(&l.item.id, &l.link_type, &super::review::target(&l))
+            }
             Ok(d) => with_findings(
                 match before.saturating_sub(d.links.len()) {
                     0 => format!("reviewed {what}; nothing left to review"),
@@ -186,10 +196,56 @@ impl App {
                 },
                 &d.findings,
             ),
-            Err(e) => format!("{what}: {e:#}"),
+            Err(e) => {
+                let refused = e.downcast_ref::<tyr_core::Error>();
+                let (kind, message) = refused.map_or(("", ""), |e| (e.kind.name(), &e.message));
+                let to = super::review::target(&l);
+                let name = super::review::name(&l.target);
+                match tyr_core::api::review::changed_while_read(&name, kind, message) {
+                    // Changed back to what was reviewed, or gone: nothing to look at again.
+                    Some(_) if !self.listed_in_review(&l.item.id, &l.link_type, &to) => {
+                        self.not_waiting(&l.item.id, &l.link_type, &to)
+                    }
+                    Some(said) => said,
+                    None => format!("{what}: {e:#}"),
+                }
+            }
         };
         self.status = self.after_write(msg);
         Action::Load
+    }
+
+    /// What to say of the link of type `ty` from `item` to `target` that is not among those
+    /// to review.
+    pub(super) fn not_waiting(&self, item: &str, ty: &str, target: &str) -> String {
+        let (a, b) = (self.ws.resolve_any(item), self.ws.resolve_any(target));
+        let name = |r: &tyr_core::Result<ItemRef>, given: &str| match r {
+            Ok(r) => self.ws.summary_ref(*r).name(),
+            Err(_) => given.to_string(),
+        };
+        let link = format!("{} {ty} → {}", name(&a, item), name(&b, target));
+        let w = self.ws.snapshot().world();
+        let waits = match (a, b) {
+            (Ok(a), Ok(b)) => tyr_core::api::review::waits(&w, a, ty, b),
+            _ => None,
+        };
+        match waits {
+            // Not listed here: written in another project, or outside the paths shown.
+            Some(true) => format!("{link} waits for review, but not among the items shown here"),
+            there => tyr_core::api::review::not_waiting(&link, there.is_some()),
+        }
+    }
+
+    /// Whether the link of type `ty` from `item` to `target` is among those Review lists: it
+    /// waits, and is written in an item of this project and of the paths shown.
+    pub(super) fn listed_in_review(&self, item: &str, ty: &str, target: &str) -> bool {
+        let (Ok(a), Ok(b)) = (self.ws.resolve_any(item), self.ws.resolve_any(target)) else {
+            return false;
+        };
+        let w = self.ws.snapshot().world();
+        a.is_local()
+            && self.scope.contains(&self.ws.item_ref(a).file)
+            && tyr_core::api::review::waits(&w, a, ty, b) == Some(true)
     }
 
     /// Go to the item the selected link is written in, in the Browse perspective (`Enter`).

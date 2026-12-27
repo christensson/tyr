@@ -2327,6 +2327,9 @@ impl App {
             }
             self.follow_review();
         }
+        if let Some(r) = &mut self.rev {
+            r.read_target(&self.ws);
+        }
         let Some(d) = self.rev.as_mut().and_then(|r| r.diff.as_mut()) else {
             return;
         };

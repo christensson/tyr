@@ -51,6 +51,9 @@ pub struct ReviewView {
     /// The link to select once the list is read (an agent pointed at it): item, type,
     /// target, by id.
     pub want_link: Option<(String, String, String)>,
+    /// The hash of the selected link's target as it was before what is shown of it was read
+    /// (`read_target`): what `R` confirms.
+    pub target_hash: Option<String>,
     /// The links other projects write to this one's items that wait for review there.
     pub elsewhere: Vec<ReviewElsewhere>,
     /// The links whose reviewed version was looked up since the list was read: the list
@@ -83,6 +86,7 @@ impl ReviewView {
             loading: true,
             want: None,
             want_link: None,
+            target_hash: None,
             elsewhere: Vec::new(),
             looked: HashSet::new(),
             version_pending: false,
@@ -243,15 +247,11 @@ impl ReviewView {
         };
         let l = &self.links[i];
         self.looked.insert(key(l));
-        let to = match &l.target.project {
-            Some(p) => format!("{p}:{}", l.target.id),
-            None => l.target.id.clone(),
-        };
         let args = ReviewArgs {
             list: true,
             items: vec![l.item.id.clone()],
             link_type: Some(l.link_type.clone()),
-            to: Some(to),
+            to: Some(target(l)),
             ..ReviewArgs::default()
         };
         let r = match review::run(ws, &args) {
@@ -279,6 +279,7 @@ impl ReviewView {
         self.item_scroll = 0;
         self.target_scroll = 0;
         self.version_error = None;
+        self.target_hash = None;
         self.version_pending = self.current().is_some_and(|l| {
             l.state == "suspect"
                 && l.history == Some(true)
@@ -306,6 +307,18 @@ impl ReviewView {
         });
     }
 
+    /// Keep the hash of the selected link's target as `ws` has it, once for a selection: call
+    /// it before the target's change is read, so that a change made between the two is
+    /// refused when the link is marked, never missed.
+    pub fn read_target(&mut self, ws: &Workspace) {
+        if self.target_hash.is_none()
+            && let Some(l) = self.current()
+        {
+            let r = ws.resolve_any(&target(l)).ok();
+            self.target_hash = r.map(|r| ws.item_ref(r).hash());
+        }
+    }
+
     /// Why the target is shown as it is now, when it is: `None` when its change is shown,
     /// and while its reviewed version is looked for.
     pub fn no_diff_reason(&self) -> Option<&'static str> {
@@ -317,13 +330,25 @@ impl ReviewView {
 
     /// Whether something slow is still to be read.
     pub fn pending(&self) -> bool {
-        self.loading || self.version_pending || self.diff.as_ref().is_some_and(|d| d.loading)
+        self.loading
+            || self.version_pending
+            || (self.target_hash.is_none() && self.current().is_some())
+            || self.diff.as_ref().is_some_and(|d| d.loading)
     }
 }
 
 /// A link, by the item it is written in, its type and its target.
 fn key(l: &ReviewLink) -> (String, String, String) {
     (l.item.id.clone(), l.link_type.clone(), l.target.id.clone())
+}
+
+/// The target of `l` as `tyr review --to` takes it: its id, with its project for one of
+/// another project.
+pub fn target(l: &ReviewLink) -> String {
+    match &l.target.project {
+        Some(p) => format!("{p}:{}", l.target.id),
+        None => l.target.id.clone(),
+    }
 }
 
 /// The name of an item in a row or a message: its key, else its short id.

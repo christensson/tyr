@@ -3825,6 +3825,107 @@ fn review_perspective() {
     assert!(s.contains("mark the selected link reviewed"), "{s}");
 }
 
+/// <tyr-item id="1f0eb191-864d-4553-85c8-8bd4fb29fc0a" type="unittest">
+/// `R` in Review marks a link only for the text shown: when the target changes on disk after it
+/// was drawn, `R` writes nothing, says so, stays on the link and shows the new text, with
+/// version control its new diff, and the next `R` marks it; also for a target of another
+/// project. A target put back meanwhile as it was reviewed is said to wait no more, and a link
+/// moved to with nothing read yet is not marked.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_marks_only_what_was_shown() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let sys = "requirements/system/brake.md";
+    let sw = d.path().join("requirements/software/brake-sw.md");
+    let written = || std::fs::read_to_string(&sw).unwrap();
+    let before = written();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('5'));
+    assert!(screen(&app, 160, 40).contains("brakes once"));
+    edit_later(
+        &d,
+        sys,
+        "once the driver presses",
+        "a minute after the driver presses",
+    );
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status
+            .starts_with("SYS-BRK-1 changed while you read it: look again, then R"),
+        "{}",
+        app.status
+    );
+    assert_eq!(written(), before);
+    assert_eq!(rev(&app).current().unwrap().item.name(), "SW-BRK-1");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("minute after"), "{s}");
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status
+            .starts_with("reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left"),
+        "{}",
+        app.status
+    );
+    assert_ne!(written(), before);
+
+    // Moved to, nothing read yet: R waits for it.
+    let l = rev(&app).current().unwrap().clone();
+    app.rev.as_mut().unwrap().follow();
+    assert_eq!(app.handle_key(key(KeyCode::Char('R'))), Action::Load);
+    assert_eq!(app.status, tyr_core::api::review::STILL_READING);
+    app.load();
+    assert_eq!(rev(&app).current().unwrap().item.id, l.item.id);
+    // Put back as it was reviewed.
+    edit_later(
+        &d,
+        sys,
+        "a minute after the driver presses",
+        "when the driver presses",
+    );
+    edit_later(
+        &d,
+        sys,
+        r#"asil="D" status="review""#,
+        r#"asil="D" status="approved""#,
+    );
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status
+            .starts_with("1cb97a70 verifies → SYS-BRK-1 no longer waits for review"),
+        "{}",
+        app.status
+    );
+
+    // Another project's target.
+    let (d, mut app) = example();
+    let cus = "../brake-customer-reqs/requirements/customer.md";
+    edit_later(&d, cus, "150 ms", "120 ms");
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    assert!(screen(&app, 160, 40).contains("120 ms"));
+    let before = std::fs::read_to_string(d.path().join(sys)).unwrap();
+    edit_later(&d, cus, "120 ms", "9 s");
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status
+            .starts_with("CUS-BRK-2 changed while you read it"),
+        "{}",
+        app.status
+    );
+    assert_eq!(std::fs::read_to_string(d.path().join(sys)).unwrap(), before);
+    assert!(screen(&app, 160, 40).contains("9 s"));
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status.starts_with("reviewed SYS-BRK-1"),
+        "{}",
+        app.status
+    );
+}
+
 /// <tyr-item id="cb3d9779-22e8-4251-a336-8524053abdd4" type="unittest">
 /// A file without tags that another program rewrites in place to hold `SW-BRK-3`, with
 /// no walk due, is read before a write: a key `SW-BRK-#` given in the TUI becomes
@@ -8512,7 +8613,7 @@ fn other_writer(
 /// A write of the terminal UI reads back what it wrote before it lets the write lock
 /// go: another writer gets the lock only after, and its change to the file written is
 /// on disk, not yours, for a field edited in the editor, a field set from the actions
-/// menu, a link reviewed with R and an item's links reviewed from the actions menu.
+/// menu and a link reviewed with R.
 /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
 /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
 /// </tyr-item>
@@ -8580,30 +8681,13 @@ fn a_write_reads_back_before_letting_the_lock_go() {
     );
     assert_eq!(by, By::Disk);
     assert_eq!(app.activity.feed.rows[1].by, By::You);
-    // The latency test's links, from the actions menu.
-    press(&mut app, KeyCode::Esc);
-    app.focus_key_for_test("1cb97a70");
-    let by = other_writer(
-        &d,
-        &mut app,
-        "tests/test_latency.cpp",
-        ("stays below 10 ms", "stays under 10 ms"),
-        |app| {
-            app.handle_key(key(KeyCode::Char(' ')));
-            app.handle_key(key(KeyCode::Char('r')));
-            assert!(app.status.starts_with("reviewed "), "{}", app.status);
-        },
-    );
-    assert_eq!(by, By::Disk);
-    assert_eq!(app.activity.feed.rows[1].by, By::You);
 }
 
 /// <tyr-item id="43aa2eb4-fd06-45c8-b1df-f744175fd2a9" type="unittest">
 /// The changes made outside that a write finds as it takes the write lock stay in the
 /// status line after the write's own message: for a field edited in the editor, a
-/// field set from the actions menu, a link reviewed with R and an item's links
-/// reviewed from the actions menu; a refused editor's write says where its text is
-/// kept before the notice.
+/// field set from the actions menu, and a link R did not mark, as its target is what
+/// changed; a refused editor's write says where its text is kept before the notice.
 /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -8636,22 +8720,14 @@ fn a_write_keeps_the_outside_changes_in_the_status_line() {
     press(&mut app, KeyCode::Char('5'));
     outside("as the driver presses", "when the driver presses at once");
     press(&mut app, KeyCode::Char('R'));
-    assert!(app.status.starts_with("reviewed "), "{}", app.status);
-    assert!(app.status.ends_with(notice), "{}", app.status);
-    // An item's links, from the actions menu.
-    press(&mut app, KeyCode::Esc);
-    app.focus_key_for_test("1cb97a70");
-    outside(
-        "when the driver presses at once",
-        "when the driver steps on the pedal",
+    assert_eq!(
+        app.status,
+        format!("SYS-BRK-1 changed while you read it: look again, then R{notice}")
     );
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Char('r')));
-    assert!(app.status.starts_with("reviewed "), "{}", app.status);
-    assert!(app.status.ends_with(notice), "{}", app.status);
+    press(&mut app, KeyCode::Esc);
     // The editor's, refused: where the text is kept comes before the notice.
     outside(
-        "when the driver steps on the pedal",
+        "when the driver presses at once",
         "when the pedal is pressed",
     );
     let stale = app::FieldEdit {
