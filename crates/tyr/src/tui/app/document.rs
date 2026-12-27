@@ -512,6 +512,8 @@ impl App {
             })
         };
         let shown = |li: usize, table: bool, named: bool| {
+            let text = super::seen::list_text(p, li);
+            let same = super::seen::lists_reading(p, &v.doc.file, &text);
             Some(DocShown {
                 project: v.project,
                 file: v.doc.file.clone(),
@@ -519,6 +521,8 @@ impl App {
                 table,
                 named,
                 written: tyr_core::refs::written_in(p, li),
+                same: (same.iter().position(|&l| l == li)?, same.len()),
+                text,
             })
         };
         use tyr_core::api::document::Part;
@@ -553,31 +557,29 @@ impl App {
         if !shown.named {
             return self.start(WizardKind::RemoveList);
         }
-        let done = self.locked(Self::remove_shown);
+        let id = self.focused_id().unwrap_or_default();
+        let done = self.locked(|app| app.remove_shown(&id, &shown));
         let msg = done.unwrap_or_else(|e| format!("{e:#}"));
         self.status = self.after_write(msg);
     }
 
-    /// The removal [`App::remove_from_doc`] chose, under the write lock: what it did.
-    pub(super) fn remove_shown(&mut self) -> Result<String> {
-        let Some(f) = self.focus else {
-            anyhow::bail!("no item in focus");
-        };
-        let Some(shown) = self.shown_in_doc(f) else {
-            anyhow::bail!("the document no longer shows it");
-        };
-        let id = self.ws.item_ref(f).id.clone();
+    /// Take item `id` out of the list or table `shown`, or remove that whole where its query
+    /// finds the item: what it did. Refused when it is no longer as it was shown.
+    pub(super) fn remove_shown(&mut self, id: &str, shown: &DocShown) -> Result<String> {
         let args = tyr_core::api::reference::RefArgs {
             from: shown.file.clone(),
-            to: if shown.named { vec![id] } else { Vec::new() },
+            to: match shown.named {
+                true => vec![id.to_string()],
+                false => Vec::new(),
+            },
             remove: true,
-            line: Some(shown.line),
+            line: Some(self.line_of_list(shown)?),
             ..Default::default()
         };
         let r = tyr_core::api::reference::run(&mut self.ws, &args)?;
         self.reload_written()?;
         let (refs, lists) = r.removed.map_or((0, 0), |x| (x.refs, x.lists));
-        let kind = if shown.table { "table" } else { "list" };
+        let kind = shown.kind();
         let what = match (shown.named, lists) {
             (false, _) => format!("a {kind}"),
             (true, 0) => format!("{refs} reference{}", if refs == 1 { "" } else { "s" }),
@@ -589,7 +591,7 @@ impl App {
         if (open || self.open_doc(shown.project, &shown.file))
             && let Some(d) = &mut self.doc
         {
-            d.shown = Some(f);
+            d.shown = self.focus;
             d.kept = true;
         }
         Ok(with_findings(

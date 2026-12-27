@@ -557,8 +557,8 @@ impl WizardKind {
 }
 
 /// Where the open document shows an item it does not hold ([`App::shown_in_doc`]).
-#[derive(Debug, Clone)]
-struct DocShown {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::tui) struct DocShown {
     project: usize,
     file: String,
     /// The line of the list or table that shows it.
@@ -568,9 +568,20 @@ struct DocShown {
     named: bool,
     /// The references written in it, which removing it whole takes along.
     written: usize,
+    /// It as written ([`seen::list_text`]), and which one of those that read the same in
+    /// the file it is, of how many: found by them again, on whatever line it then is.
+    text: String,
+    same: (usize, usize),
 }
 
 impl DocShown {
+    fn kind(&self) -> &'static str {
+        match self.table {
+            true => "table",
+            false => "list",
+        }
+    }
+
     /// The actions menu's words for taking it out.
     fn label(&self) -> String {
         let l = self.line;

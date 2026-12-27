@@ -475,7 +475,7 @@ field or title you are setting has another value by then, nothing is written: th
 says so (`its Status was changed meanwhile, to draft: nothing written`), shows the new value
 and keeps what you chose or typed, and `Enter` again writes yours. A change of another field
 does not stop you, and stays. An item somebody else marked obsolete, or brought back, before you
-answered is left so.
+answered is left so, and a list that changed is not removed before you have seen it again.
 
 ### Change many items
 

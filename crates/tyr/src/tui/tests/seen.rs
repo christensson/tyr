@@ -225,6 +225,86 @@ fn obsolete_never_turns_round() {
     assert!(app.status.starts_with(done), "{}", app.status);
 }
 
+/// <tyr-item id="82769ba7-a980-4d8c-a28b-75a4b49c5c63" type="unittest">
+/// `space` `d` removes only the list it was asked about: one that another program changed
+/// meanwhile stays, the question coming again with what it holds now; one that only moved
+/// down is found on its new line, among two that read the same the one meant; an entry whose
+/// list changed is not taken out, nor its list removed because a query finds the item too.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn only_the_list_shown_is_removed() {
+    const DOC: &str = "requirements/overview.md";
+    let (d, mut app) = example();
+    press(&mut app, KeyCode::Char('2'));
+    app.show_document(0, DOC);
+    // Changed: asked again.
+    app.focus_key_for_test("SYS-BRK-2");
+    act(&mut app, 'd');
+    assert!(
+        question(&app).0.starts_with("Remove the list on line 25"),
+        "{}",
+        question(&app).0
+    );
+    let query = r#"<tyr-query q='has(fields.status) && status != "approved"' sort="key">"#;
+    let entry = format!("- <tyr-ref target=\"{SYS_1}\"/>\n\n{query}");
+    edit_later(&d, DOC, query, &entry);
+    let theirs = read(&d, DOC);
+    press(&mut app, KeyCode::Enter);
+    let error = question(&app).2.unwrap();
+    let said = format!("the list on line 25 of {DOC} was changed meanwhile: nothing written");
+    assert_eq!(error, said);
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("and its 1 written reference"), "{s}");
+    assert_eq!(read(&d, DOC), theirs);
+    // Moved down meanwhile, below another that reads the same: still the one meant.
+    let start = theirs.find("## Not yet approved").unwrap();
+    let end = theirs.find("## Safety levels").unwrap();
+    let twice = format!(
+        "{}{}{}",
+        &theirs[..end],
+        &theirs[start..end],
+        &theirs[end..]
+    );
+    press(&mut app, KeyCode::Esc);
+    write_later(&d.path().join(DOC), &twice);
+    app.reload().unwrap();
+    app.focus_key_for_test("SYS-BRK-2");
+    act(&mut app, 'd');
+    let more = twice.replacen(
+        "# Brake controller: overview\n",
+        "# Overview\n\nMore.\n\nText.\n",
+        1,
+    );
+    write_later(&d.path().join(DOC), &more);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("removed a list"), "{}", app.status);
+    let left = read(&d, DOC);
+    let (first, second) = (more.find(&entry).unwrap(), more.rfind(&entry).unwrap());
+    assert!(first < second && left.matches(&entry).count() == 1);
+    assert!(
+        left.find(&entry).unwrap() > first,
+        "the first one went: {left}"
+    );
+
+    // An entry: its list is another by then, and nothing is asked or written.
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    let named = format!("- <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"");
+    let line = left.lines().find(|l| l.starts_with(&named)).unwrap();
+    let theirs = left.replacen(line, r#"<tyr-query q='key == "SW-BRK-1"'/>"#, 1);
+    write_later(&d.path().join(DOC), &theirs);
+    press(&mut app, KeyCode::Char('d'));
+    assert!(
+        app.status
+            .contains("was changed meanwhile: nothing written"),
+        "{}",
+        app.status
+    );
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(read(&d, DOC), theirs);
+}
+
 /// Select the row of `file` in the tree by files.
 fn select_file(app: &mut App, file: &str) {
     app.tree.visible = true;

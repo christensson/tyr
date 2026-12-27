@@ -560,6 +560,9 @@ pre-release and builds from source.
 - "Mark K-1 obsolete?" in the terminal UI brought the item back when somebody else had marked it
   while the question was open, and the other way round. It now does what it asked, or says
   `K-1 is already obsolete: nothing written`.
+- `space` `d` in the terminal UI chose the list again when it wrote: once another program had
+  changed the document, another list could go, or a whole one without asking where only an entry
+  was meant. A list that changed meanwhile now stays, and the status line says so.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

@@ -1,6 +1,6 @@
 use super::many::counted;
 use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
-use super::seen::Already;
+use super::seen::{Already, What};
 use super::*;
 use tyr_core::api::place::{At, Place};
 
@@ -269,6 +269,8 @@ impl App {
             _ if e.is::<Stop>() => false,
             // What would change is looked at anew.
             _ if w.kind.shows_first() => self.ask_many_again(&mut w, &e),
+            // Gone, or its row is an entry of its own now, which `space d` takes out.
+            WizardKind::RemoveList if self.list_to_remove(&w).is_none() => false,
             // A file typed that the item may not be in.
             WizardKind::Move => !writes && self.ask_again(&mut w, &e),
             _ => self.ask_again(&mut w, &e),
@@ -740,9 +742,9 @@ impl App {
                 if !a.is_empty() {
                     return Ok(None);
                 }
-                let shown = (self.focus.and_then(|f| self.shown_in_doc(f)))
+                let shown = (self.list_to_remove(w))
                     .ok_or_else(|| anyhow::anyhow!("the document no longer shows it"))?;
-                let kind = if shown.table { "table" } else { "list" };
+                let kind = shown.kind();
                 let label = format!("yes, {}", tyr_core::refs::removal(kind, shown.written));
                 Ok(Some(Prompt::Pick(Picker::new(
                     format!(
@@ -1042,7 +1044,12 @@ impl App {
             WizardKind::Rename => return self.make_rename(w),
             WizardKind::Title => return self.set_title(w),
             WizardKind::Delete => return self.delete_item(w),
-            WizardKind::RemoveList => return self.remove_shown(),
+            WizardKind::RemoveList => {
+                let Some(What::List(shown)) = w.seen.as_ref().map(|s| &s.what) else {
+                    anyhow::bail!("nothing was shown to remove");
+                };
+                return self.remove_shown(&w.origin, shown);
+            }
             WizardKind::FromText => return self.make_from_text(w),
             WizardKind::Under => return self.make_under(w),
             WizardKind::ImpactBase => {
