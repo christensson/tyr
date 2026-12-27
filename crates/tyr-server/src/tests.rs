@@ -2650,6 +2650,52 @@ async fn a_read_that_looks_first_sees_a_named_file() {
     assert!(out.is_ok(), "{out:?}");
 }
 
+/// <tyr-item id="3851c0d2-8961-4360-9744-0628284f69a2" type="unittest">
+/// Of two pins made at once, the list sent last has both: one made while the first's list is
+/// read and not sent yet is sent after it.
+/// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_list_of_pins_sent_last_is_the_newest() {
+    let (_d, root) = example();
+    let hub = &Hub::open(&root, true, false, Locations::default()).unwrap();
+    let mut rx = hub.subscribe(&Principal::local());
+    let home = hub.home().id.clone();
+    let pin = &|item: &str| {
+        let (ws, _) = hub.home().workspace().unwrap();
+        let args = tyr_core::api::pins::PinArgs {
+            items: vec![item.into()],
+            at: None,
+        };
+        tyr_core::api::pins::pin(&ws, &args).unwrap();
+    };
+    pin("SW-BRK-1");
+    let second = std::sync::Once::new();
+    std::thread::scope(|threads| {
+        hub.pins_written_by(&|| {
+            second.call_once(|| {
+                let (done, sent) = std::sync::mpsc::channel();
+                threads.spawn(move || {
+                    pin("SW-BRK-2");
+                    hub.pins_written();
+                    let _ = done.send(());
+                });
+                // Sent now only if nothing keeps it waiting.
+                let _ = sent.recv_timeout(std::time::Duration::from_millis(500));
+            });
+        });
+    });
+    let mut last = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        if let Event::Pins { project, list } = e
+            && project == home
+        {
+            last = list.pins.iter().map(|p| p.name()).collect();
+        }
+    }
+    assert_eq!(last, ["SW-BRK-1", "SW-BRK-2"]);
+}
+
 /// <tyr-item id="f7721091-0714-4704-8a7f-2e406727c9f8" type="unittest">
 /// A pin through the hub, on a read-only server too, in the opened project or in its
 /// external project, sends `pins` for every served project, each with the one list as it

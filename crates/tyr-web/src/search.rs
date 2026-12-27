@@ -1791,7 +1791,7 @@ impl Asked {
         &self,
         project: &str,
         cols: &[String],
-        now: impl Fn(&String) -> Option<String>,
+        now: impl Fn(&str) -> Option<String>,
     ) -> bool {
         self.project != project
             || cols.iter().any(|c| !self.cols.contains(c))
@@ -1812,7 +1812,7 @@ impl Asked {
 }
 
 /// Item `id`'s hash as the index has it.
-fn hash_now(id: &String) -> Option<String> {
+fn hash_now(id: &str) -> Option<String> {
     (store().index).with_untracked(|i| i.find(id).map(|r| r.hash.clone()))
 }
 
@@ -1884,6 +1884,8 @@ fn fill_values() {
                     st.values.update(|vals| {
                         if vals.len() > 5000 {
                             vals.clear();
+                            // The other rows in view lost theirs.
+                            st.read_again.update(|n| *n += 1);
                         }
                         for r in v["rows"].as_array().into_iter().flatten() {
                             let Some(id) = r[0].as_str() else { continue };
@@ -1958,6 +1960,8 @@ fn fill_laid() {
                 st.laid.update(|l| {
                     if l.len() > 2000 {
                         l.clear();
+                        // The other items read lost theirs.
+                        st.read_again.update(|n| *n += 1);
                     }
                     for r in v["rows"].as_array().into_iter().flatten() {
                         if let Some(id) = r[0].as_str() {
@@ -2466,8 +2470,8 @@ mod tests {
 
     /// <tyr-item id="1a118711-4e5f-4838-b204-bb69a8bae460" type="unittest">
     /// What Search reads is read again when an item or the columns changed while it was read,
-    /// not for an answer newer than the index, nor for an item that is gone: asking would never
-    /// end.
+    /// or when the cache let it go, not for an answer newer than the index, nor for an item that
+    /// is gone: asking would never end.
     /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
     /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
     /// </tyr-item>
@@ -2481,7 +2485,7 @@ mod tests {
         };
         let outdated = |project: &str, cols: &[&str], a: Option<&str>| {
             let cols: Vec<String> = cols.iter().map(|c| s(c)).collect();
-            asked.outdated(project, &cols, |id| match id.as_str() {
+            asked.outdated(project, &cols, |id| match id {
                 "a" => a.map(s),
                 _ => Some(s("1")),
             })
@@ -2507,6 +2511,10 @@ mod tests {
             assert!(at("st.read_again.track();") < at("Asked::now("));
             assert!(at("a.remove(") < at("asked.look_again();"));
             assert!(at("asked.look_again();") < at("if let Ok(v) = answer {"));
+            // What a full cache let go is read again too.
+            let full = &f[at(".clear();")..];
+            let after = &full[..full.find('}').unwrap()];
+            assert!(after.contains("st.read_again.update("), "{reads}");
         }
     }
 }

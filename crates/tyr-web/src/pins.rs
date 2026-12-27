@@ -3,7 +3,7 @@
 //! core's (`pins`, `pin`, `unpin`), kept in the user's state directory, not here: every
 //! window and the terminal UI show the same one.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -197,6 +197,8 @@ struct Order {
     reads: Latest,
     /// The writes made.
     writes: Cell<u64>,
+    /// The project last read.
+    of: RefCell<String>,
 }
 
 impl Order {
@@ -217,8 +219,17 @@ impl Order {
         newest
     }
 
-    /// The server sent a list, as it does after every change: whatever is on its way was
-    /// made before, or is followed by another.
+    /// The pins of `project` are read. Another project's than before: what the server sent
+    /// for it meanwhile was not kept, so the answer to a write made there earlier is older.
+    fn reads(&self, project: &str) {
+        if *self.of.borrow() != project {
+            self.of.replace(project.to_string());
+            self.writes();
+        }
+    }
+
+    /// The server sent a list, as it does after every change and in their order: a list on
+    /// its way is of before, or the server sends it too.
     fn told(&self) {
         self.reads.forget();
         self.writes();
@@ -232,6 +243,7 @@ thread_local! {
 /// Read the pins of the project shown.
 pub fn read() {
     let project = store().project();
+    ORDER.with(|o| o.reads(&project));
     let of = project.clone();
     let question =
         Question::new(
@@ -1042,7 +1054,8 @@ mod tests {
 
     /// <tyr-item id="1e24b2fa-d7bb-4ffe-9421-a770d94f6171" type="unittest">
     /// The newest list of pins stays: a list read is outdated by the answer to a write and by
-    /// what the server sends, a write's answer by a later write and by what the server sends.
+    /// what the server sends, a write's answer by a later write, by what the server sends and
+    /// by another project shown in between.
     /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
     /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
     /// </tyr-item>
@@ -1063,6 +1076,16 @@ mod tests {
         let third = o.writes();
         o.told();
         assert!(!o.answered(third), "the server's list came after it");
+        // Written here, then away and back: the list read now is newer than the answer.
+        o.reads("a");
+        let fourth = o.writes();
+        o.reads("a");
+        assert!(o.answered(fourth), "the same project read again");
+        let fifth = o.writes();
+        o.reads("b");
+        o.reads("a");
+        let r = read(&o);
+        assert!(!o.answered(fifth) && r());
         let state = include_str!("state.rs");
         assert!(state.contains("crate::pins::told(project, list);"));
     }

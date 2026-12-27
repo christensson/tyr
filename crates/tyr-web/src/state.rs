@@ -1287,8 +1287,10 @@ impl Store {
                 if new_instance || missed {
                     self.read_anew();
                 } else {
-                    // Another project changed while the stream was away.
+                    // Another project changed while the stream was away, or the pins did,
+                    // which move no revision.
                     self.read_others();
+                    crate::pins::read();
                 }
             }
             Event::Changed {

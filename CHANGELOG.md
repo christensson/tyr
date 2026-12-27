@@ -529,7 +529,8 @@ pre-release and builds from source.
 
 - In the browser an answer that comes late no longer replaces a newer one. When the project
   changed while the tree's filter was being answered, the tree could keep the items of the
-  older answer; pins read as another window pinned could hide the new pin; and in Search an
+  older answer; pins read as another window pinned, or two pins made at once, could hide the
+  new pin; and in Search an
   item changed while its added columns were read kept the old value until the list was
   scrolled. A view opened while something else is chosen now reads the later choice.
 - `tyr report --base` took time that grew with the square of the items in a project with a

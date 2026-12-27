@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::SystemTime;
 
 use tokio::sync::broadcast;
@@ -851,32 +851,38 @@ impl Hub {
         // Always there: `Hub::open` loads the opened project.
         let Some(watch) = w.as_mut() else { return };
         if watch.changed() {
-            drop(w);
-            self.send_pins();
+            self.send_pins(&w, &|| {});
         }
     }
 
     /// After a pin or unpin through the hub, in any served project: the file as it is now
     /// is seen, and every window is told at once. The list is read after the look, so a
     /// pin another front end made meanwhile is in it, or found by the next look.
-    fn pins_written(&self) {
+    pub(crate) fn pins_written(&self) {
+        self.pins_written_by(&|| {});
+    }
+
+    /// [`Hub::pins_written`]; `read` runs between reading a list and sending it (a test pins
+    /// there).
+    pub(crate) fn pins_written_by(&self, read: &dyn Fn()) {
         let home = self.home();
         let mut w = home.pins.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(watch) = w.as_mut() {
             watch.seen();
         }
-        drop(w);
-        self.send_pins();
+        self.send_pins(&w, read);
     }
 
     /// Send `pins` for every served project that is loaded: the one list, as each names
-    /// it. An external loaded later reads it when a window switches to it.
-    fn send_pins(&self) {
+    /// it. An external loaded later reads it when a window switches to it. Read and sent
+    /// with the watch held: of two pins at once, the list sent last has both.
+    fn send_pins(&self, _held: &MutexGuard<'_, Option<tyr_core::pins::Watch>>, read: &dyn Fn()) {
         let args = tyr_core::api::pins::PinsArgs {};
         for p in &self.projects() {
             let Ok((ws, _)) = p.workspace() else { continue };
             let ws = self.seen_from_home(p, ws);
             if let Ok(list) = tyr_core::api::pins::pins(&ws, &args) {
+                read();
                 self.emit(Event::Pins {
                     project: p.id.clone(),
                     list,
