@@ -3,8 +3,10 @@ AffectedItem.link
 AffectedItem.review
 AffectedItem.reviewed
 AffectedItem.via
+ChangedItem.affects
 ChangedItem.change
 ChangedItem.item
+ChangedItem.parts
 ChangedItem.prose
 ChangedItem.review
 ChapterMove.fields
@@ -197,6 +199,7 @@ ImpactResult.also_changed
 ImpactResult.base
 ImpactResult.changed
 ImpactResult.head
+ImpactResult.note
 ImpactResult.notes
 ImpactResult.reaches
 ImpactResult.upstream

@@ -18,6 +18,27 @@ pub fn review_mark(review: Option<&str>, reviewed: bool) -> Option<&str> {
     review.or(reviewed.then_some("reviewed since"))
 }
 
+/// What changed in a modified item, in every front end: `text, fields`; of one that affects
+/// nothing downstream, why: `only fields that need no review`.
+pub fn modified_words(parts: &[String], affects: bool) -> String {
+    if affects {
+        return parts.join(", ");
+    }
+    let words: Vec<&str> = (parts.iter())
+        .filter_map(|p| match p.as_str() {
+            "fields" => Some("fields that need no review"),
+            "links" => Some("its links"),
+            "file" => Some("its file"),
+            // Its white space: the way it is written.
+            _ => None,
+        })
+        .collect();
+    match words.is_empty() {
+        true => "only the way it is written".to_string(),
+        false => format!("only {}", words.join(" and ")),
+    }
+}
+
 /// How many items downstream are not listed as affected because they changed themselves
 /// ([`ImpactResult::also_changed`]), in words.
 pub fn also_changed(n: usize) -> String {

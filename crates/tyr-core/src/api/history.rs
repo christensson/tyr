@@ -30,7 +30,7 @@ pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
 use reach::{Reach, affected};
-pub use reach::{also_changed, also_changed_line, review_mark};
+pub use reach::{also_changed, also_changed_line, modified_words, review_mark};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +70,10 @@ pub struct ChangedItem {
     /// changed: what a reviewer saw is the same, so nothing downstream counts as affected.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub affects: bool,
+    /// In `impact`, of a modified item: what changed in it, `fields`, `links`, `text`,
+    /// `file`; none of them when only the way it is written did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
     /// Added: its text stood as prose in the same file before (made from the text).
     /// Removed: its text stays there as prose (turned back into text).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +94,20 @@ fn is_yes(b: &bool) -> bool {
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
+}
+
+impl ChangedItem {
+    /// Its place among what `impact` lists: what a reader must look at first.
+    fn order(&self) -> usize {
+        match self.change {
+            Change::Modified if !self.affects => 4,
+            Change::Modified if self.parts.iter().any(|p| p == "text") => 0,
+            Change::Modified => 1,
+            Change::Added => 2,
+            Change::Removed => 3,
+            Change::Reviewed => 5,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -121,8 +139,10 @@ pub struct ImpactResult {
     /// The paths the changes were limited to, project-relative; empty for the whole project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
-    /// Changed items of this project, then of the projects its model lists (each compared
-    /// in its own repository, with the same revisions).
+    /// Changed items: modified ones first, those with another text before the others, then
+    /// added, removed, modified ones that affect nothing, and reviewed ones. Of each kind
+    /// this project's, then those of the projects its model lists (each compared in its own
+    /// repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
     /// When nothing changed: the command that answers what a change not yet made would reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -352,16 +372,15 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         .collect();
 
     let head_at = head.map_or(At::WorkingTree, At::Rev);
-    let changed = diff_items(
-        ws,
+    let v = versions(
+        model,
         vcs.as_ref(),
         &mut ScanCache::default(),
         (At::Rev(base), head_at),
         &changes,
-        &scope,
     )?;
-
-    let mut changed = changed;
+    let mut changed = classify(ws, &v, head.is_none(), &scope, None);
+    with_parts(ws, project, None, &v, &mut changed);
     let mut notes = Vec::new();
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
@@ -391,6 +410,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         }
     }
 
+    changed.sort_by_key(ChangedItem::order);
     let Reach {
         affected,
         also_changed,
@@ -450,7 +470,23 @@ fn external_changes(
         (At::Rev(base), head_at),
         &changes,
     )?;
-    Ok(classify_external(ws, k, project, &v, head.is_none()))
+    let mut changed = classify_external(ws, k, project, &v, head.is_none());
+    with_parts(ws, project, Some(pid), &v, &mut changed);
+    Ok(changed)
+}
+
+/// Say of each modified item of `changed`, compared between the versions `v` of `project`,
+/// what changed in it.
+fn with_parts(
+    ws: &Workspace,
+    project: &crate::scan::Project,
+    pid: Option<&str>,
+    v: &Versions,
+    changed: &mut [ChangedItem],
+) {
+    for c in changed.iter_mut().filter(|c| c.change == Change::Modified) {
+        c.parts = super::diff::parts_changed(ws, project, pid, v, &c.item.id);
+    }
 }
 
 /// The items of external project `k` added, modified or removed between two versions of
@@ -507,6 +543,7 @@ fn classify_external(
                 .flatten()
                 .map(|f| f.prose.clone()),
             review: None,
+            parts: Vec::new(),
         });
     }
     for (id, (b, _)) in before {
@@ -521,6 +558,7 @@ fn classify_external(
                 affects: true,
                 prose: vs.prose(model, b, false).map(|f| f.prose.clone()),
                 review: None,
+                parts: Vec::new(),
             });
         }
     }
@@ -841,25 +879,10 @@ pub(super) fn versions(
     Ok(Versions { before, now, files })
 }
 
-/// The items `changes` added, modified or removed between two versions (read from the
-/// changes' content handles, else from `at`), in `scope`, by file and line. An item is
-/// modified when its lines changed or it moved to another file. Items of the working tree
-/// are summarised as the project has them now; others as they were in that version.
-fn diff_items(
-    ws: &Workspace,
-    vcs: &dyn Vcs,
-    cache: &mut ScanCache,
-    at: (At, At),
-    changes: &[FileChange],
-    scope: &Scope,
-) -> Result<Vec<ChangedItem>> {
-    let working_tree = matches!(at.1, At::WorkingTree);
-    let v = versions(&ws.project().model, vcs, cache, at, changes)?;
-    Ok(classify(ws, &v, working_tree, scope, None))
-}
-
 /// The items added, modified or removed between the two versions of changed files, in
-/// `scope`, by file and line; with `only`, that item alone.
+/// `scope`, by file and line; with `only`, that item alone. An item is modified when its
+/// lines changed or it moved to another file. Items of the working tree are summarised as the
+/// project has them now; others as they were in that version.
 fn classify(
     ws: &Workspace,
     vs: &Versions,
@@ -903,6 +926,7 @@ fn classify(
                     .flatten()
                     .map(|f| f.prose.clone()),
                 review: None,
+                parts: Vec::new(),
             });
         }
     }
@@ -916,6 +940,7 @@ fn classify(
                 affects: true,
                 prose: vs.prose(&project.model, b, false).map(|f| f.prose.clone()),
                 review: None,
+                parts: Vec::new(),
             });
         }
     }

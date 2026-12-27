@@ -469,7 +469,7 @@ mod tests {
             json!({"change": "added", "item": {"id": "a"}}),
             json!({"change": "modified", "item": {"id": "c"}}),
         ];
-        assert_eq!(impact_order(&changed), ["a", "b", "c", "d"]);
+        assert_eq!(impact_order(&changed), ["b", "c", "a", "d"]);
     }
 
     /// <tyr-item id="8efbbeea-6ac1-496b-a1d9-4f71a70e478b" type="unittest">
@@ -1124,7 +1124,7 @@ mod tests {
     }
 
     /// <tyr-item id="d8264947-1ce9-46ad-8feb-113bd800a508" type="unittest">
-    /// Impact groups its changed items as the TUI does: added, modified, removed, then
+    /// Impact groups its changed items as the TUI does: modified, added, removed, then
     /// reviewed, each heading with its count.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
@@ -1142,12 +1142,35 @@ mod tests {
         assert_eq!(
             groups,
             [
-                ("Added (0)".to_string(), 0),
                 ("Modified (1)".to_string(), 1),
+                ("Added (0)".to_string(), 0),
                 ("Removed (0)".to_string(), 0),
                 ("Reviewed (2)".to_string(), 2),
             ]
         );
+    }
+
+    /// <tyr-item id="af13d3a9-67d2-4df2-a267-bcdcd7f142f4" type="unittest">
+    /// Impact says of a modified item what changed in it, and why one that affects nothing
+    /// does so; of an added one nothing.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_says_what_changed() {
+        let says = |v: Value| impact::what_changed(&v);
+        let both = json!({"change": "modified", "parts": ["fields", "text"]});
+        assert_eq!(says(both).as_deref(), Some("(fields, text)"));
+        let quiet = json!({"change": "modified", "affects": false, "parts": ["fields"]});
+        assert_eq!(
+            says(quiet).as_deref(),
+            Some("(only fields that need no review)")
+        );
+        let written = json!({"change": "modified", "affects": false});
+        assert_eq!(
+            says(written).as_deref(),
+            Some("(only the way it is written)")
+        );
+        assert_eq!(says(json!({"change": "added"})), None);
     }
 
     /// <tyr-item id="2cdfb4d0-f294-4413-a9eb-b8c534d7a823" type="unittest">

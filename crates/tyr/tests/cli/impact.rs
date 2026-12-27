@@ -240,3 +240,57 @@ fn an_empty_impact_points_to_trace() {
     let j = tyr(p, &["impact", "--format", "json"]).json();
     assert_eq!(j.get("note"), None, "{j}");
 }
+
+/// <tyr-item id="7b8a8ad2-d6f5-465f-8360-d7e7a4a7f906" type="integrationtest">
+/// `impact` lists the changed items in the order to look at them, not in file order: another
+/// text, other fields, added, removed, those that affect nothing, reviewed. Each modified one
+/// says which parts changed, and one that affects nothing says why.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_puts_changed_wording_first() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    let text = read(p, "reqs.md");
+    let (r1, rest) = text
+        .split_once("<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002")
+        .unwrap();
+    // R-1 gone, R-2 with another key, R-3 with another text; R-4 new, above them.
+    let new = r1.replace("00000001", "00000004").replace("R-1", "R-4");
+    let rest = format!("<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002{rest}")
+        .replacen("key=\"R-2\"", "key=\"R-20\"", 1)
+        .replacen("Text of R-3", "Another text of R-3", 1);
+    write_file(p, "reqs.md", &format!("{new}{rest}"));
+    // T-1's link is written another way, T-2 has another status, T-4 is reviewed.
+    change(p, "tests.md", "Text of T-1.\n\n", "Text of T-1.\n\n\n");
+    change(p, "tests.md", "key=\"T-2\"", "key=\"T-2\" status=\"done\"");
+    assert_eq!(tyr(p, &["review", "T-4"]).code, 0);
+    let r = tyr(p, &["impact"]);
+    let rows: Vec<String> = (r.stdout.lines().skip(1))
+        .take_while(|l| l.starts_with("  "))
+        .map(|l| {
+            let mut words = l.split_whitespace();
+            let (what, key) = (words.next().unwrap(), words.next().unwrap());
+            let note = l.split_once("  (").map_or("", |(_, n)| n);
+            format!("{what} {key} {note}")
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "modified R-3 text)",
+            "modified R-20 fields)",
+            "added R-4 ",
+            "removed R-1 ",
+            "modified T-1 only the way it is written)",
+            "modified T-2 only fields that need no review)",
+            "reviewed T-4 ",
+        ],
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    assert_eq!(j["changed"][0]["parts"], json!(["text"]), "{j}");
+}

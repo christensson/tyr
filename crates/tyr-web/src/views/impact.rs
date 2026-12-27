@@ -1,12 +1,12 @@
 use super::*;
 use tyr_core::api::history;
 
-/// Impact's changed items in groups, as the TUI shows them: added, modified, removed, then
+/// Impact's changed items in groups, as the TUI shows them: modified, added, removed, then
 /// those whose links' review fingerprints alone changed; each with its heading and count.
 pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
     [
-        ("added", "Added"),
         ("modified", "Modified"),
+        ("added", "Added"),
         ("removed", "Removed"),
         ("reviewed", "Reviewed"),
     ]
@@ -109,6 +109,15 @@ fn mark(v: &Value) -> Option<AnyView> {
     // Reviewed since: as quiet as unreviewed.
     let class = v["review"].as_str().unwrap_or("unreviewed");
     Some(view! { <span class=format!("state {class}")>{m}</span> }.into_any())
+}
+
+/// What changed in the modified item `c`: `(text, fields)`.
+pub fn what_changed(c: &Value) -> Option<String> {
+    let parts: Vec<String> = (c["parts"].as_array().into_iter().flatten())
+        .filter_map(|p| p.as_str().map(str::to_string))
+        .collect();
+    let words = history::modified_words(&parts, c["affects"] != false);
+    (c["change"] == "modified" && !words.is_empty()).then(|| format!("({words})"))
 }
 
 /// The line below the affected items, or in their place: how many more changed themselves.
@@ -348,7 +357,7 @@ pub(super) fn impact() -> AnyView {
                                         view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); by_user(); }>
                                             {item_chip(whole_name(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
-                                            {super::diff::prose_words(&c, false).map(|p| view! { <span class="muted">{p}</span> })}
+                                            {super::diff::prose_words(&c, false).or_else(|| what_changed(&c)).map(|p| view! { <span class="muted">{p}</span> })}
                                             {mark(&c)}
                                         </li> }
                                     }).collect_view()}</ul>

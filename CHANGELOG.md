@@ -475,7 +475,10 @@ pre-release and builds from source.
   every form, also the fields, **Add link** and **Insert reference…**.
 - `tyr impact`, also in the terminal and web UI, lists the items a change affects whose links
   were reviewed since, marks each with what its link needs (`suspect`, `unreviewed`, `reviewed
-  since`), and counts those that changed themselves instead of passing over them.
+  since`), and counts those that changed themselves instead of passing over them. Changed items with another
+  text come first, each modified one with what changed in it (`parts` in JSON: `text`, `fields`,
+  `links`, `file`); both UIs put Modified before Added. With nothing changed, it names the command
+  for a change not yet made: `tyr trace ITEM --down`.
 - `tyr check` names two comparisons on standard error while a git merge is resolved and not
   committed yet (`tyr diff --base HEAD`, `--base MERGE_HEAD`): a side taken whole can drop what
   the other branch wrote, and pass. The guide has recipes for

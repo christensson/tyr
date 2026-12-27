@@ -760,6 +760,44 @@ pub(super) fn item_diffs(
     items
 }
 
+/// What changed in an item, as `impact` and the report's `--since` name it: `fields`,
+/// `links`, `text`, `file`.
+pub(super) fn parts(d: &ItemDiff) -> Vec<String> {
+    let parts = [
+        ("fields", !d.fields.is_empty()),
+        ("links", !d.links.is_empty()),
+        ("text", d.text_changed || d.text.is_some()),
+        ("file", d.moved.is_some()),
+    ];
+    (parts.into_iter().filter(|(_, changed)| *changed))
+        .map(|(name, _)| name.to_string())
+        .collect()
+}
+
+/// [`parts`] of the item `id` of `project` (an external one: `pid`), which is in both
+/// versions of `v`; empty when only the way it is written changed.
+pub(super) fn parts_changed(
+    ws: &Workspace,
+    project: &crate::scan::Project,
+    pid: Option<&str>,
+    v: &Versions,
+    id: &str,
+) -> Vec<String> {
+    let (old, new) = (v.before.get(id), v.now.get(id));
+    let (Some((a, _)), Some((b, _))) = (old, new) else {
+        return Vec::new();
+    };
+    // The text by itself: only whether it differs, without the lines.
+    let sel = Selection {
+        only: &[Part::Fields, Part::Links],
+        fields: &[],
+    };
+    let opts = Options::default();
+    let mut d = compare(ws, project, pid, v, (old, new), &sel, &opts);
+    d.text_changed = diff::differ(&a.data, &b.data, &opts);
+    parts(&d)
+}
+
 /// The id of the item `reference` names among the items of the two versions: by id, by a
 /// unique id prefix, or by its key.
 fn find(ws: &Workspace, before: &ItemsById, now: &ItemsById, reference: &str) -> Option<String> {

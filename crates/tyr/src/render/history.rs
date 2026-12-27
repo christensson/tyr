@@ -34,7 +34,11 @@ impl Text for ImpactResult {
             s.bold(&format!("Changed from {base} to {head}"))
         ));
         for c in &self.changed {
-            out.push_str(&changed_line(c, s));
+            let words = match c.change {
+                Change::Modified => history::modified_words(&c.parts, c.affects),
+                _ => String::new(),
+            };
+            out.push_str(&changed_line(c, &words, s));
         }
         out.push_str(&format!("{}\n", s.bold("Affected downstream (links away)")));
         let also = (self.also_changed > 0)
@@ -74,20 +78,27 @@ impl Text for ImpactResult {
     }
 }
 
+/// What the log says of a modified item that needs no look downstream: it does not say what
+/// changed.
+fn quiet_words(c: &ChangedItem) -> &'static str {
+    match c.change {
+        Change::Modified if !c.affects => "affects nothing downstream",
+        _ => "",
+    }
+}
+
 /// `  added     ITEM  file:line`, for `impact` and the project log (`reviewed` for an item
-/// whose links' review fingerprints alone changed).
-fn changed_line(c: &ChangedItem, s: &Styles) -> String {
+/// whose links' review fingerprints alone changed), with `words` on what changed.
+fn changed_line(c: &ChangedItem, words: &str, s: &Styles) -> String {
     let what = match c.change {
         Change::Added => s.ok("added   "),
         Change::Modified => s.warn("modified"),
         Change::Removed => s.err("removed "),
         Change::Reviewed => s.dim("reviewed"),
     };
-    // A review never affects anything: its word says so already.
-    let quiet = if c.affects || c.change == Change::Reviewed {
-        String::new()
-    } else {
-        format!("  {}", s.dim("(affects nothing downstream)"))
+    let quiet = match words.is_empty() {
+        true => String::new(),
+        false => format!("  {}", s.dim(&format!("({words})"))),
     };
     let prose = match &c.prose {
         Some(_) => {
@@ -259,7 +270,7 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
         out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
         out.push_str(&model_lines(&start.working_tree_model, s));
         for c in &start.working_tree {
-            out.push_str(&changed_line(c, s));
+            out.push_str(&changed_line(c, quiet_words(c), s));
         }
     }
     out
@@ -273,7 +284,7 @@ pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
     let mut out = commit_line(&c.commit, s);
     out.push_str(&model_lines(&c.model, s));
     for ch in &c.changed {
-        out.push_str(&changed_line(ch, s));
+        out.push_str(&changed_line(ch, quiet_words(ch), s));
     }
     out
 }

@@ -105,8 +105,8 @@ fn impact_across_projects() {
     assert_eq!(
         changed,
         [
-            "modified acme/regs EU-1 false",
-            "modified acme/regs EU-1-C1 true"
+            "modified acme/regs EU-1-C1 true",
+            "modified acme/regs EU-1 false"
         ],
         "{j}"
     );
@@ -126,7 +126,7 @@ fn impact_across_projects() {
     assert_eq!(affected, ["R-1 complies_with acme/regs:EU-1-C1"], "{j}");
     let out = tyr(&home, &["impact"]).stdout;
     assert!(
-        out.contains("(affects nothing downstream)") && out.contains("[acme/regs]"),
+        out.contains("(only fields that need no review)") && out.contains("[acme/regs]"),
         "{out}"
     );
     // Limited to paths of this project, the externals are left out.
@@ -205,9 +205,9 @@ fn impact_and_log_with_git() {
     assert_eq!(
         changed,
         [
+            ("modified".into(), "SYS-BRK-1".into()),
             ("added".into(), "N".into()),
             ("removed".into(), "SW-BRK-2".into()),
-            ("modified".into(), "SYS-BRK-1".into()),
         ],
         "{j}"
     );

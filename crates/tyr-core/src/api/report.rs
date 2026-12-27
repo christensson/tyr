@@ -1157,19 +1157,7 @@ fn baseline(
         let changed: Vec<SinceItem> = (d.items.iter())
             .filter_map(|i| {
                 let change = change_of(i.change, &i.fields)?;
-                let mut parts = Vec::new();
-                if !i.fields.is_empty() {
-                    parts.push("fields".to_string());
-                }
-                if !i.links.is_empty() {
-                    parts.push("links".to_string());
-                }
-                if i.text_changed || i.text.is_some() {
-                    parts.push("text".to_string());
-                }
-                if i.moved.is_some() {
-                    parts.push("file".to_string());
-                }
+                let parts = super::diff::parts(i);
                 (change != Change::Modified || !parts.is_empty() || i.formatting_only).then(|| {
                     SinceItem {
                         change,

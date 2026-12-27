@@ -88,8 +88,8 @@ impl Impact {
             Some(ItemRef { project, item })
         };
         for (change, label) in [
-            (Change::Added, "Added"),
             (Change::Modified, "Modified"),
+            (Change::Added, "Added"),
             (Change::Removed, "Removed"),
             (Change::Reviewed, "Reviewed"),
         ] {
@@ -110,10 +110,17 @@ impl Impact {
                 r.rows.push(Row::Item {
                     at: at(&c.item).filter(|_| change != Change::Removed),
                     item: Box::new(c.item.clone()),
-                    // Made from the text, or turned back into it.
-                    note: (c.prose.as_ref())
-                        .map(|_| Prose::row(change == Change::Added))
-                        .unwrap_or_default(),
+                    // What changed in it; or made from the text, or turned back into it.
+                    note: match (&c.prose, change) {
+                        (Some(_), _) => Prose::row(change == Change::Added),
+                        (None, Change::Modified) => {
+                            match history::modified_words(&c.parts, c.affects) {
+                                w if w.is_empty() => w,
+                                w => format!("({w})"),
+                            }
+                        }
+                        _ => String::new(),
+                    },
                     mark: c.review.clone(),
                 });
             }
