@@ -166,7 +166,7 @@ pub(super) fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 34] = [
+    const COMMANDS: [(&str, &str); 35] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -210,6 +210,7 @@ pub(super) fn Palette() -> impl IntoView {
         ("move", "Move the focused item…"),
         ("new-chapter", "New chapter in this document…"),
         ("rename-chapter", "Rename a chapter…"),
+        ("write-text", "Write text in this document…"),
         ("move-chapter", "Move a chapter…"),
         ("change-chosen", "Change the chosen items…"),
         ("reload", "Read the project again (r)"),
@@ -284,6 +285,7 @@ pub(super) fn Palette() -> impl IntoView {
                 "move" => crate::moving::ask_focused(),
                 "move-chapter" => crate::chapters::ask(crate::chapters::Kind::Move),
                 "rename-chapter" => crate::chapters::ask(crate::chapters::Kind::Rename),
+                "write-text" => crate::chapters::ask(crate::chapters::Kind::Text),
                 "new-chapter" => crate::chapters::ask(crate::chapters::Kind::New),
                 "change-chosen" => crate::change::open_from_anywhere(),
                 "pin" => crate::pins::toggle_focused(),

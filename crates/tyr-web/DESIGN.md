@@ -649,13 +649,14 @@ shows its error and a link to the Source.
   button and closes that drawer. Its state is kept outside the pane,
   which every change draws again. After the move the item is shown where it is now, with the
   keyboard (`land`).
-- **A chapter's menu and Move…** (`chapters.rs`, ADR 0053). Every heading of a document that
-  can be edited but its title has a ⋯ (`.chapter-more`, `icon sm ghost`, "More for the
+- **A chapter's menu and its form** (`chapters.rs`, ADR 0053). Every heading of a document that
+  can be edited has a ⋯ (`.chapter-more`, `icon sm ghost`, "More for the
   chapter Limits") after New item, shown as that is on hover and focus, always under `hover:
-  none`, and while its menu is open. It is HTML in the part's string, one handler for all
-  (`itemize::click`). The one menu of the page (`.chapter-menu`, a `role="menu"`, the
-  look of the query builder's) lies over the text from where the ⋯ stands, to the left or
-  upwards where there is no room; it takes the keyboard, Escape gives it back.
+  none`, and while its menu is open; the document's own stands in its bar. The title's **Move…** is
+  `aria-disabled` with the reason. It is HTML in the part's string, one handler for all
+  (`itemize::click`). The menu (`.chapter-menu`, a `role="menu"`, the
+  look of the query builder's; one in the text, one in the bar) lies over the text from where the ⋯ stands, to the left or
+  upwards where there is no room; it takes the keyboard, ↑ ↓ go round, Escape gives it back.
   The form (`.move-chapter`) stands below the heading as New item's does, one form open at a
   time, in the look of an item's Move… with its File and new path: Place in one select,
   stepped in by level, "(here now)" at its own, the core's sentence on the places left out below
@@ -664,7 +665,14 @@ shows its error and a link to the Source.
   look at what is chosen in the project as it is now, and sends that look's `expected`. The
   form is one string of HTML with a slot per part (`FORM`, `shown`), each written again only
   when it changes: views cost the wasm about 20 kB gzipped more.
-  Cancel and Escape close at once, as an item's Move… does; left in another way, what was
+  **New chapter…**, **Rename…** and **Write text…** are kinds (`Kind`) of the same form, with its
+  draft, its lines of what is not finished and its write. New chapter… shows Place and one box,
+  Heading; Rename… the box in place of the heading, which is hidden (`:has`), and the links as
+  Move… does; Enter in the box writes. Write text… has the text editor (`text_box`, shared with an
+  item's text and **Edit**) between Place and the buttons, as wide as the text. Opened from the
+  document's bar the form stands at its end.
+  Cancel and Escape close at once, as an item's Move… does, but for what is typed for a new
+  chapter or a text, which a second Escape drops; left in another way, what was
   chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
   the keyboard, its heading on top, and a bar (`.choose-bar`) says what was done, with the links
   to change as buttons (`open_at`); without links it goes with the next document.

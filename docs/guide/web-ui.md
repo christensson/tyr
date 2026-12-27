@@ -403,7 +403,7 @@ the form looked at it is not moved: the form looks again and says so. What you c
 stays, as in the form of a new item, also after a reload: "Move the chapter Limits: not
 finished, what you chose is kept."
 
-### Add and rename a chapter
+### Add and rename a chapter, write its text
 
 **New chapter…** is in the same menu, in the **⋯** of the document's bar and in Go to; an empty
 document has the button **New chapter**. Choose the **Place**, which starts after the heading
@@ -416,8 +416,13 @@ the new name, `Esc` leaves it as it was. Links to the heading, such as `other.md
 listed below while you type and after the change, each a way to its place; tyr changes none of
 them.
 
-What you typed stays when the write is refused and over a reload; `Esc` drops a new chapter's
-when pressed twice.
+**Write text…** in the same menus opens the [text editor](#the-text-editor) for text where there
+is none, for example under a new chapter: choose the **Place**, under a heading, beside an item or
+at the document's end, and **Write** (`Ctrl+Enter`). A heading in the text needs more `#` than the
+one it goes under. Text that is there already is changed with its own **Edit**.
+
+What you typed stays when the write is refused and over a reload; `Esc` drops a new chapter or
+text when pressed twice.
 
 ### Change a key
 

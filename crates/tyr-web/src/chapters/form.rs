@@ -1,4 +1,4 @@
-//! The form of **Move…**, **New chapter…** and **Rename…**: what it shows, follows and asks, and the write.
+//! The form of **Move…**, **New chapter…**, **Rename…** and **Write text…**: what it shows, follows and asks, and the write.
 
 use super::*;
 
@@ -187,9 +187,12 @@ pub(super) struct Shown {
     pub(super) ready: bool,
 }
 
-/// The form: HTML with a slot for each part, so that the browser app needs no
+/// Its first half: HTML with a slot for each part, so that the browser app needs no
 /// code of its own for each.
-pub(super) const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p><div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
+pub(super) const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p>";
+
+/// What stands below the editor of a text.
+const REST: &str = "<div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
 
 /// What the form shows of `m`: `files` those it may go to, `there` whether the new path named
 /// is a file that is there, `args` those of what is chosen.
@@ -235,13 +238,18 @@ pub(super) fn shown(
     list("file", "File", words, now);
     let offered = m.places();
     let top = offered.places.iter().map(|p| p.level).min().unwrap_or(1);
-    let words = (offered.places.iter())
+    let mut words: Vec<String> = (offered.places.iter())
         .map(|p| {
             let here = if p.here { " (here now)" } else { "" };
             stepped(p.level, top, &format!("{}{here}", p.text))
         })
         .collect();
-    let now = offered.places.iter().position(|p| Some(p.at) == m.at);
+    let mut now = offered.places.iter().position(|p| Some(p.at) == m.at);
+    let spots = m.spots();
+    if !spots.is_empty() {
+        now = spots.iter().position(|(at, _)| Some(at) == m.spot.as_ref());
+        words = spots.into_iter().map(|(_, words)| words).collect();
+    }
     list("place", "Place", words, now);
     let looked = looked.filter(|_| args.is_some() && !m.here());
     let look = looked.and_then(|l| l.result.as_ref().ok());
@@ -256,7 +264,12 @@ pub(super) fn shown(
         Some(_) if args.is_none() => "Name a Markdown file the model lets its items be in",
         Some(_) if there => "This file is there: it goes to its end",
         Some(_) => "",
+        None if m.text.trim().is_empty() && m.kind == Kind::Text => "Nothing is typed yet",
         None if m.text.trim().is_empty() && m.kind != Kind::Move => "Type its heading, without #",
+        None if m.kind == Kind::Text => match m.spot {
+            Some(_) => "",
+            None => "Choose the place first",
+        },
         None if m.kind == Kind::Rename => "",
         None if offered.places.is_empty() => "No place in this file works for it",
         None if m.at.is_none() => "Choose the place first",
@@ -277,7 +290,14 @@ pub(super) fn shown(
             says + &link_list(&l.links, false)
         }
     };
-    let cmd = args.filter(|_| !m.here()).map(command).unwrap_or_default();
+    let cmd = args.filter(|_| !m.here()).map(|a| {
+        let mut a = a.clone();
+        if m.kind == Kind::Text {
+            a["add"] = json!("TEXT");
+        }
+        command(&a)
+    });
+    let cmd = cmd.unwrap_or_default();
     let mut text = |part, html: String| out.parts.push((part, html.clone(), html));
     text("head", escape(&m.title()));
     text(
@@ -290,7 +310,7 @@ pub(super) fn shown(
     text("status", status.into());
     // Their values are the user's: set once.
     let heading = match m.kind {
-        Kind::Move => String::new(),
+        Kind::Move | Kind::Text => String::new(),
         _ => heading_html(&m.text),
     };
     // Of another chapter it is another box.
@@ -395,6 +415,9 @@ pub(super) fn go(ready: bool) {
             None => return,
         },
     };
+    // References and lists typed are tags only: their words are written after it.
+    let fix = m.kind == Kind::Text && crate::edit::needs_fix("", &m.text);
+    let file = m.from.file.clone();
     state.busy.set(true);
     state.said.set(String::new());
     let project = s.project();
@@ -408,6 +431,10 @@ pub(super) fn go(ready: bool) {
         match r {
             Ok(v) => {
                 drafts::discard(&project, &of);
+                if fix {
+                    let paths = json!({"paths": [file]});
+                    crate::edit::write("assign_ids", paths, crate::edit::FILLED, |_| {});
+                }
                 if ours {
                     leave(true);
                 }
@@ -419,6 +446,7 @@ pub(super) fn go(ready: bool) {
             Err(e) => {
                 if ours {
                     state.said.set(e.message.clone());
+                    show(1);
                 }
                 if !here {
                     s.toast(e.message, true);
@@ -496,6 +524,10 @@ pub fn form() -> AnyView {
             }
         }
         let busy = state.busy.get();
+        // What is written is what was typed: nothing more is until it is.
+        if let Some(e) = part("text", "") {
+            let _ = e.toggle_attribute_with_force("inert", busy);
+        }
         let can = now.ready && !busy;
         ready.set_value(can);
         if let Some(e) = part("go", "") {
@@ -561,19 +593,45 @@ pub fn form() -> AnyView {
             show(30);
         } else {
             let at = m.places().places.get(k).map(|p| p.at);
-            give(|m| m.at = at);
+            let spot = m.spots().into_iter().nth(k).map(|(at, _)| at);
+            give(|m| (m.at, m.spot) = (at, spot));
         }
     };
+    // The editor of a text, between the place and the buttons.
+    let text = st().asking.with_untracked(|m| {
+        let m = m.as_ref().filter(|m| m.kind == Kind::Text)?;
+        Some((m.text.clone(), m.from.file.clone()))
+    });
+    let editor = text.map(|(text, file)| {
+        use crate::wysiwyg::{Headings, takes_keys, text_box};
+        let (text, wrap) = (RwSignal::new(text), NodeRef::new());
+        let rich = crate::state::saved("tyr-editor").as_deref() != Some("plain");
+        let rich = RwSignal::new(rich);
+        let typed = Callback::new(move |t: String| {
+            give(|m| m.text = t.clone());
+            text.set(t);
+        });
+        let save = Callback::new(move |()| go(ready.get_value()));
+        takes_keys(rich, wrap);
+        view! {
+            <div class="prose-edit" data-part="text" node_ref=wrap>
+                {text_box(rich, text, "Text".into(), typed, save, Some(file), Headings::Levels, (Signal::stored(false), 5))}
+            </div>
+        }
+    });
     view! {
-        <div class="edit-form move-chapter" role="group" node_ref=node inner_html=FORM
+        <div class="edit-form move-chapter" role="group" node_ref=node
             on:change=move |ev| {
-                if let Some(e) = ev.target().and_then(|t| t.dyn_into().ok()) {
+                let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok());
+                if let Some(e) = e.filter(|e| matches!(e.closest(".asks"), Ok(Some(_)))) {
                     chosen(e);
                 }
             }
             on:input=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-                if let Some(e) = e {
+                // Not those of the text's editor and its lists.
+                let own = |e: &web_sys::HtmlInputElement| matches!(e.closest(".asks"), Ok(Some(_)));
+                if let Some(e) = e.filter(own) {
                     turn();
                     give(|m| match m.kind {
                         Kind::Move => m.making = Some(e.value()),
@@ -606,7 +664,11 @@ pub fn form() -> AnyView {
                     ev.prevent_default();
                     go(ready.get_value());
                 }
-            }></div>
+            }>
+            <div class="asks" inner_html=FORM></div>
+            {editor}
+            <div class="asks" inner_html=REST></div>
+        </div>
     }
     .into_any()
 }

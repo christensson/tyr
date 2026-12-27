@@ -212,7 +212,8 @@ pre-release and builds from source.
   which links it breaks, before it is made.
 - **New chapter…** in the web UI, in the ⋯ menu of a heading and of the document's bar and in Go
   to: a heading at the place you choose, at the level of that place. **Rename…** there gives a
-  heading or the title another name and lists the links that lose it.
+  heading or the title another name and lists the links that lose it, and **Write text…** opens the
+  text editor for text under a heading or beside an item where there is none.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where.
   `e` on a heading opens its line.

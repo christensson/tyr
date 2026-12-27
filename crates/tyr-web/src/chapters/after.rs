@@ -10,6 +10,7 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
     let place = format!("{}, {file}:{}", s(&v["place"]["text"]), v["line"]);
     let mut words = match asked.kind {
         Kind::New => format!("New chapter {} {place}", asked.text.trim()),
+        Kind::Text => format!("Wrote the text {place}"),
         Kind::Rename => {
             let was = asked.chapter()?.heading.text;
             let new = asked.text.trim();
@@ -29,6 +30,7 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
     Some(Moved {
         project: project.to_string(),
         file,
+        new: (asked.kind == Kind::New).then(|| v["line"].as_u64().unwrap_or(0) as usize),
         words: words + ".",
         links: (v["links"].as_array().into_iter().flatten())
             .map(|l| LostLink {
@@ -54,7 +56,12 @@ pub(super) fn land(project: &str, v: &Value, asked: &Asking) {
     let Some(file) = file_of(v) else { return };
     let text = v["moved"]["heading"].as_str();
     let text = text.unwrap_or(asked.text.trim());
-    let land = Some((file.to_string(), line as usize, text.to_string()));
+    let land = Some((
+        file.to_string(),
+        line as usize,
+        text.to_string(),
+        asked.kind,
+    ));
     LAND.set(land.clone());
     to_document(project, file);
     request_animation_frame(settle);
@@ -69,18 +76,26 @@ pub(super) fn land(project: &str, v: &Value, asked: &Asking) {
 
 /// The chapter just moved or made takes the keyboard once the document is drawn with it there.
 pub fn settle() {
-    let Some((file, line, text)) = LAND.with(|l| l.borrow().clone()) else {
+    let Some((file, mut line, text, kind)) = LAND.with(|l| l.borrow().clone()) else {
         return;
     };
-    let there = |h: &new_item::DrawnHead| h.line == line && h.text == text;
-    if crate::itemize::document_drawn().1 != file
-        || !crate::itemize::heads_drawn().iter().any(there)
-    {
+    if crate::itemize::document_drawn().1 != file {
         return;
     }
-    let Some(head) = crate::itemize::heading_drawn(line) else {
+    let heads = crate::itemize::heads_drawn();
+    let there = |h: &new_item::DrawnHead| h.line == line && h.text == text;
+    // The heading a text is under; above the first one, the document's own ⋯.
+    let mut put = None;
+    if kind == Kind::Text {
+        put = Some(line);
+        line = (heads.iter().rev().find(|h| h.line <= line)).map_or(0, |h| h.line);
+    } else if !heads.iter().any(there) {
         return;
-    };
+    }
+    let head = crate::itemize::heading_drawn(line);
+    if head.is_none() && line > 0 {
+        return;
+    }
     // The document is drawn once more when the project's new state comes, which takes the
     // keyboard from it: kept for that, unless the user went on.
     let has = web_sys::window().and_then(|w| w.document()?.active_element());
@@ -94,11 +109,18 @@ pub fn settle() {
         }
         (None, None) => {}
     }
+    if let Some(at) = put {
+        request_animation_frame(move || crate::views::open_at(file, at));
+        return;
+    }
+    let Some(head) = head else { return };
     // After the focus, which scrolls too, and the document's own scroll to its item.
     let o = web_sys::ScrollIntoViewOptions::new();
     o.set_block(web_sys::ScrollLogicalPosition::Start);
     request_animation_frame(move || head.scroll_into_view_with_scroll_into_view_options(&o));
 }
+
+const WRITE: &str = "<button type=\"button\" class=\"sm\" data-write title=\"Text under the new heading (tyr doc FILE --add)\">Write text…</button>";
 
 /// The bar under Document's bar after a write: what moved and where it was, or is new, and
 /// the links it broke.
@@ -110,8 +132,9 @@ pub fn bar() -> AnyView {
             Some(m) if m.project == project => {
                 let links: Vec<String> = m.links.iter().map(|l| l.line(true)).collect();
                 format!(
-                    "<span>{}</span><button type=\"button\" class=\"sm ghost\" data-close>Close</button>{}",
+                    "<span>{}</span>{}<button type=\"button\" class=\"sm ghost\" data-close>Close</button>{}",
                     escape(&m.words),
+                    m.new.map_or("", |_| WRITE),
                     link_list(&links, true)
                 )
             }
@@ -123,6 +146,10 @@ pub fn bar() -> AnyView {
             on:click=move |ev| {
                 if crate::itemize::target_with(&ev, "data-close").is_some() {
                     return moved.set(None);
+                }
+                if crate::itemize::target_with(&ev, "data-write").is_some() {
+                    let line = moved.with_untracked(|m| m.as_ref()?.new);
+                    return open(Kind::Text, line.unwrap_or(0), false);
                 }
                 let k = crate::itemize::target_with(&ev, "data-link").and_then(|k| k.parse().ok());
                 let at = |k: usize| moved.with_untracked(|m| m.as_ref()?.links.get(k).cloned());

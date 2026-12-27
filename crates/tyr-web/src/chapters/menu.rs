@@ -31,7 +31,7 @@ pub(super) fn more(line: usize) -> String {
 pub(super) const TITLE_STAYS: &str = "The document's title stays where it is";
 
 /// The entries of the menu, their words and what each does.
-const ENTRIES: [(Kind, &str, Icon, &str); 3] = [
+const ENTRIES: [(Kind, &str, Icon, &str); 4] = [
     (
         Kind::New,
         "New chapter…",
@@ -43,6 +43,12 @@ const ENTRIES: [(Kind, &str, Icon, &str); 3] = [
         "Rename…",
         Icon::Pencil,
         "Another heading; tyr lists the links that lose it (tyr doc FILE --replace)",
+    ),
+    (
+        Kind::Text,
+        "Write text…",
+        Icon::Paragraph,
+        "Text under a heading or beside an item (tyr doc FILE --add)",
     ),
     (
         Kind::Move,

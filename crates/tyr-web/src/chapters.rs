@@ -1,7 +1,7 @@
 //! A document's chapters (ADR 0053): the ⋯ beside a heading and in the document's bar with
 //! its menu, and the one form of **Move…**, which asks for the file and the place, says what
-//! the move does and shows it before it is made with `edit_doc`, of **New chapter…** and of
-//! **Rename…**. The chapters, their places and the words of both come from the
+//! the move does and shows it before it is made with `edit_doc`, of **New chapter…**,
+//! **Rename…** and **Write text…**. The chapters, their places and the words of both come from the
 //! core ([`Outline`], `ops/chapter`); File and its new path are the ones of an item's Move…
 //! (`moving.rs`). What is chosen is kept as a draft, as in the form of a new item.
 
@@ -15,7 +15,7 @@ use tyr_core::api::place::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlaces, Out
 
 use crate::drafts::{self, Of};
 use crate::icons::Icon;
-use crate::itemize::{Places, new_item, shell_word};
+use crate::itemize::{Places, Spot, new_item, shell_word};
 use crate::md::{code_spans, escape};
 use crate::moving::{NEW_FILE, may_hold, select, stepped};
 use crate::state::{Persp, store};
@@ -61,6 +61,8 @@ struct Moved {
     project: String,
     file: String,
     words: String,
+    /// The line of a new chapter, which can be written in.
+    new: Option<usize>,
     links: Vec<LostLink>,
 }
 
@@ -79,8 +81,9 @@ struct State {
     busy: ArcRwSignal<bool>,
 }
 
-/// The heading that is to have the keyboard once it is drawn: its file, line and text.
-type Land = Option<(String, usize, String)>;
+/// The heading that is to have the keyboard once it is drawn: its file, line and text, and what
+/// was done; of a text, the line it is on.
+type Land = Option<(String, usize, String, Kind)>;
 
 thread_local! {
     static STATE: std::cell::OnceCell<State> = const { std::cell::OnceCell::new() };
@@ -238,7 +241,7 @@ fn show(tries: u32) {
     request_animation_frame(move || {
         let first = ASKED
             .get()
-            .unwrap_or(".move-chapter :is([data-heading], [data-heading] ~ *, [data-place])");
+            .unwrap_or(".move-chapter :is([data-heading], .rich, textarea)");
         let Some(form) = find(".move-chapter") else {
             if tries > 0 {
                 show(tries - 1);
@@ -246,7 +249,10 @@ fn show(tries: u32) {
             return;
         };
         ASKED.set(None);
-        if let Some(e) = find(first).or_else(|| find(".move-chapter :is(select, input, button)")) {
+        if let Some(e) = find(first)
+            .or_else(|| find(".move-chapter [data-place]"))
+            .or_else(|| find(".move-chapter :is(select, input, button)"))
+        {
             let _ = e.focus();
         }
         whole(&form);
@@ -286,7 +292,7 @@ pub fn ask(kind: Kind) {
         .or_else(|| can.clone().find(|h| below(h.line)))
         .or_else(|| can.next_back());
     match at {
-        Some(h) => open(kind, h.line, kind != Kind::New),
+        Some(h) => open(kind, h.line, matches!(kind, Kind::Move | Kind::Rename)),
         None if kind != Kind::Move => open(kind, 0, false),
         None => s.toast("This document has no chapter to move", true),
     }
@@ -1004,6 +1010,81 @@ mod tests {
         assert_eq!(
             moved_of("p", &v, &m).unwrap().words,
             "Renamed the heading Tests to Trials, a.md:14."
+        );
+    }
+
+    /// <tyr-item id="ab62d6c3-4035-410c-8627-00487456f5b4" type="unittest">
+    /// Write text… starts under the heading it was asked for from, else at the document's end,
+    /// offers a place beside an item too, and one of its own in an empty document. A heading in
+    /// the text that would end its chapter, or take the items below it from theirs, is refused
+    /// with the text kept, a typed item tag is written as text, and a place whose heading is
+    /// gone is asked for again.
+    /// <tyr-link type="verifies" target="4f5e0626-182c-4d36-b1a0-c6310eca36e8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_is_written_under_a_heading() {
+        let may = |_: &str| false;
+        let text = |o: Outline, line: usize| Asking::open("p", Kind::Text, o, line, false);
+        let with_items = || {
+            let mut o = kettle();
+            let two = outline("a.md", &[(2, "Heating", 3, &[("K-1", 3), ("K-2", 3)])]);
+            o.chapters[1] = two.chapters[0].clone();
+            o
+        };
+        let mut m = text(with_items(), 3);
+        assert_eq!(m.spot, Some(new_item::under_line(3, false)));
+        assert!(!m.looks() && !m.typed() && m.args(&may).is_none());
+        m.text = "Some <tyr-item> text.\n\n### Deeper\n".into();
+        let a = m.args(&may).unwrap();
+        assert_eq!(a["add"], "Some &lt;tyr-item> text.\n\n### Deeper\n");
+        assert_eq!(a["under"], "## Heating");
+        // A heading in it that would end the chapter.
+        m.text = "Words.\n\n## Next".into();
+        assert!(m.args(&may).is_none() && m.typed());
+        let why = m.heading().unwrap().unwrap_err();
+        assert!(why.starts_with(
+            "the heading 'Next' in it is at level 2 and would end the chapter Heating"
+        ));
+        // Beside an item: none at all.
+        let spots = m.spots();
+        let (after, _) = spots.iter().find(|(_, w)| w == "after K-1").unwrap();
+        m.spot = Some(after.clone());
+        m.text = "#### Deep".into();
+        assert!(
+            m.heading()
+                .unwrap()
+                .unwrap_err()
+                .contains("take the items below it")
+        );
+        m.text = "Words.".into();
+        assert_eq!(
+            command(&m.args(&may).unwrap()),
+            "tyr doc a.md --add Words. --after id-K-1"
+        );
+        // The last place, and that of a document with nothing.
+        let end = text(kettle(), 0);
+        assert_eq!(end.spot, Some(new_item::under_line(14, false)));
+        let mut none = text(outline("b.md", &[]), 0);
+        none.text = "Words.".into();
+        assert_eq!(
+            command(&none.args(&may).unwrap()),
+            "tyr doc b.md --add Words."
+        );
+        // Followed by its heading; gone, it is asked for again.
+        m.spot = Some(new_item::under_line(3, false));
+        m.touched = true;
+        let mut o = kettle();
+        o.chapters.remove(1);
+        let now = m.follow(Some(o), None);
+        assert_eq!((now.line, now.spot.clone()), (0, None));
+        assert!(!now.gone && now.typed() && now.args(&may).is_none());
+        let back: Asking =
+            serde_json::from_str(&serde_json::to_string(&m.to_keep()).unwrap()).unwrap();
+        assert_eq!((back.text, back.spot), (m.text.clone(), m.spot.clone()));
+        let v = json!({"file": "a.md", "line": 9, "place": {"text": "after K-1"}});
+        assert_eq!(
+            moved_of("p", &v, &m).unwrap().words,
+            "Wrote the text after K-1, a.md:9."
         );
     }
 }

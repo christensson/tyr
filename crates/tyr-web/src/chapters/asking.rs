@@ -1,4 +1,4 @@
-//! What the form of a document's chapters asks: a chapter being moved or renamed, or a new one, where
+//! What the form of a document's chapters asks: a chapter being moved or renamed, or a new one, or its text, where
 //! from and to, and what is chosen and typed, as its draft keeps it.
 
 use super::*;
@@ -41,6 +41,8 @@ pub enum Kind {
     Move,
     New,
     Rename,
+    /// Text where there is none, or more of it.
+    Text,
 }
 
 impl Kind {
@@ -50,6 +52,7 @@ impl Kind {
             Kind::Move => "Move",
             Kind::New => "Create",
             Kind::Rename => "Rename",
+            Kind::Text => "Write",
         }
     }
 
@@ -59,6 +62,7 @@ impl Kind {
             Kind::Move => "Moved",
             Kind::New => "New chapter",
             Kind::Rename => "Renamed",
+            Kind::Text => "Text written",
         }
     }
 }
@@ -80,7 +84,10 @@ pub(super) struct Asking {
     pub(super) at: Option<ChapterAt>,
     /// What is typed as the path of a new file, while that is chosen.
     pub(super) making: Option<String>,
-    /// The heading typed for a new chapter, or a chapter's new one.
+    /// Where a text goes: beside an item too.
+    #[serde(default)]
+    pub(super) spot: Option<Spot>,
+    /// The heading typed for a new chapter, or a chapter's new one; or the text.
     #[serde(default)]
     pub(super) text: String,
     /// Something was chosen or typed.
@@ -119,6 +126,7 @@ impl Asking {
         });
         m.from = from;
         m.at = m.start();
+        m.spot = m.start_spot();
         if let (Kind::Rename, Some(c)) = (kind, m.chapter()) {
             m.text = c.heading.text;
         }
@@ -135,17 +143,18 @@ impl Asking {
             Kind::Move => format!("Move the chapter {}", self.name()),
             Kind::New => format!("New chapter in {}", self.from.file),
             Kind::Rename => format!("Rename the heading {}", self.name()),
+            Kind::Text => format!("Write text in {}", self.from.file),
         }
     }
 
     /// Whether what it does is looked at first.
     pub(super) fn looks(&self) -> bool {
-        self.kind != Kind::New
+        matches!(self.kind, Kind::Move | Kind::Rename)
     }
 
     /// Whether something is typed that would be lost with it.
     pub(super) fn typed(&self) -> bool {
-        self.kind == Kind::New && !self.text.trim().is_empty()
+        !self.looks() && !self.text.trim().is_empty()
     }
 
     /// Whether `o` asks for the same: the draft of one is gone on with by the other.
@@ -167,7 +176,7 @@ impl Asking {
     pub(super) fn places(&self) -> ChapterPlaces {
         match &self.to.outline {
             _ if self.kind == Kind::New => self.from.new_chapter_places(),
-            _ if self.kind == Kind::Rename => ChapterPlaces::default(),
+            _ if self.kind != Kind::Move => ChapterPlaces::default(),
             Some(to) if !self.gone && self.making.is_none() => {
                 self.from.chapter_places(self.line, to)
             }
@@ -190,20 +199,79 @@ impl Asking {
         own.or(one).map(|p| p.at)
     }
 
+    /// The places of a text, down the page, in the core's words.
+    pub(super) fn spots(&self) -> Vec<(Spot, String)> {
+        if self.kind != Kind::Text {
+            return Vec::new();
+        }
+        let all = self.from.places_down().into_iter();
+        let mut all: Vec<_> = (all
+            .filter(|(at, _)| !matches!(at, Spot::Under { first: true, .. })))
+        .map(|(at, p)| (at, p.text))
+        .collect();
+        if all.is_empty() {
+            all.push((Spot::End, format!("at the end of {}", self.from.file)));
+        }
+        all
+    }
+
+    /// Under the heading a text was asked for from, else at the end.
+    fn start_spot(&self) -> Option<Spot> {
+        let mut all = self.spots();
+        let own = new_item::under_line(self.line, false);
+        match all.iter().any(|(at, _)| *at == own) {
+            true => Some(own),
+            false => all.pop().map(|(at, _)| at),
+        }
+    }
+
+    /// The text as it is written, its tags of items, fields and links as text; or why it is
+    /// refused: a heading in it that would end the chapter it goes under, or take the items
+    /// below it from theirs.
+    fn prose(&self) -> Result<String, String> {
+        let heads = tyr_core::markdown::headings(&self.text);
+        let said = |(_, level, t): &(usize, usize, String), what: &str, way: &str| {
+            let new = "or make a chapter with New chapter…";
+            Err(format!(
+                "the heading '{t}' in it is at level {level} and would {what}: {way}, {new}"
+            ))
+        };
+        match self.spot {
+            Some(Spot::Under { line, .. }) => {
+                if let Some(h) = self.from.headings().find(|h| h.line == line)
+                    && let Some(x) = heads.iter().find(|x| x.1 <= h.level)
+                {
+                    return said(x, &format!("end the chapter {}", h.text), "give it more #");
+                }
+            }
+            Some(Spot::Before(_) | Spot::After(_)) => {
+                if let Some(x) = heads.first() {
+                    let what = "take the items below it from their heading";
+                    return said(x, what, "choose a place under a heading");
+                }
+            }
+            _ => {}
+        }
+        Ok(tyr_core::edit::structure_tags_as_text(&self.text))
+    }
+
     /// Whether the place chosen is the one it has, or the name.
     pub(super) fn here(&self) -> bool {
         match self.kind {
-            Kind::New => false,
+            Kind::New | Kind::Text => false,
             Kind::Rename => (self.chapter()).is_some_and(|c| c.heading.text == self.text.trim()),
             Kind::Move => (self.places().places.iter()).any(|p| p.here && Some(p.at) == self.at),
         }
     }
 
-    /// The heading as it will be written, or why it is refused; `None` for one that is none
+    /// The heading or text as it will be written, or why it is refused; `None` for one that is none
     /// or without a place yet.
     pub(super) fn heading(&self) -> Option<Result<String, String>> {
         if self.kind == Kind::Move || self.text.trim().is_empty() {
             return None;
+        }
+        if self.kind == Kind::Text {
+            return Some(self.prose());
         }
         let as_said = |e: tyr_core::Error| e.to_string();
         if self.kind == Kind::Rename {
@@ -228,6 +296,19 @@ impl Asking {
                 ChapterAt::End => return Some(a),
             };
             a[how] = json!(self.from.headings().find(|h| h.line == line)?.written());
+            return Some(a);
+        }
+        if self.kind == Kind::Text {
+            let mut a = json!({"file": self.from.file, "add": self.heading()?.ok()?});
+            match self.spot.as_ref()? {
+                Spot::Before(id) => a["before"] = json!(id),
+                Spot::After(id) => a["after"] = json!(id),
+                Spot::Under { line, .. } => {
+                    let h = self.from.headings().find(|h| h.line == *line)?;
+                    a["under"] = json!(h.written());
+                }
+                _ => {}
+            }
             return Some(a);
         }
         let chapter = self.chapter()?;
@@ -276,13 +357,22 @@ impl Asking {
             false => to,
         };
         if let Some(now) = from {
-            // A new chapter needs no heading: the document's end is there still.
-            let end = (self.kind == Kind::New).then_some(0);
+            // A new chapter or a text needs no heading: the document's end is there still.
+            let end = (!self.looks()).then_some(0);
             let line = find(&self.from, self.line, &now).or(end);
             m.gone = line.is_none();
             // As it was is what finds it, and its place, again, should it come back.
             let Some(line) = line else { return m };
             (m.line, m.from) = (line, now);
+            m.spot = match &self.spot {
+                _ if !self.touched => m.start_spot(),
+                Some(Spot::Under { line, .. }) => {
+                    find(&self.from, *line, &m.from).map(|l| new_item::under_line(l, false))
+                }
+                at => at.clone(),
+            };
+            let all = m.spots();
+            m.spot = (m.spot.take()).filter(|at| all.iter().any(|(x, _)| x == at));
         }
         let (Some(now), None) = (to, &self.making) else {
             return m;
