@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: 2 problems:\n- field_types: 'markdown' is a built-in type name\n- field_types: 'text' is a built-in type name"
+  }
+}

@@ -1,0 +1,10 @@
+field_types:
+  - {name: markdown, type: enum, values: [draft, final]}
+  - {name: text, type: string}
+  - {name: note, type: text}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: state, type: markdown}
+      - {name: why, type: note}

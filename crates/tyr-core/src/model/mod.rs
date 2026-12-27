@@ -2020,6 +2020,35 @@ items:
         assert!(e.to_string().contains("built-in type name"), "{e}");
     }
 
+    /// <tyr-item id="3f59caaf-8a5c-4d4e-927d-f125eef4601b" type="unittest">
+    /// A field type named as one of the nine built-in ones is refused, each by name, and all
+    /// that a field may name without a definition, or that needs parameters, are among them.
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn built_in_field_types_keep_their_names() {
+        let names = [
+            "string", "int", "float", "bool", "url", "text", "markdown", "enum", "pattern",
+        ];
+        assert_eq!(shared::BUILT_IN, names);
+        for name in names {
+            let own = format!(
+                "field_types:\n  - {{name: {name}, type: enum, values: [a]}}\nitems:\n  - name: a\n"
+            );
+            let e = load(&own).unwrap_err().to_string();
+            assert!(
+                e.contains(&format!("field_types: '{name}' is a built-in type name")),
+                "{name}: {e}"
+            );
+            let used = format!("items:\n  - name: a\n    fields: [{{name: f, type: {name}}}]\n");
+            match load(&used) {
+                Ok(_) => {}
+                Err(e) => assert!(e.to_string().contains("needs parameters"), "{name}: {e}"),
+            }
+        }
+        load("field_types:\n  - {name: texts, type: string}\nitems:\n  - name: a\n").unwrap();
+    }
+
     /// <tyr-item id="e5a9d440-6668-46ab-aa6b-3aa90c827aa6" type="unittest">
     /// Link rules name item types of a listed external project as targets, one type or
     /// any; a rule without targets allows only this project's types; an unlisted project

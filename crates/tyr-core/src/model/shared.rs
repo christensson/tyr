@@ -323,8 +323,8 @@ impl Entry {
     }
 }
 
-/// The built-in field types, which are nobody's.
-const BUILT_IN: [&str; 9] = [
+/// The built-in field types, which are nobody's: no model defines one of these names.
+pub(super) const BUILT_IN: [&str; 9] = [
     "string", "int", "float", "bool", "url", "text", "markdown", "enum", "pattern",
 ];
 

@@ -37,6 +37,15 @@
       ]
     },
     {
+      "case": "built-in-field-type-name",
+      "hash": "516bdc7da9369100",
+      "id": "af84e8f1-5e2a-4ee1-81c1-4a422f53e62b",
+      "title": "A field type cannot take a built-in one's name",
+      "verifies": [
+        "SW-MODEL-4"
+      ]
+    },
+    {
       "case": "conflict-marker",
       "hash": "494616379833748d",
       "id": "43e38fab-de38-4b0e-909c-ea5850c455b4",
@@ -2653,9 +2662,10 @@
     },
     {
       "cases": [
+        "built-in-field-type-name",
         "invalid-model"
       ],
-      "hash": "a9f910ade4c6fce7",
+      "hash": "8bd915d69e84d975",
       "id": "d362e0fd-1fa4-4674-9b79-cce4851e5865",
       "key": "SW-MODEL-4",
       "title": "Invalid models rejected",

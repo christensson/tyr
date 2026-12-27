@@ -223,6 +223,10 @@ pre-release and builds from source.
   definitions from that cannot be read is a command that works where a location is there but
   wrong, too; case `shared-unavailable` changed accordingly. `link-by-key` says that the item has
   no id yet instead of naming an empty one; no case changed.
+- U2: a model that defines a field type named `text` or `markdown` is refused, as one named
+  `string`, `url` or another built-in type was: it replaced the built-in type without a word.
+  Give it another name, also in the fields that use it. New case `built-in-field-type-name`;
+  no other case changed.
 
 ### Added
 

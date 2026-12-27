@@ -2224,6 +2224,24 @@ Malfunction it reveals: a model with a mistake loaded anyway, so that a check pa
 ```
 
 ```xml tyr
+<tyr-item id="af84e8f1-5e2a-4ee1-81c1-4a422f53e62b" type="case">
+```
+
+### A field type cannot take a built-in one's name
+
+Fault: the model defines field types named `markdown` (an enum) and `text` (a string), which are built in. Near miss: its field type `note`, a name of its own for the built-in `text`.
+
+Expected: the project does not open: every report is the error `invalid model …` that names `markdown` and `text` as built-in type names, and not `note`; no item is read.
+
+Malfunction it reveals: a built-in field type replaced by the model without a word, so that a field declared `markdown` or `text` is checked by other rules than those the documentation gives.
+
+```xml tyr
+<tyr-field name="case">built-in-field-type-name</tyr-field>
+<tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="834bf2a8-8542-40b9-97fd-6ff41b2b3822" type="case">
 ```
 

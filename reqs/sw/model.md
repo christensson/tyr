@@ -51,7 +51,7 @@ Fields shall have one of the types string, int, float, bool, enum or pattern; in
 
 ### Invalid models rejected
 
-tyr shall refuse a model with unknown keys, unknown references, invalid types, ranges or regexes, duplicate names or missing templates, and say what is wrong.
+tyr shall refuse a model with unknown keys, unknown references, invalid types, ranges or regexes, duplicate names or missing templates, or with a field type of its own named as a built-in one (`string`, `int`, `float`, `bool`, `url`, `text`, `markdown`, `enum`, `pattern`), and say what is wrong.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-4</tyr-field>

@@ -753,9 +753,7 @@ impl Model {
                     .name
                     .clone()
                     .ok_or_else(|| err!(Model, "field_types: an entry has no 'name'"))?;
-                if ["string", "int", "float", "bool", "url", "enum", "pattern"]
-                    .contains(&name.as_str())
-                {
+                if super::shared::BUILT_IN.contains(&name.as_str()) {
                     bail!(Model, "field_types: '{name}' is a built-in type name");
                 }
                 if named.iter().any(|(n, ..)| *n == name) {
