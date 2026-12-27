@@ -130,7 +130,7 @@ pub enum ItemChange {
 
 /// A field whose value differs. `old` is missing when the field was added, `new` when it
 /// was removed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldDiff {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -143,6 +143,39 @@ pub struct FieldDiff {
     /// For a multiple field: the values it lost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
+    /// The model says that the value is Markdown: it may be compared as rendered.
+    #[serde(skip)]
+    pub markdown: bool,
+}
+
+impl FieldDiff {
+    /// Whether the change is read as a text's is, not on one line
+    /// ([`crate::diff::is_long`]); never the values a list gained and lost.
+    pub fn is_long(&self) -> bool {
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && crate::diff::is_long(self.old.as_deref(), self.new.as_deref())
+    }
+
+    /// A long value's change as a text's, for front ends to lay out alike; `None` for a
+    /// short one, and where only the line ends differ. A change in whitespace alone is
+    /// shown even where `opts` ignores it: the field is named as changed.
+    pub fn text(&self, opts: &Options) -> Option<TextDiff> {
+        if !self.is_long() {
+            return None;
+        }
+        let old = self.old.clone().unwrap_or_default();
+        let new = self.new.clone().unwrap_or_default();
+        let mut hunks = crate::diff::hunks(&old, &new, opts);
+        if hunks.is_empty() {
+            let opts = Options {
+                ignore_whitespace: false,
+                ..*opts
+            };
+            hunks = crate::diff::hunks(&old, &new, &opts);
+        }
+        (!hunks.is_empty()).then_some(TextDiff { old, new, hunks })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -851,6 +884,9 @@ fn compare(
                 new: n,
                 added,
                 removed,
+                markdown: def
+                    .and_then(|d| d.field(name))
+                    .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown)),
             });
         }
     }
@@ -1120,8 +1156,7 @@ mod tests {
                 name: "status".into(),
                 old: Some("approved".into()),
                 new: Some("review".into()),
-                added: Vec::new(),
-                removed: Vec::new(),
+                ..FieldDiff::default()
             }]
         );
         assert_eq!(d.links.len(), 1);
@@ -1206,8 +1241,7 @@ mod tests {
                 name: "latency_ms".into(),
                 old: Some("10".into()),
                 new: None,
-                added: Vec::new(),
-                removed: Vec::new(),
+                ..FieldDiff::default()
             }]
         );
         let moved = of(&r, "SW-BRK-2");
@@ -1306,8 +1340,7 @@ mod tests {
                 name: "obsolete".into(),
                 old: None,
                 new: Some("true".into()),
-                added: Vec::new(),
-                removed: Vec::new(),
+                ..FieldDiff::default()
             }]
         );
         assert_eq!(d.links[0].change, LinkChange::Added);
@@ -1686,5 +1719,52 @@ mod tests {
             };
             assert!(e.message.contains(why), "{}", e.message);
         }
+    }
+
+    /// <tyr-item id="339610a9-33c5-4e7c-8b28-515fec363650" type="unittest">
+    /// A long field's change is a text's: a point added to a list of three is one added
+    /// line, a value added whole is all added, a change in whitespace alone is shown
+    /// where it is ignored in the text, and a short value and the values a list gained
+    /// have none.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_field_is_compared_as_a_text() {
+        let field = |old: Option<&str>, new: Option<&str>| FieldDiff {
+            name: "acceptance".into(),
+            old: old.map(str::to_string),
+            new: new.map(str::to_string),
+            ..FieldDiff::default()
+        };
+        let o = Options::default();
+        let lines = |t: &TextDiff, op| {
+            (t.hunks.iter().flat_map(|h| &h.lines))
+                .filter(|l| l.op == op)
+                .map(|l| l.text.clone())
+                .collect::<Vec<_>>()
+        };
+        let three = "- one\n- two\n- three";
+        let t = field(Some(three), Some("- one\n- two\n- new\n- three"))
+            .text(&o)
+            .unwrap();
+        assert_eq!(lines(&t, crate::diff::Op::Insert), ["- new"]);
+        assert!(lines(&t, crate::diff::Op::Delete).is_empty());
+        let t = field(None, Some(three)).text(&o).unwrap();
+        assert_eq!(lines(&t, crate::diff::Op::Insert).len(), 3);
+        let w = Options {
+            ignore_whitespace: true,
+            ..o
+        };
+        let t = field(Some("a\nb"), Some("a\n  b")).text(&w).unwrap();
+        assert_eq!(lines(&t, crate::diff::Op::Insert), ["  b"]);
+        assert!(field(Some("must"), Some("should")).text(&o).is_none());
+        // Only the line ends differ: nothing a text's diff could show.
+        assert!(field(Some("a\nb"), Some("a\r\nb")).text(&o).is_none());
+        let long = "eu, us, uk, jp, cn, in, br, au, nz, za, mx, ca";
+        let list = FieldDiff {
+            added: vec!["ca".into()],
+            ..field(Some(long), Some(long))
+        };
+        assert!(!list.is_long() && list.text(&o).is_none());
     }
 }

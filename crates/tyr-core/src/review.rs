@@ -9,7 +9,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::model::Model;
+use crate::model::{ItemType, Model};
 use crate::scan::{Item, Link};
 
 /// The prefix of a fingerprint's digest as written.
@@ -42,6 +42,13 @@ fn parse(recorded: &str) -> Option<(Form, &str)> {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
     .then_some((form, hex))
+}
+
+/// Whether the field `name` of an item of type `ty` is part of a review: a change of it makes
+/// the links to the item suspect. Not one the model marks `suspect: false`, nor a derived one.
+pub fn counts(ty: Option<&ItemType>, name: &str) -> bool {
+    ty.and_then(|t| t.field(name))
+        .is_none_or(|f| f.suspect && f.derive.is_none())
 }
 
 /// The full SHA-256 (hex) of what a reviewer saw of `it`: its item type (in the current
@@ -82,10 +89,7 @@ fn digest(model: &Model, it: &Item, form: Form) -> String {
         }
     };
     for (name, value) in fields {
-        let counted = ty
-            .and_then(|t| t.field(name))
-            .is_none_or(|f| f.suspect && f.derive.is_none());
-        if counted {
+        if counts(ty, name) {
             h.update(b"\0");
             h.update(name.as_bytes());
             h.update(b"=");

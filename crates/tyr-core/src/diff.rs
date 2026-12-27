@@ -72,6 +72,16 @@ impl Default for Options {
     }
 }
 
+/// The most characters a value has to be compared on one line, `old → new`.
+pub const SHORT: usize = 40;
+
+/// Whether a value that changed is compared as a text is, whole and with its changed words
+/// marked, and not on one line as `old → new`: when either version has a line break or
+/// more than [`SHORT`] characters. The one rule for every front end and the reports.
+pub fn is_long(old: Option<&str>, new: Option<&str>) -> bool {
+    (old.iter().chain(&new)).any(|v| v.contains('\n') || v.chars().nth(SHORT).is_some())
+}
+
 fn squash(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -579,5 +589,21 @@ mod tests {
         assert_eq!(lines("a\n1\n2\n3\n4\nb\nc\n"), 4);
         assert_eq!(lines("a\nB\nB2\nc\n"), 2);
         assert_eq!(lines("a\n"), 2);
+    }
+
+    /// <tyr-item id="a4c29297-58b6-46b0-9273-d7f9a0995ae3" type="unittest">
+    /// A value is long from 41 characters on, counted as characters and not bytes, or
+    /// with a line break, in either version, also when the other has none.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn long_and_short_values() {
+        let of = |n: usize| "é".repeat(n);
+        assert!(!is_long(Some(&of(40)), Some(&of(40))));
+        assert!(is_long(Some(&of(41)), Some("x")));
+        assert!(is_long(Some("x"), Some(&of(41))));
+        assert!(is_long(None, Some(&of(41))) && !is_long(None, Some(&of(40))));
+        assert!(is_long(Some("a\nb"), None));
+        assert!(!is_long(None, None));
     }
 }

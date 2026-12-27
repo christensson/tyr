@@ -371,6 +371,26 @@ pub fn not_waiting(link: &str, there: bool) -> String {
     }
 }
 
+/// What both UIs' Review writes over the fields and text of the target that did not change.
+pub const UNCHANGED: &str = "As it is now, unchanged since the review";
+
+/// What it says beside a field that is not part of a review ([`counts`]).
+pub const NOT_COUNTED: &str = "not part of the review";
+
+/// What Review asks of the link chosen.
+pub const HOLDS: &str = "Does it still hold?";
+
+/// The heading of the `n` other links to the target, `name`: `Other links to K-7 (2)`.
+pub fn others(name: &str, n: usize) -> String {
+    format!("Other links to {name} ({n})")
+}
+
+/// Whether `field` of an item of type `item_type` is part of a review, as the fingerprint a
+/// review writes counts it.
+pub fn counts(model: &crate::model::Model, item_type: &str, field: &str) -> bool {
+    crate::review::counts(model.item_type(item_type), field)
+}
+
 /// Whether the link of type `ty` written in `item` to `target` waits for review (`suspect`
 /// or `unreviewed`); `None` when there is no such link.
 pub fn waits(w: &World, item: ItemRef, ty: &str, target: ItemRef) -> Option<bool> {
@@ -1768,5 +1788,27 @@ mod tests {
             ]
         );
         assert!(groups(&[]).is_empty());
+    }
+
+    /// <tyr-item id="56dccb93-5409-45bd-85a3-eed45a78574c" type="unittest">
+    /// Which fields a review counts, for the UIs to say: those of the fingerprint, so not
+    /// one marked `suspect: false` nor a derived one, but a field the model does not
+    /// have.
+    /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn counted_fields() {
+        let d = tempfile::tempdir().unwrap();
+        let model = concat!(
+            "items:\n  - name: req\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "      - {name: status, type: string, suspect: false}\n",
+            "      - {name: long, type: bool, derive: 'size(fields.key) > 9'}\n",
+        );
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        let p = crate::scan::Project::load(d.path()).unwrap();
+        let of = |f| counts(&p.model, "req", f);
+        assert!(of("key") && of("unknown") && !of("status") && !of("long"));
+        assert_eq!(others("K-7", 2), "Other links to K-7 (2)");
     }
 }
