@@ -13,6 +13,7 @@ use crate::api;
 use crate::drafts::{self, Of};
 use crate::edit::write;
 use crate::icons::{Icon, icon};
+use crate::leave::Leave;
 use crate::state::store;
 
 /// What the builder writes.
@@ -334,6 +335,9 @@ pub fn insert_form(
     )
 }
 
+/// The columns a new table starts with.
+const COLUMNS: &str = "key, title";
+
 fn refer_form_built(
     from: String,
     place: String,
@@ -352,7 +356,7 @@ fn refer_form_built(
     let action = if inserting { "Insert" } else { "Write" };
     let kind = RwSignal::new(start);
     let spec = RwSignal::new(Spec {
-        columns: "key, title".into(),
+        columns: COLUMNS.into(),
         ..Spec::default()
     });
     let from_c = from.clone();
@@ -397,6 +401,21 @@ fn refer_form_built(
         });
     });
     let busy = RwSignal::new(false);
+    let leave = Leave::new();
+    // Escape and Cancel: a query, a mention or columns are typed.
+    let out = move || {
+        let typed = spec.with_untracked(|sp| {
+            let own = |t: &str| !t.trim().is_empty();
+            own(&sp.query) || own(&sp.mention) || sp.columns != COLUMNS
+        });
+        if leave.now(typed) {
+            close.try_run(());
+        }
+    };
+    crate::effects::effect(move || {
+        spec.track();
+        leave.stay();
+    });
     let add_pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
         let name = crate::finder::name(&i);
         spec.update(|sp| {
@@ -434,7 +453,7 @@ fn refer_form_built(
                 // Nothing inserted; the editor around keeps its Escape for itself.
                 ev.prevent_default();
                 ev.stop_propagation();
-                close.try_run(());
+                out();
             }
             on:submit=move |ev| {
             ev.prevent_default();
@@ -519,7 +538,8 @@ fn refer_form_built(
                 <button type="submit" class="primary"
                     prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
                     aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}{action}</button>
-                <button type="button" on:click=move |_| { close.try_run(()); }>"Cancel"</button>
+                <button type="button" on:click=move |_| out()>"Cancel"</button>
+                {leave.note("")}
             </div>
         </form>
     }
@@ -647,8 +667,7 @@ pub fn prose_editor(
         close.try_run(());
     };
     let busy = RwSignal::new(false);
-    // Escape with changes asks once more before dropping them.
-    let armed = RwSignal::new(false);
+    let leave = Leave::new();
     let rows = base.text.lines().count().clamp(2, 30) + 1;
     let file = StoredValue::new(file);
     let rich = RwSignal::new(crate::state::saved("tyr-editor").as_deref() != Some("plain"));
@@ -733,19 +752,28 @@ pub fn prose_editor(
     let wrap = NodeRef::<leptos::html::Div>::new();
     crate::wysiwyg::takes_keys(rich, wrap);
     let changed = Callback::new(move |md: String| {
-        armed.set(false);
+        leave.stay();
         kept(&md);
         draft.set(md);
     });
     let saving = Callback::new(move |()| save());
+    // Escape and Cancel.
+    let out = move || {
+        if busy.get_untracked() {
+            // Being written: kept, should it be refused.
+            close.try_run(());
+        } else if leave.now(draft.with_untracked(|t| base.with_untracked(|b| b.text != *t))) {
+            done();
+        }
+    };
     view! {
         <div class="edit-form prose-edit" node_ref=wrap data-form=of.with_value(|(_, of)| of.key())
             on:keydown=move |ev| {
                 // Popups of the rich editor stop their Escape: this one is the editor's.
-                if ev.key() == "Escape" {
+                if ev.key() == "Escape" && !ev.is_composing() {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    if armed.get_untracked() || draft.get_untracked() == base.with_untracked(|b| b.text.clone()) { done(); } else { armed.set(true); }
+                    out();
                 }
             }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
@@ -773,11 +801,10 @@ pub fn prose_editor(
             })}
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
             {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
-            {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
             <div class="form-actions">
                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
-                <button on:click=move |_| done()>"Cancel"</button>
-                <span class="muted small">"tyr doc FILE --replace: changes this text where it stands"</span>
+                <button on:click=move |_| out()>"Cancel"</button>
+                {leave.note("tyr doc FILE --replace: changes this text where it stands")}
             </div>
         </div>
     }

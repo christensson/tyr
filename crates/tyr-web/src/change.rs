@@ -16,6 +16,7 @@ use crate::choice::{Choice, choice_box};
 use crate::drafts::{self, Of};
 use crate::edit::{FieldSpec, field_input, type_fields_in, write_in_form};
 use crate::itemize::shell_word;
+use crate::leave::Leave;
 use crate::md::escape;
 use crate::shell::counted;
 use crate::state::store;
@@ -64,8 +65,7 @@ pub struct Change {
     /// Its answers are from before.
     restored: RwSignal<bool>,
     busy: RwSignal<bool>,
-    /// Escape with something given asks once more.
-    armed: RwSignal<bool>,
+    leave: Leave,
     /// Counts the forms opened and closed: an answer that comes later is not for the next.
     turn: StoredValue<u32>,
 }
@@ -87,7 +87,7 @@ impl Change {
             said: RwSignal::new(String::new()),
             restored: RwSignal::new(false),
             busy: RwSignal::new(false),
-            armed: RwSignal::new(false),
+            leave: Leave::new(),
             turn: StoredValue::new(0),
         }
     }
@@ -105,7 +105,7 @@ impl Change {
         self.said.set(String::new());
         self.restored.set(false);
         self.busy.set(false);
-        self.armed.set(false);
+        self.leave.stay();
         self.turn.update_value(|t| *t += 1);
     }
 
@@ -233,12 +233,20 @@ pub fn moved(v: &Value) {
     }
 }
 
-/// Cancelled: the form goes, with its draft.
+/// Escape or Cancel, here or beside Move: the form goes, with its draft.
 pub fn close() {
     let c = state();
+    if c.busy.get_untracked() || !c.leave.now(untrack(|| c.given())) {
+        return;
+    }
     drafts::drop(&c.project.get_value(), &Of::Many);
     c.put_aside();
     crate::keyboard::after(&[".change-chosen", "#search-results"]);
+}
+
+/// The question of [`close`], beside Cancel, Move's too.
+pub fn note() -> AnyView {
+    state().leave.note("")
 }
 
 /// The fields offered for items of several types, and why others are not.
@@ -743,6 +751,7 @@ fn form() -> AnyView {
             to_hash: c.to_hash.get_value(),
             path: c.path.get(),
         };
+        c.leave.stay();
         let p = c.project.get_value();
         match (c.typed(), serde_json::to_string(&k)) {
             (true, Ok(text)) => drafts::keep(&p, &Of::Many, "", &text),
@@ -891,9 +900,8 @@ fn form() -> AnyView {
                 if ev.key() == "Escape" {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    if c.armed.get_untracked() || !untrack(|| c.given()) { close(); } else { c.armed.set(true); }
+                    close();
                 } else {
-                    c.armed.set(false);
                     // Not the box a choice is filtered in: Enter picks there.
                     let in_text = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
                         .is_some_and(|e| matches!(e.closest(".choice"), Ok(None)));
@@ -953,7 +961,6 @@ fn form() -> AnyView {
                     None => link_command(n, &c.link.get(), &to_name()),
                 })}</pre>
             })}
-            {move || c.armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop what you gave."</p> })}
             // Move has buttons of its own.
             <div class="form-actions" hidden=move || c.mode.get() == Mode::Move && crate::moving::many_open()>
                 <button type="button" class="primary" hidden=move || c.mode.get() == Mode::Move aria-keyshortcuts="Control+Enter" title="Write it (Ctrl+Enter)"
@@ -967,6 +974,7 @@ fn form() -> AnyView {
                         }
                     }}</button>
                 <button type="button" disabled=move || c.busy.get() on:click=move |_| close()>{move || if c.done.with(Option::is_some) { "Close" } else { "Cancel" }}</button>
+                {note()}
                 {move || waiting().then(|| crate::shell::loading("Looking…"))}
             </div>
         </div>

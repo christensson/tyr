@@ -689,8 +689,8 @@ shows its error and a link to the Source.
   no more typing and keeps the keyboard. Write text… has the text editor (`text_box`, shared with an
   item's text and **Edit**) between Place and the buttons, as wide as the text. Opened from the
   document's bar the form stands at its end.
-  Cancel and Escape close at once, as an item's Move… does, but for what is typed for a new
-  chapter or a text, which a second Escape drops; left in another way, what was
+  Cancel and Escape close at once, as an item's Move… does, but for what is typed (a new
+  chapter's heading, other words for one, a text), which the second one drops; left in another way, what was
   chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
   the keyboard, its heading in the middle, clear of the bar (`.choose-bar`) that says what was done, with the links
   to change as buttons (`open_at`); without links it goes with the next document.
@@ -920,6 +920,13 @@ shows its error and a link to the Source.
   A question open (`Asking`) stays when the item is read again.
 - **A refused save** is said where it is: at the field the message names, until its value is
   another one, else above the buttons; no toast.
+- **Escape and Cancel are one way out** (`leave.rs`, `Leave`): at once when nothing was typed,
+  else the first one asks ("Escape or Cancel again drops what you typed", `.notice.leave-asks`,
+  after the buttons, which stay under the pointer; in place of the hint there, scrolled into
+  view) and the second drops it with its draft; typing on takes the question back. A list, a
+  menu or a popup of the form, the find bar and a drawer take their Escape first. While a save
+  is on its way they close the form and keep the draft, should it be refused. What is only
+  chosen (Add link, Move…) and **Use theirs** ask nothing.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
   key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it

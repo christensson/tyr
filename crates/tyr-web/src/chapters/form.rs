@@ -1,6 +1,7 @@
 //! The form of **Move…**, **New chapter…**, **Rename…** and **Write text…**: what it shows, follows and asks, and the write.
 
 use super::*;
+use crate::leave::AGAIN;
 
 /// The links a move takes from its headings, in words, `done` or before it; many of them
 /// folded. After it each is a way to where it stands (`data-link`).
@@ -291,8 +292,23 @@ pub(super) fn shown(
     );
     text("does", does);
     text("cmd", escape(&cmd));
-    text("said", code_spans(said));
-    text("status", status.into());
+    // The question of Escape and Cancel is beside the buttons, which stay where they are.
+    let asks = said == AGAIN;
+    text(
+        "said",
+        if asks {
+            String::new()
+        } else {
+            code_spans(said)
+        },
+    );
+    text(
+        "status",
+        match asks {
+            true => format!("<span class=\"notice leave-asks\">{AGAIN}</span>"),
+            false => status.into(),
+        },
+    );
     // Their values are the user's: set once.
     let heading = match m.kind {
         Kind::Move | Kind::Text => String::new(),
@@ -437,8 +453,6 @@ pub(super) fn go(ready: bool) {
         ask_files();
     });
 }
-
-const AGAIN: &str = "Press Escape again to drop what you typed";
 
 /// The form, below the chapter's heading.
 pub fn form() -> AnyView {
@@ -603,6 +617,19 @@ pub fn form() -> AnyView {
             </div>
         }
     });
+    // Escape and Cancel: what is typed is dropped by the second one only.
+    let out = || {
+        let State {
+            said, asking, busy, ..
+        } = st();
+        let typed = asking.with_untracked(|m| m.as_ref().is_some_and(Asking::typed));
+        let asked = said.with_untracked(|s| s == AGAIN);
+        // Being written: kept, should it be refused.
+        match busy.get_untracked() || crate::leave::goes(typed, asked) {
+            true => close(),
+            false => said.set(AGAIN.into()),
+        }
+    };
     view! {
         <div class="edit-form move-chapter" role="group" node_ref=node data-form=move || Of::Chapter(st().draft.get()).key()
             // Before the editor's own: what is typed while it is written would be lost.
@@ -632,7 +659,7 @@ pub fn form() -> AnyView {
             }
             on:click=move |ev| {
                 if crate::itemize::target_with(&ev, "data-cancel").is_some() {
-                    close();
+                    out();
                 } else if crate::itemize::target_with(&ev, "data-part").is_some_and(|p| p == "go") {
                     go(ready.get_value());
                 }
@@ -641,13 +668,7 @@ pub fn form() -> AnyView {
                 if ev.key() == "Escape" {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    let said = st().said;
-                    // What is typed is dropped by a second one only.
-                    let typed = (st().asking).with_untracked(|m| m.as_ref().is_some_and(Asking::typed));
-                    match typed && said.with_untracked(|s| s != AGAIN) {
-                        true => said.set(AGAIN.into()),
-                        false => close(),
-                    }
+                    out();
                 }
                 // Enter in the box of the heading, which is one line, says it is done.
                 let done = || !ev.is_composing() && crate::itemize::target_with(&ev, "data-heading").is_some();

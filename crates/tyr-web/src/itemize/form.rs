@@ -1160,7 +1160,7 @@ pub fn form_body() -> AnyView {
             <span role="status" class=move || if armed.get() { "notice" } else { "muted" }>{move || {
                 let (n, m) = (items().len(), missing());
                 if armed.get() {
-                    "Escape or Cancel again drops what you typed".to_string()
+                    crate::leave::AGAIN.to_string()
                 } else if n == 0 {
                     "Nothing to make: a heading alone stays the document's; choose the text under it too".to_string()
                 } else if m.is_empty() {

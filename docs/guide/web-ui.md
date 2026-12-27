@@ -343,7 +343,7 @@ The **Source** is the file as written. **Edit** changes it as text: **Check** va
 without writing, and **Save** writes only a valid model, refused when the file changed since
 you opened it, with **Keep mine** and **Use theirs** (`tyr model --replace`). An edit not
 saved stays, wherever you go and after a reload: a dot on **Model** says so, and `8` goes on
-with it. `Escape` asks once more before it drops what you typed. A model left broken on disk
+with it. `Escape` and **Cancel** ask once more before they drop what you typed. A model left broken on disk
 can be repaired there; the Summary shows the error with a link to it.
 
 ## Everyday tasks
@@ -436,7 +436,7 @@ document without headings it becomes the title. `Enter` or **Create** writes it 
 `tyr doc --add` shown.
 
 **Rename…** in the menu of a heading, of the title too, makes the heading a box: `Enter` writes
-the new name, `Esc` leaves it as it was. Links to the heading, such as `other.md#limits`, are
+the new name, `Esc` leaves it as it was (asking once when you changed the words). Links to the heading, such as `other.md#limits`, are
 listed below while you type and after the change, each a way to its place; tyr changes none of
 them.
 
@@ -445,8 +445,8 @@ is none, for example under a new chapter: choose the **Place**, under a heading,
 at the document's end, and **Write** (`Ctrl+Enter`). A heading in the text needs more `#` than the
 one it goes under. Text that is there already is changed with its own **Edit**.
 
-What you typed stays when the write is refused and over a reload; `Esc` drops a new chapter or
-text when pressed twice.
+What you typed stays when the write is refused and over a reload; `Esc` or **Cancel** drops it
+when pressed twice.
 
 ### Change a key
 
@@ -606,13 +606,15 @@ you changed from the text you both started from.
 
 The form of the fields stays open and follows the item: a field you did not type in shows
 the new value, and below one you both changed stands what it is now, with **Keep mine** and
-**Use theirs**; **Save** waits until you chose. `Escape` asks once more before it drops what
-you typed. An item deleted while you type leaves its
+**Use theirs**; **Save** waits until you chose. An item deleted while you type leaves its
 form open, to copy from.
 
 ### What you typed and did not save
 
-It is kept in the browser until you save or cancel it: an item's text and fields, a link
+It is kept in the browser until you save or cancel it, and cancelling asks once more: the first
+`Escape` or **Cancel** says that another one drops what you typed; with nothing typed the form
+closes at once. **Add link** and **Move…**, where you only choose, ask nothing. Kept are an item's text
+and fields, a link
 you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
 open the same form again, whose button says so (**Edit text (unsaved draft)**, **Edit

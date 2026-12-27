@@ -1000,6 +1000,10 @@ mod tests {
             "tyr doc a.md --move Heating --after &#39;## Safety&#39;"
         );
         assert_eq!(part(&now, "said"), "Said <code>x</code>");
+        // Whether to drop it is asked beside the buttons, which stay where they are.
+        let again = crate::leave::AGAIN;
+        let asks = shown(&m, &files, false, Some(&args), Some(&looked), again, 7);
+        assert!(part(&asks, "said").is_empty() && part(&asks, "status").contains(again));
         // The project changed since, or something else is chosen now.
         assert!(!shown(&m, &files, false, Some(&args), Some(&looked), "", 8).ready);
         looked.args["after"] = json!(null);

@@ -12,6 +12,7 @@ use tyr_core::api::coverage::{Excused, covered_from_line, exception_lines, may_b
 use crate::api;
 use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
+use crate::leave::Leave;
 use crate::state::{Persp, store};
 
 mod cards;
@@ -164,8 +165,7 @@ pub fn model() -> AnyView {
     let restored = RwSignal::new(false);
     // The text the editor was opened on; not known of one from before.
     let opened = StoredValue::new(None::<String>);
-    // Escape with something typed asks once more.
-    let armed = RwSignal::new(false);
+    let leave = Leave::new();
     let editing = crate::effects::memo(move || draft.with(Option::is_some));
     let verdict = RwSignal::new(None::<(String, bool)>);
     // The file changed since the draft started: its text and hash, for Keep mine / Use theirs.
@@ -192,7 +192,7 @@ pub fn model() -> AnyView {
         opened.set_value(None);
         theirs.set(None);
         verdict.set(None);
-        armed.set(false);
+        leave.stay();
         restored.set(before.is_some());
         if before.is_some() && !source.get_untracked() {
             let mut r = s.route.get_untracked();
@@ -226,10 +226,15 @@ pub fn model() -> AnyView {
         draft.set(None);
         theirs.set(None);
         verdict.set(None);
-        armed.set(false);
         restored.set(false);
         drafts::drop(&s.project(), &Of::Model);
         to_edit();
+    };
+    // Escape and Cancel; not while it is written, which may be refused.
+    let out = move || {
+        if !busy.get_untracked() && leave.now(!untouched()) {
+            drop_it();
+        }
     };
     // The keyboard in the text: on Edit, and after a check or a refused save, whose button
     // loses it while it waits.
@@ -240,7 +245,6 @@ pub fn model() -> AnyView {
         fetch_raw(Box::new(move |text, hash| {
             let _ = verdict.try_set(None);
             let _ = theirs.try_set(None);
-            let _ = armed.try_set(false);
             let _ = restored.try_set(false);
             opened.try_update_value(|o| *o = Some(text.clone()));
             let _ = draft.try_set(Some((text, hash)));
@@ -290,7 +294,7 @@ pub fn model() -> AnyView {
         let p = s.project();
         busy.set(true);
         saving.set(write);
-        armed.set(false);
+        leave.stay();
         let (sent, on_disk) = (drafts::load(&p, &Of::Model), text.clone());
         let args = json!({"content": text, "expected": hash, "check": !write});
         if write {
@@ -356,11 +360,7 @@ pub fn model() -> AnyView {
     let on_key = move |ev: web_sys::KeyboardEvent| {
         if ev.key() == "Escape" {
             ev.prevent_default();
-            if armed.get_untracked() || untouched() {
-                drop_it();
-            } else {
-                armed.set(true);
-            }
+            out();
         } else if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
             ev.prevent_default();
             run(true);
@@ -404,7 +404,7 @@ pub fn model() -> AnyView {
                                 on:input=move |ev| {
                                     let t = event_target_value(&ev);
                                     draft.update(|d| if let Some(d) = d { d.0 = t; });
-                                    armed.set(false);
+                                    leave.stay();
                                     // That the file changed stands until it is chosen.
                                     if theirs.with_untracked(Option::is_none) { verdict.set(None); }
                                     kept();
@@ -437,13 +437,13 @@ pub fn model() -> AnyView {
                                     <details><summary>"The file now"</summary><pre class="source">{t}</pre></details>
                                 }
                             })}
-                            {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
                             <div class="actions">
                                 <button prop:disabled=move || busy.get() aria-busy=move || (busy.get() && !saving.get()).to_string() on:click=move |_| run(false)
                                     title="Validate without writing: tyr model --check">{move || (busy.get() && !saving.get()).then(crate::icons::spinner)}"Check"</button>
                                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || (busy.get() && saving.get()).to_string() on:click=move |_| run(true)
                                     title="Write it when it is a valid model (Ctrl+Enter)">{move || (busy.get() && saving.get()).then(crate::icons::spinner)}"Save"</button>
-                                <button on:click=move |_| drop_it() title="Drop your changes">"Cancel"</button>
+                                <button prop:disabled=move || busy.get() on:click=move |_| out() title="Drop your changes">"Cancel"</button>
+                                {leave.note("")}
                             </div>
                             <p class="muted">"It is written only when the whole file is a valid model, and refused when the file changed since you opened it."</p>
                         </div>
@@ -505,7 +505,7 @@ mod tests {
 
     /// <tyr-item id="6609a5c4-d9c1-434d-a5de-1644bf4d065e" type="unittest">
     /// The model's text is kept as it is typed and gone on with when Model is opened again;
-    /// Escape asks once more where something was typed, and saving or dropping it leaves no
+    /// Escape and Cancel ask once more where something was typed, and saving or dropping it leaves no
     /// draft. A change of the file meanwhile is said, not taken over the text.
     /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
     /// </tyr-item>
@@ -524,8 +524,8 @@ mod tests {
                 .contains("drafts::open(&p, &Of::Model)")
         );
         let escape = part("ev.key() == \"Escape\"", "} else if");
-        assert!(escape.contains("armed.get_untracked() || untouched()"));
-        assert!(escape.contains("armed.set(true)"));
+        assert!(escape.contains("out();"));
+        assert!(part("let out = move", "\n    };").contains("leave.now(!untouched())"));
         assert!(
             part("st.model_changed();", "again.update").contains("drafts::saved(&p, &Of::Model")
         );

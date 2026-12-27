@@ -888,6 +888,7 @@ pub fn form(name: Signal<String>) -> AnyView {
                     disabled=move || !busy.get() && (stands.get() || args().is_none())
                     on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
                 <button type="button" on:click=move |_| if many { crate::change::close() } else { close() }>"Cancel"</button>
+                {many.then(crate::change::note)}
                 <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.before.is_some())) {
                     "Reading the file…".to_string()
                 } else if stands.get() {

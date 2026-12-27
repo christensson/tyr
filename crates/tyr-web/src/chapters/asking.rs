@@ -155,7 +155,11 @@ impl Asking {
 
     /// Whether something is typed that would be lost with it.
     pub(super) fn typed(&self) -> bool {
-        !self.looks() && !self.text.trim().is_empty()
+        match self.kind {
+            Kind::New | Kind::Text => !self.text.trim().is_empty(),
+            Kind::Rename => !self.here(),
+            Kind::Move => false,
+        }
     }
 
     /// Whether `o` asks for the same: the draft of one is gone on with by the other.

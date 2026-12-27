@@ -12,6 +12,7 @@ use tyr_core::model::WebLink;
 use crate::api::{self, ApiError};
 use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
+use crate::leave::Leave;
 use crate::state::{Persp, Route, Row, save, saved, store};
 
 /// Whether the current project can be written.
@@ -964,6 +965,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             follow();
         }
     });
+    let leave = Leave::new();
     // What is typed is kept: of each field touched, where it started and what it is.
     crate::effects::effect(move || {
         if !editing.get() {
@@ -975,13 +977,12 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 kept.insert(t.name().into(), json!([t.start.get(), t.mine.get()]));
             }
         });
+        leave.stay();
         of.with_value(|(p, of)| match kept.is_empty() {
             true => drafts::drop(p, of),
             false => drafts::keep(p, of, "", &Value::Object(kept).to_string()),
         });
     });
-    // Escape with something typed asks once more.
-    let armed = RwSignal::new(false);
     // The form goes: the keyboard to its Edit button.
     let to_edit = move || {
         if let Some(b) = of.try_with_value(|(_, of)| crate::keyboard::opener(&of.key())) {
@@ -989,9 +990,20 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         }
     };
     let done = move || {
-        armed.set(false);
         set_editing(false);
         of.try_with_value(|(p, of)| drafts::drop(p, of));
+    };
+    // Escape and Cancel.
+    let out = move || {
+        if busy.get_untracked() {
+            // Being written: kept, should it be refused.
+            set_editing(false);
+        } else if leave.now(typed.with_value(|t| t.iter().any(|t| untrack(|| t.touched())))) {
+            done();
+        } else {
+            return;
+        }
+        to_edit();
     };
     let waiting = move || choose.with(|c| c.contains(&true));
     let save_fields = move || {
@@ -1037,6 +1049,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         let then = move |r: Result<Value, ApiError>| {
             if let Err(e) = &r {
                 refused.try_set(typed.try_with_value(|t| refusal(t, e)));
+                // Closed meanwhile: what was typed waits behind Edit.
+                if !untrack(|| form_open(&draft.1)) {
+                    store().toast(e.message.clone(), true);
+                }
             }
             if r.is_ok() {
                 // The user may have gone on to another item: the draft goes all the same.
@@ -1128,16 +1144,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
                     <form class="edit-form" data-form=of.with_value(|(_, of)| of.key()) on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }
-                        on:input=move |_| armed.set(false)
                         on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
                             ev.prevent_default();
                             ev.stop_propagation();
-                            if armed.get_untracked() || !typed.with_value(|t| t.iter().any(|t| untrack(|| t.touched()))) {
-                                done();
-                                to_edit();
-                            } else {
-                                armed.set(true);
-                            }
+                            out();
                         }>
                         {move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
                         {move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> })}
@@ -1148,11 +1158,11 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                                 {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{ty.with_value(|ty| crate::words::name_label(ty, &f.name))}</span> }).collect_view()}
                             </p>
                         })}
-                        {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
                         {move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why)))}
                         <div class="form-actions">
                             <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                            <button type="button" on:click=move |_| { done(); to_edit(); }>"Cancel"</button>
+                            <button type="button" on:click=move |_| out()>"Cancel"</button>
+                            {leave.note("")}
                             {move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> })}
                         </div>
                     </form>
@@ -1531,7 +1541,14 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         {move || if open.get() {
             let from = from.clone();
             view! {
-                <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key()) on:submit=move |ev| {
+                <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key())
+                    // Nothing typed is in it but a choice: it closes at once.
+                    on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
+                        ev.prevent_default();
+                        ev.stop_propagation();
+                        done();
+                    }
+                    on:submit=move |ev| {
                     ev.prevent_default();
                     let to = target.get_untracked();
                     if to.is_empty() { return; }
@@ -2065,6 +2082,7 @@ pub fn text_editor(
     let compare = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let saved_err = RwSignal::new(None::<String>);
+    let leave = Leave::new();
     let (i0, i1) = (item_id.clone(), item_id.clone());
     // Whether the item is still there, by its hash in the index.
     let now = crate::effects::memo(move || {
@@ -2173,7 +2191,7 @@ pub fn text_editor(
                     }
                 }
                 Err(e) => {
-                    saved_err.set(Some(e.message));
+                    saved_err.try_set(Some(e.message));
                     // Save, disabled while it waited, let the keyboard go.
                     crate::keyboard::if_nowhere(&[".text-editor :is(.rich, textarea.plain)"]);
                 }
@@ -2181,6 +2199,17 @@ pub fn text_editor(
         });
     };
     let do_save = StoredValue::new_local(do_save);
+    // Escape and Cancel.
+    let out = move || {
+        if busy.get_untracked() {
+            // Being written: kept, should it be refused.
+        } else if leave.now(text.with_untracked(|t| orig.with_untracked(|o| o != t))) {
+            pid.with_value(|(p, of)| drafts::drop(p, of));
+        } else {
+            return;
+        }
+        close.try_run(());
+    };
     let at = NodeRef::<leptos::html::Div>::new();
     // The editor takes the keys when the user opened it, and after a switch between Rich
     // text and Markdown.
@@ -2199,7 +2228,16 @@ pub fn text_editor(
         "Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile"
     };
     view! {
-        <div class="text-editor" node_ref=at data-form=form>
+        <div class="text-editor" node_ref=at data-form=form
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                // The editor's lists and popups keep theirs; what lies over the page goes first.
+                let over = s.find.open.get_untracked() || s.panes.drawer.with_untracked(Option::is_some);
+                if ev.key() == "Escape" && !ev.is_composing() && !over {
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                    out();
+                }
+            }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
             {move || merged.get().map(|n| view! {
                 <p class="notice">{format!(
@@ -2255,6 +2293,7 @@ pub fn text_editor(
                 text,
                 label.into(),
                 Callback::new(move |md: String| {
+                    leave.stay();
                     kept(&md);
                     text.set(md);
                 }),
@@ -2269,8 +2308,8 @@ pub fn text_editor(
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                <button on:click=move |_| { pid.with_value(|(p, of)| drafts::drop(p, of)); close.try_run(()); }>"Cancel"</button>
-                <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
+                <button on:click=move |_| out()>"Cancel"</button>
+                {leave.note("Ctrl+Enter saves. Refused if the item changed meanwhile.")}
             </div>
         </div>
     }
