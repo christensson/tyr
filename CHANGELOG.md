@@ -599,6 +599,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A value chosen in the web UI's New item that the model loses meanwhile, renamed by a
+  colleague, stays shown as `ccc: no longer in the model`, and **Create** waits for another. The
+  form showed the first value of the list, the command below it the lost one, and Create was
+  refused. A link whose item may not be its target any more is asked for again.
 - In the browser's rich text, a paragraph selected with a triple click is changed alone. What was
   typed or pasted over it went into the list, quote or paragraph after it, or, before a table or
   a code block, into the paragraph above; **Quote** took the next block along and **Inline

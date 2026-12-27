@@ -631,7 +631,10 @@ shows its error and a link to the Source.
   `details` with the optional ones in the same rows (`field_row`): a select starting on
   "None", boxes for several values, an area for several lines, else a line whose placeholder
   says what it takes. Folded or not is kept (`tyr-more-fields`); a value in one of them, or a
-  refusal about one, unfolds it.
+  refusal about one, unfolds it. A value held that the model has no longer is an option of
+  its own, chosen ("ccc: no longer in the model", `.unchosen`), or a ticked box in `--warn`:
+  the browser would show the first option in its place. It counts as missing ("Give another
+  Part first").
   Where no document is shown (`start`: Browse without an item, Document's page without a
   document, the empty tree; in Go to), New item (`sm`) opens it on that page (`Ask::File`,
   `or_page`), asking for the file as downstream does. In an empty project "No documents yet."

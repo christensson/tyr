@@ -364,21 +364,28 @@ pub fn form_body() -> AnyView {
             // From before: what the model has no longer is not asked for, nor sent.
             let has = link_choices(&t);
             links.update(|l| l.retain(|(n, _)| has.iter().any(|c| c.name == *n)));
-            let asks = model.with_value(|m| asked(m, &t));
-            let kept =
-                |(n, x): &(String, String)| (asks.iter()).any(|f| f.name == *n && f.takes(x));
-            values.update(|v| v.retain(kept));
-            per_item.update(|p| p.iter_mut().for_each(|v| v.retain(kept)));
+            // A value it has no longer stays, shown as such, for the user to choose another.
             look(t)
         }
     }
-    // A link's target deleted or made obsolete meanwhile: to be chosen again.
+    // A link's target deleted or made obsolete meanwhile, or of a type the link may not reach
+    // any more: to be chosen again.
     let lost = crate::effects::memo(move || {
+        let t = ty.get();
         s.index.with(|i| {
             links.with(|l| {
+                let may = match l.is_empty() {
+                    true => Vec::new(),
+                    false => untrack(|| link_choices(&t)),
+                };
+                let may = |n: &String, ty: &String| {
+                    let c = may.iter().find(|c| c.name == *n);
+                    c.is_none_or(|c| c.to.is_empty() || c.to.contains(ty))
+                };
                 // Those of other projects are not in the index.
-                (l.iter()
-                    .filter(|(_, t)| !t.contains(':') && i.find(t).is_none_or(|r| r.obsolete)))
+                (l.iter().filter(|(n, t)| {
+                    !t.contains(':') && i.find(t).is_none_or(|r| r.obsolete || !may(n, &r.ty))
+                }))
                 .cloned()
                 .collect::<Vec<_>>()
             })
@@ -394,7 +401,7 @@ pub fn form_body() -> AnyView {
         redraw.update(|n| *n += 1);
         let names: Vec<String> = gone.into_iter().map(|(n, _)| n).collect();
         st().said.set(format!(
-            "The item chosen for {} is deleted or obsolete now: choose another",
+            "The item chosen for {} is gone, obsolete or of a type that link no longer goes to: choose another",
             names.join(", ")
         ));
     });
@@ -489,8 +496,8 @@ pub fn form_body() -> AnyView {
         let name = |f: &Asked| crate::words::name_text(&t, &f.name);
         fields.with(|f| {
             let chosen = (f.iter())
-                .filter(|x| !x.typed() && x.required && value_of(x).is_empty())
-                .map(name);
+                .filter(|x| !x.typed())
+                .filter_map(|x| x.missing(&value_of(x), name(x)));
             let given = (f.iter())
                 .filter(|x| x.typed() && !x.optional)
                 .filter(|x| {
@@ -1510,8 +1517,8 @@ fn field_row(t: &str, n: &Asked, now: &str) -> String {
 }
 
 /// The row of the field `n` of a new item, `shown` its name and `now` its value: its fixed
-/// values (each as `value` shows it) to choose one of, or boxes to tick several; a text area
-/// for several lines; else typed.
+/// values (each as `value` shows it) to choose one of, or boxes to tick several, and one held
+/// that the model has no longer, said to be so; a text area for several lines; else typed.
 fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &str) -> String {
     let (name, shown) = (escape(&n.name), escape(shown));
     let label = format!("<span class=\"label\">{shown}</span>");
@@ -1536,8 +1543,18 @@ fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &st
             escape(now)
         );
     }
+    // What the user had chosen stays in sight, said to be gone, until another is chosen.
+    let lost = n.lost(now);
+    let gone = |v: &str| escape(&format!("{v}: no longer in the model"));
     if n.multiple {
         let on = |v: &String| now.split(',').any(|x| x == v);
+        let lost = lost.iter().map(|v| {
+            format!(
+                "<label class=\"check lost\"><input type=\"checkbox\" aria-invalid=\"true\" data-value=\"{name}\" value=\"{}\" checked>{}</label>",
+                escape(v),
+                gone(v)
+            )
+        });
         let boxes: String = (n.values.iter())
             .map(|v| {
                 format!(
@@ -1547,6 +1564,7 @@ fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &st
                     escape(&value(v))
                 )
             })
+            .chain(lost)
             .collect();
         return format!(
             "<div class=\"row\">{label}<span class=\"choices\" role=\"group\" aria-label=\"{shown}\">{boxes}</span></div>"
@@ -1570,8 +1588,19 @@ fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &st
         ),
         _ => ("", "<option value=\"\" disabled>Choose…</option>"),
     };
+    let (class, lost) = match lost.first() {
+        Some(v) => (
+            UNCHOSEN,
+            format!(
+                "<option value=\"{}\" selected disabled>{}</option>",
+                escape(v),
+                gone(v)
+            ),
+        ),
+        None => (class, String::new()),
+    };
     format!(
-        "<label class=\"row\">{label}<select{needed}{class} data-value=\"{name}\">{none}{opts}</select></label>"
+        "<label class=\"row\">{label}<select{needed}{class} data-value=\"{name}\">{none}{lost}{opts}</select></label>"
     )
 }
 
@@ -1837,7 +1866,8 @@ mod tests {
     /// The other fields of a new item have the controls their kinds need: a choice that
     /// starts on none and may go back to it, a box per value of several, an area for text of
     /// several lines, which keeps an empty first line, and a line that says what it takes;
-    /// a required one starts on a choice to make. They come after everything asked for, a
+    /// a required one starts on a choice to make. A value held that the model has no longer is
+    /// shown as such, chosen or ticked, never another in its place. They come after everything asked for, a
     /// refusal about one unfolds them, and a click in one is none on a reference.
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
@@ -1863,6 +1893,19 @@ mod tests {
         let several = row(2, "us");
         assert_eq!(several.matches("type=\"checkbox\"").count(), 2);
         assert!(several.contains("value=\"us\" checked>US"), "{several}");
+        // The browser shows the first choice where none is selected.
+        let gone = row(0, "d<");
+        assert!(gone.contains("class=\"unchosen\" aria-invalid=\"true\""));
+        assert!(
+            gone.contains("value=\"d&lt;\" selected disabled>d&lt;: no longer in the model<"),
+            "{gone}"
+        );
+        assert_eq!(gone.matches(" selected").count(), 1);
+        let gone = row(1, "final");
+        assert!(gone.contains(">None</option><option value=\"final\" selected disabled>final: no"));
+        let gone = row(2, "eu,cn");
+        assert_eq!(gone.matches(" checked>").count(), 2, "{gone}");
+        assert!(gone.contains("value=\"cn\" checked>cn: no longer in the model<"));
         assert!(row(3, "\nA <b>").contains(">\n\nA &lt;b&gt;</textarea>"));
         assert!(row(4, "").contains("placeholder=\"a number, such as 2.5\""));
         assert!(row(5, "").contains("several, separated by commas"));

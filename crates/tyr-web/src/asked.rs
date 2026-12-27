@@ -42,6 +42,26 @@ impl Asked {
                 false => one(x),
             }
     }
+
+    /// The values held in `x` that it does not have (any more): the model changed while the
+    /// form was open, or since it was left.
+    pub fn lost<'x>(&self, x: &'x str) -> Vec<&'x str> {
+        let held = match self.multiple {
+            true => x.split(',').collect(),
+            false => vec![x],
+        };
+        let gone = |v: &&str| !v.is_empty() && !self.takes(v);
+        held.into_iter().filter(gone).collect()
+    }
+
+    /// What is missing with `x` held, of a field called `name`: a required value, or another
+    /// one for a value it lost.
+    pub fn missing(&self, x: &str, name: String) -> Option<String> {
+        match self.lost(x).is_empty() {
+            false => Some(format!("another {name}")),
+            true => (self.required && x.is_empty()).then_some(name),
+        }
+    }
 }
 
 /// The fields a new item of type `ty` in model `m` (as `tyr model` gives it) is asked for:
@@ -171,7 +191,8 @@ mod tests {
     /// true and false) or the pattern to type, and for its key also where that is optional
     /// or has another name; its other fields are offered as optional, those of several
     /// lines and of several values as such; never a derived field, though it is the first
-    /// unique one. An answer from before is kept while the field takes it.
+    /// unique one. A value from before that the model has no longer is not taken for an
+    /// answer: another one is missing, also where the field is optional.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -197,6 +218,17 @@ mod tests {
         assert!(more[1].typed() && !f[0].typed() && !more[0].typed());
         assert!(more[2].multiple && more[2].takes("eu,us") && !more[2].takes("eu,cn"));
         assert!(!more[0].takes("") && more[0].takes("draft"));
+        let missing = |f: &Asked, x: &str| f.missing(x, "F".to_string());
+        assert_eq!(missing(&f[1], "").as_deref(), Some("F"));
+        assert_eq!(missing(&f[1], "B").as_deref(), Some("another F"));
+        assert_eq!(missing(&f[1], "A"), None);
+        assert_eq!(
+            (missing(&more[0], ""), missing(&f[0], "SW-A-1")),
+            (None, None)
+        );
+        assert_eq!(missing(&more[0], "final").as_deref(), Some("another F"));
+        assert_eq!(more[2].lost("eu,cn,us"), ["cn"]);
+        assert_eq!(missing(&more[2], "eu,cn").as_deref(), Some("another F"));
         assert_eq!(more[3].kind, "markdown");
         assert!(f[0].unique && !f[0].required && f[0].values.is_empty());
         assert_eq!(f[0].hint, "SW-[A-Z]+-\\d+");
