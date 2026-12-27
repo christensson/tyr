@@ -66,7 +66,7 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# tyr-server's build script gzips the 3.6 MB wasm: unoptimised (as build scripts and
+# tyr-server's build script gzips the wasm of several MB: unoptimised (as build scripts and
 # their dependencies are built by default, in release builds too), that takes seconds.
 [profile.dev.package.miniz_oxide]
 opt-level = 3

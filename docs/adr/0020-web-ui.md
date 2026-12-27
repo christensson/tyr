@@ -37,18 +37,19 @@ The plan is in `docs/plans/web-ui.md`.
   | Crate | Role |
   |---|---|
   | `tyr-core` | Domain and operations, unchanged in role. Compiles to `wasm32` as well, so the web app shares the wire types (`api::wire`: answers, events) and can reuse the core's types and pure functions. The app reads operation results as JSON values first and adopts typed results where it pays, since each costs wasm: a test holds the names it reads to the core's schemas (`names.rs`); it renders Markdown with its own escaping renderer. |
-  | `tyr-server` (lib) | The hub of workspaces, authentication, Host and Origin checks, the HTTP API, events, the file watcher, the embedded assets, the MCP HTTP endpoint. No UI knowledge, no Leptos. |
+  | `tyr-server` (lib) | The hub of workspaces, authentication, Host and Origin checks, the HTTP API, events, the file watcher, the embedded assets, and the mount of the MCP endpoint behind its token check; the endpoint itself is `tyr`'s (`mcp.rs`). No UI knowledge, no Leptos. |
   | `tyr-web` (wasm) | The Leptos app: all UI knowledge. Not a default workspace member; built by `cargo xtask web`. |
-  | `tyr` | Subcommands; `webui` and `mcp-http` are features that pull in `tyr-server`. |
+  | `tyr` | Subcommands and the MCP server, on stdio and HTTP; `webui` and `mcp-http` are features that pull in `tyr-server`. |
 
 - **One HTTP route per operation:** `POST /api/v1/projects/{project}/ops/{name}` with the
   JSON arguments of the registry. The kind gates writes, status codes come from the error
   kinds. What the web needs beyond today's operations becomes a registry read operation
-  (with a CLI command and an MCP tool), not a private endpoint. Two exceptions answer
-  the question of a picker, which has no use on a command line: `ops/places`
-  ([ADR 0051](0051-items-under-a-heading.md)) and `ops/find`, the items to choose one
-  from in the project and those its model lists. The browser holds the items of one
-  project; reading whole externals into it would cost megabytes and need a second
+  (with a CLI command and an MCP tool), not a private endpoint. Three exceptions answer
+  the question of a form, which has no use on a command line: `ops/places`
+  ([ADR 0051](0051-items-under-a-heading.md)), `ops/chapter`, what a change of a chapter
+  would do ([ADR 0053](0053-chapters-move-with-their-level.md)), and `ops/find`, the items
+  to choose one from in the project and those its model lists. The browser holds the
+  items of one project; reading whole externals into it would cost megabytes and need a second
   ranking, while the server has them loaded and ranks as the terminal UI does.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
   MCP or disk, and the items added, changed and removed, with the check's counts, taken

@@ -63,9 +63,10 @@ flowchart TB
   domain --> platform
 ```
 
-Dependencies only point downward. `tyr-core` depends on no command-line, terminal, MCP or
-async crate; a unit test and a CI step enforce that. The binary crate `tyr` holds the CLI,
-the TUI and the MCP server; the web UI is `tyr-server` and `tyr-web`
+Dependencies between the crates only point downward; inside the core a few modules of the
+domain use helpers of `api` (such as `check.rs` the next free key). `tyr-core` depends on no
+command-line, terminal, MCP or async crate; a unit test and a CI step enforce that. The
+binary crate `tyr` holds the CLI, the TUI and the MCP server; the web UI is `tyr-server` and `tyr-web`
 ([ADR 0020](adr/0020-web-ui.md)), which `tyr webui` serves. Four cargo features are on by
 default (`tui`, `mcp`, `mcp-http`, `webui`); `cargo build -p tyr --no-default-features`
 gives a small CLI.
@@ -89,7 +90,7 @@ gives a small CLI.
 | `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
 | `crates/tyr-core/src/exceptions.rs` | Which items the exceptions of a required link excuse, decided once for `check`, `coverage`, `info`, `report`, both UIs and `events` ([ADR 0049](adr/0049-exceptions-to-a-required-link.md)). |
 | `crates/tyr-core/src/users.rs` | Which links written in the projects that use the opened one meet its required links, decided once for the same readers ([ADR 0048](adr/0048-definitions-shared-between-projects.md)). |
-| `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
+| `crates/tyr-core/src/markdown.rs` | The Markdown rules the core and every front end share: blocks, headings, fences, comments, front matter, alerts (left out by the wording check), and the links between documents with the heading an anchor names. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. Telling words from a query (`classify`) and matching words to a title, key or text, ranked (`words_rank`), for `list --search` and the Search perspectives ([ADR 0025](adr/0025-search-perspective.md)). |
 | `crates/tyr-core/src/query_builder.rs` | The query builder both UIs show: the fields and comparisons the model offers, in sections; conditions in groups joined by and or or, negated or not, with the moves between groups; CEL written from them and read back from any query of their parts, the plain words, and the help on searching ([ADR 0028](adr/0028-search-builder-groups.md)). |
 | `crates/tyr-core/src/derive.rs` | Derived fields: a field's `{CEL}` holes, computed once per scan into `fields`, never `raw_fields` ([ADR 0026](adr/0026-derived-fields.md)). |
@@ -107,14 +108,14 @@ gives a small CLI.
 | `crates/tyr-core/src/edit/places.rs`, `api/place.rs` | A document as the places an item can go to, and their words, for `create`, `move` and both UIs ([ADR 0051](adr/0051-items-under-a-heading.md)). |
 | `crates/tyr-core/src/api/current.rs` | Current: the focused item's trace as rows, for both UIs. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`. |
-| `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`. |
+| `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (a file per operation in `render/`) and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`, `model`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
 | `crates/tyr/src/selftest.rs`, `build.rs` | `tyr self-test`: the validation cases and their index, embedded by `build.rs`, run through this binary as child processes, twice, after a control case; the cases it builds at run time (`selftest/built.rs`) and its report (`selftest/report.rs`), with the known issues of its version (`selftest/known.rs`) ([ADR 0040](adr/0040-a-self-test-in-the-binary.md)). |
 | `crates/tyr/src/mcp.rs`, `mcp/guide.rs`, `webui.rs` | MCP server (rmcp) built from the operations registry; `tyr webui`, `tyr mcp --port`, `tyr point` and the registrations (one file per serving UI) through which a command finds the running servers. `mcp/guide.rs` serves the shipped skill by section. |
-| `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), point requests kept in memory, checked and aged (`point.rs`), the gzip of the embedded assets (`gz.rs`). |
+| `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), the address the server is reached at (`address.rs`), point requests kept in memory, checked and aged (`point.rs`), the gzip of the embedded assets (`gz.rs`). |
 | `crates/tyr-web/src/` | The browser app (Leptos, built to wasm32 by `cargo xtask web`, its own workspace): the operations and events (`api.rs`), the store and routes (`state.rs`, `state/`), the frame, top bar, tree, item pane, palette and keys (`shell.rs`, `shell/`), the navigator's rows and folds (`tree.rs`), the perspectives (`views.rs`, one file each in `views/`; Search in `search.rs` with its query builder in `builder.rs`, Model in `model.rs`), three-way word diffs (`wdiff.rs`), a diff's text as rich text (`rdiff.rs`, over `md::leaves`), pinned items (`pins.rs`), icons (`icons.rs`), the panes' widths and whether they are open (`panes.rs`), find (`find.rs`), the top bar giving way (`topbar.rs`), forms and the editor (`edit.rs`, `build.rs`, `rich.rs`, `wysiwyg.rs`), an escaping Markdown renderer writing through a `Sink` (`md.rs`). Its design rules are in `crates/tyr-web/DESIGN.md`. Items made of text and the form of every new item are in `itemize.rs` and `itemize/`, Move… in `moving.rs`. |
 | `xtask/` | Build tasks, their own workspace: `cargo xtask web`, `cargo xtask verify`, `cargo xtask bench locks` (writers of several front ends at once, `bench.rs`; [ADR 0022](adr/0022-concurrent-writes.md)), `cargo xtask release-check` (the changelog and the changed cases of a release, `release.rs`; [ADR 0043](adr/0043-releases-with-their-validation.md)). `cargo xtask test-events` writes tyr's own test results as events ([ADR 0045](adr/0045-own-tests-as-events.md)). |
 | `.github/workflows/` | CI (`ci.yml`, `cargo deny` with `deny.toml`), the build of the four targets (`build.yml`), the development builds (`dev-release.yml`) and releases from signed tags (`release.yml`, [ADR 0043](adr/0043-releases-with-their-validation.md)). |
@@ -201,14 +202,24 @@ workspace's `Access`, so a read-only workspace refuses them whichever frontend a
    (`Deserialize`, `JsonSchema`) and a result struct (`Serialize`, `JsonSchema`). Call
    `ws.require_write(...)` before changing files.
 2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
-   server and `tyr schema` pick it up automatically; and the web server routes to it.
+   server lists it, `tyr schema` prints it and the web server routes to it, all from there.
+   MCP's answer also needs the result's text: `text` in `crates/tyr/src/mcp.rs` names each
+   operation, and does not compile without the new one. Its description and arguments count
+   in the size of the tool list, which `tool_list_kept_small` limits.
 3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
-   `render/<op>.rs`. The test `every_operation_has_a_command` fails until you do.
-4. Add a requirement and tests, as tyr items.
+   `render/<op>.rs`. In the tests of `crates/tyr/src/main.rs`,
+   `every_operation_has_a_command` fails until the command and a requirement that names it
+   exist, `commands_write_as_the_registry_says` until its table has a row, and
+   `arguments_have_the_same_names` while an argument has no flag of its name.
+4. Bring it to the terminal UI and the web UI, or say in the change why it has no place there.
+5. Add its row to `docs/guide/commands.md`, the tool to the skill for assistants
+   (`skills/tyr-requirements/SKILL.md`) where they need it, and a line to `CHANGELOG.md`.
+6. Add a requirement and tests, as tyr items.
 
 ### Add a frontend
 
-A frontend depends on `tyr-core` only:
+To run the operations, a frontend depends on `tyr-core` alone. The words for their results
+are not in the core: the program `tyr` writes them (`render/`), for the command line and MCP.
 
 ```rust
 use tyr_core::api::{Access, Workspace, ops};
@@ -237,7 +248,7 @@ the more general ones. The Markdown renderer in `tui/markdown.rs` is the referen
 | A comment-based language, for one project | Declare it in `tyr-model.yaml`: `files: - {name: vhdl, extensions: [.vhd], comments: {line: ["--"], block: [["/*", "*/"]], strings: ['"']}}`. No code change. |
 | A comment-based language, built in | Add one `CommentSpec` entry to `formats::comment::builtin_specs()` and a row to the formats table in `docs/guide/items.md`. The conformance tests cover it automatically. |
 | A language whose strings need special lexing | Add a `StringRule` variant and its lexer function in `formats/comment.rs`. |
-| Anything else (a structured format) | Implement `formats::Format` (`views` and `layout`) and add it to `Registry::builtin()`. It must pass the conformance tests. |
+| Anything else (a structured format) | Implement `formats::Format` (`name`, `default_extensions`, `views` and `layout`; the rest have defaults) and add it to `Registry::builtin()`. It must pass the conformance tests. |
 
 ## Error kinds
 
@@ -269,10 +280,11 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Paths in items, diagnostics and JSON are project-relative with `/`.
 - Line endings (LF or CRLF) and a BOM are kept on edit.
 - Writes are atomic: a temporary file in the same directory, then a rename.
-- tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff` and
-  `review` (the reviewed version: the commit that wrote the fingerprint, then the
-  target's history in pages) run git,
-  when the model sets `vcs: git` (see [Version control](#version-control-optional)).
+- tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff`,
+  `report`, `review` (the reviewed version: the commit that wrote the fingerprint, then the
+  target's history in pages) and what names the commit a project is at (`events`,
+  `projects`, `--stamp`) run git, when the model sets `vcs: git` (see
+  [Version control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI; on Linux it
   also tests the slim CLI and checks the repository's own requirements (`tyr check
   --strict --unscanned`, coverage at 100 %).
@@ -297,9 +309,9 @@ tyr works on plain files and never needs version control. History features (`imp
 
 ### Add a version control system
 
-Implement `vcs::Vcs` (`name`, `head`, `revision`, `changed`, `read_at`, `read_content`,
-`show`, `before`, `history_from`, `touching`, `version_at`, `repository`; the rest have defaults)
-in a new file under `vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
+Implement `vcs::Vcs` (`name`, `head`, `revision`, `describe`, `changed`, `read_at`,
+`read_content`, `show`, `before`, `history_from`, `touching`, `version_at`, `repository`; the
+rest have defaults) in a new file under `vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
 and detect it in `vcs::detect` if that is cheap. No operation changes. See
 [ADR 0007](adr/0007-optional-vcs-layer.md).
 

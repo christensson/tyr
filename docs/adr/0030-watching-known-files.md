@@ -90,6 +90,9 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
 ## Consequences
 
 - Idle cost follows the requirements, not the tree: ~16× less on a 10,000-file project.
+  In the server it also follows the number of linked projects: each served project keeps and
+  looks at the files of every project it reaches, so among projects that list each other the
+  cost grows with the square of their number.
 - An untagged file rewritten in place (not by rename) gets its first tag noticed only at
   the next walk (≤ 15 s by default) where no watcher event names it: in the TUI without
   `--mcp`, with `TYR_WATCH=poll`, on network drives. `r` reads it at once. Writes are

@@ -28,7 +28,7 @@ cases. Adding a language meant touching all of them.
 ## Consequences
 
 - A new comment language is one data entry, or a few lines in the model. Other formats
-  implement two methods.
+  implement four methods (`name`, `default_extensions`, `views`, `layout`).
 - New items can be written in every comment style a format offers (line or block, with or
   without a doc marker). The style comes from the file type's `comment:` setting, else
   from the items already in the file, else the format's first line comment.
