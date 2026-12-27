@@ -1705,6 +1705,23 @@ fn start_tui_linked(
     Ok(ExitCode::SUCCESS)
 }
 
+/// What `tyr check` says on standard error after its report, a line for each thing: of the
+/// state the project is in, not of its files, so that the report stays the same for the same
+/// files.
+fn beside_a_check(ws: &Workspace) -> Vec<String> {
+    let mut out = Vec::new();
+    let project = ws.project();
+    if project.open_conflicts().is_empty() && tyr_core::vcs::merging(&project.model) {
+        out.push(
+            "hint: before you commit this merge: `tyr diff --base HEAD` shows what it changes in \
+             this branch, `tyr diff --base MERGE_HEAD` in the other one; look for values, links \
+             and items that are gone"
+                .to_string(),
+        );
+    }
+    out
+}
+
 /// Run `cmd` in `ws`; `lock` is the write lock it holds, when it writes, which a command
 /// that goes on to wait for the user (`create --edit`) releases first.
 fn run_project(
@@ -1745,6 +1762,11 @@ fn run_project(
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
+            if f == Format::Text {
+                for line in beside_a_check(ws) {
+                    eprintln!("{line}");
+                }
+            }
             return Ok(if r.ok {
                 ExitCode::SUCCESS
             } else {

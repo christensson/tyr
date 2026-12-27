@@ -471,6 +471,16 @@ pub fn detect(root: &Path) -> Option<VcsKind> {
         .then_some(VcsKind::Git)
 }
 
+/// Whether the work tree of the project of `model` is in a merge that is not committed yet,
+/// and not in a rebase or cherry-pick, where the names of the two sides mean others. False
+/// without version control. Runs no program: `check` asks it.
+pub fn merging(model: &Model) -> bool {
+    match model.vcs {
+        Some(VcsKind::Git) => git::merging(&model.root),
+        None => false,
+    }
+}
+
 /// git's environment variables that point it at another repository, work tree, index,
 /// object store or configuration: those `git rev-parse --local-env-vars` names, and
 /// `GIT_NAMESPACE` and `GIT_CEILING_DIRECTORIES`. tyr's own git calls keep them: a user

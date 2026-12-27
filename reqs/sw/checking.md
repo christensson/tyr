@@ -419,6 +419,20 @@ A merge conflict left in a file that holds tyr tags shall be reported as a `conf
 ```
 
 ```xml tyr
+<tyr-item id="5d9c607c-a278-4bb2-99f4-08429cc1f6ac" type="sw-req" status="implemented">
+```
+
+### A look before a merge is committed
+
+While a git merge waits for its commit and no file of the project holds an unresolved conflict any more, `tyr check` on the command line shall add one line to its text report, on standard error: that `tyr diff --base HEAD` shows what the merge changes in this branch and `tyr diff --base MERGE_HEAD` what it changes in the other one, to look for what is gone. It shall say so also in a further worktree of the repository and for a project in a subdirectory, and shall run no program to find out. Without `vcs: git`, in a rebase or a cherry-pick (where the two names mean something else), with an open conflict, after the commit and in JSON it shall say nothing. The report and the exit status shall not depend on it.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-31</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2afdc391-9ff5-41ed-8124-4e27388ff5e5" type="sw-req" status="implemented">
 ```
 

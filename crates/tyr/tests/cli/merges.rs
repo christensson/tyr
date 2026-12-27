@@ -838,3 +838,225 @@ fn a_link_into_a_conflict_waits_for_its_review() {
     assert_eq!(all.len(), 3, "{all:?}");
     assert!(all.iter().all(|d| d.2.contains("Resolve that first")));
 }
+
+/// Move the chapter `## A` of `z.md` below `## B`, the last one.
+fn swap_chapters(p: &std::path::Path) {
+    let text = read(p);
+    let (a, b) = (text.find("## A\n").unwrap(), text.find("## B\n").unwrap());
+    let moved = format!(
+        "{}{}\n{}",
+        &text[..a],
+        text[b..].trim_end().to_string() + "\n",
+        text[a..b].trim_end().to_string() + "\n"
+    );
+    std::fs::write(p.join("z.md"), moved).unwrap();
+}
+
+/// A repository whose `z.md` has a chapter A of R-1 and R-2 and a longer chapter B; on
+/// `side` A is moved below B, on `main` R-1 gets a release and a link, and R-2 another text.
+/// What the items are on main.
+fn moved_and_changed(
+    style: &str,
+) -> Option<(
+    tempfile::TempDir,
+    std::path::PathBuf,
+    std::collections::BTreeMap<String, Value>,
+)> {
+    let (d, p) = repository()?;
+    git_ok(&p, &["config", "merge.conflictStyle", style]);
+    std::fs::write(p.join("tyr-model.yaml"), reviewed_model("fenced")).unwrap();
+    let long = |n| item(n, &format!("Long {n}"), "").replace("The text", "A long\n\ntext");
+    let a = [item(1, "One", ""), item(2, "Two", "")].join("\n");
+    let b = [long(3), long(4), long(5), long(6)].join("\n");
+    std::fs::write(p.join("z.md"), format!("# Z\n\n## A\n\n{a}\n## B\n\n{b}")).unwrap();
+    commit(&p, "Chapters");
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    swap_chapters(&p);
+    commit(&p, "Move A");
+    git_ok(&p, &["switch", "-q", "main"]);
+    ok(&p, &["set", "R-1", "-f", "release=3"]);
+    ok(&p, &["link", "R-1", "refines", "R-3"]);
+    ok(&p, &["set", "R-2", "--text", "Changed on main."]);
+    commit(&p, "Change A");
+    let ours = items_of(&p);
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    Some((d, p, ours))
+}
+
+/// <tyr-item id="5b8e2f64-90c7-4a1d-8d3b-c6a7f10e2b95" type="integrationtest">
+/// A chapter moved on one branch whose items changed on the other: the conflict's message
+/// names each of its items with the line where the move put it, and each `duplicate-id` in
+/// what the two differ, with no command. Its items left out of the conflict after what
+/// differs is carried over, as the message says, or the side with the move taken whole and
+/// what `tyr diff` of the hint shows brought back, as the guide says, the merge has every
+/// value, link and text. With the other side taken, the other comparison of the hint shows
+/// the move's branch without the changes.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_moved_chapter_keeps_the_changes_of_the_other_branch() {
+    let id = |n: usize| format!("9aa15014-0a1b-4c2d-8e3f-00000000000{n}");
+    for style in ["merge", "diff3"] {
+        let Some((_d, p, ours)) = moved_and_changed(style) else {
+            return;
+        };
+        let text = read(&p);
+        let last = |n: usize| {
+            1 + (text.lines().enumerate())
+                .filter(|(_, l)| l.contains(&format!("id=\"{}\"", id(n))))
+                .last()
+                .unwrap()
+                .0
+        };
+        let (_, _, says) = found(&p, "conflict-marker").remove(0);
+        let expected = format!(
+            "{} also stands at line {} and {} at line {}, where one branch moved them: leave \
+             them out here, after carrying over what differs in each; then delete the marker \
+             lines",
+            id(1),
+            last(1),
+            id(2),
+            last(2)
+        );
+        assert!(says.contains(&expected), "{expected}\n{says}");
+        let twice = found(&p, "duplicate-id");
+        let of = |n: usize| {
+            let at = last(n);
+            &twice.iter().find(|d| d.1 == at).unwrap().2
+        };
+        assert!(
+            of(1).contains("differ in release; only the one at z.md:")
+                && of(1).contains(" has the link 'refines' to R-3. z.md holds an unresolved"),
+            "{}",
+            of(1)
+        );
+        assert!(of(2).contains("differ in text. z.md holds"), "{}", of(2));
+        assert!(twice.iter().all(|d| !d.2.contains("`tyr delete")));
+
+        // Carried over: what the conflict has of each goes where the move put it.
+        let of_main = git_out(&p, &["show", "HEAD:z.md"]) + "\n";
+        let block = |t: &str, n: usize| {
+            let tag = t.rfind(&format!("<tyr-item id=\"{}\"", id(n))).unwrap();
+            let end = tag + t[tag..].find("</tyr-item>").unwrap();
+            t[tag..end].to_string()
+        };
+        let end = text.find(">>>>>>>").unwrap();
+        let after = end + text[end..].find('\n').unwrap() + 1;
+        let mut resolved = text[..text.find("<<<<<<<").unwrap()].to_string() + &text[after..];
+        for n in [1, 2] {
+            resolved = resolved.replace(&block(&resolved, n), &block(&of_main, n));
+        }
+        std::fs::write(p.join("z.md"), resolved).unwrap();
+        ok(&p, &["check", "--strict"]);
+        assert_eq!(items_of(&p), ours, "{style}");
+
+        // The side with the move whole: the check is green, and says where to look.
+        git_ok(&p, &["checkout", "-q", "--theirs", "z.md"]);
+        let r = tyr(&p, &["check"]);
+        assert_eq!(r.code, 0, "{}", r.stdout);
+        assert_ne!(items_of(&p), ours);
+        let commands: Vec<Vec<&str>> = (r.stderr.split("`tyr ").skip(1))
+            .map(|c| c.split('`').next().unwrap().split(' ').collect())
+            .collect();
+        assert_eq!(commands.len(), 2, "{}", r.stderr);
+        let lost = ok(&p, &commands[0]);
+        for says in [
+            "- release: 3",
+            "- refines → R-3",
+            "-Changed on main.",
+            "+The text of Two.",
+        ] {
+            assert!(lost.contains(says), "{says}\n{lost}");
+        }
+        assert!(ok(&p, &commands[1]).starts_with("No item changed"));
+        ok(&p, &["set", "R-1", "-f", "release=3"]);
+        ok(&p, &["link", "R-1", "refines", "R-3"]);
+        ok(&p, &["set", "R-2", "--text", "Changed on main."]);
+        assert!(ok(&p, &commands[0]).starts_with("No item changed"));
+        assert_eq!(items_of(&p), ours);
+        let at = |t: &str, what: &str| t.find(what).unwrap();
+        assert!(at(&read(&p), "## B") < at(&read(&p), "## A"));
+
+        // The other side whole: nothing gone here, and the other branch lacks the changes.
+        git_ok(&p, &["checkout", "-q", "--ours", "z.md"]);
+        assert!(ok(&p, &commands[0]).starts_with("No item changed"));
+        assert!(ok(&p, &commands[1]).contains("+ release: 3"));
+    }
+}
+
+/// <tyr-item id="3f6d9a02-c8e1-4b75-9e40-a2b7d4f18c63" type="integrationtest">
+/// The line that asks for a look before a merge is committed stands on standard error once
+/// no conflict is open: in the repository, in a further worktree and for a project in a
+/// subdirectory; not in JSON, without `vcs: git`, while a conflict is open, after the commit,
+/// nor in a rebase or a cherry-pick. The report is the same with it and without.
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_look_before_a_merge_is_committed() {
+    const HINT: &str = "hint: before you commit this merge: `tyr diff --base HEAD` shows what it \
+                        changes in this branch, `tyr diff --base MERGE_HEAD` in the other one; \
+                        look for values, links and items that are gone\n";
+    let Some((_d, top)) = repository() else {
+        return;
+    };
+    // The project in a subdirectory.
+    let sub = top.join("docs");
+    std::fs::create_dir(&sub).unwrap();
+    for f in ["tyr-model.yaml", "z.md"] {
+        std::fs::rename(top.join(f), sub.join(f)).unwrap();
+    }
+    commit(&top, "Below");
+    let text = |p: &std::path::Path, t: &str| ok(p, &["set", "R-2", "--text", t]);
+    git_ok(&top, &["switch", "-q", "-c", "side"]);
+    text(&sub, "Theirs.");
+    commit(&top, "Theirs");
+    git_ok(&top, &["switch", "-q", "main"]);
+    text(&sub, "Ours.");
+    commit(&top, "Ours");
+    let away = tempfile::tempdir().unwrap();
+    let tree = real_path(away.path()).join("tree");
+    git_ok(
+        &top,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "more",
+            tree.to_str().unwrap(),
+        ],
+    );
+    for dir in [&top, &tree] {
+        let p = dir.join("docs");
+        let said = |args: &[&str]| tyr(&p, &[&["check"], args].concat()).stderr;
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        assert_eq!(said(&[]), "");
+        for (args, hint) in [
+            (["merge", "-q", "side"], HINT),
+            (["rebase", "-q", "side"], ""),
+            (["cherry-pick", "--keep-redundant-commits", "side"], ""),
+        ] {
+            let head = git_out(dir, &["rev-parse", "HEAD"]);
+            assert!(!git(dir, &args), "{args:?}: no conflict");
+            assert_eq!(said(&[]), "", "{args:?}: open");
+            text(&p, "Both.");
+            let r = tyr(&p, &["check"]);
+            assert_eq!((r.code, r.stderr.as_str()), (0, hint), "{args:?}");
+            assert_eq!(said(&["--format", "json"]), "");
+            let without = model.replace("vcs: git\n", "");
+            std::fs::write(p.join("tyr-model.yaml"), without).unwrap();
+            let bare = tyr(&p, &["check"]);
+            assert_eq!((bare.stderr.as_str(), bare.stdout), ("", r.stdout));
+            std::fs::write(p.join("tyr-model.yaml"), &model).unwrap();
+            if args[0] == "merge" {
+                commit(dir, "Merge");
+                assert_eq!(said(&[]), "");
+            } else {
+                assert!(git(dir, &[args[0], "--abort"]));
+            }
+            git_ok(dir, &["reset", "-q", "--hard", &head]);
+        }
+    }
+}

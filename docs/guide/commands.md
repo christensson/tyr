@@ -231,7 +231,9 @@ Diagnostics are `file:line:col: error[code]: KEY: message`; the [diagnostics
 reference](../diagnostics.md) explains each code. With suspect links, a last line names the
 `tyr trace KEY --down` command that lists the items further down. When the project, or the
 PATHs given, hold no item, a `no-items` warning says so, so that `--strict` fails rather
-than passing over nothing. With PATHs, only problems there are reported (and fixed).
+than passing over nothing. With PATHs, only problems there are reported (and fixed). During a
+git merge that is resolved and not committed yet, a line on standard error names the two
+`tyr diff` commands that show [what the merge dropped](review-and-history.md#after-a-merge).
 
 **`--fix`** writes what tyr keeps up to date:
 

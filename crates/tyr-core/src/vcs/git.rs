@@ -163,6 +163,36 @@ impl Drop for LogStream {
     }
 }
 
+/// Whether a merge in the work tree that `root` is in waits for its commit: `MERGE_HEAD`
+/// stands in its git directory, which a `.git` file names in a further worktree or a
+/// submodule. A rebase that merges (`--rebase-merges`) has the file too, so one under way
+/// counts as no merge.
+pub(super) fn merging(root: &Path) -> bool {
+    let Ok(root) = std::path::absolute(root) else {
+        return false;
+    };
+    let Some(top) = (root.ancestors()).find(|d| crate::store::exists(&d.join(".git"))) else {
+        return false;
+    };
+    let git = top.join(".git");
+    let dir = match crate::store::is_file(&git) {
+        true => {
+            // `gitdir: PATH`, relative to where the file is.
+            let text = crate::store::read_string(&git).unwrap_or_default();
+            match text.trim_end().strip_prefix("gitdir: ") {
+                Some(path) => top.join(path),
+                None => return false,
+            }
+        }
+        false => git,
+    };
+    let has = |name: &str| crate::store::exists(&dir.join(name));
+    has("MERGE_HEAD")
+        && ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"]
+            .iter()
+            .all(|name| !has(name))
+}
+
 impl Git {
     /// Git for the project at `root`. Fails with `NotFound` when git cannot be run and with
     /// `NotAllowed` when `root` is not in a git work tree.
