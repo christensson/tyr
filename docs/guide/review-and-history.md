@@ -135,23 +135,88 @@ history, so read its `.git/config` first, or clone it (`git clone FOLDER NEW`) a
 ### After a merge
 
 A merge that stopped on a conflict leaves the lines `<<<<<<<`, `=======` and `>>>>>>>` in the
-file. `tyr check` reports each such conflict as an error (`conflict-marker`), and tyr refuses
-to write to the file until it is resolved: keep one side, or both joined, and delete the
-three lines, before any other change to the file. For a table tyr generates, `tyr check --fix`
-does it: the table is written anew, and what else there is to fix in that file by a second run.
-This needs no version control. To show a conflict in a document, put it in a code fence or
-indent it.
+file, and `|||||||` with the old text after it when git's `merge.conflictStyle` is `diff3` or
+`zdiff3`. `tyr check` reports each such conflict as an error (`conflict-marker`) and says how
+to resolve it by what its two sides hold. Until then tyr refuses to write to the file, so
+resolve it in your editor, before any other change to the file. For a table tyr generates,
+`tyr check --fix` does it: the table is written anew, and what else there is to fix in that file
+by a second run. This needs no version control. To show a conflict in a document, put it in a
+code fence or indent it.
 
 While a conflict is open, `check` reports the links it may break and names the file to resolve
 in place of a command: an item inside a conflict is not read, so a link to it looks like one to
 nothing, and is right again once the conflict is resolved. `tyr review` confirms no link to an
-item in such a file (`tyr review .` lists it under `not reviewed:`), since what stands there is
-both sides at once.
+item in such a file (`tyr review .` lists it under `not reviewed:`), and a link you add to one
+is written unreviewed, since what stands there is both sides at once.
 
-An item that both branches moved, each to another place, can stand twice after a merge
-without a conflict. `tyr check` reports the second one (`duplicate-id`), says whether the two
-differ, and prints the command that deletes either: `tyr delete reqs/brakes.md:25` keeps the
-other, and the links to the item with it.
+Once no conflict is open and before you commit the merge, `tyr check` (with `vcs: git`) names
+two comparisons, since a side taken whole can drop what the other branch wrote and still pass:
+
+```sh
+tyr diff --base HEAD         # what the merge changes in this branch
+tyr diff --base MERGE_HEAD   # what it changes in the other one
+```
+
+Look for values, links and items that are gone. Which of the two shows a loss depends on the
+side you took: with the other branch's file taken whole, the first.
+
+**Two new items at one place.** Both branches added an item after the same one. Git keeps the
+lines that both items have, such as the closing `</tyr-item>`, only once, below the conflict,
+so deleting the marker lines alone would make one item of the two:
+
+```text
+<<<<<<< HEAD
+<tyr-item id="96d2105f-…" type="sw_req" key="SW-7">
+The lamp shall light.
+=======
+<tyr-item id="8ec3dad9-…" type="sw_req" key="SW-7">
+The horn shall sound.
+>>>>>>> horn
+<tyr-link type="refines" target="…"/>
+</tyr-item>
+```
+
+1. Copy the lines that `check` names, here the link and the closing tag, to the end of the
+   first side, above the `=======` (above the `|||||||`, where there is one).
+2. Delete the marker lines, and the old text after a `|||||||`.
+3. Both may have taken the same new key. `check` then says which is free
+   (`duplicate-unique-value`); `tyr set 8ec3dad9 -f key=SW-#` takes the next one by itself.
+   Change the one that nobody has cited yet.
+
+**A chapter moved on one branch, its items changed on the other.** The conflict holds the
+chapter at its old place, and the new place has the items as they were. Take the file from the
+side with the move, then bring back what the other side changed:
+
+1. `git checkout --theirs reqs/brakes.md` when the other branch moved the chapter,
+   `git checkout --ours reqs/brakes.md` when yours did. This takes the whole file from that
+   side, also the parts that had no conflict; the next step shows those too.
+2. `tyr diff --base HEAD reqs/brakes.md` after `--theirs`, `tyr diff --base MERGE_HEAD
+   reqs/brakes.md` after `--ours`. It lists by item what is missing: a line with `-` is what
+   the merge lost.
+3. Bring it back with `tyr set` and `tyr link`; one value for many items with `-q`:
+   `tyr set -q 'type == "sw_req" && file == "reqs/brakes.md"' -f release=3`.
+4. The same diff again shows only what the branch with the move meant to change. Then commit.
+
+When an item was moved to another file, one side of the conflict is empty. Keep the side with
+the item and `check` reports it twice, as below; the empty side would drop its changes.
+
+**An item that stands twice.** An item that both branches moved, each to another place, can
+stand twice after a merge without a conflict. `tyr check` reports the second one
+(`duplicate-id`) and says in what the two differ, and which links only one of them has. Carry
+over what you need to the one you keep, in your editor (a command cannot tell the two apart by
+their id), then delete the other with the command it prints: `tyr delete reqs/brakes.md:25` keeps
+the one elsewhere, and the links to the item with it. When several are reported, run `tyr check`
+again after each deletion, since the lines below it move.
+
+**Already committed.** `tyr diff --base MERGE^1 --head MERGE` compares the merge with the branch
+it was made on, `--base MERGE^2` with the one it joined.
+
+**In a rebase or a cherry-pick** `check` prints no comparison. `--ours` is there what you stand
+on, in a rebase the branch you rebase *onto*, and `--theirs` the commit being applied, in a
+rebase your own. `tyr diff --base HEAD` compares with the first, `tyr diff --base REBASE_HEAD` or
+`--base CHERRY_PICK_HEAD` with the second.
+
+There is less to resolve when a chapter is moved in a commit of its own that is merged soon.
 
 `tyr log` lists a merge only for what it changed itself: the items that differ in it from
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought

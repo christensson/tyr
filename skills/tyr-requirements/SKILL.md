@@ -164,7 +164,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `from` (or a `query`) and `to`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
   nothing else links to, several in one call. Two items with one id (`duplicate-id`): delete
   one by its place, `FILE:LINE`, after asking which when the two differ and carrying over, in the
-  file, what the message says only the other has.
+  file, what the message says only the other has. After a git merge, look at `tyr_diff {base: "HEAD"}` and
+  `{base: "MERGE_HEAD"}` before it is committed: values, links or items may be gone though the
+  check passes.
 - Reorganize with `tyr_move {items, before|after|under|line|to}` (`line` alone: above the
   function there, in a source file; items keep ids, links and review
   fingerprints) and `tyr_edit_doc {file, move: HEADING, before|after|under, to}` for a whole
