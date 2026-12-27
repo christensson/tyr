@@ -7,3 +7,7 @@ validation/cases/** -text
 # A line per result field the web app reads (crates/tyr-web/src/names.rs): a merge keeps both
 # sides', and a line too many does no harm.
 crates/tyr-web/src/names.txt merge=union
+# Two branches that each add an entry at the same place: a merge or a rebase keeps both. It
+# also keeps both versions of a line that both changed, and may repeat a heading, which a
+# test of xtask (`our_changelog_has_each_heading_once`) and `release-check` refuse.
+CHANGELOG.md merge=union

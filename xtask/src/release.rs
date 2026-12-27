@@ -4,13 +4,15 @@
 //!
 //! It refuses the release unless the tag names the version of `Cargo.toml` (and of the
 //! browser app's, which has its own), `CHANGELOG.md` has a section for that version
-//! starting with a "Classified uses" that is not empty, and that section names, in
+//! starting with a "Classified uses" that is not empty and no heading twice, and that
+//! section names, in
 //! backticks, every case of `validation/cases` whose `expected.json` changed or went since
 //! the previous release tag: a changed decision cannot be released without a word to the
 //! teams that rely on it. `--dry-run` checks the version of `Cargo.toml` as it would be
 //! tagged, against its section or `[Unreleased]`, and the cases changed since the last
 //! release tag before `HEAD`. `--notes FILE` writes the section, the release's notes.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -19,7 +21,7 @@ pub fn usage() -> &'static str {
      whether the version may be released: the tag names Cargo.toml's version,\n  \
      CHANGELOG.md has its section ([Unreleased] with --dry-run) starting with\n  \
      \"Classified uses\", which names every case whose expected.json changed since\n  \
-     the previous release tag; --notes writes the section to FILE\n"
+     the previous release tag, and has no heading twice; --notes writes the section to FILE\n"
 }
 
 /// What `release-check` was asked.
@@ -207,7 +209,8 @@ struct Section {
 
 /// The section of `version` (`## [X.Y.Z]`, a date after it allowed), or with `unreleased`
 /// `## [Unreleased]` when there is none; it must start with a "Classified uses" that says
-/// something.
+/// something, and no heading twice: `CHANGELOG.md` is merged by keeping both sides' lines
+/// (`.gitattributes`), which now and then repeats one, with entries under the wrong one.
 fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String> {
     let lines: Vec<&str> = log.lines().collect();
     let find = |name: &str| {
@@ -249,8 +252,23 @@ fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String
             section.heading
         ));
     }
+    if let Some(twice) = repeated_heading(&section.text) {
+        return Err(format!(
+            "CHANGELOG.md, section {}: the heading `{twice}` stands twice: a merge that kept \
+             both sides' lines may have made it. Put each entry under its own heading, once",
+            section.heading
+        ));
+    }
     section.uses = uses.to_string();
     Ok(section)
+}
+
+/// The first `### ` heading that `section` has more than once.
+fn repeated_heading(section: &str) -> Option<&str> {
+    let mut seen = BTreeSet::new();
+    (section.lines().map(str::trim_end))
+        .filter(|l| l.starts_with("### "))
+        .find(|l| !seen.insert(*l))
 }
 
 /// The cases whose `expected.json` is among `paths` (as `git diff --name-only` gives them).
@@ -315,6 +333,43 @@ mod tests {
         assert_eq!(s.uses.trim(), "- U2: `unknown-field` now names the type.");
         // `## [0.3.0-rc]` is not the section of 0.3.0.
         assert!(section("## [0.3.0-rc]\n### Classified uses\n- x\n", "0.3.0", false).is_err());
+    }
+
+    /// <tyr-item id="5fe699dd-5255-448c-ab1c-74e506139b4c" type="unittest">
+    /// `release-check` refuses a section in which a `###` heading stands twice, naming
+    /// both; the same heading in two sections is fine.
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_heading_stands_once_in_a_section() {
+        let twice = format!("{LOG}\n### Fixed\n\n- One.\n\n### Added\n\n- Two.\n");
+        let e = section(&twice, "0.3.0", false).unwrap_err();
+        assert!(
+            e.contains("section [0.3.0]: the heading `### Added` stands twice"),
+            "{e}"
+        );
+        assert!(section(&twice, "Unreleased", false).is_ok());
+    }
+
+    /// <tyr-item id="34d581af-72c3-47aa-b4a0-9e4e66961a21" type="unittest">
+    /// Every version stands once in the repository's own changelog, and its section passes
+    /// `release-check`'s rules, so that a merge which repeated a heading shows in `verify`,
+    /// not at the release.
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn our_changelog_has_each_heading_once() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let log = read(&root, "CHANGELOG.md").unwrap();
+        let versions: Vec<&str> = (log.lines())
+            .filter_map(|l| l.strip_prefix("## [")?.split(']').next())
+            .collect();
+        assert!(versions.contains(&"Unreleased"), "{versions:?}");
+        let once: BTreeSet<&str> = versions.iter().copied().collect();
+        assert_eq!(once.len(), versions.len(), "a version twice: {versions:?}");
+        for v in versions {
+            section(&log, v, false).unwrap();
+        }
     }
 
     /// <tyr-item id="2d5e6116-b3ce-49bb-8e50-c860ae76d2f2" type="unittest">
