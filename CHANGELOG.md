@@ -83,6 +83,9 @@ pre-release and builds from source.
   names both items and the lines to copy. For an item changed on both sides, or one that a
   branch moved, it says how to keep it once. No code, count or verdict changed. New case
   `conflict-marker-items`; case `dangling-in-conflict` changed in this text.
+- U4: a new link to an item whose file holds an unresolved merge conflict is written without a
+  fingerprint, by `tyr link` and `tyr create`, and so waits for its review: the fingerprint
+  was of a text with both sides in it. No case changed.
 - U2 to U5: a known issue is named, a limit: links and values are judged against the copy of
   another project that is there, of whatever version (KI-20). No case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and

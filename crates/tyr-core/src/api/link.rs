@@ -133,7 +133,8 @@ pub struct LinkResult {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reviewed: bool,
     /// The new link is of a reviewed type and was written without a fingerprint, as
-    /// `unreviewed` asked: it needs `tyr review`.
+    /// `unreviewed` asked or because the target's file holds an unresolved merge conflict:
+    /// it needs `tyr review`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreviewed: bool,
     /// No link type was given and the one chosen links anything to anything, while another
@@ -379,11 +380,15 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         .then(|| turned_round(ws, f, &to, &lt))
         .flatten();
     // A link to an obsolete item is not reviewed, as `tyr review` does not review one: it
-    // gets no fingerprint, and `check` warns `link-to-obsolete` instead.
-    let obsolete = ws.snapshot().world().item(to.item).obsolete;
-    let reviewed_type = model.reviewed_type(&lt) && !obsolete;
-    let born_reviewed = !exists && reviewed_type && !args.unreviewed;
-    let born_unreviewed = !exists && reviewed_type && args.unreviewed;
+    // gets no fingerprint, and `check` warns `link-to-obsolete` instead. One to an item whose
+    // file holds a conflict waits for its review.
+    let w = ws.snapshot().world();
+    let reviewed_type = model.reviewed_type(&lt) && !w.item(to.item).obsolete;
+    let reviewed = (!exists && reviewed_type && !args.unreviewed)
+        .then(|| crate::review::fingerprint_for_link(&w, to.item))
+        .flatten();
+    let born_reviewed = reviewed.is_some();
+    let born_unreviewed = !exists && reviewed_type && !born_reviewed;
     let mut ids = vec![from.id.as_str()];
     if to.project.is_none() {
         ids.push(to.id.as_str());
@@ -394,10 +399,6 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         ws.findings(&ids, false, true)?
     };
     if !exists {
-        // Whoever links an item of a reviewed type has reviewed the target as it is, unless
-        // the link is brought in as needing a review.
-        let reviewed =
-            born_reviewed.then(|| crate::review::fingerprint_in(&ws.snapshot().world(), to.item));
         let text = model
             .link_text
             .then(|| crate::linktext::text_for(&ws.snapshot().world(), to.item));

@@ -49,7 +49,8 @@ pub struct LinkManyResult {
     /// How many of the new links record their target as reviewed.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub reviewed: usize,
-    /// How many new links of a reviewed type need `tyr review`, as `unreviewed` asked.
+    /// How many new links of a reviewed type need `tyr review`, as `unreviewed` asked or
+    /// because the target's file holds an unresolved merge conflict.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub unreviewed: usize,
     /// What `check --strict` now reports of the project that it did not before, counted by
@@ -169,10 +170,8 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
     // Each target's fingerprint, text and name, once.
     let targets: Vec<(Option<String>, Option<String>, String)> = (to.iter())
         .map(|t| {
-            // No fingerprint for an obsolete one: `check` warns `link-to-obsolete` instead.
-            let reviewed = !w.item(t.item).obsolete;
             (
-                reviewed.then(|| crate::review::fingerprint_in(&w, t.item)),
+                crate::review::fingerprint_for_link(&w, t.item),
                 (model.link_text).then(|| crate::linktext::text_for(&w, t.item)),
                 ws.name_across(t.item),
             )
@@ -196,18 +195,20 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
                 unchanged += 1;
                 continue;
             }
-            let print = (fingerprint.clone()).filter(|_| model.reviewed_type(&lt));
-            match (&print, args.unreviewed) {
-                (Some(_), true) => unreviewed += 1,
-                (Some(_), false) => reviewed += 1,
-                (None, _) => {}
+            let print =
+                (fingerprint.clone()).filter(|_| model.reviewed_type(&lt) && !args.unreviewed);
+            // A link to an obsolete item is not reviewed at all.
+            match print {
+                Some(_) => reviewed += 1,
+                None if model.reviewed_type(&lt) && !w.item(t.item).obsolete => unreviewed += 1,
+                None => {}
             }
             plan.add(&lt, to_name, &name);
             changes.push(Change::Link(crate::edit::NewLink {
                 link_type: lt,
                 target: t.id.clone(),
                 project: t.project.clone(),
-                reviewed: print.filter(|_| !args.unreviewed),
+                reviewed: print,
                 text: text.clone(),
             }));
         }

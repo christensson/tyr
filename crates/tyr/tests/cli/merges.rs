@@ -793,3 +793,48 @@ fn a_table_of_both_branches() {
         assert_eq!(list.matches(&format!("| {title} ")).count(), 1, "{list}");
     }
 }
+
+/// <tyr-item id="6a2f8c4b-d710-4935-8be6-0e9d5c71f3a4" type="integrationtest">
+/// A new link of a reviewed type to an item whose file holds an unresolved merge conflict
+/// records no fingerprint and says so, made by `tyr link` with one target or several and by
+/// `tyr create`; one to an item of another file records it as before.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_into_a_conflict_waits_for_its_review() {
+    let d = tempfile::tempdir().unwrap();
+    let p = real_path(d.path());
+    let model = reviewed_model("fenced").replace("vcs: git\n", "");
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let open = item(1, "One", "").replace(
+        "The text of One.",
+        "<<<<<<< HEAD\nOurs.\n=======\nTheirs.\n>>>>>>> side",
+    );
+    std::fs::write(p.join("open.md"), open).unwrap();
+    std::fs::write(p.join("z.md"), item(2, "Two", "")).unwrap();
+    std::fs::write(p.join("a.md"), item(3, "Three", "")).unwrap();
+    std::fs::write(p.join("b.md"), item(4, "Four", "")).unwrap();
+    let r: Value =
+        serde_json::from_str(&ok(&p, &["link", "R-3", "R-1", "--format", "json"])).unwrap();
+    assert_eq!(
+        (&r["unreviewed"], &r["reviewed"]),
+        (&json!(true), &Value::Null)
+    );
+    let r: Value =
+        serde_json::from_str(&ok(&p, &["link", "R-4", "R-1", "R-2", "--format", "json"])).unwrap();
+    assert_eq!((&r["unreviewed"], &r["reviewed"]), (&json!(1), &json!(1)));
+    let mut args = vec!["create", "req", "c.md", "--title", "Five", "-f", "key=R-5"];
+    args.extend(["--link", "refines=R-1", "--link", "refines=R-2"]);
+    ok(&p, &args);
+    for (file, reviewed) in [("a.md", 0), ("b.md", 1), ("c.md", 1)] {
+        let text = std::fs::read_to_string(p.join(file)).unwrap();
+        assert_eq!(
+            text.matches("reviewed=").count(),
+            reviewed,
+            "{file}: {text}"
+        );
+    }
+    let all = found(&p, "unreviewed-link");
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(all.iter().all(|d| d.2.contains("Resolve that first")));
+}

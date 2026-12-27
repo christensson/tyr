@@ -114,6 +114,23 @@ pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> Stri
     fingerprint(&m.project.model, w.item(r))
 }
 
+/// The fingerprint a new link of a reviewed type to `r` is written with, as whoever links an
+/// item has reviewed it. None for an obsolete target, which is not reviewed (`check` warns
+/// `link-to-obsolete`), nor for one whose file holds an unresolved merge conflict
+/// ([`in_conflict`]): it would be of a text with both sides in it.
+pub fn fingerprint_for_link(w: &crate::graph::World, r: crate::graph::ItemRef) -> Option<String> {
+    (!w.item(r).obsolete && !in_conflict(w, r)).then(|| fingerprint_in(w, r))
+}
+
+/// Whether the file of item `r` holds an unresolved merge conflict.
+pub fn in_conflict(w: &crate::graph::World, r: crate::graph::ItemRef) -> bool {
+    w.member(r.project).is_some_and(|m| {
+        m.project
+            .open_conflicts()
+            .contains_key(w.item(r).file.as_str())
+    })
+}
+
 /// Why a link of a reviewed type takes no part in review: its target is obsolete, or the
 /// model does not allow it between these item types. `check` reports such a link on its
 /// own (`link-to-obsolete`, `link-not-allowed`); it is retargeted or removed, not
