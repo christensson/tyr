@@ -15,6 +15,7 @@ use tyr_core::api::place::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlaces, Out
 
 use crate::drafts::{self, Of};
 use crate::icons::Icon;
+use crate::itemize::new_item::OPENS;
 use crate::itemize::{Places, Spot, new_item, shell_word};
 use crate::latest::{Latest, Question};
 use crate::md::{code_spans, escape};
@@ -90,8 +91,7 @@ type Land = Option<(String, usize, String, Kind)>;
 
 thread_local! {
     static STATE: std::cell::OnceCell<State> = const { std::cell::OnceCell::new() };
-    /// The files read for a form to open, and those of the form that is open.
-    static OPENS: Latest = Latest::default();
+    /// The files of the form that is open.
     static PLACES: Latest = Latest::default();
     /// Counts the forms ([`form_is`]): the answer to a write is said also when the form that
     /// asked is gone, but not to the next one.
@@ -848,6 +848,15 @@ mod tests {
         };
         let is = body(code, "\nfn form_is(");
         assert!(is.contains("PLACES.with(Latest::forget)") && is.contains("asking.set(m)"));
+        // The forms that open have one question, of a chapter or of a new item.
+        assert!(is.contains("OPENS.with(Latest::forget)") && !code.contains("static OPENS"));
+        // Not followed while it is written, but after it.
+        let ask = body(code, "\nfn ask_files()");
+        assert_eq!(ask.matches(".filter(ours)").count(), 2);
+        assert!(ask.contains("|m: &Asking| !st().busy.get_untracked()"));
+        assert!(body(form, "\n    crate::edit::write_in_form(").contains("\n        ask_files();"));
+        // Drawn without its heading, it is so still when it goes to another file.
+        assert!(body(code, "\nfn file_is(").contains("HOMELESS.set(homeless)"));
         // There, and where the files read are followed.
         assert_eq!(code.matches("asking.set(").count(), 2);
         assert!(body(code, "\nfn ask_files()").contains("asking.set(Some(next))"));

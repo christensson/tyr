@@ -291,7 +291,12 @@ fn form_is(m: Option<Moving>) {
 /// Read the places of the form's file, for a file just chosen as for a change of the project:
 /// one question, so that the answer to the last one counts for both. `files`: those offered.
 fn ask_places(files: Memo<Vec<String>>) {
-    let Some(file) = (st().0).with_untracked(|m| m.as_ref().map(|m| m.to.file.clone())) else {
+    // A new file has nothing to be read: only where the items are is looked up.
+    let file = |m: &Moving| match m.making {
+        Some(_) => String::new(),
+        None => m.to.file.clone(),
+    };
+    let Some(file) = (st().0).with_untracked(|m| m.as_ref().map(file)) else {
         return;
     };
     PLACES
@@ -1216,6 +1221,13 @@ mod tests {
         let last = read(&chosen, 21);
         assert_eq!(read(&read(&chosen, 1), 21), last);
         assert!(last.before.is_none() && last.touched && !last.offers().is_empty());
+        // Begun with: its only chapter is chosen, and in its own file where it stands.
+        let one = doc("reqs/valve.md", &[(1, "Valve", 7, &[])]);
+        let one = chosen.read(ids.to_vec(), "reqs/pump.md", one);
+        assert_eq!((one.chapter, one.at.is_some()), (Some(Some(7)), true));
+        let back = chosen.in_file("reqs/pump.md");
+        let back = back.read(ids.to_vec(), "reqs/pump.md", pump());
+        assert_eq!((back.chapter, &back.at), (own.chapter, &own.at));
         // A place chosen then is followed, not begun with again.
         let mut placed = last.clone();
         placed.enter(Some(25));

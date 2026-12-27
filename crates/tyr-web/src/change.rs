@@ -685,6 +685,8 @@ fn form() -> AnyView {
     let again = RwSignal::new(0u32);
     let looks = crate::latest::Latest::of_view();
     let last = StoredValue::new(None::<Asked>);
+    // A refusal named what changed before the change was heard of.
+    let told = StoredValue::new(false);
     crate::effects::effect(move || {
         let _ = (s.rev.get(), again.get());
         let Some(a) = asked.get() else {
@@ -703,9 +705,9 @@ fn form() -> AnyView {
             c.said.set(String::new());
             c.done.set(None);
         } else if was.is_some_and(|w| w.hashes != a.hashes)
-            && look.with_untracked(|l| matches!(l, Some((_, Ok(_)))))
             // Not over why it was refused, which says more.
-            && c.said.with_untracked(String::is_empty)
+            && !told.try_update_value(std::mem::take).unwrap_or(false)
+            && look.with_untracked(|l| matches!(l, Some((_, Ok(_)))))
         {
             c.said.set(ANEW.into());
         }
@@ -855,6 +857,7 @@ fn form() -> AnyView {
                 }
                 Err(e) if e.kind == "conflict" => {
                     c.said.set(refused(&e.message, set.is_some()));
+                    let _ = told.try_set_value(asked.try_get_untracked().is_some_and(|a| a == set));
                     let _ = again.try_update(|n| *n += 1);
                     focus_after();
                 }
@@ -1249,10 +1252,15 @@ mod tests {
         );
         assert!(refused("K-1 has changed.", false).starts_with("K-1 has changed. Look at"));
         let code = include_str!("change.rs");
+        let code = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
         assert!(code.contains("c.said.set(refused(&e.message, set.is_some()));"));
         let anew = code.find("c.said.set(ANEW.into())").unwrap();
-        assert!(code[..anew].ends_with("{\n            "));
-        assert!(code[anew - 200..anew].contains("c.said.with_untracked(String::is_empty)"));
+        assert!(code[anew - 250..anew].contains("&& !told.try_update_value(std::mem::take)"));
+        assert!(code.contains("told.try_set_value(asked.try_get_untracked()"));
+        // Nor in the form of a chapter.
+        let form = include_str!("chapters/form.rs");
+        let what = form.find("\"The chapter changed meanwhile: ").unwrap();
+        assert!(form[what - 150..what].contains("state.said.with_untracked(String::is_empty)"));
     }
 
     /// <tyr-item id="1c9d8a52-6f0e-4d3b-9b61-5a7e2f4c8d13" type="unittest">

@@ -601,8 +601,9 @@ pub fn reveal() {
 }
 
 thread_local! {
-    /// The file read for a form to open: the one asked for last opens.
-    static OPENS: Latest = Latest::default();
+    /// The files read for a form to open, of a new item or of a chapter: the one asked for
+    /// last opens.
+    pub(crate) static OPENS: Latest = Latest::default();
 }
 
 /// Open the form for a new item under the heading on `line` of the document shown (`None`:

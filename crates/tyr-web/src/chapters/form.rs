@@ -119,7 +119,11 @@ pub(super) fn look_ahead() {
             {
                 let was =
                     (state.asking).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
-                if was.is_some() && was != l.expected {
+                if was.is_some()
+                    && was != l.expected
+                    // Not over why it was refused, which names what changed.
+                    && state.said.with_untracked(String::is_empty)
+                {
                     let what = "The chapter changed meanwhile: below is what this does now";
                     state.said.set(what.into());
                 }
@@ -322,7 +326,7 @@ pub(super) fn give(f: impl FnOnce(&mut Asking)) {
         (
             m.line,
             m.to.file.clone(),
-            m.making.clone(),
+            m.making.is_some(),
             m.before.is_some(),
         )
     };
