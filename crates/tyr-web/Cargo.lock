@@ -2050,6 +2050,7 @@ version = "0.2.0"
 dependencies = [
  "js-sys",
  "leptos",
+ "proc-macro2",
  "serde",
  "serde_json",
  "tyr-core",

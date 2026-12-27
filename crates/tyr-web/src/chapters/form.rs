@@ -165,16 +165,14 @@ pub(super) fn look_ahead() {
     });
 }
 
-/// The answer `v` of `ops/chapter`.
+/// The answer `v` of `ops/chapter`, a `ChapterSays`: read by name, which costs 5 kB less wasm.
 pub(super) fn look_of(v: &Value) -> Look {
     let says = |v: &Value| v.as_str().unwrap_or_default().to_string();
-    let all = |v: &Value, f: &dyn Fn(&Value) -> String| {
-        v.as_array().into_iter().flatten().map(f).collect()
-    };
+    let all = |v: &Value| v.as_array().into_iter().flatten().map(says).collect();
     Look {
         expected: v["expected"].as_str().map(str::to_string),
-        says: all(&v["says"], &says),
-        links: all(&v["links"], &|l| says(&l["says"])),
+        says: all(&v["says"]),
+        links: all(&v["links"]),
         unchanged: v["unchanged"] == true,
     }
 }

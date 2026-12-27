@@ -35,8 +35,31 @@ pub struct PlacesArgs {
 
 /// What `POST /api/v1/projects/{project}/ops/chapter` answers, a read for the web UI alone as
 /// `places` is: it takes `edit_doc`'s arguments
-/// ([`ChapterArgs`](super::place::ChapterArgs) for a move).
-pub use super::chapter::ChapterLook;
+/// ([`ChapterArgs`](super::place::ChapterArgs) for a move). A
+/// [`ChapterLook`](super::chapter::ChapterLook) in the words the browser shows as they are.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChapterSays {
+    /// To give back as `expected` with the write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// What it would do, a line each.
+    pub says: Vec<String>,
+    /// The links it would lose, a line each.
+    pub links: Vec<String>,
+    /// It stands there already.
+    pub unchanged: bool,
+}
+
+impl From<super::chapter::ChapterLook> for ChapterSays {
+    fn from(look: super::chapter::ChapterLook) -> ChapterSays {
+        ChapterSays {
+            says: look.lines(),
+            links: look.links.iter().map(|l| l.line(false)).collect(),
+            expected: look.expected,
+            unchanged: look.unchanged,
+        }
+    }
+}
 
 /// What `POST /api/v1/projects/{project}/ops/find` takes: the items to choose one from, in
 /// the project and those its model lists. Like `places` a read for the web UI alone, whose

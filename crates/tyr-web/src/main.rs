@@ -200,3 +200,6 @@ mod tests {
         assert!(main.contains("Some(&format!(\"{}{hash}\", r.url()))"));
     }
 }
+
+#[cfg(test)]
+mod names;

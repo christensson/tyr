@@ -268,7 +268,7 @@ async fn operations_over_http() {
 
 /// <tyr-item id="b16f3c70-28da-4b1e-9d5f-c04a7e92b8d1" type="unittest">
 /// The web UI looks at a chapter's move with `edit_doc`'s arguments, as the outline gives
-/// them for a place: the place, the level, the links it would lose and the hash, nothing
+/// them for a place: in words the level and the links it would lose, and the hash, nothing
 /// written. A heading that is not there and a file that leads out of the project are refused
 /// with the operations' kinds.
 /// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
@@ -276,7 +276,7 @@ async fn operations_over_http() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_look_at_a_chapters_move() {
     use tyr_core::api::place::ChapterAt;
-    use tyr_core::api::wire::ChapterLook;
+    use tyr_core::api::wire::ChapterSays;
     let (_d, root) = example();
     let lamp = "requirements/software/lamp.md";
     let text = "# Lamp\n\nSee [x](#rear).\n\n## Rear\n\nIts text.\n\n## Front\n";
@@ -311,13 +311,10 @@ async fn a_look_at_a_chapters_move() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
     assert_eq!(v["revision"], hub.home().revision());
-    let l: ChapterLook = serde_json::from_value(v["result"].clone()).unwrap();
-    assert_eq!(l.lines(), ["its heading goes from level 2 to 3"]);
-    assert_eq!(l.place.as_ref().unwrap().text, "under Front");
-    assert!(l.links.is_empty() && l.expected.is_some());
-    assert_eq!(v["result"]["says"], serde_json::json!(l.lines()));
+    let l: ChapterSays = serde_json::from_value(v["result"].clone()).unwrap();
+    assert_eq!(l.says, ["its heading goes from level 2 to 3"]);
+    assert!(l.links.is_empty() && l.expected.is_some() && !l.unchanged);
     let r = ask(format!(r#"{{"file":"{lamp}","move":"Rear","to":"b.md"}}"#)).await;
-    assert!(r.body.contains(r##""link":"#rear""##), "{}", r.body);
     assert!(
         r.body.contains("the link #rear would lead nowhere"),
         "{}",

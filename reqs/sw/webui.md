@@ -818,3 +818,17 @@ Unless served read-only, Search shall offer **Change 32 items…** beside Pin ch
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a67cc003-1e54-4469-b4a4-9bfe0f117d20" type="sw-req" status="implemented">
+```
+
+### Read the results by the names the core gives
+
+The web UI shall read from an answer of the server only what the core puts in it: a field of a result that is renamed or removed in the core while the web UI reads it by name shall fail the web UI's tests or its build, saying the field, the result it was in and the lines that may read it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-58</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

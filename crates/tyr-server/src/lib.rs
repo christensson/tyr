@@ -25,7 +25,9 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use tyr_core::api::wire::{ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source};
+use tyr_core::api::wire::{
+    ChapterSays, ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source,
+};
 use tyr_core::resolver::Locations;
 
 pub use auth::{Authenticator, LocalSession, Principal};
@@ -493,8 +495,8 @@ async fn places(
 }
 
 /// `POST …/ops/chapter`: what `edit_doc` with these arguments would do to a chapter
-/// ([`tyr_core::api::chapter::look`]), for the web UI's forms, with its words (`says`, of the
-/// move and of each link). Nothing is written.
+/// ([`tyr_core::api::chapter::look`]), for the web UI's forms, in words ([`ChapterSays`]).
+/// Nothing is written.
 async fn chapter(
     State(app): State<App>,
     UrlPath(project): UrlPath<String>,
@@ -508,13 +510,7 @@ async fn chapter(
         let args = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "chapter: {e}"))?;
         let look = tyr_core::api::chapter::look(ws, &args)?;
-        let mut v = serde_json::to_value(&look).map_err(|e| tyr_core::err!(Internal, "{e}"))?;
-        // In words too: the browser shows them as they are.
-        v["says"] = look.lines().into();
-        for (k, l) in look.links.iter().enumerate() {
-            v["links"][k]["says"] = l.line(false).into();
-        }
-        Ok(v)
+        serde_json::to_value(ChapterSays::from(look)).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

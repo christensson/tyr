@@ -866,7 +866,7 @@ mod tests {
         let args = m.args(&|_| true).unwrap();
         let v = json!({
             "expected": "h", "says": ["1 item goes along"],
-            "links": [{"says": "c.md:4: the link <x> would lead nowhere"}],
+            "links": ["c.md:4: the link <x> would lead nowhere"],
         });
         let mut looked = Looked {
             args: args.clone(),
@@ -996,7 +996,7 @@ mod tests {
             command(&args),
             "tyr doc a.md --replace '### Tests' --with '### Trials' --line 14"
         );
-        let v = json!({"links": [{"says": "c.md:4: the link would lead nowhere"}]});
+        let v = json!({"links": ["c.md:4: the link would lead nowhere"]});
         let looked = Looked {
             args: args.clone(),
             rev: 7,

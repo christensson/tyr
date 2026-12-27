@@ -117,6 +117,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
+  `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
   `release-check` (`release.rs`; its tests are items, run by CI and `verify`),
@@ -262,6 +263,11 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`edit::text_editor_read`, `build::refer_form`): each closure type copies the whole
   view into the wasm (those two: 174 KB). Run it with `try_run` where it may come after
   its owner is gone (a write's answer): `run` panics then.
+- The web app reads results by name (`v["links"]`), which no compiler checks: after a field
+  of a result or of the model's JSON is added, renamed or removed, run the web tests
+  (`verify --web`). `names.rs` fails with the lines that may read it, and with the command
+  that writes `names.txt`; never edit that file by hand, and take main's side of a conflict
+  in it, then write it again.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
