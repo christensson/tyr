@@ -234,7 +234,7 @@ pub fn panel(
             .collect()
     });
     view! {
-        <div class="search-panel builder" role="dialog" aria-label="Build a query"
+        <div class="search-panel builder" data-form="builder" role="dialog" aria-label="Build a query"
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" { ev.stop_propagation(); close(); }
             }

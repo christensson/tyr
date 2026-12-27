@@ -882,7 +882,7 @@ fn form() -> AnyView {
         focus_first();
     });
     view! {
-        <div class="edit-form change-form" role="group" aria-label=title aria-busy=move || c.busy.get().to_string()
+        <div class="edit-form change-form" data-form=Of::Many.key() role="group" aria-label=title aria-busy=move || c.busy.get().to_string()
             // Sent: what is given now would be lost.
             on:beforeinput=move |ev| if c.busy.get_untracked() { ev.prevent_default(); }
             on:keydown=move |ev: web_sys::KeyboardEvent| {

@@ -548,6 +548,10 @@ pre-release and builds from source.
   followed, the starter model replaced the team's. Its instructions and standard error now give
   the reason and how to repair it. `tyr init` over a model says that nothing was written and how
   to change it; `--force` is named on the command line only.
+- In the web UI, what you typed after a form was saved, closed or drawn again could run as
+  commands. The keyboard is now back where you were, what you type while a form is open goes
+  to it after a click on its heading too, and a word typed on the page runs nothing (`e` and
+  `R` wait 150 ms for a next letter).
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

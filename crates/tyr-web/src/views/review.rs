@@ -606,6 +606,7 @@ pub(super) fn review() -> AnyView {
                     {move || chosen.get().map(|l| {
                         let writable = crate::edit::writable();
                         let link = l.clone();
+                        let marks = format!("{} {} {}", l["item"]["id"], l["type"], l["target"]["id"]);
                         let busy = RwSignal::new(false);
                         // The heading's words once the version is known: until then, the target.
                         let target = name_of(&l["target"]);
@@ -616,7 +617,7 @@ pub(super) fn review() -> AnyView {
                                 <h3 class="rcard-what">{heading}</h3>
                                 {move || at().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
                                 {(!writable).then(crate::edit::read_only_badge)}
-                                {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
+                                {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" data-marks=marks aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
                                         if busy.get_untracked() { return; }
                                         let Some(hash) = hash_shown() else {

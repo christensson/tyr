@@ -841,6 +841,17 @@ shows its error and a link to the Source.
   (the target), the query builder and the model's text; a one-shot flag (`edit::OPENED`)
   keeps an editor drawn again from taking it. While the focus is in a form (`shell::FORMS`),
   on its buttons too, letters are no shortcuts; Escape, Ctrl+K and Ctrl+F stay.
+- **A key on the bare page goes to the open form.** A form used last (`data-form`, the key of
+  its draft) gets what is typed once the keyboard is on nothing, on `#main` or on what holds
+  the form (its heading clicked, a control drawn again): at the caret of the text last
+  written in, Escape and Ctrl+Enter as from there (`keyboard::stray`). Tab, PgUp, PgDn, F-keys
+  and the other Ctrl keys stay the page's. A mouse press outside every form (not on a toast or
+  the find bar), Go to and another place shown end that.
+- **A typed word is no command** (`keyboard/letters.rs`). A letter within 200 ms of another,
+  different one is dropped, and what follows at that pace; `e` and `R`, which edit and write,
+  wait 150 ms for a next letter and act only on the item or link shown when pressed. `j`,
+  `k`, digits, arrows and the same key again never wait (`jje`, `3f`, `5R`). A toast says it
+  once per page. Both rules hear a key before any list's own keys do.
 - **An open editor outlives changes.** Document builds its body untracked: only a document
   read again builds it again (Search's reading view: only the item let go; an editor on
   an item no longer read there, or in Browse no longer focused, closes, its draft kept,

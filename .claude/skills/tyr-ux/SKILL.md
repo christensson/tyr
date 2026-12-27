@@ -126,6 +126,9 @@ all of them at once, and do not count it as done until each one has it.
   table in `docs/guide/terminal-ui.md` list every key (a test checks).
 - **One focus.** All perspectives share the focused item; entering a list perspective
   selects its row; the highlighted row and the item shown always agree.
+- **The keyboard is where the user looks.** In the web UI what closes, saves or is drawn again
+  calls `keyboard::after`, a form carries `data-form`, and a new letter key goes through
+  `keyboard::take` (one that edits or writes at once waits there).
 - **Opt-in means absent.** Without `review: true` or `vcs`, the tab, keys and words are
   not shown; pressing the key says why.
 - **Narrow terminals.** Keys are never cut, titles end in `…`, the right edge gives way

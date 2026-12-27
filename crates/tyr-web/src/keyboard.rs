@@ -1,6 +1,12 @@
 //! Where the keyboard goes when something opens, closes or is drawn again (SW-WEB-12). The
 //! one module that moves it: the page's other parts name what gets it, by selectors.
 
+mod letters;
+mod stray;
+
+pub use letters::take;
+pub use stray::{moved, start, stray};
+
 use std::cell::{Cell, RefCell};
 
 use leptos::prelude::*;
@@ -225,12 +231,6 @@ fn over() {
     }
 }
 
-/// What the app needs of the page once: a press of the mouse says where the keyboard goes.
-pub fn start() {
-    let h = window_event_listener(leptos::ev::pointerdown, |_| over());
-    std::mem::forget(h);
-}
-
 fn caret() -> Option<web_sys::Range> {
     let sel = web_sys::window()?.get_selection().ok()??;
     Some(sel.get_range_at(0).ok()?.clone_range())
@@ -246,6 +246,7 @@ fn set_caret(at: &web_sys::Range) {
 /// Go to, or another list of places, led somewhere: the keyboard goes there.
 pub fn gone_on() {
     GONE.set(true);
+    stray::forget();
     after(&[]);
 }
 

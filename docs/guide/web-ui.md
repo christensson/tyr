@@ -642,6 +642,11 @@ opened it, or on the item it was about, so that `j`, `e` and the other keys go o
 **Go to…** leaves it on the item or document you chose; closed without a choice, it is where it
 was.
 
+While a form is open and was the last thing you used, what you type goes there, also after a
+click on its heading. A click outside it makes letters commands again. A word typed on the page
+by mistake runs no commands: a letter right after another (200 ms) is dropped, and `e` and `R`
+wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
+
 | Key | Does |
 |---|---|
 | Ctrl+K, `/` | Go to an item, a document (by path) or a command (**Go to…** in the top bar) |
@@ -663,8 +668,8 @@ was.
 | Current: ↑ ↓ or `j` `k`, Home, End, ← →, Enter, `.` | On **Current**: the next or previous row, the first or last, fold or unfold (or go to the row above), focus its item, trace from it |
 | Pinned: ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
-| `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves |
-| `R` | Mark the link reviewed (Review) |
+| `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves; not within a typed word |
+| `R` | Mark the link reviewed (Review); not within a typed word |
 | `r` | Read the project again |
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |

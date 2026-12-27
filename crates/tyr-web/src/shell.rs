@@ -493,16 +493,113 @@ pub fn around(ev: &web_sys::Event, sel: &str) -> Option<web_sys::Element> {
 /// Where letters are for what is being written, on a form's buttons too: no shortcuts.
 const FORMS: &str = ".edit-form, .text-editor, .model-editor, .builder";
 
+/// Whether `e` is where one writes: letters are text there.
+fn writes(e: &web_sys::Element) -> bool {
+    matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+        || e.closest("[contenteditable]").ok().flatten().is_some()
+}
+
+/// Before any key is heard, by a list of its own too: one that belongs to the open form goes
+/// there, a word typed on the page runs nothing, and `e` and `R` wait for a next letter.
+fn before_keys() {
+    let s = store();
+    let f = move |e: web_sys::KeyboardEvent| {
+        let Some(on) = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let over = s.palette.get_untracked() || s.help.get_untracked() || s.feed.get_untracked();
+        // What lies over the page closes first.
+        let closes = e.key() == "Escape"
+            && (s.find.open.get_untracked()
+                || s.search.help.get_untracked()
+                || s.search.columns_menu.get_untracked());
+        let done = match writes(&on) {
+            true => false,
+            false if !over && !closes && crate::keyboard::stray(&e) => {
+                return e.stop_propagation();
+            }
+            false if on.closest(FORMS).ok().flatten().is_some() => false,
+            false => crate::keyboard::take(&e, held),
+        };
+        if done {
+            e.prevent_default();
+            e.stop_propagation();
+        }
+    };
+    // `Fn`: a key sent on to a form is heard here again meanwhile.
+    let f = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(f);
+    if let Some(w) = web_sys::window() {
+        let f = f.as_ref().unchecked_ref();
+        let _ = w.add_event_listener_with_callback_and_bool("keydown", f, true);
+    }
+    f.forget();
+    // Another place shown: what is typed there is for it.
+    Effect::new(move |was: Option<()>| {
+        s.route.track();
+        if was.is_some() {
+            crate::keyboard::moved();
+        }
+    });
+}
+
+/// What `e` or `R`, pressed now, does when no letter follows: on the item or the link that was
+/// shown then.
+fn held(key: &str) -> Callback<()> {
+    let s = store();
+    let at = s.route.get_untracked();
+    let link = || {
+        (web_sys::window().and_then(|w| w.document()))
+            .and_then(|d| d.get_element_by_id("mark-reviewed"))
+            .and_then(|b| b.get_attribute("data-marks"))
+    };
+    let (run, was): (fn(), _) = match key {
+        "R" => (mark_shown, link()),
+        _ => (edit_focused, None),
+    };
+    Callback::new(move |()| {
+        if s.route.with_untracked(|r| *r == at) && (was.is_none() || was == link()) {
+            run();
+        }
+    })
+}
+
+/// `e`, as the TUI's: the focused item's text, in every perspective.
+fn edit_focused() {
+    let s = store();
+    let focused = (s.route.with_untracked(|r| r.item.clone()))
+        .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
+    // A read-only project says why instead of doing nothing.
+    if let Some(id) = focused
+        && !crate::edit::say_read_only(None)
+    {
+        crate::edit::open_text_editor(&id);
+    }
+}
+
+/// `R`: the link shown in Review is marked reviewed, as by its button.
+fn mark_shown() {
+    let button = (web_sys::window().and_then(|w| w.document()))
+        .and_then(|d| d.get_element_by_id("mark-reviewed"))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(b) = button {
+        b.click();
+    } else if (store().route).with_untracked(|r| matches!(r.persp, Persp::Review)) {
+        // A read-only project: the card's note, else why, instead of nothing.
+        crate::edit::say_read_only(Some("mark-reviewed-note"));
+    }
+}
+
 fn keys() {
     let s = store();
+    before_keys();
     let h = window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
         let typing = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .is_some_and(|el| {
-                matches!(el.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
-                    || el.closest("[contenteditable]").ok().flatten().is_some()
-            });
+            .is_some_and(|el| writes(&el));
         let in_form = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -674,35 +771,7 @@ fn keys() {
                     e.prevent_default();
                 }
             }
-            // As the TUI's `e`: the focused item's text, in every perspective.
-            "e" => {
-                let focused = s
-                    .route
-                    .with_untracked(|r| r.item.clone())
-                    .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
-                if let Some(id) = focused {
-                    e.prevent_default();
-                    // A read-only project says why instead of doing nothing.
-                    if !crate::edit::say_read_only(None) {
-                        crate::edit::open_text_editor(&id);
-                    }
-                }
-            }
-            "R" => {
-                if let Some(b) = web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id("mark-reviewed"))
-                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-                {
-                    e.prevent_default();
-                    b.click();
-                } else if s.route.with_untracked(|r| matches!(r.persp, Persp::Review))
-                    && crate::edit::say_read_only(Some("mark-reviewed-note"))
-                {
-                    // A read-only project: the card's note, else why, instead of nothing.
-                    e.prevent_default();
-                }
-            }
+            // `e` and `R` wait first (`held`).
             "f" => {
                 e.prevent_default();
                 crate::keyboard::now(&["#filter"]);

@@ -630,7 +630,7 @@ pub fn form() -> AnyView {
         }
     });
     view! {
-        <div class="edit-form move-chapter" role="group" node_ref=node
+        <div class="edit-form move-chapter" role="group" node_ref=node data-form=move || Of::Chapter(st().draft.get()).key()
             // Before the editor's own: what is typed while it is written would be lost.
             on:beforeinput:capture=move |ev| if st().busy.get_untracked() { ev.prevent_default(); ev.stop_propagation(); }
             on:keydown:capture=move |ev| {

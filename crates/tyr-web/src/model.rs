@@ -397,7 +397,7 @@ pub fn model() -> AnyView {
                 </div>
                 {move || if editing.get() {
                     view! {
-                        <div class="model-editor" on:keydown=on_key>
+                        <div class="model-editor" data-form=Of::Model.key() on:keydown=on_key>
                             {move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
                             <textarea class="source" rows="30" spellcheck="false" aria-label="tyr-model.yaml"
                                 prop:value=move || draft.with(|d| d.as_ref().map(|d| d.0.clone()).unwrap_or_default())

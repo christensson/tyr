@@ -1092,7 +1092,7 @@ pub fn form_body() -> AnyView {
         }
     };
     view! {
-        <div class="edit-form make-items" role="group" aria-busy=move || busy.get().to_string()
+        <div class="edit-form make-items" data-form=move || Of::New(st().draft.get()).key() role="group" aria-busy=move || busy.get().to_string()
             // Sent: what is typed now would be lost with the form.
             on:beforeinput=move |ev| if busy.get_untracked() { ev.prevent_default(); }
             aria-label=move || {

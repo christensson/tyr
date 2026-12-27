@@ -68,9 +68,12 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "e",
-        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves",
+        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves; not within a typed word",
     ),
-    ("R", "mark the link reviewed (Review)"),
+    (
+        "R",
+        "mark the link reviewed (Review); not within a typed word",
+    ),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),
     ("Esc", "close"),

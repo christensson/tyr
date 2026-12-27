@@ -819,7 +819,7 @@ pub fn form(name: Signal<String>) -> AnyView {
         false => keep_keyboard(),
     }
     view! {
-        <div class="move-item" class:edit-form=!many role="group" aria-label=move || format!("Move {}", name.get())
+        <div class="move-item" class:edit-form=!many data-form=(!many).then_some("move/") role="group" aria-label=move || format!("Move {}", name.get())
             on:change=chosen
             on:input=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());

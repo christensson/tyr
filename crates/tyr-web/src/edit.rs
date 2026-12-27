@@ -1127,7 +1127,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             {move || if editing.get() {
                 let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
-                    <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }
+                    <form class="edit-form" data-form=of.with_value(|(_, of)| of.key()) on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }
                         on:input=move |_| armed.set(false)
                         on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
                             ev.prevent_default();
@@ -1531,7 +1531,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         {move || if open.get() {
             let from = from.clone();
             view! {
-                <form class="edit-form inline" on:submit=move |ev| {
+                <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key()) on:submit=move |ev| {
                     ev.prevent_default();
                     let to = target.get_untracked();
                     if to.is_empty() { return; }
@@ -2033,6 +2033,7 @@ pub fn text_editor(
         Some(f) => Of::Field(item_id.clone(), f.clone()),
         None => Of::Text(item_id.clone()),
     };
+    let form = of.key();
     let name = crate::views::name_now(row);
     let fd = StoredValue::new(field.clone());
     let pick = move |d: &crate::state::Detail| fd.with_value(|f| edited(d, f.as_deref()));
@@ -2196,7 +2197,7 @@ pub fn text_editor(
         "Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile"
     };
     view! {
-        <div class="text-editor" node_ref=at>
+        <div class="text-editor" node_ref=at data-form=form>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
             {move || merged.get().map(|n| view! {
                 <p class="notice">{format!(
@@ -2469,8 +2470,8 @@ mod tests {
         assert!(card.contains("read_only_note(why, \"mark-reviewed-note\")"));
         assert!(card.contains("(!writable).then(crate::edit::read_only_badge)"));
         let shell = crate::shell::SOURCE;
-        let keys = &shell[shell.find("\"e\" => {").unwrap()..];
-        let keys = &keys[..keys.find("\"f\" =>").unwrap()];
+        let keys = &shell[shell.find("fn edit_focused() {").unwrap()..];
+        let keys = &keys[..keys.find("fn keys() {").unwrap()];
         assert!(keys.contains("crate::edit::say_read_only(None)"), "e");
         assert!(
             keys.contains("crate::edit::say_read_only(Some(\"mark-reviewed-note\"))"),

@@ -435,7 +435,7 @@ fn refer_form_built(
         }
     };
     view! {
-        <form class="edit-form builder"
+        <form class="edit-form builder" data-form="refer"
             on:keydown=move |ev| if ev.key() == "Escape" {
                 // Nothing inserted; the editor around keeps its Escape for itself.
                 ev.prevent_default();
@@ -745,7 +745,7 @@ pub fn prose_editor(
     });
     let saving = Callback::new(move |()| save());
     view! {
-        <div class="edit-form prose-edit" node_ref=wrap
+        <div class="edit-form prose-edit" node_ref=wrap data-form=of.with_value(|(_, of)| of.key())
             on:keydown=move |ev| {
                 // Popups of the rich editor stop their Escape: this one is the editor's.
                 if ev.key() == "Escape" {
