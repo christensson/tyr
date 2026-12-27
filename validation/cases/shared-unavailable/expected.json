@@ -1,6 +1,6 @@
 {
   "args": [],
   "open": {
-    "error": "invalid model <case>/tyr-model.yaml: externals 'base': this model takes definitions from it, and it cannot be read: <case>/missing does not exist (found through model path). Say where it is: `tyr -C <case> projects add --local base PATH`"
+    "error": "invalid model <case>/tyr-model.yaml: 2 problems:\n- externals 'base': this model takes definitions from it, and it cannot be read: <case>/missing does not exist (found through model path). Say where it is: `tyr -C <case> projects add --local base PATH`\n- event_sources 'bench': default_event: 'reslt' is not an event type (under events)"
   }
 }

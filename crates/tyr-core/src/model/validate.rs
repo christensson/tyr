@@ -1509,9 +1509,9 @@ fn attribute_fields(
 }
 
 /// The model's `event_sources:` and `events:`, checked (ADR 0044); each problem is added
-/// to `errors`, and the type it is about left out. `broken`: some item type, field type
-/// or link failed, so that the fields its rules may read are not known; `took`: what the
-/// model takes, named in messages.
+/// to `errors`, and the type it is about left out (what names it is no problem of its own).
+/// `broken`: some item type, field type or link failed, so that the fields its rules may
+/// read are not known; `took`: what the model takes, named in messages.
 #[allow(clippy::too_many_arguments)]
 fn events(
     raw_sources: Vec<RawEventSource>,
@@ -1537,8 +1537,13 @@ fn events(
         }
         Ok(())
     };
+    // The names of the types left out: their own problem is told, not also that what names
+    // them names nothing.
+    let mut dropped_sources: Vec<String> = Vec::new();
+    let mut dropped_events: Vec<String> = Vec::new();
     let mut sources: Vec<EventSourceType> = Vec::new();
     for s in raw_sources {
+        let name = s.name.clone();
         let r: Result<()> = (|| {
             let what = format!(
                 "event_sources '{}'{}",
@@ -1580,6 +1585,7 @@ fn events(
         })();
         if let Err(e) = r {
             errors.push(e);
+            dropped_sources.push(name);
         }
     }
     let mut events: Vec<EventType> = Vec::new();
@@ -1589,6 +1595,7 @@ fn events(
         .collect();
     let project = id.unwrap_or("this project");
     for e in raw_events {
+        let name = e.name.clone();
         let r: Result<()> = (|| {
             let what = format!("events '{}'{}", e.name, took.origin(Kind::Event, &e.name));
             name_ok(&what, &e.name)?;
@@ -1607,7 +1614,7 @@ fn events(
             };
             let sources_named = e.sources.into_vec();
             for s in &sources_named {
-                if !sources.iter().any(|x| x.name == *s) {
+                if !sources.iter().any(|x| x.name == *s) && !dropped_sources.contains(s) {
                     bail!(
                         Model,
                         "{what}: sources: '{s}' is not an event source type (under event_sources)"
@@ -1729,7 +1736,7 @@ fn events(
                 &what,
                 &def,
                 &except::Scope::every(known, items, documents),
-                &sources,
+                (&sources, dropped_sources.is_empty()),
                 (project, &selection_types),
             )
             .unwrap_or_else(|mut e| {
@@ -1748,11 +1755,13 @@ fn events(
         })();
         if let Err(e) = r {
             errors.push(e);
+            dropped_events.push(name);
         }
     }
     for s in &sources {
         if let Some(d) = &s.default_event {
             match events.iter().find(|e| e.name == *d) {
+                None if dropped_events.contains(d) => {}
                 None => errors.push(err!(
                     Model,
                     "event_sources '{}': default_event: '{d}' is not an event type (under events)",

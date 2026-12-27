@@ -403,6 +403,54 @@ events:
     assert!(!e.contains("problems"), "{e}");
 }
 
+/// <tyr-item id="5b02eeab-402f-4be2-b4cc-eb7ce802fb45" type="unittest">
+/// Without the project a model takes a field type from, the event types and event sources
+/// that use it are no problem of their own, nor is what names them (`default_event`,
+/// `sources`, a rule reading a source's field); a second fault is still reported.
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_missing_project_hides_no_other_fault() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a");
+    let model = "id: tyr/a
+externals:
+  - {id: tyr/gone, path: ../gone, uses: {field_types: [verdict]}}
+field_types:
+  - {name: own, type: enum, values: [good, bad]}
+items:
+  - {name: r}
+event_sources:
+  - {name: rig, default_event: ran, fields: [{name: lane, type: string}]}
+  - {name: bench, fields: [{name: v, type: verdict}]}
+events:
+  - {name: ran, sources: [rig], targets: [r], fields: [{name: v, type: verdict}]}
+  - name: seen
+    sources: [bench]
+    targets: [r]
+    fields: [{name: v, type: own}]
+    outcome: {field: v, pass: [good]}
+    out_of_scope:
+      - {items: 'true', sources: 'v == \"good\"', reason: Not on the bench.}
+";
+    project(&a, model);
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("externals 'tyr/gone'"), "{e}");
+    assert!(!e.contains("problems"), "{e}");
+
+    project(
+        &a,
+        &model.replace("default_event: ran", "default_event: rann"),
+    );
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("2 problems:"), "{e}");
+    assert!(e.contains("externals 'tyr/gone'"), "{e}");
+    assert!(
+        e.contains("default_event: 'rann' is not an event type"),
+        "{e}"
+    );
+}
+
 /// <tyr-item id="068b7b71-1c28-4921-8a40-e60ff8cba14b" type="unittest">
 /// A definition that comes through two externals, which both take it from a third
 /// project, is shown with both in `tyr model`, text and JSON: an event source and the

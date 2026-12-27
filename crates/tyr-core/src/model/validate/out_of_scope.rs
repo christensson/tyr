@@ -16,7 +16,7 @@ pub(super) fn rules(
     what: &str,
     def: &EventType,
     scope: &Scope,
-    sources: &[EventSourceType],
+    (sources, all_read): (&[EventSourceType], bool),
     (project, selection_types): (&str, &[&str]),
 ) -> Result<Vec<ScopeRule>> {
     if raw.is_empty() {
@@ -85,7 +85,8 @@ pub(super) fn rules(
                 let expr = crate::query::ValueExpr::compile(x, false)
                     .map_err(|e| crate::err!(Model, "{what}: sources: invalid expression: {e}"))?;
                 for v in &expr.vars {
-                    let known = v == "type" || types.iter().any(|t| t.field(v).is_some());
+                    let known =
+                        !all_read || v == "type" || types.iter().any(|t| t.field(v).is_some());
                     if !known {
                         let mut names: Vec<&str> = vec!["type"];
                         for t in &types {

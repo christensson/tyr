@@ -10,3 +10,12 @@ items:
     fields:
       - {name: key, type: string, unique: true}
       - {name: asil, type: asil}
+event_sources:
+  - {name: rig, default_event: result}
+  - {name: bench, default_event: reslt}
+events:
+  - name: result
+    sources: rig
+    targets: req
+    fields:
+      - {name: asil, type: asil}

@@ -1923,13 +1923,13 @@ Malfunction it reveals: a requirement passed or excused by a test whose result n
 
 ### A model whose project to take from cannot be found is refused
 
-Fault: the model takes the field type `asil` from `base`, whose `path` does not exist.
+Fault: the model takes the field type `asil` from `base`, whose `path` does not exist. The event source `bench` names an event type `reslt` that is not there: a fault of its own.
 
-Near miss: `external-unavailable`: an external the model takes nothing from, whose absence is only a warning.
+Near miss: `external-unavailable`: an external the model takes nothing from, whose absence is only a warning. The event type `result` uses `asil`, and the event source `rig` names `result`: neither is a fault of its own.
 
-Expected: the project does not open: every report is the error naming `base`, where tyr looked, and `tyr projects add base PATH`.
+Expected: the project does not open: every report is the error naming `base`, where tyr looked, and `tyr projects add base PATH`, and `reslt`, and nothing else.
 
-Malfunction it reveals: the model read without the definitions it takes, so that the items of a missing type are checked against nothing, or the run passing as if the project gave nothing.
+Malfunction it reveals: the model read without the definitions it takes, so that the items of a missing type are checked against nothing, or the run passing as if the project gave nothing; a fault hidden behind the missing project, or one named that is not there.
 
 ```xml tyr
 <tyr-field name="case">shared-unavailable</tyr-field>

@@ -66,6 +66,9 @@ pre-release and builds from source.
   `fingerprint-across-projects`, `fingerprint-differs`, `old-fingerprint`, `reviewed-links`,
   `report-change-findings` and `report-change-input` changed in these texts, in no code, count or
   verdict.
+- U2: without the project a model takes a field type from, an event type or event source that
+  uses it is no fault of its own any more, nor is what names it (`'result' is not an event
+  type`); other faults show as before. The case `shared-unavailable` has both now.
 - U2 to U5: a known issue is named, a limit: links and values are judged against the copy of
   another project that is there, of whatever version (KI-20). No case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
