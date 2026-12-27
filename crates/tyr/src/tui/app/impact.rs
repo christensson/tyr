@@ -201,8 +201,10 @@ impl App {
 
     /// Ask for a version to compare with, typed in.
     pub(super) fn type_base(&mut self) {
-        let w = Wizard {
-            prompt: Prompt::Input(Input {
+        let mut w = Wizard::new(WizardKind::ImpactBase, String::new());
+        self.ask(
+            &mut w,
+            Prompt::Input(Input {
                 title: "Impact: changes since".into(),
                 hint: "a branch, tag or commit; empty: the last commit".into(),
                 value: self
@@ -211,8 +213,7 @@ impl App {
                     .and_then(|r| r.base.clone())
                     .unwrap_or_default(),
             }),
-            ..Wizard::new(WizardKind::ImpactBase, String::new())
-        };
+        );
         self.mode = Mode::Wizard(Box::new(w));
     }
 

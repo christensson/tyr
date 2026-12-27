@@ -100,13 +100,14 @@ impl App {
     /// Write a field edited in your editor; the status says what changed. `kept`: the
     /// file the edited text is in, named when the write is refused (it is kept then).
     pub fn write_field(&mut self, e: &FieldEdit, value: &str, kept: Option<&Path>) -> String {
-        let done = self.locked(|app| {
+        let seen = Seen::Hash(vec![e.hash.clone()]);
+        let done = self.locked(&seen, |app, read| {
             let r = set::run_one(
                 &mut app.ws,
                 &set::SetOne {
                     item: e.item.clone(),
                     fields: vec![format!("{}={value}", e.field)],
-                    expected: Some(e.hash.clone()),
+                    expected: read.into_iter().next(),
                     ..Default::default()
                 },
             )?;

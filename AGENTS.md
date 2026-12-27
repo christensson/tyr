@@ -139,7 +139,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `place.rs` (where `n` and
-  Move put an item), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
+  Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
   drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document

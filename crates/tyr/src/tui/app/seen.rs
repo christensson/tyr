@@ -1,5 +1,5 @@
-//! What the user saw when a question was asked, so that its answer is never written over
-//! something else: read again under the write lock, and asked about anew when it changed.
+//! What the user saw before a write ([`Seen`]), so that none is made over something else:
+//! compared again under the write lock, and asked about anew when it changed.
 
 use super::wizard::Stop;
 use super::*;
@@ -25,31 +25,105 @@ pub(in crate::tui) struct Value {
     was: Option<String>,
 }
 
+impl Value {
+    /// The list or table `shown`, as it is written.
+    pub(super) fn of_list(shown: DocShown) -> Value {
+        Value {
+            what: What::List(Box::new(shown)),
+            was: None,
+        }
+    }
+}
+
+/// What a write was decided on. [`App::locked`], which every write of the terminal UI runs
+/// in, takes one: a write that does not say what the user saw does not compile. A new kind
+/// of dialog says it in [`App::seen_by`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::tui) enum Seen {
+    /// Items or texts as they were read, by their hashes: given to the operation, which
+    /// compares them with what the files hold (`expected`, ADR 0022).
+    Hash(Vec<String>),
+    /// One value, compared under the lock.
+    Value(Value),
+    /// Nothing is compared, and why nothing unseen is written over.
+    NotAsked(&'static str),
+}
+
 impl App {
-    /// What the question that `w` asks now is about, as the user sees it.
-    pub(super) fn seen_by(&self, w: &Wizard) -> Option<Value> {
-        let what = match (&w.kind, w.answers.as_slice()) {
-            (WizardKind::SetField, [name]) => What::Field {
-                of: w.origin.clone(),
-                name: name.clone(),
-            },
-            (WizardKind::Title, []) => What::Title(w.origin.clone()),
-            (WizardKind::Obsolete, []) => What::Obsolete(w.origin.clone()),
-            (WizardKind::RemoveList, []) => What::List(Box::new(self.list_to_remove(w)?)),
-            _ => return None,
+    /// Open question `p` of `w`, and keep what it shows of what the answer writes over.
+    pub(super) fn ask(&self, w: &mut Wizard, p: Prompt) {
+        w.prompt = p;
+        w.seen = self.seen_by(w);
+    }
+
+    /// What the question open in `w` shows of what the last answer writes over; None while
+    /// that is not shown yet, when nothing can be written.
+    pub(super) fn seen_by(&self, w: &Wizard) -> Option<Seen> {
+        let value = |what: What| {
+            let was = self.value_now(&what).ok()?;
+            Some(Seen::Value(Value { what, was }))
         };
-        let was = self.value_now(&what).ok()?;
-        Some(Value { what, was })
+        let id = || w.origin.clone();
+        // No `_`: a new kind says what its write is decided on.
+        match w.kind {
+            WizardKind::SetField => match w.answers.as_slice() {
+                [name] => value(What::Field {
+                    of: id(),
+                    name: name.clone(),
+                }),
+                _ => None,
+            },
+            WizardKind::Title => value(What::Title(id())),
+            WizardKind::Obsolete => value(What::Obsolete(id())),
+            WizardKind::RemoveList => {
+                (self.list_to_remove(w)).map(|l| Seen::Value(Value::of_list(l)))
+            }
+            WizardKind::SetMany
+            | WizardKind::LinkMany
+            | WizardKind::MoveMany
+            | WizardKind::Delete
+            | WizardKind::MoveChapter => match &w.prompt {
+                Prompt::Look(l) => Some(Seen::Hash(l.expected().to_vec())),
+                _ => None,
+            },
+            WizardKind::FromText => match (&w.seen, &w.prompt) {
+                // The text as it was chosen, until the last question lists its items again.
+                (Some(seen), p) if !matches!(p, Prompt::Pick(p) if lists_items(p)) => {
+                    Some(seen.clone())
+                }
+                _ => self.chosen_hash().map(|h| Seen::Hash(vec![h])),
+            },
+            WizardKind::Link => Some(Seen::NotAsked("it adds a link and takes nothing away")),
+            WizardKind::Unlink => Some(Seen::NotAsked("it names the one link it takes away")),
+            WizardKind::Child | WizardKind::Sibling | WizardKind::Under => {
+                Some(Seen::NotAsked("it adds an item, at a place found again"))
+            }
+            WizardKind::RefMention => Some(Seen::NotAsked("the key it links stays in the text")),
+            WizardKind::RefList | WizardKind::RefQuery | WizardKind::RefTable => {
+                Some(Seen::NotAsked("it adds to the text and takes nothing away"))
+            }
+            WizardKind::Move => Some(Seen::NotAsked("the item goes whole, as it is")),
+            WizardKind::NewChapter => {
+                Some(Seen::NotAsked("it adds a heading, at a place found again"))
+            }
+            WizardKind::Rename => Some(Seen::NotAsked(
+                "the heading is found by its words, and what the name changes is shown again",
+            )),
+            WizardKind::ImpactBase => Some(Seen::NotAsked("it writes nothing")),
+        }
     }
 
     /// Refuse what was answered when the value it was asked about is another by now.
     pub(super) fn still_as_seen(&self, seen: &Value) -> Result<()> {
+        if let What::List(shown) = &seen.what {
+            return self.line_of_list(shown).map(drop);
+        }
         let now = self.value_now(&seen.what)?;
         if now == seen.was {
             return Ok(());
         }
         let name = match &seen.what {
-            What::List(shown) => return self.line_of_list(shown).map(drop),
+            What::List(_) => "list".into(),
             What::Field { of, name } => {
                 (self.field_def(of, name)).map_or_else(|| name.clone(), |f| self.name_shown(f))
             }
@@ -133,6 +207,13 @@ impl App {
             None => model.documents.field(name),
         }
     }
+}
+
+/// Whether `p` is the last question of [`WizardKind::FromText`], which lists the items.
+fn lists_items(p: &Picker) -> bool {
+    p.options
+        .first()
+        .is_some_and(|o| o.value == super::itemize::MAKE)
 }
 
 /// List or table `li` of `p` as it is written, wherever it stands: its columns, layout and

@@ -305,6 +305,117 @@ fn only_the_list_shown_is_removed() {
     assert_eq!(read(&d, DOC), theirs);
 }
 
+/// <tyr-item id="29fb72fc-e029-4ebd-8a23-8231d7296e71" type="unittest">
+/// Items made of a document's text are made of the text the last question listed: when it
+/// changes on disk while that question is open, nothing is written, the question lists the
+/// items of the new text, and Enter then makes those; when it is read again before, the last
+/// question lists the new text at once.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_are_made_only_of_the_text_listed() {
+    let file = "requirements/software/legacy.md";
+    let until = |app: &mut App, title: &str| {
+        for _ in 0..10 {
+            if question(app).0.starts_with(title) {
+                return;
+            }
+            if question(app).0.starts_with("refines") {
+                typed(app, "SYS-BRK-1");
+            }
+            press(app, KeyCode::Enter);
+        }
+        panic!("no question {title}: {:?}", question(app));
+    };
+    for early in [false, true] {
+        let (d, mut app) = example();
+        write_later(&d.path().join(file), "# Legacy\n\nThe lamp shall light.\n");
+        app.reload().unwrap();
+        app.open_document(file);
+        screen(&app, 120, 40);
+        press(&mut app, KeyCode::Char('V'));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('c'));
+        until(&mut app, "Key");
+        answer(&mut app, "SW-BRK-8");
+        typed(&mut app, "C");
+        let theirs = "# Legacy\n\nThe horn shall never sound.\n";
+        if early {
+            // Read again before the last question, which lists the new text at once.
+            write_later(&d.path().join(file), theirs);
+            app.reload().unwrap();
+            until(&mut app, "Make 1 item");
+        } else {
+            until(&mut app, "Make 1 item");
+            assert!(screen(&app, 120, 40).contains("The lamp shall light"));
+            write_later(&d.path().join(file), theirs);
+            press(&mut app, KeyCode::Enter);
+            let (title, _, error) = question(&app);
+            assert!(title.starts_with("Make 1 item"), "{title}");
+            let error = error.unwrap();
+            assert!(error.contains("changed since it was read"), "{error}");
+        }
+        assert_eq!(read(&d, file), theirs);
+        let s = screen(&app, 120, 40);
+        assert!(s.contains("The horn shall never sound"), "{early} {s}");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(app.mode, Mode::Browse),
+            "{early} {:?}",
+            question(&app)
+        );
+        assert!(app.status.contains("SW-BRK-8"), "{}", app.status);
+        let now = read(&d, file);
+        assert!(now.contains("SW-BRK-8") && now.contains("The horn shall never sound."));
+    }
+}
+
+/// <tyr-item id="7cb5147c-029a-4f44-b6ad-1306eef15d14" type="unittest">
+/// Every kind of dialog that writes says what the user saw once its last question is open: a
+/// value, or the hash of what was read, or why nothing is compared, and nothing before it is
+/// shown. (That none is left out is checked by the compiler.)
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn every_dialog_says_what_was_seen() {
+    use super::app::WizardKind as K;
+    use super::app::seen::Seen;
+    let (_d, mut app) = example();
+    app.focus_key_for_test("SW-BRK-1");
+    let hash = app.ws.item_ref(app.focus.unwrap()).hash();
+    let seen = |app: &App| match &app.mode {
+        Mode::Wizard(w) => w.seen.clone(),
+        _ => panic!("no dialog: {}", app.status),
+    };
+    for (key, kind) in [('T', K::Title), ('o', K::Obsolete)] {
+        act(&mut app, key);
+        assert!(matches!(seen(&app), Some(Seen::Value(_))), "{kind:?}");
+        press(&mut app, KeyCode::Esc);
+    }
+    act(&mut app, 's');
+    assert_eq!(seen(&app), None);
+    typed(&mut app, "status");
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(seen(&app), Some(Seen::Value(_))));
+    press(&mut app, KeyCode::Esc);
+    for key in ['a', 'x', 'c', 'n', 'l', 'w', 't', 'm'] {
+        act(&mut app, key);
+        assert!(matches!(seen(&app), Some(Seen::NotAsked(_))), "{key}");
+        press(&mut app, KeyCode::Esc);
+    }
+    // Deleting shows the item first.
+    app.focus_key_for_test("SW-BRK-2");
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Hill hold");
+    answer(&mut app, "SW-BRK-8");
+    answer(&mut app, "B");
+    assert!(app.status.starts_with("created SW-BRK-8"), "{}", app.status);
+    let new = app.ws.item_ref(app.focus.unwrap()).hash();
+    assert_ne!(new, hash);
+    act(&mut app, 'D');
+    assert_eq!(seen(&app), Some(Seen::Hash(vec![new])));
+}
+
 /// Select the row of `file` in the tree by files.
 fn select_file(app: &mut App, file: &str) {
     app.tree.visible = true;

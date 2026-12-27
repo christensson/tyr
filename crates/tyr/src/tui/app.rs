@@ -45,6 +45,7 @@ pub(in crate::tui) mod seen;
 mod view_menu;
 mod wizard;
 pub(in crate::tui) use place::NonItem;
+use seen::Seen;
 // Named `app_*`, not `log`, `tree` …: the parts call the views `super::log` and the like,
 // through the imports above, with which a `mod log` here would clash.
 #[path = "app/check.rs"]
@@ -677,8 +678,8 @@ pub struct Wizard {
     pub name: String,
     /// What a new item takes from the one it goes after ([`WizardKind::Sibling`]).
     pub beside: Option<Box<place::Beside>>,
-    /// The value the question open is about, as it was when it opened.
-    pub(in crate::tui) seen: Option<seen::Value>,
+    /// What the question open shows of what the answer writes over.
+    pub(in crate::tui) seen: Option<Seen>,
 }
 
 impl Wizard {
@@ -2720,15 +2721,28 @@ impl App {
         Ok(lock)
     }
 
-    /// Run the write `op` under the write lock, and read back what it wrote before the lock
-    /// is let go, also after a failed one (it may have written before failing): a write
-    /// of another landing after it is then read as theirs, not yours.
-    fn locked<T>(&mut self, op: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// Run the write `op`, decided on what was `seen`, under the write lock: refused when a
+    /// value is another by now, else `op` gets the hashes that were read, which its operation
+    /// compares (none for another [`Seen`]). What it wrote is read back before the lock is
+    /// let go, also after a failed one (it may have written before failing): a write of
+    /// another landing after it is then read as theirs, not yours.
+    fn locked<T>(
+        &mut self,
+        seen: &Seen,
+        op: impl FnOnce(&mut Self, Vec<String>) -> Result<T>,
+    ) -> Result<T> {
         let _lock = self.write_lock()?;
         // The edit takes the parse of a file it wrote before, while the file holds it.
         let offered = self.ws.offer_parses();
         self.before_write = Some((self.kept_focus(), self.search_ids()));
-        let done = op(self);
+        let done = match seen {
+            Seen::Hash(read) => op(self, read.clone()),
+            Seen::Value(v) => (self.still_as_seen(v)).and_then(|()| op(self, Vec::new())),
+            Seen::NotAsked(why) => {
+                debug_assert!(!why.is_empty(), "say why nothing is compared");
+                op(self, Vec::new())
+            }
+        };
         drop(offered);
         let read = self.reload_unread();
         self.before_write = None;

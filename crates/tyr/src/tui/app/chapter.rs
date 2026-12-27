@@ -283,12 +283,12 @@ impl App {
     }
 
     /// Move the chapter as it was shown, and stand on it in its new place.
-    pub(super) fn make_chapter(&mut self, w: &Wizard) -> Result<String> {
+    pub(super) fn make_chapter(&mut self, w: &Wizard, read: Vec<String>) -> Result<String> {
         let Prompt::Look(shown) = &w.prompt else {
             anyhow::bail!("the questions are not all answered");
         };
         let args = EditDocArgs {
-            expected: shown.expected().first().cloned(),
+            expected: read.into_iter().next(),
             ..self.chapter_args(w)?
         };
         // Refused first where the chapter itself changed.

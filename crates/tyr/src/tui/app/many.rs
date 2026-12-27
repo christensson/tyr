@@ -256,8 +256,7 @@ impl App {
         let Ok(Some(prompt)) = self.next_prompt(w) else {
             return false;
         };
-        w.prompt = prompt;
-        w.seen = self.seen_by(w);
+        self.ask(w, prompt);
         match &mut w.prompt {
             Prompt::Input(i) => i.value = answer.to_string(),
             Prompt::Pick(p) if answer == PLACE_OPT => {
@@ -291,7 +290,7 @@ impl App {
             w.many = Rc::new(self.ids(&left));
         }
         match self.next_prompt(w) {
-            Ok(Some(p)) => w.prompt = p,
+            Ok(Some(p)) => self.ask(w, p),
             Ok(None) => {}
             // The items as they are now do not take it.
             Err(e) => {
@@ -883,11 +882,11 @@ impl App {
     }
 
     /// Write what was looked at last, and say so.
-    pub(super) fn make_many(&mut self, w: &Wizard) -> Result<String> {
+    pub(super) fn make_many(&mut self, w: &Wizard, expected: Vec<String>) -> Result<String> {
         let Prompt::Look(look) = &w.prompt else {
             anyhow::bail!("the questions are not all answered");
         };
-        let (expected, target) = (look.expected.clone(), look.target.clone());
+        let target = look.target.clone();
         let items = self.many(w);
         match w.many.len() - items.len() {
             0 => {}

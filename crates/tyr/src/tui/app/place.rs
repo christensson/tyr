@@ -1057,7 +1057,9 @@ impl App {
         };
         if let Some(file) = gone {
             w.error = Some(format!("{file} is gone: choose another"));
-            w.prompt = now.unwrap_or(w.prompt);
+            if let Some(p) = now {
+                self.ask(&mut w, p);
+            }
         } else if let (Prompt::Pick(old), Some(Prompt::Pick(mut p))) = (&w.prompt, now) {
             if !old.input.is_empty() {
                 p.input = old.input.clone();
@@ -1080,7 +1082,7 @@ impl App {
                     p.unchosen = true;
                 }
             }
-            w.prompt = Prompt::Pick(p);
+            self.ask(&mut w, Prompt::Pick(p));
         }
         self.mode = Mode::Wizard(w);
     }

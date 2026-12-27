@@ -569,6 +569,9 @@ pre-release and builds from source.
 - `space` `d` in the terminal UI chose the list again when it wrote: once another program had
   changed the document, another list could go, or a whole one without asking where only an entry
   was meant. A list that changed meanwhile now stays, and the status line says so.
+- Making items of a document's text in the terminal UI (`V`, `c`) made them of whatever the text
+  said by then, when it was saved anew during the questions. It is refused now, and the last
+  question lists the items of the new text.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

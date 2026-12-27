@@ -1,3 +1,4 @@
+use super::seen::Value;
 use super::*;
 
 impl App {
@@ -558,7 +559,9 @@ impl App {
             return self.start(WizardKind::RemoveList);
         }
         let id = self.focused_id().unwrap_or_default();
-        let done = self.locked(|app| app.remove_shown(&id, &shown));
+        let done = self.locked(&Seen::Value(Value::of_list(shown.clone())), |app, _| {
+            app.remove_shown(&id, &shown)
+        });
         let msg = done.unwrap_or_else(|e| format!("{e:#}"));
         self.status = self.after_write(msg);
     }

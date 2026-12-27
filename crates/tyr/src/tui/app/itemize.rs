@@ -8,6 +8,9 @@ use tyr_core::api::create::prose::{self as itemize, Split};
 use tyr_core::api::document::Part;
 use tyr_core::markdown::{Block, BlockKind};
 
+/// The answer that makes the items, as the last question lists them.
+pub(super) const MAKE: &str = "make";
+
 /// Blocks of the open document's prose chosen to make items of (`V`), within one part of
 /// text: a range never passes an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +55,6 @@ struct Planned {
 struct Made {
     item_type: String,
     file: String,
-    hash: String,
     items: Vec<Planned>,
     /// One title for one item without a heading; empty: its first line.
     title: String,
@@ -330,6 +332,11 @@ impl App {
             part: c.part,
             blocks: d.blocks(c.part)[c.range()].to_vec(),
         })
+    }
+
+    /// The hash of the text the chosen blocks are in, as the open document shows it.
+    pub(super) fn chosen_hash(&self) -> Option<String> {
+        self.chosen().ok().map(|c| c.hash)
     }
 
     /// `c` or Enter while text is chosen: the wizard that makes its items.
@@ -685,7 +692,7 @@ impl App {
             let mut taken: Vec<(String, String)> = Vec::new();
             let mut opts = vec![Opt::new(
                 format!("make {n} item{} in {}", crate::render::plural(n), ch.file),
-                "make",
+                MAKE,
             )];
             for it in &items {
                 let key = match (&key_field, &given) {
@@ -710,7 +717,7 @@ impl App {
                     .unwrap_or_default();
                 opts.push(Opt::new(
                     format!("  {key}  {mark}{shown}  (line {})", it.line),
-                    "make",
+                    MAKE,
                 ));
             }
             opts.push(Opt::new("cancel", "cancel"));
@@ -722,13 +729,12 @@ impl App {
         Ok(Walk::Done(Made {
             item_type,
             file: ch.file,
-            hash: ch.hash,
             items,
             title,
             fields,
             per_item,
             links,
-            make: a[i] == "make",
+            make: a[i] == MAKE,
         }))
     }
 
@@ -741,7 +747,7 @@ impl App {
     }
 
     /// Make the items the wizard's answers say, in one write: `tyr create` with `prose`.
-    pub(super) fn make_from_text(&mut self, w: &Wizard) -> Result<String> {
+    pub(super) fn make_from_text(&mut self, w: &Wizard, read: Vec<String>) -> Result<String> {
         let Walk::Done(m) = self.walk_from_text(&w.answers)? else {
             anyhow::bail!("the wizard is not done");
         };
@@ -759,7 +765,7 @@ impl App {
         let mut args = CreateArgs {
             item_type: m.item_type.clone(),
             file: Some(super::place::in_root(&self.ws, &m.file)),
-            expected: Some(m.hash.clone()),
+            expected: read.into_iter().next(),
             ..Default::default()
         };
         if m.items.len() == 1 {
@@ -841,12 +847,12 @@ impl App {
         let hash = self.ws.item_ref(f).hash();
         // The item goes: nothing is focused until another is chosen.
         let before = self.focus.take();
-        let done = self.locked(|app| {
+        let done = self.locked(&Seen::Hash(vec![hash]), |app, read| {
             let r = tyr_core::api::delete::run(
                 &mut app.ws,
                 &tyr_core::api::delete::DeleteArgs {
                     items: vec![id],
-                    expected: vec![hash],
+                    expected: read,
                     force: false,
                     keep_text: true,
                 },

@@ -384,7 +384,8 @@ impl App {
     /// text stays in that file, and `i` there goes on with it.
     fn write_text(&mut self, e: &TextEdit, text: &str, path: &Path) -> String {
         let chosen = self.chosen_heading().is_some();
-        let done = self.locked(|app| {
+        let seen = Seen::NotAsked("it adds text under a heading found again");
+        let done = self.locked(&seen, |app, _| {
             let now = app.ws.project().model.root.join(&e.spot.file);
             anyhow::ensure!(now.exists(), "{} is gone", e.spot.file);
             let at = e.spot.at_now(e.spot.found(&app.ws)?);

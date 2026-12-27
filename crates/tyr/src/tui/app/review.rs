@@ -178,10 +178,13 @@ impl App {
             items: vec![l.item.id.clone()],
             link_type: Some(l.link_type.clone()),
             to: Some(super::review::target(&l)),
-            expected: Some(read),
             ..Default::default()
         };
-        let done = self.locked(|app| {
+        let done = self.locked(&Seen::Hash(vec![read]), |app, read| {
+            let args = tyr_core::api::review::ReviewArgs {
+                expected: read.into_iter().next(),
+                ..args
+            };
             tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
         });
         let what = format!(

@@ -1,6 +1,6 @@
 use super::many::counted;
 use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
-use super::seen::{Already, What};
+use super::seen::{Already, Value, What};
 use super::*;
 use tyr_core::api::place::{At, Place};
 
@@ -217,8 +217,7 @@ impl App {
         let writes = matches!(next, Ok(None));
         let e = match next {
             Ok(Some(p)) => {
-                w.prompt = p;
-                w.seen = self.seen_by(&w);
+                self.ask(&mut w, p);
                 w.error = None;
                 w.place = self.wizard_place(&w).map(Box::new);
                 self.mode = Mode::Wizard(Box::new(w));
@@ -228,11 +227,16 @@ impl App {
                 // What was written, when reading the project again after it failed: trying
                 // again would write it twice.
                 let mut wrote = None;
-                let done = self.locked(|app| {
-                    let msg = app.finish(&w)?;
-                    wrote = Some(msg.clone());
-                    Ok(msg)
-                });
+                let done = match &w.seen {
+                    Some(seen) => self.locked(seen, |app, read| {
+                        let msg = app.finish(&w, read)?;
+                        wrote = Some(msg.clone());
+                        Ok(msg)
+                    }),
+                    None => Err(anyhow::anyhow!(
+                        "nothing was shown to write: nothing written"
+                    )),
+                };
                 match (done, wrote) {
                     (Ok(msg), _) => {
                         self.status = self.after_write(msg);
@@ -961,10 +965,9 @@ impl App {
         String::new()
     }
 
-    fn finish(&mut self, w: &Wizard) -> Result<String> {
-        if let Some(seen) = &w.seen {
-            self.still_as_seen(seen)?;
-        }
+    /// Make the change `w` asked for, what it showed still being so; `read`: the hashes of
+    /// what it showed, where the operation compares them.
+    fn finish(&mut self, w: &Wizard, read: Vec<String>) -> Result<String> {
         let a = &w.answers;
         match w.kind {
             WizardKind::SetField => {
@@ -1017,7 +1020,7 @@ impl App {
             }
             WizardKind::Move => return self.make_move(w),
             WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany => {
-                return self.make_many(w);
+                return self.make_many(w, read);
             }
             WizardKind::Obsolete => {
                 let undo = self.origin(w).is_some_and(|o| self.ws.item(o).obsolete);
@@ -1039,18 +1042,22 @@ impl App {
                 };
                 return Ok(with_findings(done, &r.findings));
             }
-            WizardKind::MoveChapter => return self.make_chapter(w),
+            WizardKind::MoveChapter => return self.make_chapter(w, read),
             WizardKind::NewChapter => return self.make_new_chapter(w),
             WizardKind::Rename => return self.make_rename(w),
             WizardKind::Title => return self.set_title(w),
-            WizardKind::Delete => return self.delete_item(w),
+            WizardKind::Delete => return self.delete_item(w, read),
             WizardKind::RemoveList => {
-                let Some(What::List(shown)) = w.seen.as_ref().map(|s| &s.what) else {
+                let Some(Seen::Value(Value {
+                    what: What::List(shown),
+                    ..
+                })) = &w.seen
+                else {
                     anyhow::bail!("nothing was shown to remove");
                 };
                 return self.remove_shown(&w.origin, shown);
             }
-            WizardKind::FromText => return self.make_from_text(w),
+            WizardKind::FromText => return self.make_from_text(w, read),
             WizardKind::Under => return self.make_under(w),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());

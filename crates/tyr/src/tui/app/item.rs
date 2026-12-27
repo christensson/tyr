@@ -161,7 +161,7 @@ impl App {
     }
 
     /// `tyr delete`, with `--force` when what dangles then was shown.
-    pub(super) fn delete_item(&mut self, w: &Wizard) -> Result<String> {
+    pub(super) fn delete_item(&mut self, w: &Wizard, read: Vec<String>) -> Result<String> {
         let i = self
             .origin(w)
             .ok_or_else(|| anyhow::anyhow!("item not found"))?;
@@ -178,7 +178,7 @@ impl App {
             &mut self.ws,
             &DeleteArgs {
                 items: vec![w.origin.clone()],
-                expected: look.expected().to_vec(),
+                expected: read,
                 force: !named.is_empty(),
                 keep_text: false,
             },
