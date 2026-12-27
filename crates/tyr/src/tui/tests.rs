@@ -1074,6 +1074,40 @@ fn review_log_of_an_external_target() {
     );
 }
 
+/// <tyr-item id="b8cd6b99-d34e-4eb3-8e75-bb95200ce299" type="unittest">
+/// The Log of an item whose place in its document changed lists the commits that changed
+/// the item and no uncommitted changes, before and after the move is committed.
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_an_item_moved_in_its_document() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let p = d.path();
+    assert!(git(p, &["commit", "-qam", "Third"]));
+    // Its lines go to the end of the document as they are.
+    let file = p.join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let first = text.find("```xml tyr\n<tyr-item id=\"7712bd70").unwrap();
+    let close = "</tyr-item>\n```\n";
+    let last = first + text[first..].find(close).unwrap() + close.len();
+    let moved = format!(
+        "{}{}\n{}",
+        &text[..first],
+        &text[last..],
+        &text[first..last]
+    );
+    std::fs::write(&file, moved).unwrap();
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('7'));
+    let rows = ["Third 0", "Second 0", "First 0"];
+    assert_eq!(log_rows(&app), rows);
+    assert!(git(p, &["commit", "-qam", "Move"]));
+    app.reload().unwrap();
+    assert_eq!(log_rows(&app), rows);
+}
+
 /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
 /// The Log perspective: not there without version control; the focused item's
 /// commits with a row for uncommitted changes, the selected commit over what it

@@ -385,7 +385,7 @@ impl When {
 /// How far a reading of the history got: where it started (the backend's own words, read
 /// by nothing else) and how many of its commits were read. Reading on from it lists the
 /// commits after those, the same ones even when commits were made meanwhile.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Position {
     pub start: String,
     pub read: usize,

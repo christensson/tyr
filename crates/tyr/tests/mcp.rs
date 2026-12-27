@@ -2089,7 +2089,8 @@ fn the_projects_text_is_not_renamed() {
 /// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
 /// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
 /// call with the same arguments and that `next` lists the older commits, until the
-/// history's beginning gives none; `depth: 0` gives only the uncommitted changes.
+/// history's beginning gives none, also for an item whose file was renamed; `depth: 0`
+/// gives only the uncommitted changes.
 /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2177,6 +2178,27 @@ fn log_goes_on_over_mcp() {
     let next = r["structuredContent"]["next"].as_str().unwrap().to_string();
     let r = c.call("tyr_log", json!({"item": "SYS-BRK-1", "next": next}));
     assert_eq!(r["isError"], true, "{r}");
+    // An item's log goes on in the file the item came from.
+    let to = "requirements/system/brakes.md";
+    std::fs::write(p.join(file), read(p, file).replacen(" (3).", " (2).", 1)).unwrap();
+    assert!(git(p, &["mv", file, to]));
+    assert!(git(p, &["commit", "-q", "-m", "Rename"]));
+    let mut args = json!({"item": "SYS-BRK-1", "limit": 1});
+    let mut summaries = Vec::new();
+    for _ in 0..10 {
+        let r = c.call("tyr_log", args);
+        let s = &r["structuredContent"];
+        let commits = s["commits"].as_array().unwrap();
+        summaries.extend(commits.iter().map(|c| c["summary"].clone()));
+        match s["next"].as_str() {
+            Some(next) => args = json!({"item": "SYS-BRK-1", "limit": 1, "next": next}),
+            None => break,
+        }
+    }
+    assert_eq!(
+        summaries,
+        ["Rename", "Change 2", "Change 1", "Change 0", "First"]
+    );
 }
 
 /// <tyr-item id="932e8ce4-c290-4e8f-b659-696470a414ee" type="integrationtest">

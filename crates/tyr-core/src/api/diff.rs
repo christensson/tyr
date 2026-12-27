@@ -413,13 +413,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         && !items.iter().any(|d| d.change != ItemChange::Unchanged)
     {
         let it = ws.item(i);
-        if let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) {
-            // Without a first commit, or for an id history cannot follow: no hint.
-            last_change = vcs
-                .item_history(&it.file, id, 1)
-                .ok()
-                .and_then(|c| c.into_iter().next());
-        }
+        last_change = super::history::last_change(&ws.project().model, vcs.as_ref(), it);
     }
     let items = summarised(items, args.summary);
     Ok(DiffResult {
@@ -513,19 +507,12 @@ fn external_item(
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let it = &m.project.items[t.item];
-    let last_change = match it.raw_id.as_deref().filter(|_| !it.id.is_empty()) {
-        Some(raw)
-            if default_versions
-                && sel.everything()
-                && !opts.ignore_whitespace
-                && d.change == ItemChange::Unchanged =>
-        {
-            vcs.item_history(&it.file, raw, 1)
-                .ok()
-                .and_then(|c| c.into_iter().next())
-        }
-        _ => None,
-    };
+    let last_change = (default_versions
+        && sel.everything()
+        && !opts.ignore_whitespace
+        && d.change == ItemChange::Unchanged)
+        .then(|| super::history::last_change(model, vcs.as_ref(), it))
+        .flatten();
     Ok(DiffResult {
         vcs: vcs.name().to_string(),
         base,

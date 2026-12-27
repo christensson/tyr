@@ -1,0 +1,1256 @@
+//! The commits that changed an item, found by its id: in each commit that touched a file
+//! it was in, the item before is compared with the item after, by the rule of the project's
+//! log. When it was not in these files before, it is looked for in all the commit changed,
+//! and followed into the file it came from (ADR 0007).
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use memchr::memmem;
+
+use super::{At, ScanCache, Scanned, in_project, item_lines, version};
+use crate::model::Model;
+use crate::scan::{Item, canonical_id};
+use crate::vcs::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Position, Vcs};
+use crate::{Result, err};
+
+/// What following items read of one project's history, kept for the next item: the lists
+/// of commits, and of each version of a file where its items are.
+#[derive(Default)]
+pub(in crate::api) struct ItemReads {
+    /// By start (as given), files and `after`.
+    listings: HashMap<Listed, Listing>,
+    /// The listings whose stream is open, the one opened last at the end.
+    open: Vec<Listed>,
+    /// By content handle, and whether it was read as Markdown.
+    slices: HashMap<(String, bool), Rc<Slices>>,
+    scans: ScanCache,
+    /// All that commits changed ([`whole`]), by id.
+    wholes: HashMap<String, Rc<CommitChanges>>,
+}
+
+type Listed = (String, Vec<String>, Option<String>);
+
+/// How many listings stay open at once, each a program that runs; one closed is read on
+/// from where it was.
+const OPEN: usize = 8;
+
+/// How many bytes of file versions are kept parsed (twice as many with the generation
+/// before): enough for all the items of long files, not for a whole history of them.
+const PARSED: usize = 32 << 20;
+
+/// The commits that touched some files, as far as they were read.
+#[derive(Default)]
+struct Listing {
+    /// The commit it starts at, once it was opened.
+    start: String,
+    /// How many commits come before the first of `commits`.
+    from: usize,
+    commits: Vec<Rc<CommitChanges>>,
+    stream: Option<CommitStream<'static>>,
+    ended: bool,
+}
+
+impl ItemReads {
+    /// Commit `n` of the listing `key`, which is read from its commit `from` on.
+    fn commit(
+        &mut self,
+        vcs: &dyn Vcs,
+        key: &Listed,
+        from: usize,
+        n: usize,
+    ) -> Result<Option<Rc<CommitChanges>>> {
+        if self.listings.get(key).is_none_or(|l| l.from > n) {
+            let l = Listing {
+                start: key.0.clone(),
+                from,
+                ..Listing::default()
+            };
+            self.listings.insert(key.clone(), l);
+        }
+        loop {
+            let l = self.listings.get_mut(key).expect("put there above");
+            let have = l.from + l.commits.len();
+            if n < have {
+                return Ok(Some(l.commits[n - l.from].clone()));
+            }
+            if l.ended {
+                return Ok(None);
+            }
+            if let Some(stream) = &mut l.stream {
+                match stream.next() {
+                    Some(c) => l.commits.push(Rc::new(c?)),
+                    None => (l.ended, l.stream) = (true, None),
+                }
+                continue;
+            }
+            let at = (!l.start.is_empty()).then(|| Position {
+                start: l.start.clone(),
+                read: have,
+            });
+            let (stream, start) = vcs.touching(&key.1, at.as_ref(), key.2.as_deref())?;
+            (l.start, l.stream) = (start, Some(stream));
+            self.open.retain(|k| k != key);
+            self.open.push(key.clone());
+            if self.open.len() > OPEN {
+                let first = self.open.remove(0);
+                if let Some(l) = self.listings.get_mut(&first) {
+                    l.stream = None;
+                }
+            }
+        }
+    }
+
+    /// The lines of the item `id` (hashed) in the content `handle` names, hashed: nothing
+    /// when it is not there. That two versions have the same tells that the item is the
+    /// same; that they differ does not tell that it differs ([`slices`]).
+    fn lines(
+        &mut self,
+        model: &Model,
+        vcs: &dyn Vcs,
+        handle: Option<&str>,
+        path: &str,
+        id: u64,
+    ) -> Result<Vec<u64>> {
+        let Some(handle) = handle else {
+            return Ok(Vec::new());
+        };
+        let Some(ft) = model.file_type_for(&model.root.join(path)) else {
+            return Ok(Vec::new());
+        };
+        let key = (handle.to_string(), ft.is_markdown());
+        let found = match self.slices.get(&key) {
+            Some(s) => s.clone(),
+            None => {
+                let text = vcs.read_content(handle)?.unwrap_or_default();
+                let s = if !text.contains("<tyr-item") {
+                    Vec::new()
+                } else if ft.is_markdown() {
+                    // Without the tags in code: cheap here, while in source files it costs
+                    // more than all the rest.
+                    slices(&text, &ft.format.views(&text).scan)
+                } else {
+                    slices(&text, &text)
+                };
+                let s = Rc::new(s);
+                self.slices.insert(key, s.clone());
+                s
+            }
+        };
+        let first = found.partition_point(|(k, _)| *k < id);
+        Ok((found[first..].iter())
+            .take_while(|(k, _)| *k == id)
+            .map(|(_, lines)| *lines)
+            .collect())
+    }
+
+    /// All that `commit` changed, against each version before it.
+    fn whole(&mut self, vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
+        if let Some(c) = self.wholes.get(&commit.id) {
+            return Ok(c.clone());
+        }
+        let c = whole(vcs, commit)?;
+        self.wholes.insert(commit.id.clone(), c.clone());
+        Ok(c)
+    }
+
+    /// The version of file `path` that `handle` names, parsed.
+    fn parsed(
+        &mut self,
+        model: &Model,
+        vcs: &dyn Vcs,
+        handle: &str,
+        path: &str,
+    ) -> Result<Option<Rc<Scanned>>> {
+        if self.scans.bytes() > PARSED {
+            self.scans.next_generation();
+        }
+        version(model, vcs, &mut self.scans, Some(handle), At::Nowhere, path)
+    }
+}
+
+/// Each item tag's id and the lines it may reach over, both hashed, in order.
+type Slices = Vec<(u64, u64)>;
+
+fn hash(x: impl Hash) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    x.hash(&mut h);
+    h.finish()
+}
+
+/// The slices of `text`, whose tags are looked for in `scan` (as long as it): without a
+/// parse, so taken rather too long than too short, and for a tag that may be none too.
+/// - The id is any `id="…"` up to the next item tag, whatever stands between (a long tag in
+///   a comment has the comment's marks between its attributes).
+/// - It ends at the last closing tag before the next opening tag that begins a line, since
+///   an item's text may name either tag.
+/// - It starts with the comment the tag is in, or the line before (a code fence), and ends
+///   with the line after.
+fn slices(text: &str, scan: &str) -> Slices {
+    let (t, s) = (text.as_bytes(), scan.as_bytes());
+    let line_start = |i: usize| memchr::memrchr(b'\n', &t[..i]).map_or(0, |n| n + 1);
+    let line_end = |i: usize| memchr::memchr(b'\n', &t[i..]).map_or(t.len(), |n| i + n + 1);
+    let opens: Vec<usize> = memmem::find_iter(s, b"<tyr-item").collect();
+    let closes: Vec<usize> = memmem::find_iter(s, b"</tyr-item").collect();
+    let ids: Vec<Vec<u64>> = (opens.iter().enumerate())
+        .map(|(n, &open)| {
+            let end = opens.get(n + 1).copied().unwrap_or(s.len());
+            ids_in(&scan[open + "<tyr-item".len()..end])
+        })
+        .collect();
+    // The openings that begin a line and have an id: where an item before must have ended.
+    let begins: Vec<usize> = (opens.iter().zip(&ids))
+        .filter(|(o, ids)| {
+            !ids.is_empty() && !(t[line_start(**o)..**o].iter()).any(|b| b.is_ascii_alphanumeric())
+        })
+        .map(|(o, _)| *o)
+        .collect();
+    let mut out = Slices::new();
+    for (&open, ids) in opens.iter().zip(ids) {
+        if ids.is_empty() {
+            continue;
+        }
+        let next = closes.partition_point(|c| *c < open);
+        let end = closes.get(next).map_or(t.len(), |close| {
+            let before = begins.get(begins.partition_point(|b| b < close));
+            let last = before.map_or(closes.len(), |b| closes.partition_point(|c| c < b));
+            line_end(line_end(closes[last - 1]))
+        });
+        let floor = next.checked_sub(1).map_or(0, |n| closes[n]);
+        let mut start = line_start(open);
+        let mark =
+            |line: usize| (t[line..line_end(line)].iter()).find(|b| !b.is_ascii_whitespace());
+        let own = mark(start);
+        while start > floor {
+            let before = line_start(start - 1);
+            let goes_on = mark(before) == own;
+            start = before;
+            if !goes_on {
+                break;
+            }
+        }
+        let lines = hash(&t[start..end]);
+        out.extend(ids.into_iter().map(|id| (id, lines)));
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The values of all that reads as an `id` attribute in `tag`, canonical and hashed.
+fn ids_in(tag: &str) -> Vec<u64> {
+    let b = tag.as_bytes();
+    let mut out: Vec<u64> = memmem::find_iter(b, b"id")
+        .filter_map(|i| {
+            let name = |c: &u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':');
+            if i.checked_sub(1).is_some_and(|p| name(&b[p])) {
+                return None;
+            }
+            let value = tag[i + 2..].trim_start().strip_prefix('=')?.trim_start();
+            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+            let (value, _) = value[1..].split_once(quote)?;
+            Some(hash(canonical_id(&crate::parse::decode_entities(value))))
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A commit that changed the item.
+pub(in crate::api) struct ItemCommit {
+    pub(in crate::api) commit: Commit,
+    /// All it changed against each version before it, when that was read.
+    whole: Option<Rc<CommitChanges>>,
+}
+
+impl ItemCommit {
+    /// All it changed in the project against each version before it, more than one for a
+    /// merge.
+    pub(super) fn sides(&self, model: &Model, vcs: &dyn Vcs) -> Result<Vec<Vec<FileChange>>> {
+        let whole = match &self.whole {
+            Some(w) => w.clone(),
+            None => whole(vcs, &self.commit)?,
+        };
+        let sides = std::iter::once(&whole.files).chain(&whole.other_sides);
+        Ok(sides
+            .map(|files| {
+                (files.iter())
+                    .filter(|c| in_project(model, &c.path))
+                    .cloned()
+                    .collect()
+            })
+            .collect())
+    }
+}
+
+/// All that `commit` changed, against each version before it.
+fn whole(vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
+    let at = Position {
+        start: commit.id.clone(),
+        read: 0,
+    };
+    let (mut commits, _) = vcs.touching(&[], Some(&at), None)?;
+    match commits.next().transpose()? {
+        Some(c) if c.commit.id == commit.id => Ok(Rc::new(c)),
+        _ => Err(err!(
+            Internal,
+            "commit {} is not where its history starts",
+            commit.id
+        )),
+    }
+}
+
+/// The item in one version of the files a commit changed, with its file parsed.
+type Found = Option<(Item, Rc<Scanned>)>;
+
+/// The commits that changed an item, newest first ([`ItemWalk::next`]).
+pub(in crate::api) struct ItemWalk<'a> {
+    model: &'a Model,
+    vcs: &'a dyn Vcs,
+    reads: &'a mut ItemReads,
+    id: &'a str,
+    hashed: u64,
+    /// The files the item was in so far, in order: which commits are read.
+    paths: Vec<String>,
+    /// The start its listing is kept by: as given, so that the next item finds it.
+    start: String,
+    at: Position,
+    /// The commit of the listing it began with.
+    from: usize,
+    after: Option<String>,
+}
+
+impl<'a> ItemWalk<'a> {
+    /// The commits that changed item `id`, from commit `start` (else the last one), where it
+    /// is in one of `paths`.
+    pub(in crate::api) fn new(
+        (model, vcs): (&'a Model, &'a dyn Vcs),
+        reads: &'a mut ItemReads,
+        id: &'a str,
+        paths: Vec<String>,
+        start: Option<&str>,
+    ) -> ItemWalk<'a> {
+        let at = Position {
+            start: start.unwrap_or_default().to_string(),
+            read: 0,
+        };
+        ItemWalk::from((model, vcs), reads, id, paths, at, None)
+    }
+
+    /// [`ItemWalk::new`] from a position an earlier walk reached ([`ItemWalk::position`]);
+    /// with `after`, only the commits not in that commit's own history.
+    pub(super) fn from(
+        (model, vcs): (&'a Model, &'a dyn Vcs),
+        reads: &'a mut ItemReads,
+        id: &'a str,
+        mut paths: Vec<String>,
+        at: Position,
+        after: Option<String>,
+    ) -> ItemWalk<'a> {
+        paths.sort();
+        paths.dedup();
+        ItemWalk {
+            model,
+            vcs,
+            reads,
+            id,
+            hashed: hash(id),
+            paths,
+            start: at.start.clone(),
+            from: at.read,
+            at,
+            after,
+        }
+    }
+
+    /// Where it is, and the files a later walk reads on in from there.
+    pub(super) fn position(&self) -> (Position, Vec<String>) {
+        (self.at.clone(), self.paths.clone())
+    }
+
+    /// Commit `n` of those that touched the item's files.
+    fn commit(&mut self, n: usize) -> Result<Option<Rc<CommitChanges>>> {
+        let key = (self.start.clone(), self.paths.clone(), self.after.clone());
+        let found = self.reads.commit(self.vcs, &key, self.from, n)?;
+        if self.at.start.is_empty() {
+            self.at.start.clone_from(&self.reads.listings[&key].start);
+        }
+        Ok(found)
+    }
+
+    /// The next older commit that changed the item; `None` at the end of its history.
+    pub(in crate::api) fn next(&mut self) -> Result<Option<ItemCommit>> {
+        while let Some(c) = self.commit(self.at.read)? {
+            self.at.read += 1;
+            let mut learnt = Vec::new();
+            let found = self.compare(&c, &mut learnt)?;
+            learnt.retain(|p| !self.paths.contains(p));
+            if !learnt.is_empty() {
+                // The same start with more files: what comes before this commit there was
+                // passed, or is no commit of the item, which was in the files known.
+                self.paths.append(&mut learnt);
+                self.paths.sort();
+                self.paths.dedup();
+                self.start.clone_from(&self.at.start);
+                (self.from, self.at.read) = (0, 0);
+                loop {
+                    let Some(passed) = self.commit(self.at.read)? else {
+                        return Err(err!(Internal, "commit {} is lost", c.commit.id));
+                    };
+                    self.at.read += 1;
+                    if passed.commit.id == c.commit.id {
+                        break;
+                    }
+                }
+            }
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    /// What commit `c` did to the item: `None` when it is the same as before. A merge
+    /// changed it when it differs from every version joined ([`super::of_the_commit`]).
+    /// The files it was in before go into `learnt`.
+    fn compare(
+        &mut self,
+        c: &Rc<CommitChanges>,
+        learnt: &mut Vec<String>,
+    ) -> Result<Option<ItemCommit>> {
+        let sides = |c: &CommitChanges| -> Vec<Vec<FileChange>> {
+            std::iter::once(&c.files)
+                .chain(&c.other_sides)
+                .cloned()
+                .collect()
+        };
+        let mut found = Vec::new();
+        let mut elsewhere = false;
+        for files in sides(c) {
+            let (old, new) = self.versions(&files)?;
+            elsewhere |= old.is_some() != new.is_some();
+            found.push((old, new));
+        }
+        let mut all = None;
+        if elsewhere {
+            let c = self.reads.whole(self.vcs, &c.commit)?;
+            let merge = !c.other_sides.is_empty();
+            found.clear();
+            for files in sides(&c) {
+                found.push(self.versions_anywhere(&files, merge, learnt)?);
+            }
+            all = Some(c);
+        }
+        let changed = found.iter().all(|side| match side {
+            (None, None) => false,
+            (Some((old, before)), Some((new, now))) => {
+                old.file != new.file || !item_lines(before, old).eq(item_lines(now, new))
+            }
+            _ => true,
+        });
+        Ok(changed.then(|| ItemCommit {
+            commit: c.commit.clone(),
+            whole: all,
+        }))
+    }
+
+    /// The item before and after the change of `files`, neither when it is the same there.
+    fn versions(&mut self, files: &[FileChange]) -> Result<(Found, Found)> {
+        let mut same = true;
+        for c in files.iter().filter(|c| in_project(self.model, &c.path)) {
+            same = same && self.lines(c, false)? == self.lines(c, true)?;
+        }
+        if same {
+            return Ok((None, None));
+        }
+        let old = self.item_in(files.iter(), false, &mut Vec::new())?;
+        let new = self.item_in(files.iter(), true, &mut Vec::new())?;
+        Ok((old, new))
+    }
+
+    /// The item before and after the change of `files`, which are all a commit changed: in
+    /// the files it is known to be in, else in any other. Each file it is found in goes
+    /// into `learnt`. In a `merge` every version is read: one that has the item twice says
+    /// so in the files against one side only.
+    fn versions_anywhere(
+        &mut self,
+        files: &[FileChange],
+        merge: bool,
+        learnt: &mut Vec<String>,
+    ) -> Result<(Found, Found)> {
+        let (known, others): (Vec<&FileChange>, Vec<&FileChange>) =
+            files.iter().partition(|c| self.paths.contains(&c.path));
+        let mut found = [None, None];
+        for (n, side) in found.iter_mut().enumerate() {
+            let new = n == 1;
+            if merge {
+                *side = self.item_in(files.iter(), new, learnt)?;
+                continue;
+            }
+            *side = self.item_in(known.iter().copied(), new, learnt)?;
+            if side.is_none() {
+                *side = self.item_in(others.iter().copied(), new, learnt)?;
+            }
+        }
+        let [old, new] = found;
+        Ok((old, new))
+    }
+
+    /// The item in the version before the change of `files`, or in the `new` one: in the
+    /// first file that has it. Every file that has it goes into `learnt`.
+    fn item_in<'f>(
+        &mut self,
+        files: impl Iterator<Item = &'f FileChange>,
+        new: bool,
+        learnt: &mut Vec<String>,
+    ) -> Result<Found> {
+        let mut found = None;
+        for c in files {
+            let Some(handle) = handle(c, new) else {
+                continue;
+            };
+            if !in_project(self.model, &c.path) || self.lines(c, new)?.is_empty() {
+                continue;
+            }
+            let v = (self.reads).parsed(self.model, self.vcs, handle, &c.path)?;
+            if let Some(v) = v
+                && let Some(it) = v.items.iter().find(|it| it.id == self.id)
+            {
+                learnt.push(c.path.clone());
+                found.get_or_insert((it.clone(), v.clone()));
+            }
+        }
+        Ok(found)
+    }
+
+    /// The item's lines in one version of a changed file, hashed.
+    fn lines(&mut self, c: &FileChange, new: bool) -> Result<Vec<u64>> {
+        (self.reads).lines(self.model, self.vcs, handle(c, new), &c.path, self.hashed)
+    }
+}
+
+/// The content of a changed file before the change, or the `new` one.
+fn handle(c: &FileChange, new: bool) -> Option<&str> {
+    match new {
+        true => c.new.as_deref().filter(|_| c.status != FileStatus::Deleted),
+        false => c.old.as_deref().filter(|_| c.status != FileStatus::Added),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{LogArgs, LogResult, log};
+    use super::*;
+    use crate::api::{Access, Workspace};
+    use crate::vcs::testing::{git, git_input, has_git};
+    use std::path::Path;
+
+    const MODEL: &str = concat!(
+        "vcs: git\n",
+        "items:\n",
+        "  - {name: req, files: [markdown], fields: [{name: key, type: string, unique: true}, {name: status, type: string}]}\n",
+        "  - {name: test, files: [py], fields: [{name: key, type: string, unique: true}, {name: status, type: string}]}\n",
+    );
+
+    fn id(c: char) -> String {
+        format!("{c}{c}{c}{c}{c}{c}{c}{c}-1111-4111-8111-111111111111")
+    }
+
+    /// Part of a file: an item, by its letter and text, or for `#` a heading.
+    type Part<'t> = (char, &'t str);
+
+    fn markdown(parts: &[Part]) -> String {
+        (parts.iter())
+            .map(|(c, text)| match c {
+                '#' => format!("## {text}\n\n"),
+                _ => format!(
+                    "<tyr-item id=\"{}\" type=\"req\">\n\n### Item {c}\n\n{text}\n\n</tyr-item>\n\n",
+                    id(*c)
+                ),
+            })
+            .collect()
+    }
+
+    fn python(parts: &[Part]) -> String {
+        (parts.iter())
+            .map(|(c, text)| match c {
+                '#' => format!("# {text}\n\n"),
+                _ => format!(
+                    "# <tyr-item id=\"{}\"\n#   type=\"test\">\n# Item {c}\n# {text}\n# </tyr-item>\ndef test_{c}():\n    assert run()\n\n",
+                    id(*c)
+                ),
+            })
+            .collect()
+    }
+
+    /// A commit: its summary, those before it (by number) and all its files.
+    type Step = (&'static str, Vec<usize>, Vec<(String, String)>);
+
+    /// Make `steps` the history of `dir`, a minute apart, the last one checked out.
+    fn make(dir: &Path, steps: &[Step]) {
+        git(dir, &["init", "-q"]);
+        let mut s = String::new();
+        for (n, (summary, before, files)) in steps.iter().enumerate() {
+            s += &format!(
+                "commit refs/heads/main\nmark :{}\ncommitter t <t@example.com> {} +0000\ndata {}\n{summary}\n",
+                n + 1,
+                1_700_000_000 + 60 * n,
+                summary.len() + 1
+            );
+            for (k, b) in before.iter().enumerate() {
+                let word = if k == 0 { "from" } else { "merge" };
+                s += &format!("{word} :{}\n", b + 1);
+            }
+            s += "deleteall\n";
+            for (path, text) in files {
+                s += &format!("M 100644 inline {path}\ndata {}\n{text}\n", text.len());
+            }
+        }
+        // Each commit may start anywhere: the branch is set by force.
+        git_input(dir, &["fast-import", "--quiet", "--force"], &s);
+        git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        git(dir, &["reset", "-q", "--hard", "main"]);
+    }
+
+    fn item_log(ws: &Workspace, args: LogArgs) -> LogResult {
+        let args = LogArgs {
+            item: Some(id('a')),
+            ..args
+        };
+        log(ws, &args).unwrap()
+    }
+
+    fn summaries(r: &LogResult) -> Vec<String> {
+        r.commits.iter().map(|c| c.commit.summary.clone()).collect()
+    }
+
+    /// The commits the project's log lists with item `a`.
+    fn of_the_project(ws: &Workspace) -> Vec<String> {
+        let args = LogArgs {
+            limit: Some(1000),
+            ..Default::default()
+        };
+        (log(ws, &args).unwrap().commits.iter())
+            .filter(|c| c.changed.iter().any(|c| c.item.id == id('a')))
+            .map(|c| c.commit.summary.clone())
+            .collect()
+    }
+
+    /// Ways an item moves, by name, with the summaries of the commits that changed item `a`,
+    /// and whether the project's log names more ([`super`]'s limit).
+    fn layouts(
+        write: fn(&[Part]) -> String,
+        ext: &str,
+    ) -> Vec<(&'static str, Vec<Step>, Vec<&'static str>, bool)> {
+        let files = |all: &[(&str, &[Part])]| -> Vec<(String, String)> {
+            let mut files = vec![("tyr-model.yaml".to_string(), MODEL.to_string())];
+            files.extend((all.iter()).map(|(f, parts)| (format!("{f}.{ext}"), write(parts))));
+            files
+        };
+        // Chapters of one file, with the text of `a` and of `b`.
+        let one = |a, b| {
+            vec![('#', "One"), ('b', b), ('c', "text c")]
+                .into_iter()
+                .chain([('#', "Two"), ('a', a), ('d', "text d")])
+                .collect::<Vec<Part>>()
+        };
+        let moved = |a, b| {
+            vec![('#', "Two"), ('a', a), ('d', "text d")]
+                .into_iter()
+                .chain([('#', "One"), ('b', b), ('c', "text c")])
+                .collect::<Vec<Part>>()
+        };
+        let r = |parts: &[Part]| files(&[("r", parts)]);
+        let rs = |r: &[Part], s: &[Part]| files(&[("r", r), ("s", s)]);
+        let bac = |a| [('b', "one"), ('a', a), ('c', "x")];
+        let bc = [('b', "one"), ('c', "x")];
+        vec![
+            (
+                "a chapter moved over the item",
+                vec![
+                    ("start", vec![], r(&one("old", "one"))),
+                    ("edit a", vec![0], r(&one("new", "one"))),
+                    ("edit b", vec![1], r(&one("new", "two"))),
+                    ("move chapter", vec![2], r(&moved("new", "two"))),
+                ],
+                vec!["edit a", "start"],
+                false,
+            ),
+            (
+                "to another file, then edited there",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a", vec![0], r(&bac("new"))),
+                    ("move", vec![1], rs(&bc, &[('d', "x"), ('a', "new")])),
+                    ("edit in s", vec![2], rs(&bc, &[('d', "x"), ('a', "newer")])),
+                ],
+                vec!["edit in s", "move", "edit a", "start"],
+                false,
+            ),
+            (
+                "a file split in two",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a", vec![0], r(&bac("new"))),
+                    (
+                        "split",
+                        vec![1],
+                        files(&[("p", &[('b', "one")]), ("q", &[('a', "new"), ('c', "x")])]),
+                    ),
+                ],
+                vec!["split", "edit a", "start"],
+                false,
+            ),
+            (
+                "a file renamed",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a", vec![0], r(&bac("new"))),
+                    ("rename", vec![1], files(&[("q", &bac("new"))])),
+                ],
+                vec!["rename", "edit a", "start"],
+                false,
+            ),
+            (
+                "moved on main, edited on a side",
+                vec![
+                    ("start", vec![], r(&one("old", "one"))),
+                    ("edit a (side)", vec![0], r(&one("new", "one"))),
+                    ("move chapter", vec![0], r(&moved("old", "one"))),
+                    ("Merge", vec![2, 1], r(&moved("new", "one"))),
+                ],
+                vec!["edit a (side)", "start"],
+                false,
+            ),
+            (
+                "to another file on main, edited on a side",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a (side)", vec![0], r(&bac("new"))),
+                    ("move", vec![0], rs(&bc, &[('a', "old")])),
+                    ("Merge", vec![2, 1], rs(&bc, &[('a', "new")])),
+                ],
+                vec!["Merge", "move", "edit a (side)", "start"],
+                false,
+            ),
+            (
+                "to two files on two branches, one of them kept",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    (
+                        "to u (side)",
+                        vec![0],
+                        files(&[("r", &bc), ("u", &[('a', "old")])]),
+                    ),
+                    (
+                        "edit in u (side)",
+                        vec![1],
+                        files(&[("r", &bc), ("u", &[('a', "new")])]),
+                    ),
+                    ("to s", vec![0], rs(&bc, &[('a', "old")])),
+                    ("Merge", vec![3, 2], rs(&bc, &[('a', "old")])),
+                ],
+                vec!["to s", "edit in u (side)", "to u (side)", "start"],
+                false,
+            ),
+            (
+                "left twice by a merge, then one taken out",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("move (side)", vec![0], rs(&bc, &[('a', "old")])),
+                    ("edit in s (side)", vec![1], rs(&bc, &[('a', "side")])),
+                    ("edit in r", vec![0], r(&bac("main"))),
+                    ("Merge", vec![3, 2], rs(&bac("main"), &[('a', "side")])),
+                    ("take out of s", vec![4], r(&bac("main"))),
+                ],
+                vec![
+                    "Merge",
+                    "edit in r",
+                    "edit in s (side)",
+                    "move (side)",
+                    "start",
+                ],
+                // The item is still in r: only the project's log names the last commit.
+                true,
+            ),
+            (
+                "picked onto main, then its branch merged",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("hotfix", vec![0], r(&bac("new"))),
+                    ("picked", vec![0], r(&bac("new"))),
+                    ("Merge", vec![2, 1], r(&bac("new"))),
+                    (
+                        "edit b",
+                        vec![3],
+                        r(&[('b', "two"), ('a', "new"), ('c', "x")]),
+                    ),
+                ],
+                vec!["picked", "hotfix", "start"],
+                false,
+            ),
+            (
+                "a merge that keeps nothing of the side",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a (side)", vec![0], r(&bac("new"))),
+                    (
+                        "edit b",
+                        vec![0],
+                        r(&[('b', "two"), ('a', "old"), ('c', "x")]),
+                    ),
+                    (
+                        "Merge",
+                        vec![2, 1],
+                        r(&[('b', "two"), ('a', "old"), ('c', "x")]),
+                    ),
+                ],
+                vec!["edit a (side)", "start"],
+                false,
+            ),
+            (
+                "edited in the merge itself",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a (side)", vec![0], r(&bac("side"))),
+                    ("edit a (main)", vec![0], r(&bac("main"))),
+                    ("Merge", vec![2, 1], r(&bac("both"))),
+                ],
+                vec!["Merge", "edit a (main)", "edit a (side)", "start"],
+                false,
+            ),
+            (
+                "reordered, then to another file",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("edit a", vec![0], r(&bac("new"))),
+                    (
+                        "edit b",
+                        vec![1],
+                        r(&[('b', "two"), ('a', "new"), ('c', "x")]),
+                    ),
+                    (
+                        "reorder",
+                        vec![2],
+                        r(&[('a', "new"), ('b', "two"), ('c', "x")]),
+                    ),
+                    ("move", vec![3], rs(&bc, &[('a', "new")])),
+                ],
+                vec!["move", "edit a", "start"],
+                false,
+            ),
+            (
+                "deleted and put back in the same file",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("delete", vec![0], r(&bc)),
+                    ("restore", vec![1], r(&bac("old"))),
+                ],
+                vec!["restore", "delete", "start"],
+                false,
+            ),
+            (
+                "copied, later deleted where it was",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("copy", vec![0], rs(&bac("old"), &[('a', "old")])),
+                    ("delete", vec![1], rs(&bc, &[('a', "old")])),
+                ],
+                vec!["copy"],
+                true,
+            ),
+            (
+                "deleted, later put back in another file",
+                vec![
+                    ("start", vec![], r(&bac("old"))),
+                    ("delete", vec![0], r(&bc)),
+                    ("put back", vec![1], rs(&bc, &[('a', "old")])),
+                ],
+                vec!["put back"],
+                true,
+            ),
+        ]
+    }
+
+    /// Each layout's repository, opened, for a check of it.
+    fn each_layout(mut check: impl FnMut(&str, &Workspace, &[&str], bool)) {
+        if !has_git() {
+            return;
+        }
+        for (write, ext) in [(markdown as fn(&[Part]) -> String, "md"), (python, "py")] {
+            for (name, steps, want, more) in layouts(write, ext) {
+                let d = tempfile::tempdir().unwrap();
+                make(d.path(), &steps);
+                let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+                check(&format!("{name} ({ext})"), &ws, &want, more);
+            }
+        }
+    }
+
+    /// <tyr-item id="5885d275-b80e-4ab1-afbf-ccd52650346c" type="unittest">
+    /// An item's log names the commits that changed the item and no other, the same as the
+    /// project's log names with it, in documents and in source comments: after a chapter
+    /// moved, a move to another file, a file split or renamed, on both sides of a merge
+    /// (moved on one and edited on the other, moved on both, left twice, picked onto the
+    /// other, not kept, edited in the merge itself), and deleted and put back. An item
+    /// copied in one commit and deleted in another, or the other way round, begins at the
+    /// later one.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_log_follows_it_by_its_id() {
+        each_layout(|name, ws, want, more| {
+            let r = item_log(ws, LogArgs::default());
+            assert_eq!(summaries(&r), want, "{name}");
+            assert_eq!(r.uncommitted, Some(false), "{name}");
+            assert_eq!((r.looked_at, r.next), (want.len(), None), "{name}");
+            let project = of_the_project(ws);
+            match more {
+                false => assert_eq!(project, want, "{name}"),
+                true => assert!(project.len() > want.len(), "{name}: {project:?}"),
+            }
+        });
+    }
+
+    /// <tyr-item id="0448ca21-4c21-4aa8-9eaa-9e545e526edf" type="unittest">
+    /// The log of an item read one or three commits at a time, each answer going on where
+    /// the one before stopped, over moves to other files and merges, lists what one answer
+    /// lists; `since` leaves out what the version named has already.
+    /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_log_goes_on_over_moves_and_merges() {
+        each_layout(|name, ws, want, _| {
+            for (limit, depth) in [(1, None), (3, None), (20, Some(1)), (20, Some(3))] {
+                let mut all = Vec::new();
+                let mut next = None;
+                loop {
+                    let r = item_log(
+                        ws,
+                        LogArgs {
+                            limit: Some(limit),
+                            depth: depth.map(super::super::Depth::Commits),
+                            next,
+                            ..Default::default()
+                        },
+                    );
+                    assert!(!r.commits.is_empty(), "{name}: an empty answer");
+                    all.extend(summaries(&r));
+                    next = r.next;
+                    if next.is_none() {
+                        break;
+                    }
+                }
+                assert_eq!(all, want, "{name}, {limit} at a time");
+            }
+            if want.last() == Some(&"start") {
+                let root = git(
+                    &ws.project().model.root,
+                    &["rev-list", "--max-parents=0", "main"],
+                );
+                let r = item_log(
+                    ws,
+                    LogArgs {
+                        since: Some(root.trim().to_string()),
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(summaries(&r), want[..want.len() - 1], "{name} since start");
+            }
+        });
+    }
+
+    /// <tyr-item id="9933c415-a57d-4295-a554-e1448b87ba7a" type="unittest">
+    /// An item's log with diffs shows what the project's log shows for the item in each
+    /// commit, a move with the file it came from and a merge against the version it
+    /// joined; limited to a field it leaves out the commits that changed only the rest,
+    /// on both sides of a move, which it lists.
+    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_log_shows_the_diffs_of_the_projects_log() {
+        each_layout(|name, ws, _, more| {
+            let patch = || LogArgs {
+                patch: true,
+                ..Default::default()
+            };
+            let diffs = |r: &LogResult| -> Vec<(String, String)> {
+                (r.commits.iter())
+                    .filter_map(|c| {
+                        let d = c.diffs.iter().find(|d| d.item.id == id('a'))?;
+                        Some((c.commit.summary.clone(), serde_json::to_string(d).unwrap()))
+                    })
+                    .collect()
+            };
+            let own = item_log(ws, patch());
+            assert!(own.commits.iter().all(|c| c.diffs.len() == 1), "{name}");
+            if !more {
+                assert_eq!(diffs(&own), diffs(&log(ws, &patch()).unwrap()), "{name}");
+            }
+        });
+        if !has_git() {
+            return;
+        }
+        let item = |status: &str, text: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\" status=\"{status}\">\n\n### A\n\n{text}\n\n</tyr-item>\n",
+                id('a')
+            )
+        };
+        let file = |f: &str, text: String| {
+            let model = ("tyr-model.yaml".to_string(), MODEL.to_string());
+            vec![model, (f.to_string(), text)]
+        };
+        let d = tempfile::tempdir().unwrap();
+        make(
+            d.path(),
+            &[
+                ("start", vec![], file("r.md", item("draft", "old"))),
+                ("text", vec![0], file("r.md", item("draft", "new"))),
+                ("status", vec![1], file("r.md", item("agreed", "new"))),
+                ("move", vec![2], file("s.md", item("agreed", "new"))),
+                ("text again", vec![3], file("s.md", item("agreed", "newer"))),
+                ("done", vec![4], file("s.md", item("done", "newer"))),
+            ],
+        );
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let of_status = LogArgs {
+            fields: vec!["status".into()],
+            ..Default::default()
+        };
+        let r = item_log(&ws, of_status);
+        assert_eq!(summaries(&r), ["done", "move", "status", "start"]);
+        let moved = &r.commits[1].diffs[0];
+        assert_eq!(moved.moved.as_ref().unwrap().from, "r.md");
+    }
+
+    /// <tyr-item id="ab7dcf8a-4119-425a-bf09-4e7946512e0c" type="unittest">
+    /// An item is told by its id in the ways a file may hold it: an id in capitals, an id
+    /// given twice (the first counts), other line ends (which change the item's lines), a
+    /// tag over several lines, and tags in code, which are none: an item that a fence put
+    /// around it hides is gone until the fence is taken away. All in a project below the
+    /// repository's top.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_item_is_told_by_its_id_alone() {
+        if !has_git() {
+            return;
+        }
+        let item = |id: &str, text: &str| {
+            format!("<tyr-item id=\"{id}\" type=\"req\">\n\n{text}\n\n</tyr-item>\n\n")
+        };
+        let (a, upper) = (id('a'), id('a').to_uppercase());
+        let words = "Some words.\n\n";
+        let example = format!("Write `<tyr-item id=\"{a}\">` and `</tyr-item>`.");
+        let texts: Vec<(&str, String)> = vec![
+            ("start", item(&upper, "One.")),
+            ("words", format!("{words}{}", item(&upper, "One."))),
+            ("lower", item(&a, "One.")),
+            ("lines", item(&a, "One.").replace('\n', "\r\n")),
+            ("back", item(&a, "One.")),
+            (
+                "fence",
+                format!("````text\n{words}{}````\n", item(&a, "One.")),
+            ),
+            ("no fence", format!("{words}{}", item(&a, "One."))),
+            (
+                "twice",
+                format!("{words}{}{}", item(&a, "One."), item(&a, "Copy.")),
+            ),
+            (
+                "the copy",
+                format!("{words}{}{}", item(&a, "One."), item(&a, "Copied.")),
+            ),
+            ("once", format!("{words}{}", item(&a, "One."))),
+            ("example", item(&a, &format!("{example}\n\nMore."))),
+            ("after it", item(&a, &format!("{example}\n\nLess."))),
+            (
+                "long tag",
+                format!(
+                    "<tyr-item\n  id=\"{a}\"\n  type=\"req\">\n\n{example}\n\nLess.\n\n</tyr-item>\n"
+                ),
+            ),
+        ];
+        let d = tempfile::tempdir().unwrap();
+        let steps: Vec<Step> = (texts.into_iter().enumerate())
+            .map(|(n, (summary, text))| {
+                let files = vec![
+                    ("sub/tyr-model.yaml".to_string(), MODEL.to_string()),
+                    ("sub/r.md".to_string(), text),
+                    ("r.md".to_string(), format!("Outside, {n}.\n")),
+                ];
+                (summary, n.checked_sub(1).into_iter().collect(), files)
+            })
+            .collect();
+        make(d.path(), &steps);
+        let ws = Workspace::open(&d.path().join("sub"), Access::ReadOnly).unwrap();
+        let want = [
+            "long tag", "after it", "example", "no fence", "fence", "back", "lines", "lower",
+            "start",
+        ];
+        assert_eq!(summaries(&item_log(&ws, LogArgs::default())), want);
+        assert_eq!(of_the_project(&ws), want);
+    }
+
+    /// <tyr-item id="7118349b-b3ff-4e1c-b9ce-8180f5f23cf3" type="unittest">
+    /// An item's log runs `git log` once, and once more for each file the item came from
+    /// (with one run for all that the commit which moved it changed); it parses a file only
+    /// in the commits that changed the item, not in those that changed the rest of it.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_log_reads_no_more_than_it_needs() {
+        if !has_git() {
+            return;
+        }
+        let file = |f: &str, a: &str, n: usize| {
+            let b = format!("text {n}");
+            let model = ("tyr-model.yaml".to_string(), MODEL.to_string());
+            vec![
+                model,
+                (f.to_string(), markdown(&[('b', &b), ('a', a), ('c', &b)])),
+            ]
+        };
+        let mut steps: Vec<Step> = Vec::new();
+        for n in 0..40usize {
+            let a = if n < 20 { "old" } else { "new" };
+            steps.push((
+                "r",
+                n.checked_sub(1).into_iter().collect(),
+                file("r.md", a, n),
+            ));
+        }
+        let d = tempfile::tempdir().unwrap();
+        make(d.path(), &steps);
+        let work = || {
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let _ = (crate::vcs::take_runs(), super::super::take_parsed());
+            let found = summaries(&item_log(&ws, LogArgs::default())).len();
+            let runs = crate::vcs::take_runs();
+            let logs = runs.iter().filter(|r| r[0] == "log").count();
+            (found, logs, super::super::take_parsed().len())
+        };
+        // Two commits changed it; the first made it: all it changed is read.
+        assert_eq!(work(), (2, 2, 3));
+        steps.push(("s", vec![39], file("s.md", "new", 40)));
+        for n in 41..60 {
+            steps.push(("s", vec![n - 1], file("s.md", "new", n)));
+        }
+        let d = tempfile::tempdir().unwrap();
+        make(d.path(), &steps);
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let _ = (crate::vcs::take_runs(), super::super::take_parsed());
+        assert_eq!(summaries(&item_log(&ws, LogArgs::default())).len(), 3);
+        let runs = crate::vcs::take_runs();
+        let logs: Vec<&Vec<String>> = runs.iter().filter(|r| r[0] == "log").collect();
+        let of = |f: &str| logs.iter().filter(|r| r.last().unwrap() == f).count();
+        // s.md, then with r.md; all of the move and of the first commit.
+        assert_eq!((of("./s.md"), of("."), logs.len()), (2, 2, 4), "{logs:?}");
+        assert_eq!(super::super::take_parsed().len(), 5);
+    }
+
+    /// <tyr-item id="0dbd949a-dc2c-412c-a0ed-86a0cdcb5522" type="unittest">
+    /// An item has uncommitted changes when it differs from the last commit: not when a
+    /// chapter moved around it, but when it was edited, is new or is now in another file,
+    /// whose log goes on in the file it came from.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn uncommitted_changes_are_the_items_own() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let b = [('#', "One"), ('b', "one"), ('c', "text c"), ('d', "text d")];
+        let a = |text| [('#', "Two"), ('a', text)];
+        let write = |f: &str, parts: &[&[Part]]| {
+            std::fs::write(d.path().join(f), markdown(&parts.concat())).unwrap();
+        };
+        let model = ("tyr-model.yaml".to_string(), MODEL.to_string());
+        let first = |text| markdown(&[&b[..], &a(text)].concat());
+        make(
+            d.path(),
+            &[
+                (
+                    "start",
+                    vec![],
+                    vec![model.clone(), ("r.md".to_string(), first("old"))],
+                ),
+                (
+                    "edit a",
+                    vec![0],
+                    vec![model, ("r.md".to_string(), first("new"))],
+                ),
+            ],
+        );
+        let state = |item: char| {
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let args = LogArgs {
+                item: Some(id(item)),
+                ..Default::default()
+            };
+            let r = log(&ws, &args).unwrap();
+            (r.uncommitted == Some(true), summaries(&r))
+        };
+        let both = || vec!["edit a".to_string(), "start".to_string()];
+        let start = || vec!["start".to_string()];
+        assert_eq!(state('a'), (false, both()));
+        write("r.md", &[&a("new"), &b]);
+        for (item, commits) in [('a', both()), ('b', start()), ('d', start())] {
+            assert_eq!(state(item), (false, commits), "{item} after the move");
+        }
+        write("r.md", &[&a("newer"), &b, &[('e', "added")]]);
+        assert_eq!(state('a'), (true, both()));
+        assert_eq!(state('b'), (false, start()));
+        assert_eq!(state('e'), (true, vec![]));
+        write("r.md", &[&b]);
+        write("s.md", &[&a("new")]);
+        assert_eq!(state('a'), (true, both()));
+    }
+
+    /// <tyr-item id="98745391-ab5f-493a-b6f2-eb9f69404519" type="unittest">
+    /// The look that saves the parse takes an item's lines rather too long than too short:
+    /// a change anywhere in the item shows, also after its text names the tags; a change
+    /// after it, or before the comment it is in, does not.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn slices_hold_the_whole_item() {
+        let of = |text: &str, c: char| -> Vec<u64> {
+            (slices(text, text).iter())
+                .filter(|(k, _)| *k == hash(id(c)))
+                .map(|(_, lines)| *lines)
+                .collect()
+        };
+        let text = concat!(
+            "fn before() {}\n\n",
+            "/// About the test.\n",
+            "/// <tyr-item\n///   id=\"A\" type=\"test\">\n",
+            "/// Names `</tyr-item>` and `<tyr-item id=\"C\">`, then goes on.\n",
+            "/// </tyr-item>\n",
+            "fn a() {}\n\n",
+            "/// <tyr-item title=\"x > y\" id='B'>\n/// Last.\n/// </tyr-item>\n",
+            "fn b() {}\n// The end.\n",
+        );
+        let text = (text.replace("\"A\"", &format!("\"{}\"", id('a').to_uppercase())))
+            .replace("\"C\"", &format!("\"{}\"", id('c')))
+            .replace("'B'", &format!("'{}'", id('b')));
+        let changed = |from: &str, c: char| {
+            let other = text.replacen(from, "something else", 1);
+            assert_ne!(other, text, "{from}");
+            assert_eq!((of(&text, c).len(), of(&other, c).len()), (1, 1), "{from}");
+            of(&text, c) != of(&other, c)
+        };
+        for (from, a, b) in [
+            ("fn before", false, false),
+            ("About", true, false),
+            ("goes on", true, false),
+            ("Last", false, true),
+            ("The end", false, false),
+        ] {
+            assert_eq!((changed(from, 'a'), changed(from, 'b')), (a, b), "{from}");
+        }
+    }
+}

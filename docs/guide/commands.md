@@ -469,7 +469,7 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
   (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field`
   leave out commits that changed nothing in those parts.
 - `--depth` says how many commits of the history it looks back over (for an item, of those
-  that changed its lines; default 1000, `all` to its beginning, 0 for the uncommitted changes
+  that changed it; default 1000, `all` to its beginning, 0 for the uncommitted changes
   only), `-n` how many it lists at most (default 20).
 - `--since` lists only the commits since a date or a version: "what changed last week?" is
   `tyr log --since "1 week ago"`. A date is a day (`2026-12-19`, its beginning), a day with a

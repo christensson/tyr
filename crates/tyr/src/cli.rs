@@ -1096,7 +1096,7 @@ pub struct LogCli {
     #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
     pub limit: usize,
     /// How far back to look: at most N commits of the history, whether they changed
-    /// items or not (for an item, of the commits that changed its lines) [default: 1000],
+    /// items or not (for an item, of the commits that changed it) [default: 1000],
     /// or `all`; 0 shows only the uncommitted changes. A log that stops before the
     /// beginning of the history ends with how to go on.
     #[arg(long, value_name = "N|all")]

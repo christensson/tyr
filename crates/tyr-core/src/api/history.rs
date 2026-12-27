@@ -20,7 +20,9 @@ use crate::users::Listed;
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
 
+mod item;
 mod model;
+use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 
@@ -187,12 +189,20 @@ impl Scanned {
 pub(super) struct ScanCache {
     current: HashMap<(String, String), Rc<Scanned>>,
     previous: HashMap<(String, String), Rc<Scanned>>,
+    /// The size of the texts in `current`.
+    bytes: usize,
 }
 
 impl ScanCache {
     /// Start a new generation; versions not used since the last one are dropped.
     fn next_generation(&mut self) {
         self.previous = std::mem::take(&mut self.current);
+        self.bytes = 0;
+    }
+
+    /// The size of the versions this generation used.
+    fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 
@@ -254,6 +264,7 @@ fn version(
                 None => return Ok(None),
             },
         };
+        cache.bytes += s.text.len();
         cache.current.insert(key, s.clone());
         return Ok(Some(s));
     }
@@ -668,6 +679,65 @@ fn read_at_commit(
     Ok(v)
 }
 
+/// The last commit that changed item `it`, which is as that commit left it; `None` for an
+/// item in no commit or without an id.
+pub(super) fn last_change(model: &Model, vcs: &dyn Vcs, it: &Item) -> Option<Commit> {
+    if it.raw_id.is_none() || it.id.is_empty() {
+        return None;
+    }
+    let mut reads = ItemReads::default();
+    let paths = vec![it.file.clone()];
+    let mut walk = ItemWalk::new((model, vcs), &mut reads, &it.id, paths, None);
+    walk.next().ok().flatten().map(|c| c.commit)
+}
+
+/// Whether item `it` of the working tree differs from the last commit, by the rule of
+/// [`classify`], and the files it was in there; `changes` are the working tree's. Without
+/// a commit all of it is uncommitted.
+fn committed<E>(
+    model: &Model,
+    vcs: &dyn Vcs,
+    it: &Item,
+    changes: std::result::Result<&[FileChange], E>,
+) -> Result<(bool, Vec<String>)> {
+    let own = || vec![it.file.clone()];
+    let Ok(changes) = changes else {
+        return Ok((true, own()));
+    };
+    let Some(change) = changes.iter().find(|c| c.path == it.file) else {
+        return Ok((false, own()));
+    };
+    let mut cache = ScanCache::default();
+    let mut read = |c: &FileChange, new: bool| -> Result<Option<(Item, Rc<Scanned>)>> {
+        let (handle, at) = match new {
+            true => (&c.new, At::WorkingTree),
+            false => (&c.old, At::Rev(vcs.head())),
+        };
+        let v = version(model, vcs, &mut cache, handle.as_deref(), at, &c.path)?;
+        let find = |v: &Rc<Scanned>| v.items.iter().find(|x| x.id == it.id).cloned();
+        Ok(v.and_then(|v| Some((find(&v)?, v))))
+    };
+    if change.status != FileStatus::Added
+        && let Some((old, before)) = read(change, false)?
+    {
+        // Line ends that git converts are no change: git tells which lines are.
+        let touched = change.hunks.iter().any(|h| h.touches(it.line, it.end_line));
+        let differs = touched
+            && read(change, true)?
+                .is_none_or(|(new, now)| !item_lines(&before, &old).eq(item_lines(&now, &new)));
+        return Ok((differs, own()));
+    }
+    // New in its file: from the files another change took it out of, if any.
+    let mut paths = Vec::new();
+    for c in changes {
+        if c.status != FileStatus::Added && in_project(model, &c.path) && read(c, false)?.is_some()
+        {
+            paths.push(c.path.clone());
+        }
+    }
+    Ok((true, if paths.is_empty() { own() } else { paths }))
+}
+
 /// The items of changed files, by id, each with the version of the file it is in.
 pub(super) type ItemsById = BTreeMap<String, (Item, Rc<Scanned>)>;
 
@@ -789,12 +859,19 @@ fn diff_items(
 ) -> Result<Vec<ChangedItem>> {
     let working_tree = matches!(at.1, At::WorkingTree);
     let v = versions(&ws.project().model, vcs, cache, at, changes)?;
-    Ok(classify(ws, &v, working_tree, scope))
+    Ok(classify(ws, &v, working_tree, scope, None))
 }
 
 /// The items added, modified or removed between the two versions of changed files, in
-/// `scope`, by file and line.
-fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) -> Vec<ChangedItem> {
+/// `scope`, by file and line; with `only`, that item alone.
+fn classify(
+    ws: &Workspace,
+    vs: &Versions,
+    working_tree: bool,
+    scope: &Scope,
+    only: Option<&str>,
+) -> Vec<ChangedItem> {
+    let wanted = |id: &String| only.is_none_or(|o| o == id);
     let (before, now) = (&vs.before, &vs.now);
     let project = ws.project();
     let graph = ws.graph();
@@ -803,7 +880,7 @@ fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) ->
         _ => ItemSummary::new(project, it),
     };
     let mut changed = Vec::new();
-    for (id, (it, v)) in now {
+    for (id, (it, v)) in now.iter().filter(|(id, _)| wanted(id)) {
         let (change, affects) = match before.get(id) {
             None => (Change::Added, true),
             Some((b, bv)) if b.file != it.file || !item_lines(bv, b).eq(item_lines(v, it)) => {
@@ -832,7 +909,7 @@ fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) ->
             });
         }
     }
-    for (id, (b, _)) in before {
+    for (id, (b, _)) in before.iter().filter(|(id, _)| wanted(id)) {
         // Gone from the changed files and, for the working tree, from the whole project.
         let still_there = now.contains_key(id) || (working_tree && graph.by_id.contains_key(id));
         if !still_there && scope.contains(&b.file) {
@@ -1337,6 +1414,40 @@ fn item_diff(
     ))
 }
 
+/// The items a change of `files` touched, in `scope` (with `only`, that one alone), and with
+/// diffs what it did to each. With diffs, an item counts as changed only when its diff shows
+/// something.
+#[allow(clippy::too_many_arguments)]
+fn changed_in(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    args: &LogArgs,
+    cache: &mut ScanCache,
+    at: (At, At),
+    files: &[FileChange],
+    scope: &Scope,
+    only: Option<&str>,
+) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    let working_tree = matches!(at.1, At::WorkingTree);
+    let v = versions(&ws.project().model, vcs, cache, at, files)?;
+    let mut changed = classify(ws, &v, working_tree, scope, only);
+    if !args.with_diffs() {
+        return Ok((changed, Vec::new()));
+    }
+    let ids: Vec<String> = changed.iter().map(|c| c.item.id.clone()).collect();
+    let found = item_diffs(
+        ws,
+        &v,
+        &ids,
+        &args.selection(),
+        &args.options(),
+        working_tree,
+        false,
+    );
+    changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+    Ok((changed, found))
+}
+
 /// Where a log stopped, as `next` gives it: opaque outside this module, and each
 /// position opaque outside the version control's backend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1351,10 +1462,10 @@ struct Next {
     after: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ext: Vec<ExternalNext>,
-    /// An item's log: its file where the log started, which it follows back from there
-    /// though the item moved since.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    path: Option<String>,
+    /// An item's log: the files the item was in as far as it was read, which it is followed
+    /// in from there though the item moved since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    paths: Vec<String>,
 }
 
 /// Where the log of an external project stopped, and its commits listed already though
@@ -1441,12 +1552,12 @@ fn item_log_each(
     let i = ws.resolve_own(item, "show the history of")?;
     let it = ws.item(i);
     let vcs = ws.vcs()?;
-    let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
+    if it.raw_id.is_none() || it.id.is_empty() {
         bail!(
             InvalidInput,
             "the item has no id; run `tyr check --fix` first"
         );
-    };
+    }
     let diffs = args.with_diffs();
     let of = args.subject(Some(&it.id));
     let from = args
@@ -1469,22 +1580,17 @@ fn item_log_each(
         })))? {
             return Ok(());
         }
-        let after = from.after.clone();
-        return item_log_commits(ws, vcs.as_ref(), args, (i, id), Some(from), after, of, on);
+        let (after, paths) = (from.after.clone(), from.paths.clone());
+        let at = from.own.clone();
+        return item_log_commits(ws, vcs.as_ref(), args, &it.id, (at, paths), after, of, on);
     }
     let since = (args.since.as_deref())
         .map(|s| since_commit(vcs.as_ref(), s))
         .transpose()?;
 
-    // Without a first commit there is nothing to compare with: all of it is uncommitted.
     let changes = vcs.changed(vcs.head(), None);
-    let mut uncommitted = changes.as_ref().map_or(true, |cs| {
-        cs.iter().any(|c| {
-            c.path == it.file
-                && (c.status == FileStatus::Added
-                    || c.hunks.iter().any(|h| h.touches(it.line, it.end_line)))
-        })
-    });
+    let model = &ws.project().model;
+    let (mut uncommitted, paths) = committed(model, vcs.as_ref(), it, changes.as_deref())?;
     let mut working_tree_diffs = Vec::new();
     if diffs && let Ok(changes) = changes {
         let at = (At::Rev(vcs.head()), At::WorkingTree);
@@ -1507,7 +1613,8 @@ fn item_log_each(
     }
 
     let after = since.map(|c| c.id);
-    item_log_commits(ws, vcs.as_ref(), args, (i, id), None, after, of, on)
+    let at = vcs::Position::default();
+    item_log_commits(ws, vcs.as_ref(), args, &it.id, (at, paths), after, of, on)
 }
 
 /// The commit that `since` names: the last one by that date, or the version. Which one it
@@ -1542,86 +1649,76 @@ fn since_commit(vcs: &dyn Vcs, since: &str) -> Result<Commit> {
     })
 }
 
-/// An item's commits from `from` on (else from the last commit), then the end; `after`: only
-/// those not in that commit's own history.
+/// The commits that changed item `id` from a position and the files it is in there on, then
+/// the end; `after`: only those not in that commit's own history.
 #[allow(clippy::too_many_arguments)]
 fn item_log_commits(
     ws: &Workspace,
     vcs: &dyn Vcs,
     args: &LogArgs,
-    (i, id): (usize, &str),
-    from: Option<&Next>,
+    id: &str,
+    (at, paths): (vcs::Position, Vec<String>),
     after: Option<String>,
     of: String,
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
-    let it = ws.item(i);
-    let path = from
-        .and_then(|f| f.path.clone())
-        .unwrap_or_else(|| it.file.clone());
-    let from = from.map(|f| &f.own);
+    let model = &ws.project().model;
     let limit = args.limit.unwrap_or(20).max(1);
-    let diffs = args.with_diffs();
-    // Commits that changed nothing compared are left out, so more than `limit` may have
-    // to be looked at; never more than the depth. One more than needed tells whether the
-    // history goes on.
-    let want = if diffs && args.filters() {
-        args.depth().unwrap_or(usize::MAX)
-    } else {
-        limit.min(args.depth().unwrap_or(usize::MAX))
-    };
-    let (commits, start) =
-        vcs.item_history_from(&path, id, want.saturating_add(1), from, after.as_deref())?;
-    let more_there = commits.len() > want;
-    let fetched = commits.len().min(want);
-    let base = from.map_or(0, |p| p.read);
+    let depth = args.depth();
+    let mut reads = ItemReads::default();
+    let mut walk = ItemWalk::from((model, vcs), &mut reads, id, paths, at, after.clone());
+    let mut cache = ScanCache::default();
     let mut end = LogEnd::default();
-    let mut stopped = false;
     let mut found = 0;
-    for commit in commits.into_iter().take(want) {
-        end.looked_at += 1;
-        end.read_to = Some(commit.date.clone());
-        let mut entry = CommitLog {
-            commit,
-            changed: Vec::new(),
-            diffs: Vec::new(),
-            model: Vec::new(),
-            project: None,
+    loop {
+        // One more than listed tells whether the history goes on: no `next` for an empty
+        // answer.
+        let (own, paths) = walk.position();
+        let Some(c) = walk.next()? else {
+            break;
         };
-        if diffs {
-            let cc = vcs.show(&entry.commit.id)?;
+        if found == limit || depth.is_some_and(|d| end.looked_at >= d) {
+            let next = Next {
+                v: 1,
+                of,
+                own: vcs::Position {
+                    start: walk.position().0.start,
+                    ..own
+                },
+                after,
+                ext: Vec::new(),
+                paths,
+            };
+            end.next = Some(next.encode());
+            break;
+        }
+        end.looked_at += 1;
+        end.read_to = Some(c.commit.date.clone());
+        let mut diffs = Vec::new();
+        if args.with_diffs() {
             // Both versions come from the changes' content handles.
             let at = (At::Nowhere, At::Nowhere);
-            entry.diffs = item_diff(ws, vcs, args, at, cc.files, &it.id)?;
-            if entry.diffs.is_empty() && args.filters() {
+            let all = Scope::default();
+            cache.next_generation();
+            (_, diffs) = of_the_commit(&c.sides(model, vcs)?, |files| {
+                changed_in(ws, vcs, args, &mut cache, at, files, &all, Some(id))
+            })?;
+            // Commits that changed nothing compared are left out, and not counted as found.
+            if diffs.is_empty() && args.filters() {
                 continue;
             }
         }
+        let entry = CommitLog {
+            commit: c.commit,
+            changed: Vec::new(),
+            diffs,
+            model: Vec::new(),
+            project: None,
+        };
         if !on(LogEvent::Commit(Box::new(entry)))? {
             return Ok(());
         }
         found += 1;
-        if found == limit {
-            stopped = true;
-            break;
-        }
-    }
-    let read = end.looked_at;
-    if more_there || (stopped && read < fetched) {
-        end.next = Some(
-            Next {
-                v: 1,
-                of,
-                own: vcs::Position {
-                    start,
-                    read: base + read,
-                },
-                after,
-                ext: Vec::new(),
-                path: Some(path),
-            }
-            .encode(),
-        );
     }
     on(LogEvent::End(end)).map(|_| ())
 }
@@ -1636,7 +1733,6 @@ pub fn project_log_each(
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = ws.vcs()?;
     let limit = args.limit.unwrap_or(20).max(1);
-    let diffs = args.with_diffs();
     let of = args.subject(None);
     let from = args
         .next
@@ -1655,30 +1751,8 @@ pub fn project_log_each(
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
     let mut cache = ScanCache::default();
-    // The items a change touched, and with diffs what it did to each. With diffs, an
-    // item counts as changed only when its diff shows something.
-    let changed_in = |cache: &mut ScanCache,
-                      at: (At, At),
-                      files: &[FileChange]|
-     -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
-        let working_tree = matches!(at.1, At::WorkingTree);
-        let v = versions(model, vcs.as_ref(), cache, at, files)?;
-        let mut changed = classify(ws, &v, working_tree, &scope);
-        if !diffs {
-            return Ok((changed, Vec::new()));
-        }
-        let ids: Vec<String> = changed.iter().map(|c| c.item.id.clone()).collect();
-        let found = item_diffs(
-            ws,
-            &v,
-            &ids,
-            &args.selection(),
-            &args.options(),
-            working_tree,
-            false,
-        );
-        changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
-        Ok((changed, found))
+    let changed_in = |cache: &mut ScanCache, at: (At, At), files: &[FileChange]| {
+        changed_in(ws, vcs.as_ref(), args, cache, at, files, &scope, None)
     };
 
     // The model's changes count for the whole project, not for some paths.
@@ -2036,7 +2110,7 @@ pub fn project_log_each(
             },
             after: own_after,
             ext,
-            path: None,
+            paths: Vec::new(),
         }
         .encode()
     });
@@ -2552,12 +2626,12 @@ mod tests {
                 after: None,
                 listed: vec!["d".repeat(40)],
             }],
-            path: Some("reqs/a.md".into()),
+            paths: vec!["reqs/a.md".into()],
         };
         let back = Next::decode(&next.encode(), "abc").unwrap();
         assert_eq!((back.own.read, back.ext[0].at.read), (7, 3));
         assert_eq!(back.ext[0].listed, next.ext[0].listed);
-        assert_eq!(back.path.as_deref(), Some("reqs/a.md"));
+        assert_eq!(back.paths, ["reqs/a.md"]);
         let e = Next::decode(&next.encode(), "xyz").unwrap_err();
         assert!(e.message.contains("another log"), "{}", e.message);
         for bad in ["nonsense!", "", &b64_encode(b"{\"v\":2}")] {

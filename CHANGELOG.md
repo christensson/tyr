@@ -489,6 +489,13 @@ pre-release and builds from source.
 - An assistant's request to look at a link that was reviewed meanwhile opened Review with another
   link selected, ready to be marked. Both UIs now open the link's item in Browse and say that the
   link no longer waits for review, or is no longer there.
+- `tyr log ITEM`, the Log of both UIs and MCP `tyr_log` list every commit that changed the item and no
+  other. They followed line numbers, so they left commits out, or named some that changed
+  another item, once a chapter moved, an item went to another file, a file was split or a branch
+  was merged: in tyr's own repository for one item in six. The item is found by its id in each
+  commit, so more commits may show than before: a renamed file, both copies of a commit picked
+  onto another branch. "Uncommitted changes" and the last change that `tyr diff ITEM` names are
+  told the same way: a chapter moved around the item is none.
 - `tyr log`, `tyr diff` and `tyr impact`, and with them `tyr report --base`, went through a file
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file

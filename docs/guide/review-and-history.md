@@ -112,6 +112,12 @@ affects nothing. Affected items are everything downstream of the changed ones (t
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
+`tyr log ITEM` finds the item by its id in every version, so it lists each commit that changed
+the item and none that only moved the text around it, and goes on in the file the item came
+from after `tyr move`, a renamed file or a document split in two. An item moved in two commits,
+copied in one and deleted in the other, begins at the second; `tyr log --depth all` of the
+project shows what came before.
+
 ### After a merge
 
 A merge that stopped on a conflict leaves the lines `<<<<<<<`, `=======` and `>>>>>>>` in the
@@ -129,7 +135,8 @@ other, and the links to the item with it.
 
 `tyr log` lists a merge only for what it changed itself: the items that differ in it from
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
-in is listed under the branch's own commits. `tyr diff -c MERGE` compares the merge with the
+in is listed under the branch's own commits. The log of one item names the same commits, also
+those of a branch whose version of the item the merge did not keep. `tyr diff -c MERGE` compares the merge with the
 first of them only, so it also shows what the others brought in.
 
 ## Evidence reports

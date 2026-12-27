@@ -17,15 +17,20 @@ and in WSL.
   everything else ignores it. `tyr init` fills it in from the directory.
 - The core reaches version control **only through the `tyr_core::vcs::Vcs` trait**:
   changed files with hunks between two versions, a file's text at a version, the
-  commits that changed an item, and the commits under some paths with their changed files
+  commits that touched some files, and the commits under some paths with their changed files
   (for `tyr log` without an item, which diffs each commit's items as `impact` does). Operations (`api/history.rs`) are written against the trait.
 - The git backend **runs the `git` program** rather than linking a git library: no new
   dependency, the user's installed git (with its credential helpers, worktrees and
   partial clones) does the work, and `git.exe` on Windows behaves like git elsewhere. It
   passes paths relative to the project root and neutralises user settings that change
   output (pager, colour, diff prefixes, external diffs, path quoting).
-- Items are followed through history **by their id** (`git log -L` with a regex range), so
-  moving text above an item does not lose its history.
+- Items are followed through history **by their id**, by tyr itself: version control only
+  lists the commits that touched the files the item was in (`Vcs::touching`), and each of
+  them is a change of the item when the item, found by its id before and after, differs by
+  the rule of the project's log (`api/history/item.rs`). Where the item was not in these
+  files before, it is looked for in all the commit changed, and followed into that file too.
+  A merge changed it when it differs from every version joined. (Amended 2026-12; see "An
+  item's history" below.)
 
 ## Consequences
 
@@ -37,11 +42,8 @@ and in WSL.
   `git log --raw` as it runs, stopping it once the caller has enough. `impact` is one
   diff plus that process; `log` without an item is one log plus that process, whatever
   the history's length.
-- `git log -L` writes nothing until its walk ends, so an item's commits are read in pages
-  growing 8× (4, 32, 256, 2048, …) and the caller stops when it has enough; a page skips
-  (`--skip`) what earlier pages saw, so the growth keeps that re-walk small. For a
-  reviewed version, `git log -S` on the link's file first finds the commit that wrote the
-  fingerprint (`-n1`, the fingerprints of one file in one `--pickaxe-regex` search), and
+- For a reviewed version, `git log -S` on the link's file first finds the commit that wrote
+  the fingerprint (`-n1`, the fingerprints of one file in one `--pickaxe-regex` search), and
   the target's commits are read from there (amended 2026-12).
 - Changes carry opaque content handles (blob ids for git); the core caches scanned
   versions by handle and never builds revision names itself.
@@ -64,3 +66,32 @@ and in WSL.
   (`git read-tree` into an index of its own and `git checkout-index`: the repository's index
   and work tree are not touched). `Vcs::nested_commit` gives the commit a version records
   for a nested repository (a submodule), for an external project's base (amended 2026-12).
+
+## An item's history (amended 2026-12)
+
+Until 2026-12 an item was followed by `git log -L/tyr-item[^>]*ID/,/<\/tyr-item>/:FILE`.
+Git looks for that pattern in the newest version only and carries line numbers back from
+there, through its own diffs. Where a diff shows the item as the part that moved (a chapter
+moved over it), the lines followed are another item's, and in another file (`tyr move`, a
+file split) the trail ends. In tyr's own repository the log of 340 of 1,953 items left out
+commits or named wrong ones; "uncommitted changes", the last change that `tyr diff` names
+and the version a link was reviewed against came from the same lines.
+
+Compared by id, none of them differs from the project's log, nor do the items of random
+histories with moves, renames and merges. It is no slower than `-L`, which reads each version
+of the file too: `tyr log ITEM` in tyr's repository takes about 0.2 s either way, and in one
+document of 5,000 items 0.7 s, not 1.5 s. What costs is reading the versions, so:
+
+- A quick look over each version's text (the lines of each `<tyr-item`, hashed) tells most
+  commits that leave the item alone; a file is parsed only where these lines differ. The look
+  takes an item's lines rather too long than too short: it may only ever say "unchanged".
+- `tyr review --list` shares what it read between its links: 150 suspect links to items of
+  that document take 0.7 s, not 34 s, with one list of commits per start and file.
+
+Turned down: to filter the project's log to the item. It gives the same answers with less
+code, but reads and parses every changed file of every commit.
+
+The limit: an item that moved over **two** commits (copied first and deleted later, or
+deleted first and put back in another file later) begins anew at the second. `tyr move` and
+any move in one commit are followed; `tyr log` of the project shows the rest. To look further
+would cost a search through all files (`git log -S`, 1 to 3 s) for every item's first commit.
