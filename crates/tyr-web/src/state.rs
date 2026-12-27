@@ -227,6 +227,13 @@ pub fn consecutive(base: u64, changes: &[Change]) -> bool {
         .all(|(k, c)| c.revision == base + 1 + k as u64)
 }
 
+/// Whether the items of `project` read at revision `rev` are to be shown: `shown` is the
+/// project shown now, `ours` the revision of its items held, if any. Revisions count per
+/// project; one overtaken by a newer reading changes nothing.
+fn take(project: &str, shown: &str, rev: u64, ours: Option<u64>) -> bool {
+    project == shown && ours.is_none_or(|ours| rev >= ours)
+}
+
 /// `doc` without a file: every document.
 #[derive(Debug, Default, Deserialize)]
 pub struct DocList {
@@ -930,6 +937,12 @@ impl Store {
         }
     }
 
+    /// The revision of the items held of `project`, `None` for another's.
+    fn held(&self, project: &str) -> Option<u64> {
+        let same = self.index_of.with_value(|p| p == project);
+        same.then(|| self.index.with_untracked(|i| i.revision))
+    }
+
     /// Read the whole project.
     async fn read_all(&self, project: &str) {
         let s = *self;
@@ -960,10 +973,8 @@ impl Store {
                 return;
             }
         };
-        // Switched to another project meanwhile, or overtaken (revisions count per
-        // project).
-        let same = s.index_of.get_value() == project;
-        if s.project() != project || (same && rev < s.index.with_untracked(|i| i.revision)) {
+        let ours = s.held(project);
+        if !take(project, &s.project(), rev, ours) {
             return;
         }
         let t1 = api::perf::now();
@@ -996,7 +1007,7 @@ impl Store {
         // Whose it is, then the index: an effect it wakes finds both in place, whenever
         // it runs.
         s.index_of.set_value(project.to_string());
-        s.put_index(project, idx, same);
+        s.put_index(project, idx, ours.is_some());
         s.read_others();
         // Documents read before this revision may have changed unseen.
         s.docs_forget(project, |c| c.revision >= rev);
@@ -1131,7 +1142,7 @@ impl Store {
             )
             .await;
             let Ok((rows, _)) = list else { return false };
-            if s.project() != project {
+            if !take(project, &s.project(), last, s.held(project)) {
                 return true;
             }
             s.file_revs
@@ -1510,6 +1521,21 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="ad05e5b5-4bc1-4f98-b90b-ff8e1c5656d6" type="unittest">
+    /// Items read of a project count while it is the one shown and none newer are held: not
+    /// those of another, nor an older revision; the same or a newer one do, and any where
+    /// none of the project are held.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_read_count_while_none_newer_are_held() {
+        assert!(!take("a", "b", 9, None));
+        assert!(!take("a", "a", 3, Some(4)));
+        assert!(take("a", "a", 4, Some(4)));
+        assert!(take("a", "a", 5, Some(4)));
+        assert!(take("a", "a", 1, None));
     }
 
     /// <tyr-item id="f9a92c26-6b32-46e8-9d75-aeb07b05b951" type="unittest">
