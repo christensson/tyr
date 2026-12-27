@@ -1142,6 +1142,10 @@ fn diff_text<'a>(
         },
         width: width.unwrap_or(160),
         marks: !coloured,
+        options: tyr_core::diff::Options {
+            context: (opts.context).unwrap_or(tyr_core::diff::Options::default().context),
+            ignore_whitespace: opts.ignore_whitespace,
+        },
         styles,
     }
 }

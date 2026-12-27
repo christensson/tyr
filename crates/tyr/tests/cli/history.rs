@@ -997,6 +997,62 @@ fn diff_multiple_fields() {
     );
 }
 
+/// <tyr-item id="ae81d76f-dfe7-431e-bece-6e432eb4db90" type="integrationtest">
+/// A field whose value is long, in `diff`, `log -p` and the change report: the word changed at
+/// its end is shown below the field's name, by lines or by words, while JSON gives both values
+/// whole.
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+/// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn diff_long_field() {
+    let d = market_project();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml").replacen(
+        "    fields:\n",
+        "    fields:\n      - {name: why, type: markdown}\n",
+        1,
+    ) + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let long = "it goes on for a while ".repeat(130);
+    let r = tyr(p, &["set", "R-1", &format!("why={long}first")]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    assert_eq!(tyr(p, &["set", "R-1", &format!("why={long}last")]).code, 0);
+    for cmd in [&["diff"][..], &["log", "-p"]] {
+        let r = tyr(p, cmd);
+        assert!(r.stdout.contains("~ why:\n"), "{}", r.stdout);
+        for end in ["-it goes", "+it goes", "while first\n", "while last\n"] {
+            assert!(r.stdout.contains(end), "{end}: {}", r.stdout);
+        }
+    }
+    let r = tyr(p, &["diff", "--style", "words"]);
+    assert!(
+        r.stdout.contains("while [-first-]{+last+}\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert!(
+        r.stdout.contains("- `why`:\n\n  > it goes")
+            && r.stdout.contains("<del>first</del><ins>last</ins>"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["diff", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let f = &v["items"][0]["fields"][0];
+    assert_eq!(f["new"], format!("{long}last"));
+    assert_eq!(f.as_object().unwrap().len(), 3, "name, old, new: {f}");
+}
+
 /// <tyr-item id="3e8d1c47-9b2a-4f65-8c0e-7a4d2b9f6e15" type="integrationtest">
 /// `log` and `diff` of the whole project show what commits did to the model, a line each,
 /// and the external project's changes, marked with its project; a commit of the repository

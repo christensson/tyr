@@ -208,7 +208,8 @@ With `--base REV` (as in `impact`; CI passes the merge base), the report compare
 the working tree, or with `--head REV`:
 
 - the changed items with their field and link changes and their text as a word diff
-  (`--diff-marks markdown` writes `~~old~~ **new**`); an item changed in more than
+  (`--diff-marks markdown` writes `~~old~~ **new**`), a long field's value (a line break, or
+  more than 40 characters) as one too, below the field's name; an item changed in more than
   `--diff-limit` words, 300, is named with its counts and the `tyr diff` command;
 - the items affected, and the links made suspect;
 - the check findings and coverage gaps introduced and closed. The base is checked too, read as

@@ -36,6 +36,7 @@ serde-saphyr.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }
 tyr-server = { workspace = true, optional = true }
+unicode-width.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, optional = true }

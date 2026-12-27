@@ -492,7 +492,21 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
 ### `tyr diff`
 
 It shows fields with old and new value (a multiple field as the values gained and lost: `~
-market: +uk -eu`), links added and removed, and the text with changed words marked.
+market: +uk -eu`), links added and removed, and the text with changed words marked. A long
+value, one with a line break or more than 40 characters in either version, has its change
+below its name instead, compared and laid out as the text is:
+
+```text
+fields
+~ priority: should → must
+~ acceptance:
+  @@ -1,2 +1,3 @@
+  -- The lamp goes out within 200 ms.
+  +- The lamp goes out within 300 ms.
+   - The relay opens before the motor stops.
+  +- A second press has no effect.
+```
+
 
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that

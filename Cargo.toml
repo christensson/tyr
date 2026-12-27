@@ -47,6 +47,8 @@ serde-saphyr = { version = "2.2.0", default-features = false, features = ["deser
 serde_json = "1.0.154"
 sha2 = { version = "0.11.3", default-features = false }
 tokio = { version = "1.54.1", features = ["rt", "io-std", "macros"] }
+# Already in the tree through ratatui; the columns of a diff's text, with or without the TUI.
+unicode-width = "0.2.3"
 uuid = { version = "1.29.3", features = ["v4"] }
 tempfile = "3.27.0"
 

@@ -4,6 +4,7 @@
 
 use super::*;
 use tyr_core::api::coverage::may_be_in_line;
+use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::Overall;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, Mode, Named,
@@ -370,6 +371,32 @@ fn qualified(it: &tyr_core::api::ItemSummary) -> String {
     }
 }
 
+/// A long value's change as a word diff below its name, in the list of changes.
+fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
+    let (old, new) = (f.old.as_deref(), f.new.as_deref());
+    let words: Vec<Words> = tyr_core::diff::words(old.unwrap_or(""), new.unwrap_or(""))
+        .into_iter()
+        .map(|w| Words {
+            op: w.op,
+            text: w.text,
+        })
+        .collect();
+    let said = match (old, new) {
+        (None, _) => " added",
+        (_, None) => " removed",
+        _ if words.iter().all(|w| w.op == Op::Equal) => {
+            return format!("- {}: only line breaks or spacing changed\n", code(&f.name));
+        }
+        _ => "",
+    };
+    let mut out = format!("- {}{said}:\n\n", code(&f.name));
+    for l in word_diff(&words, marks).lines() {
+        out.push_str(&format!("  {l}\n"));
+    }
+    out.push('\n');
+    out
+}
+
 fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     let it = &c.item;
     let name = qualified(it);
@@ -394,6 +421,11 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
         t.push_str(&format!("- {}\n", p.describe(c.change == Change::Added)));
     }
     for f in &c.fields {
+        // A long value is compared by words, as the text is.
+        if f.is_long() {
+            t.push_str(&long_field(f, marks));
+            continue;
+        }
         let v = |v: &Option<String>| v.as_deref().map_or("(none)".to_string(), code);
         if !f.added.is_empty() || !f.removed.is_empty() {
             let list = |l: &[String]| l.iter().map(|x| code(x)).collect::<Vec<_>>().join(", ");
@@ -1366,5 +1398,34 @@ mod tests {
         // A heading whose level changed takes the new one.
         let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
         assert!(d.starts_with("> ### Brake"), "{d}");
+    }
+
+    /// <tyr-item id="d67a18eb-de12-489a-950c-11b2e3330983" type="unittest">
+    /// In the change report a long field is a word diff below its name, in the list of
+    /// changes; one added is unmarked and said to be added; one only wrapped anew says
+    /// so.
+    /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn long_field_as_a_word_diff() {
+        let f = |old: Option<&str>, new: &str| FieldDiff {
+            name: "why".into(),
+            old: old.map(str::to_string),
+            new: Some(new.into()),
+            ..FieldDiff::default()
+        };
+        assert_eq!(
+            long_field(&f(Some("- a\n- b 1"), "- a\n- b 2"), DiffMarks::Markdown),
+            "- `why`:\n\n  > - a\n  > - b ~~1~~**2**\n\n"
+        );
+        assert_eq!(
+            long_field(&f(None, "a\nb"), DiffMarks::Html),
+            "- `why` added:\n\n  > a\n  > b\n\n"
+        );
+        assert_eq!(
+            long_field(&f(Some("a\nb"), "a b"), DiffMarks::Html),
+            "- `why`: only line breaks or spacing changed\n"
+        );
     }
 }

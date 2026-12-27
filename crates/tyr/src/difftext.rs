@@ -3,10 +3,13 @@
 //! All three are drawn from the same `DiffResult`; the comparison is done in tyr-core.
 
 use anstyle::{AnsiColor, Style};
-use tyr_core::api::diff::{DiffResult, ItemChange, ItemDiff, LinkChange, TextDiff, Version};
+use tyr_core::api::diff::{
+    DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
+};
 use tyr_core::api::history::{CommitLog, LogStart};
-use tyr_core::diff::{Hunk, Line, Op, Seg, words};
+use tyr_core::diff::{Hunk, Line, Op, Options, Seg, words};
 use tyr_core::vcs::Commit;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::render::{OneLine, Styles, Text};
 
@@ -28,6 +31,8 @@ pub struct DiffText<'a> {
     pub width: usize,
     /// Mark removed and added words with `[-…-]` and `{+…+}`, for output without colour.
     pub marks: bool,
+    /// How a long field's value is compared: as the item's text was.
+    pub options: Options,
     pub styles: &'a Styles,
 }
 
@@ -66,6 +71,7 @@ impl Text for DiffResult {
             layout: Layout::Unified,
             width: 120,
             marks: false,
+            options: Options::default(),
             styles: s,
         }
         .render(self)
@@ -225,6 +231,10 @@ impl DiffText<'_> {
             out.push_str(&format!("{}\n", s.bold("fields")));
             let one = |v: &str| v.replace('\n', " ⏎ ");
             for f in &d.fields {
+                if let Some(t) = f.text(&self.options) {
+                    self.long_field(out, f, &t);
+                    continue;
+                }
                 // A multiple field: the values it gained and lost.
                 let values = || {
                     f.added
@@ -285,11 +295,37 @@ impl DiffText<'_> {
         }
         if let Some(t) = &d.text {
             out.push_str(&format!("{}\n", s.bold("text")));
-            match self.layout {
-                Layout::Unified => self.unified(out, t),
-                Layout::SideBySide => self.side_by_side(out, t),
-                Layout::Words => self.words(out, t),
-            }
+            self.text(out, t);
+        }
+    }
+
+    /// A long value's change: its name, and below it, indented, its text compared as the
+    /// item's text is.
+    fn long_field(&self, out: &mut String, f: &FieldDiff, t: &TextDiff) {
+        let (sign, style) = match (&f.old, &f.new) {
+            (None, _) => ("+", add()),
+            (_, None) => ("-", del()),
+            _ => ("~", Style::new()),
+        };
+        let name = format!("{sign} {}:", f.name);
+        out.push_str(&format!("{}\n", paint(self.styles, style, &name)));
+        let inner = DiffText {
+            width: self.width.saturating_sub(2),
+            ..*self
+        };
+        let mut body = String::new();
+        inner.text(&mut body, t);
+        for line in body.lines() {
+            out.push_str(format!("  {line}").trim_end());
+            out.push('\n');
+        }
+    }
+
+    fn text(&self, out: &mut String, t: &TextDiff) {
+        match self.layout {
+            Layout::Unified => self.unified(out, t),
+            Layout::SideBySide => self.side_by_side(out, t),
+            Layout::Words => self.words(out, t),
         }
     }
 
@@ -353,7 +389,7 @@ impl DiffText<'_> {
                             return if pad { " ".repeat(col) } else { String::new() };
                         };
                         let row = rows.get(i).map(Vec::as_slice).unwrap_or_default();
-                        let used: usize = row.iter().map(|p| p.1.chars().count()).sum();
+                        let used: usize = row.iter().map(|p| columns(&p.1)).sum();
                         let mark = match (line.op, i) {
                             (Op::Delete, 0) => paint(self.styles, del(), "-"),
                             (Op::Insert, 0) => paint(self.styles, add(), "+"),
@@ -530,7 +566,41 @@ pub fn rows(lines: &[Line]) -> Vec<(Option<&Line>, Option<&Line>)> {
     out
 }
 
-/// Pieces wrapped to `width` characters a row, at a blank where there is one.
+/// The columns `t` takes on a terminal: a wide character two, a combining mark none.
+pub fn columns(t: &str) -> usize {
+    match t.is_ascii() {
+        true => t.len(),
+        false => UnicodeWidthStr::width(t),
+    }
+}
+
+/// How many of `chars` (each with what is said of it) fit in `room` columns, one character
+/// at least: a character is never parted from the marks and joined characters after it.
+pub fn fitting<T>(chars: &[(T, char)], room: usize) -> usize {
+    const JOINER: char = '\u{200d}';
+    let mut used = 0;
+    let mut at = 0;
+    while at < chars.len() {
+        let mut end = at + 1;
+        while end < chars.len()
+            && (chars[end - 1].1 == JOINER
+                || !chars[end].1.is_ascii() && chars[end].1.width() == Some(0))
+        {
+            end += 1;
+        }
+        used += match end - at {
+            1 => chars[at].1.width().unwrap_or(0),
+            _ => columns(&chars[at..end].iter().map(|c| c.1).collect::<String>()),
+        };
+        if used > room && at > 0 {
+            return at;
+        }
+        at = end;
+    }
+    at
+}
+
+/// Pieces wrapped to `width` columns a row, at a blank where there is one.
 pub fn wrap(pieces: &[(bool, String)], width: usize) -> Vec<Vec<(bool, String)>> {
     let width = width.max(1);
     let chars: Vec<(bool, char)> = pieces
@@ -540,11 +610,11 @@ pub fn wrap(pieces: &[(bool, String)], width: usize) -> Vec<Vec<(bool, String)>>
     let mut out = Vec::new();
     let mut start = 0;
     while start < chars.len() {
-        let mut end = (start + width).min(chars.len());
+        let mut end = start + fitting(&chars[start..], width);
         if end < chars.len() && chars[end].1 != ' ' {
             // Break after the last blank, unless that leaves most of the row empty.
             if let Some(b) = chars[start..end].iter().rposition(|c| c.1 == ' ')
-                && b >= width / 2
+                && fitting(&chars[start..end], width / 2) <= b
             {
                 end = start + b + 1;
             }
@@ -642,7 +712,6 @@ mod tests {
     #[test]
     fn rule_and_gutter() {
         use tyr_core::api::ItemSummary;
-        use tyr_core::api::diff::FieldDiff;
         let s = Styles::PLAIN;
         let c = Commit {
             id: "0123456789abcdef".into(),
@@ -727,8 +796,7 @@ mod tests {
                 name: "status".into(),
                 old: Some("draft".into()),
                 new: Some("approved".into()),
-                added: Vec::new(),
-                removed: Vec::new(),
+                ..FieldDiff::default()
             }],
             links: Vec::new(),
             text_changed: false,
@@ -743,6 +811,7 @@ mod tests {
             layout: Layout::Unified,
             width: 80,
             marks: true,
+            options: Options::default(),
             styles: &s,
         };
         let out = text.under_commit(&d);
@@ -758,6 +827,111 @@ mod tests {
                 "  │ -one",
                 "  │ +two",
             ]
+        );
+    }
+
+    /// <tyr-item id="cc1cff4a-7a3f-4a4f-bc81-45ca89d44eb8" type="unittest">
+    /// Text is wrapped by the columns a terminal gives it: a wide character takes two, a
+    /// combining mark and a joined emoji stay with their character, and a row takes one
+    /// character even where it does not fit.
+    /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wrapped_by_columns() {
+        let rows = |t: &str, width| -> Vec<String> {
+            wrap(&[(false, t.to_string())], width)
+                .iter()
+                .map(|r| r.iter().map(|p| p.1.as_str()).collect())
+                .collect()
+        };
+        assert_eq!(rows("水泵应停止", 4), ["水泵", "应停", "止"]);
+        assert_eq!(rows("水泵", 1), ["水", "泵"]);
+        // e and its accent are two characters, one column.
+        assert_eq!(
+            rows("cafe\u{301}cafe\u{301}", 4),
+            ["cafe\u{301}", "cafe\u{301}"]
+        );
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        assert_eq!(rows(&family.repeat(2), 2), [family, family]);
+        assert_eq!(rows("水泵 应停止", 8), ["水泵 ", "应停止"]);
+    }
+
+    /// <tyr-item id="347c380f-b240-4ff3-b50f-f82ddbc43b78" type="unittest">
+    /// A long field in `tyr diff` stands among the fields, its change below its name,
+    /// indented, in the layout asked for; a short one stays on one line.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn long_field_below_its_name() {
+        let f = |name: &str, old: Option<&str>, new: &str| FieldDiff {
+            name: name.into(),
+            old: old.map(str::to_string),
+            new: Some(new.into()),
+            ..FieldDiff::default()
+        };
+        let long = "The lamp goes out when the relay opens, within ";
+        let d = ItemDiff {
+            item: tyr_core::api::ItemSummary {
+                id: "id".into(),
+                short_id: "1a2b3c4d".into(),
+                key: Some("REQ-1".into()),
+                item_type: "req".into(),
+                title: "Title".into(),
+                file: "a.md".into(),
+                line: 3,
+                end_line: 5,
+                obsolete: false,
+                project: None,
+            },
+            change: ItemChange::Modified,
+            moved: None,
+            formatting_only: false,
+            fields: vec![
+                f("rule", Some(&format!("{long}2 s")), &format!("{long}3 s")),
+                f("why", None, "one\ntwo"),
+                f("status", Some("draft"), "approved"),
+            ],
+            links: Vec::new(),
+            text_changed: false,
+            prose: None,
+            text: None,
+        };
+        let s = Styles::PLAIN;
+        let show = |layout, width| {
+            let mut out = String::new();
+            DiffText {
+                layout,
+                width,
+                marks: true,
+                options: Options::default(),
+                styles: &s,
+            }
+            .item(&mut out, &d);
+            out.lines().skip(2).map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            show(Layout::Unified, 80),
+            [
+                "~ rule:",
+                "  @@ -1,1 +1,1 @@",
+                &format!("  -{long}2 s"),
+                &format!("  +{long}3 s"),
+                "+ why:",
+                "  @@ -0,0 +1,2 @@",
+                "  +one",
+                "  +two",
+                "~ status: draft → approved",
+            ]
+        );
+        let words = show(Layout::Words, 80);
+        assert_eq!(words[1], format!("  {long}[-2-] {{+3+}} s"));
+        let side = show(Layout::SideBySide, 120);
+        assert!(side.iter().all(|l| columns(l) <= 120), "{side:?}");
+        assert!(
+            side.iter().any(|l| l.contains("2 s") && l.contains("3 s")),
+            "{side:?}"
         );
     }
 }

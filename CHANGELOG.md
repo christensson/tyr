@@ -103,6 +103,9 @@ pre-release and builds from source.
   `coverage-obsolete-ends`, `coverage-obsolete-target`, `event-target-obsolete`,
   `invalid-obsolete`, `link-to-obsolete`, `ref-to-obsolete` (`obsolete`) and
   `report-change-findings` (`only_reviewed`) changed accordingly, by a number added.
+- U5: `tyr report --base` writes a long field's change as a word diff below the field's name, as
+  it does the item's text, where it wrote the old and the new value whole on one line. A value
+  only wrapped anew says so. Words only: JSON is as before. No case changed.
 - U3: `tyr coverage --strict` that fails with no link missing (a rule without items or without
   one that needs the link, a project not available, no rule) says so in its last line
   (`failed: 1 rule holds for no item yet, and --strict asks for at least one`), which read
@@ -430,6 +433,15 @@ pre-release and builds from source.
   (`tyr review --list --to R-1`)``, `to_these` in JSON), where it said `nothing to review`; the
   terminal UI's actions menu says it too. The hints after `tyr review` and after turning
   `review: true` on no longer suggest confirming everything unread.
+- A change inside a long value can be read wherever a diff is shown. A field with a line break or
+  more than 40 characters is compared as the item's text is, its changed words marked, in
+  `tyr diff`, `tyr log -p`, over MCP, in the change report and in both UIs' Log, Impact and
+  Review; the terminal UI cut it at the pane's edge, often before the change. The terminal UI
+  also wraps short fields and links, and its `n` stops at a changed word far down a long
+  paragraph. JSON is as before.
+- A diff in the terminal keeps its columns with wide characters (Chinese, emoji), which ran out
+  of them, and never parts an accent from its letter. In the terminal UI a long table cell that
+  changed no longer marks every row of its table.
 - The web UI's filter **Changed** is named **New since you looked**: it keeps the items that an
   agent or a change on disk touched since you looked. The terminal UI's **Changed since …**
   keeps those changed since a version, and keeps its name.
