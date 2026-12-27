@@ -296,6 +296,10 @@ pub struct ChangeVerdict {
     pub reviews_done: usize,
     pub model_changed: bool,
     pub inputs_changed: bool,
+    /// External projects whose version at the base is not known: each is taken as it is now
+    /// at both versions, so nothing it changed is among what was introduced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs_unknown: Vec<String>,
 }
 
 /// One line per gate, as the gates would judge.
@@ -671,6 +675,9 @@ pub struct ReportResult {
     pub model: Option<ModelChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<Input>>,
+    /// With `inputs`, for text output: the verdict's `inputs_unknown`.
+    #[serde(skip)]
+    pub inputs_unknown: Vec<String>,
     /// What could not be read as asked, and how the report took it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -783,6 +790,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         reviews: None,
         model: None,
         inputs: None,
+        inputs_unknown: Vec::new(),
         notes: Vec::new(),
         marks: args.diff_marks,
         summary: args.summary,

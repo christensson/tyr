@@ -366,6 +366,8 @@ pub(super) fn change(
 
     // Inputs: the externals whose version moved.
     let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
+    let unknown =
+        (base_ws.as_ref()).map_or_else(Vec::new, |b| unknown_inputs(&head_ws, b, r, &inputs));
 
     // Notes of `diff` and `impact` about externals the inputs compare themselves, or whose
     // own note says already that they are taken as they are now.
@@ -396,6 +398,7 @@ pub(super) fn change(
             reviews_done: reviews.len(),
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
+            inputs_unknown: unknown.clone(),
         });
         r.verdict = Some(v);
     }
@@ -427,6 +430,7 @@ pub(super) fn change(
     }
     if wants(Section::Inputs) {
         r.inputs = Some(inputs);
+        r.inputs_unknown = unknown;
     }
     Ok(())
 }
@@ -751,6 +755,24 @@ fn inputs(
         });
     }
     out
+}
+
+/// The external projects loaded at both versions whose version at the base is not known, so
+/// that the base was read with them as they are now (a note says why); those `inputs` lists
+/// were compared.
+fn unknown_inputs(
+    head: &Workspace,
+    base: &Workspace,
+    r: &ReportResult,
+    inputs: &[Input],
+) -> Vec<String> {
+    let loaded =
+        |w: &Workspace, id: &str| (w.snapshot().external(id)).is_some_and(|e| e.loaded().is_some());
+    (r.base.iter().flat_map(|b| &b.externals))
+        .filter(|e| e.commit.is_none() && loaded(head, &e.id) && loaded(base, &e.id))
+        .filter(|e| inputs.iter().all(|i| i.id != e.id))
+        .map(|e| e.id.clone())
+        .collect()
 }
 
 fn sorted(mut v: Vec<Named>) -> Vec<Named> {

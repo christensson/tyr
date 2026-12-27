@@ -285,6 +285,12 @@ fn report_names_model_and_input_changes() {
     let v = r.json();
     assert_eq!(v["inputs"].as_array().map_or(0, Vec::len), 0, "{v}");
     assert_eq!(v["verdict"]["change"]["inputs_changed"], false, "{v}");
+    assert!(
+        v["verdict"]["change"].get("inputs_unknown").is_none(),
+        "{v}"
+    );
+    let md = tyr(p, &["report", "--base", "HEAD~1", "--section", "inputs"]).stdout;
+    assert!(md.contains("no external project's version moved"), "{md}");
 }
 
 /// <tyr-item id="c74a7c47-f32b-474a-9c72-0d64d5cc4987" type="integrationtest">
@@ -292,7 +298,9 @@ fn report_names_model_and_input_changes() {
 /// with this project below the top of its repository, `report --base` leaves the external
 /// out of the comparison, though it changed, and says so once in the notes, also with
 /// `--head` (one note naming both versions), in Markdown and JSON, with the command that compares it in its own repository; the change here is
-/// reported.
+/// reported. The verdict and the section Inputs name the external as not known, never as
+/// unmoved, also one in no repository, and the manifest says whether its files are those of
+/// its commit.
 /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -343,6 +351,19 @@ fn report_leaves_out_an_external_of_another_repository() {
         let md = tyr(&home, &["report", "--base", "HEAD"]);
         assert_eq!(md.stdout.matches("t/up': ").count(), 1, "{}", md.stdout);
         assert!(md.stdout.contains(note), "{rel}: {}", md.stdout);
+        assert_eq!(
+            v["verdict"]["change"]["inputs_unknown"],
+            serde_json::json!(["t/up"]),
+            "{rel}: {v}"
+        );
+        for want in [
+            " · **not known: what changed in `t/up`**\n",
+            "<details><summary>Inputs (0 projects, 1 not known)</summary>\n\n`t/up`: its version at the base is not known",
+            "` (clean) |\n",
+        ] {
+            assert!(md.stdout.contains(want), "{rel}: {want}\n{}", md.stdout);
+        }
+        assert!(!md.stdout.contains("version moved"), "{}", md.stdout);
         // Between two versions, both of which leave it out: still one note.
         assert!(git(&home, &["commit", "-qam", "Second"]));
         let two = ["report", "--base", "HEAD~1", "--head", "HEAD"];
@@ -353,6 +374,19 @@ fn report_leaves_out_an_external_of_another_repository() {
         assert_eq!(own.code, 0, "{}", own.stderr);
         assert!(own.stdout.contains("Changed items (1)"), "{}", own.stdout);
     }
+    // Files of the external not committed, then an external in no repository.
+    let home = top.join("home");
+    let external_row = |md: &str| {
+        let row = md.lines().find(|l| l.starts_with("| external `t/up` |"));
+        row.unwrap_or_default().to_string()
+    };
+    write_file(&top, "up/r.md", &item("The hail."));
+    let md = tyr(&home, &["report", "--base", "HEAD"]).stdout;
+    let row = external_row(&md);
+    assert!(row.ends_with("` (uncommitted changes) |"), "{row}");
+    std::fs::rename(top.join("up/.git"), top.join("up/.not-git")).unwrap();
+    let md = tyr(&home, &["report", "--base", "HEAD", "--section", "inputs"]).stdout;
+    assert!(md.contains("Inputs (0 projects, 1 not known)"), "{md}");
 }
 
 /// <tyr-item id="5b3d921f-f33f-46c3-8f7a-59b5fd49aea6" type="integrationtest">
@@ -406,4 +440,34 @@ fn report_lists_items_leaving_and_entering_the_scan() {
         "{back:?}"
     );
     assert_eq!(back.len(), gone.len(), "{back:?}");
+}
+
+/// <tyr-item id="704294b1-2821-4b89-a505-e70bc2164887" type="integrationtest">
+/// With a base whose model does not load, `report --base` says that findings and gaps are
+/// not compared, and of the external projects too, never that no version moved.
+/// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_of_a_base_that_does_not_load() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    write_file(p, "tyr-model.yaml", &format!("{model}nonsense: 1\n"));
+    assert!(git(p, &["init", "-q"]) && git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-qm", "First"]));
+    write_file(p, "tyr-model.yaml", &model);
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for want in [
+        "findings and gaps not compared",
+        "<summary>Inputs (not compared)</summary>\n\nnot compared: the model at the base does not load\n",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    assert!(!r.stdout.contains("version moved"), "{}", r.stdout);
 }

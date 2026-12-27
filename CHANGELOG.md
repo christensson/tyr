@@ -38,6 +38,10 @@ pre-release and builds from source.
   exit status 2 where the shell made several files of it: only the first was read as events, the
   others were taken as the paths to report on, and the exit status was 0 (KI-16, found and fixed
   in 0.2.0). Quote the pattern, or repeat `--events`. No case changed.
+- U5: `tyr report --base` says when the version of an external project at the base is not known
+  (`not known: what changed in …`, `inputs_unknown` in JSON), where it said that no external
+  project's version moved. The manifest says of each external project's commit whether its
+  files are the commit's (`clean`) or not (`uncommitted changes`), as JSON did. No case changed.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer

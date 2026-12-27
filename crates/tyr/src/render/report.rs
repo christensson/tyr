@@ -11,6 +11,7 @@ use tyr_core::api::report::{
 };
 use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
+use tyr_core::vcs::Revision;
 
 /// The first line of every report.
 pub const MARKER: &str = "<!-- tyr-report -->";
@@ -436,6 +437,14 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     t
 }
 
+/// Whether a project's files are those of its commit.
+fn state(r: &Revision) -> &'static str {
+    match r.dirty {
+        true => "uncommitted changes",
+        false => "clean",
+    }
+}
+
 /// `(2 errors, 1 warning)`.
 fn problems(errors: usize, warnings: usize) -> String {
     format!(
@@ -587,6 +596,10 @@ impl Text for ReportResult {
                 if ch.inputs_changed {
                     parts.push("**inputs changed**".to_string());
                 }
+                if !ch.inputs_unknown.is_empty() {
+                    let of: Vec<String> = ch.inputs_unknown.iter().map(|id| code(id)).collect();
+                    parts.push(format!("**not known: what changed in {}**", of.join(", ")));
+                }
                 out.push_str(&format!("**The change:** {}\n\n", parts.join(" · ")));
             }
         }
@@ -609,15 +622,7 @@ impl Text for ReportResult {
             t.push_str(&format!(
                 "| commit | {} |\n",
                 match &r.commit {
-                    Some(c) => format!(
-                        "{} ({})",
-                        code(c),
-                        if r.dirty {
-                            "uncommitted changes"
-                        } else {
-                            "clean"
-                        }
-                    ),
+                    Some(c) => format!("{} ({})", code(c), state(r)),
                     None => "no commit yet".to_string(),
                 }
             ));
@@ -638,11 +643,10 @@ impl Text for ReportResult {
                 about.push(format!("model sha256 {}", code(short(&md.sha256))));
             }
             if let Some(r) = &e.vcs {
-                about.extend(
-                    r.commit
-                        .as_deref()
-                        .map(|c| format!("commit {}", code(short(c)))),
-                );
+                about.push(match &r.commit {
+                    Some(c) => format!("commit {} ({})", code(short(c)), state(r)),
+                    None => "no commit yet".to_string(),
+                });
             }
             about.extend(e.problem.as_deref().map(cell));
             t.push_str(&format!(
@@ -1013,14 +1017,29 @@ impl Text for ReportResult {
                 t.push_str(&more(&i.changed));
                 t.push('\n');
             }
-            if inputs.is_empty() {
+            for id in &self.inputs_unknown {
+                t.push_str(&format!(
+                    "{}: its version at the base is not known (a note says why). It is taken as \
+                     it is now at both versions, so findings it caused are not among those \
+                     introduced.\n\n",
+                    code(id)
+                ));
+            }
+            // Without the base's model there was nothing to compare; a note says so.
+            let compared = self.base.as_ref().is_none_or(|b| b.model.is_some());
+            if !compared {
+                t.push_str("not compared: the model at the base does not load\n");
+            } else if t.is_empty() {
                 t.push_str("no external project's version moved\n");
             }
-            section(
-                &mut out,
-                &format!("Inputs ({})", count(inputs.len(), "project")),
-                &t,
-            );
+            let mut counts = match compared {
+                true => count(inputs.len(), "project"),
+                false => "not compared".to_string(),
+            };
+            if !self.inputs_unknown.is_empty() {
+                counts.push_str(&format!(", {} not known", self.inputs_unknown.len()));
+            }
+            section(&mut out, &format!("Inputs ({counts})"), &t);
         }
         for n in &self.notes {
             out.push_str(&format!("note: {}\n", cell(n)));
