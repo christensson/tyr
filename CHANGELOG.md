@@ -393,6 +393,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr log`, `tyr diff`, `tyr impact` and a report of a change took a time that grew with the
+  square of the items in a file: about 50 s for the log of a file of 5,000 items, now under a
+  second. Their answers are the same.
 - A list of edits (`tyr doc --from FILE`, MCP `tyr_edit_doc` with `edits`) that named a file
   tyr could not read as text (one in Latin-1, a picture, a file without the right to read it),
   as `file` or `to`, deleted that file and said that nothing was changed. Such a file is

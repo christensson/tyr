@@ -15,7 +15,7 @@ use crate::diff::Options;
 use crate::graph::{ItemRef, World};
 use crate::model::shared::Repositories;
 use crate::model::{Direction, MODEL_NAMES, Model};
-use crate::scan::{Item, scan_text};
+use crate::scan::{Item, line_starts, scan_text};
 use crate::users::Listed;
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
@@ -166,8 +166,11 @@ pub(super) enum At<'a> {
     Nowhere,
 }
 
-/// A version of a file: its text and the items with an id in it.
+/// A version of a file: its text, where each line of it starts, and the items with an id
+/// in it.
 pub(super) struct Scanned {
+    /// Empty in a version without items: nobody asks for its lines.
+    pub(super) lines: Vec<usize>,
     pub(super) text: String,
     pub(super) items: Vec<Item>,
 }
@@ -197,6 +200,8 @@ impl ScanCache {
 thread_local! {
     /// The files `scan_version` read on this thread, in order, for tests to count.
     static PARSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The lines `lines_of` gave on this thread, for tests to count.
+    static LINES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The files read on this thread since the last call.
@@ -211,18 +216,23 @@ fn scan_version(model: &Model, rel: &str, text: String) -> Scanned {
     // Most versions of most files hold no item: skip the scan.
     if !text.contains("tyr-item") {
         return Scanned {
+            lines: Vec::new(),
             text,
             items: Vec::new(),
         };
     }
     let path = model.root.join(rel);
-    let items = scan_text(model, &path, rel, &text)
+    let items: Vec<Item> = scan_text(model, &path, rel, &text)
         .map(|s| s.items)
         .unwrap_or_default()
         .into_iter()
         .filter(|it| !it.id.is_empty())
         .collect();
-    Scanned { text, items }
+    Scanned {
+        lines: line_starts(&text),
+        text,
+        items,
+    }
 }
 
 /// The version of `rel` named by `handle`, else read `at`.
@@ -257,17 +267,25 @@ fn version(
     Ok(text.map(|t| Rc::new(scan_version(model, rel, t))))
 }
 
-/// The lines of `it` in `text`, from its opening tag to its closing tag.
-pub(super) fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &'t str> {
-    text.split_inclusive('\n')
-        .skip(it.line.saturating_sub(1))
-        .take(it.end_line.saturating_sub(it.line) + 1)
+/// The lines of item `it` of `v`, from its opening tag to its closing tag, without a look
+/// at the lines before it: a comparison of two versions asks for every item.
+pub(super) fn item_lines<'t>(v: &'t Scanned, it: &Item) -> impl Iterator<Item = &'t str> {
+    let start = |line: usize| v.lines.get(line).copied().unwrap_or(v.text.len());
+    lines_of(&v.text[start(it.line - 1)..start(it.end_line)])
+}
+
+/// The lines of `text` with their ends; in tests each one read is counted.
+fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+    let lines = text.split_inclusive('\n');
+    #[cfg(test)]
+    let lines = lines.inspect(|_| LINES_READ.with(|n| n.set(n.get() + 1)));
+    lines
 }
 
 /// Whether item `b` of `before` and `it` of `now` differ only in their links' review
 /// fingerprints.
-fn reviewed_only(before: &str, b: &Item, now: &str, it: &Item) -> bool {
-    let strip = |text, x| item_lines(text, x).map(crate::review::without_reviewed);
+fn reviewed_only(before: &Scanned, b: &Item, now: &Scanned, it: &Item) -> bool {
+    let strip = |v, x| item_lines(v, x).map(crate::review::without_reviewed);
     strip(before, b).eq(strip(now, it))
 }
 
@@ -417,10 +435,8 @@ fn classify_external(
     for (id, (it, v)) in now {
         let (change, affects) = match before.get(id) {
             None => (Change::Added, true),
-            Some((b, bv))
-                if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
-            {
-                if b.file == it.file && reviewed_only(&bv.text, b, &v.text, it) {
+            Some((b, bv)) if b.file != it.file || !item_lines(bv, b).eq(item_lines(v, it)) => {
+                if b.file == it.file && reviewed_only(bv, b, v, it) {
                     (Change::Reviewed, false)
                 } else {
                     (
@@ -792,10 +808,8 @@ fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) ->
     for (id, (it, v)) in now {
         let (change, affects) = match before.get(id) {
             None => (Change::Added, true),
-            Some((b, bv))
-                if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
-            {
-                if b.file == it.file && reviewed_only(&bv.text, b, &v.text, it) {
+            Some((b, bv)) if b.file != it.file || !item_lines(bv, b).eq(item_lines(v, it)) => {
+                if b.file == it.file && reviewed_only(bv, b, v, it) {
                     (Change::Reviewed, false)
                 } else {
                     (
@@ -2556,5 +2570,200 @@ mod tests {
         let mut v2 = next;
         v2.v = 2;
         assert!(Next::decode(&v2.encode(), "abc").is_err());
+    }
+
+    const MODEL: &str = concat!(
+        "vcs: git\n",
+        "items:\n",
+        "  - name: req\n",
+        "    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+        "links:\n",
+        "  - name: refines\n",
+    );
+
+    fn id(n: usize) -> String {
+        format!("{n:08x}-0000-4000-8000-000000000000")
+    }
+
+    /// <tyr-item id="b82a2aef-420c-4c98-87e0-abbd8781a325" type="unittest">
+    /// An item's lines are those from its opening tag to its closing tag, each with its
+    /// line end, for the first item and one on the last line, after a byte order mark, with
+    /// CRLF, with and without a line end at the file's end, for two items on one line (each
+    /// the whole line), and with a lone carriage return, which ends no line; the same lines
+    /// as counted from the top of the file.
+    /// <tyr-link type="verifies" target="0ee3eb32-e0b0-4c3c-b0d1-1bc843dccabb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_lines_are_cut_from_its_file() {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        let open = |n| format!("<tyr-item id=\"{}\" type=\"req\">", id(n));
+        let (a, b) = (open(1), open(2));
+        let end = "</tyr-item>";
+        let cases: [(&str, String, Vec<Vec<String>>); 8] = [
+            (
+                "first and last, a line end at the end",
+                format!("{a}\nOne.\n{end}\n\nWords.\n\n{b}\nTwo.\n{end}\n"),
+                vec![
+                    vec![format!("{a}\n"), "One.\n".into(), format!("{end}\n")],
+                    vec![format!("{b}\n"), "Two.\n".into(), format!("{end}\n")],
+                ],
+            ),
+            (
+                "no line end at the end",
+                format!("# Doc\n\n{b}\nTwo.\n{end}"),
+                vec![vec![format!("{b}\n"), "Two.\n".into(), end.into()]],
+            ),
+            (
+                "whole on the last line, no line end",
+                format!("# Doc\n\n{a}One.{end}"),
+                vec![vec![format!("{a}One.{end}")]],
+            ),
+            (
+                "CRLF",
+                format!("# Doc\r\n\r\n{a}\r\nOne.\r\n{end}\r\nWords.\r\n"),
+                vec![vec![
+                    format!("{a}\r\n"),
+                    "One.\r\n".into(),
+                    format!("{end}\r\n"),
+                ]],
+            ),
+            (
+                "a byte order mark",
+                format!("\u{feff}{a}\nOne.\n{end}\n{b}\nTwo.\n{end}\n"),
+                vec![
+                    vec![
+                        format!("\u{feff}{a}\n"),
+                        "One.\n".into(),
+                        format!("{end}\n"),
+                    ],
+                    vec![format!("{b}\n"), "Two.\n".into(), format!("{end}\n")],
+                ],
+            ),
+            (
+                "lone carriage returns",
+                format!("Some\rwords.\n{a}\nOne\ror two.\n{end}\r\nWords.\r"),
+                vec![vec![
+                    format!("{a}\n"),
+                    "One\ror two.\n".into(),
+                    format!("{end}\r\n"),
+                ]],
+            ),
+            (
+                "two items on one line",
+                format!("# Doc\n\n{a}One.{end} and {b}Two.{end}\nWords.\n"),
+                vec![vec![format!("{a}One.{end} and {b}Two.{end}\n")]; 2],
+            ),
+            (
+                "one item ends on the line the next starts on",
+                format!("{a}\nOne.\n{end}{b}\nTwo.\n{end}\n"),
+                vec![
+                    vec![format!("{a}\n"), "One.\n".into(), format!("{end}{b}\n")],
+                    vec![format!("{end}{b}\n"), "Two.\n".into(), format!("{end}\n")],
+                ],
+            ),
+        ];
+        for (what, text, lines) in cases {
+            let v = scan_version(&model, "r.md", text);
+            assert_eq!(v.items.len(), lines.len(), "{what}");
+            for (it, lines) in v.items.iter().zip(lines) {
+                assert_eq!(item_lines(&v, it).collect::<Vec<_>>(), lines, "{what}");
+                let counted = (v.text.split_inclusive('\n'))
+                    .skip(it.line - 1)
+                    .take(it.end_line - it.line + 1);
+                assert!(item_lines(&v, it).eq(counted), "{what}");
+            }
+        }
+    }
+
+    /// <tyr-item id="adf13b85-c298-42cd-8370-09e2d5f953aa" type="unittest">
+    /// For four times as many items in one file, `log`, `diff` and `impact` of commits that
+    /// change one item in ten read less than six times as many of the file's lines to
+    /// compare its items, and allocate less than six times as often (quadratic: sixteen
+    /// times). Both are counted, not timed, so the machine's load does not matter.
+    /// <tyr-link type="verifies" target="0ee3eb32-e0b0-4c3c-b0d1-1bc843dccabb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn history_of_a_long_file_grows_linearly() {
+        use crate::api::diff::{DiffArgs, diff};
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        let text = |items: usize, version: usize| -> String {
+            (0..items)
+                .map(|n| {
+                    let v = if n % 10 == 0 { version } else { 0 };
+                    format!(
+                        "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n\n### Thing {n}\n\nIt does thing {v}.\n\n</tyr-item>\n\n",
+                        id(n + 1)
+                    )
+                })
+                .collect()
+        };
+        // The lines read and the allocations of `log`, `diff` and `impact`.
+        let work = |items: usize| -> [(&str, u64, u64); 3] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            git(dir, &["init", "-q"]);
+            let file = |v| ("r.md".to_string(), text(items, v));
+            let model = ("tyr-model.yaml".to_string(), MODEL.to_string());
+            commit_all(
+                dir,
+                &[
+                    ("First".to_string(), vec![model, file(0)]),
+                    ("Second".to_string(), vec![file(1)]),
+                    ("Third".to_string(), vec![file(2)]),
+                ],
+            );
+            let ws = Workspace::open(dir, crate::api::Access::ReadOnly).unwrap();
+            let base = || Some("HEAD~1".to_string());
+            let count = |name, f: &dyn Fn() -> usize| {
+                LINES_READ.with(|n| n.set(0));
+                let (changed, allocations) = crate::alloc_count::allocations(f);
+                assert_eq!(changed, items / 10, "{name}");
+                (name, LINES_READ.with(|n| n.get()), allocations)
+            };
+            [
+                count("log", &|| {
+                    let r = log(&ws, &LogArgs::default()).unwrap();
+                    assert_eq!(r.commits.len(), 3);
+                    r.commits[0].changed.len()
+                }),
+                count("diff", &|| {
+                    let args = DiffArgs {
+                        base: base(),
+                        ..Default::default()
+                    };
+                    diff(&ws, &args).unwrap().items.len()
+                }),
+                count("impact", &|| {
+                    let args = ImpactArgs {
+                        base: base(),
+                        ..Default::default()
+                    };
+                    impact(&ws, &args).unwrap().changed.len()
+                }),
+            ]
+        };
+        let (small, large) = (work(100), work(400));
+        for ((name, lines, allocations), (_, more_lines, more_allocations)) in
+            small.into_iter().zip(large)
+        {
+            eprintln!(
+                "{name}: lines {lines}, {more_lines}; allocations {allocations}, {more_allocations}"
+            );
+            // Every item is compared, line by line.
+            assert!(lines >= 100, "{name}: {lines} lines");
+            assert!(
+                more_lines < 6 * lines,
+                "{name}: {lines}, {more_lines} lines"
+            );
+            assert!(
+                more_allocations < 6 * allocations,
+                "{name}: {allocations}, {more_allocations} allocations"
+            );
+        }
     }
 }

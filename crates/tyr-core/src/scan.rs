@@ -469,6 +469,13 @@ impl Document {
     }
 }
 
+/// The byte offset each line of `text` starts at; after a last `\n`, also the text's end.
+pub(crate) fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect()
+}
+
 /// Line and column (both 1-based, column in characters) of a byte offset. It remembers the
 /// line it found last, so it is not shared between threads (not `Sync`).
 pub struct LineIndex {
@@ -479,10 +486,8 @@ pub struct LineIndex {
 
 impl LineIndex {
     pub fn new(text: &str) -> LineIndex {
-        let mut starts = vec![0];
-        starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
         LineIndex {
-            starts,
+            starts: line_starts(text),
             last: std::cell::Cell::new(1),
         }
     }

@@ -230,3 +230,17 @@ Finding the version a suspect link was reviewed against (SW-CLI-14) shall start 
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0ee3eb32-e0b0-4c3c-b0d1-1bc843dccabb" type="sw-req" status="implemented">
+```
+
+### The history of one long file in linear time
+
+Comparing two versions of a file in the project's `log`, in `diff`, `impact` and a report of a change shall take time that grows with the size of the file, not with the square of its items, so that the history of one file of thousands of items is read in seconds: the lines of an item shall be found without going through the lines before it. They are the whole lines from its opening tag to its closing tag, each with its line end (`\n` or `\r\n`; a lone `\r` ends none), also after a byte order mark and on a last line without a line end.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-17</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

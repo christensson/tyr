@@ -956,7 +956,7 @@ fn compare(
         d.change = ItemChange::Modified;
     } else if sel.everything()
         && !opts.ignore_whitespace
-        && !item_lines(&av.text, a).eq(item_lines(&bv.text, b))
+        && !item_lines(av, a).eq(item_lines(bv, b))
     {
         d.change = ItemChange::Modified;
         d.formatting_only = true;
