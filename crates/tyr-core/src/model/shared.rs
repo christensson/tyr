@@ -28,7 +28,9 @@ mod refs;
 mod sources;
 #[cfg(test)]
 pub(super) use sources::READ;
-pub use sources::{AtRevision, Live, Repositories, SourceText, Sources, Texts, without_hint};
+pub use sources::{
+    AtRevision, Live, Repositories, SourceText, Sources, Texts, needs_location, without_hint,
+};
 use sources::{two_checkouts, unavailable};
 
 /// The kinds of definition a model can take from another project.

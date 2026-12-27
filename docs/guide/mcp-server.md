@@ -19,7 +19,14 @@ with the web UI, `tyr_point`, which points the user at places in the open UIs, a
 
 Started in a directory without a model, the server offers `tyr_init` and the model reference
 (`tyr_model` with `schema`), and `tyr_guide`; the other tools answer that there is no
-project yet. With `--readonly` the server does not start there. Hints in messages name tools
+project yet. With `--readonly` the server does not start there.
+
+Where a model is there but cannot be read (a typo, or a project it takes definitions from that
+is not on this machine), the server starts too, and its instructions and its first line give
+the reason: the assistant repairs the model with `tyr_edit_model`, or asks you where the
+missing project is, and does not start a new one. `tyr_init` refuses to write over a model.
+
+Hints in messages name tools
 rather than commands (`tyr_assign_ids`, not `tyr check --fix`); one for another directory
 names the tool on a server started there (`tyr_check` on `tyr -C sw/reqs mcp`).
 

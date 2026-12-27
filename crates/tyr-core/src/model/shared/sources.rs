@@ -305,6 +305,12 @@ pub(super) fn two_checkouts(
 /// How the hint of [`unavailable`] and [`two_checkouts`] starts, up to its command.
 const HINT: &str = "Say where it is: `";
 
+/// Whether an error of a model says that a project it needs is not where tyr looks: the
+/// model may be right, and where projects are is the user's to say.
+pub fn needs_location(message: &str) -> bool {
+    message.contains(HINT)
+}
+
 /// `message` without the hints of [`unavailable`] and [`two_checkouts`], for an old version:
 /// they change where the project is found now, which may be right.
 pub fn without_hint(message: &str) -> String {

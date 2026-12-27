@@ -77,6 +77,10 @@ pub fn run_locking(
     }
 }
 
+/// What `init` says over a file that is there: not how to replace it, since an assistant
+/// that meets this did not mean to. The command line adds that itself.
+pub const NOT_WRITTEN: &str = ", so nothing was written";
+
 /// `init` without `index`: the starter model in `dir`.
 fn start(dir: &Path, args: &InitArgs) -> Result<InitResult> {
     let beside = dir.join(INDEX_NAME);
@@ -103,7 +107,7 @@ fn start(dir: &Path, args: &InitArgs) -> Result<InitResult> {
     if !existing.is_empty() && !args.force {
         bail!(
             Conflict,
-            "{} already exists (overwrite it with force)",
+            "{} already exists{NOT_WRITTEN}: change it with `tyr model --replace OLD --with NEW`",
             existing[0].display()
         );
     }
@@ -168,7 +172,7 @@ fn with_index(
     if crate::store::exists(&file) && !args.force {
         bail!(
             Conflict,
-            "{} already exists (overwrite it with force)",
+            "{} already exists{NOT_WRITTEN}: edit it to open another project from here",
             file.display()
         );
     }

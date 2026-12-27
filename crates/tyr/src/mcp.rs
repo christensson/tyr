@@ -72,6 +72,50 @@ fn project_is_text(args: &Value) -> tyr_core::Result<()> {
     }
 }
 
+/// What stands where the server was started.
+enum Here {
+    /// A project that opens.
+    Project(Box<Model>),
+    /// No model file and no index, here or above.
+    Nothing,
+    /// A model or an index that is there and cannot be read: to be repaired, never started
+    /// over. The file, and why.
+    Broken(PathBuf, tyr_core::Error),
+}
+
+fn here(dir: &Path) -> Here {
+    use tyr_core::model::index;
+    match (Model::discover_plain(dir), index::locate_plain(dir)) {
+        (Ok(m), _) => Here::Project(Box::new(m)),
+        (Err(e), Ok(found)) => Here::Broken(found.model_file, e),
+        (Err(_), Err(e)) if e.kind == tyr_core::ErrorKind::NotFound => Here::Nothing,
+        // An index that names nothing it can open, or two files where one may be.
+        (Err(e), Err(_)) => {
+            let start = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+            let at = (start.ancestors())
+                .map(|d| d.join(index::INDEX_NAME))
+                .find(|p| p.is_file());
+            Here::Broken(at.unwrap_or(start), e)
+        }
+    }
+}
+
+/// The instructions' part on a model or an index (`file`) that cannot be read, for `reason`.
+fn broken(file: &Path, reason: &str) -> String {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let what = if tyr_core::model::shared::needs_location(reason) {
+        "Ask the user where that project is: the command is theirs to run. If it names other problems too, repair those with tyr_edit_model"
+    } else if name == tyr_core::model::index::INDEX_NAME {
+        "Ask the user which project it is to open"
+    } else {
+        "Repair it with tyr_edit_model (tyr_model {raw: true} shows it)"
+    };
+    format!(
+        "There is a {name} here, and it cannot be read: {}. {what}; until then the other tools answer with this error. Do not start a new one.",
+        for_tools(reason.trim_end_matches('.'))
+    )
+}
+
 /// What a call is routed to by its `project` ([`TyrServer::route`]).
 struct Route {
     /// The project's directory, for a call run on its own.
@@ -115,13 +159,18 @@ impl TyrServer {
             };
         if self.access == Access::ReadOnly {
             let base = format!("{base} This server is read-only: only the read tools are offered.");
-            match self.has_externals() {
+            let externals = Model::discover_plain(&self.dir).is_ok_and(|m| !m.externals.is_empty());
+            return match externals {
                 true => format!("{base} {EXTERNALS}"),
                 false => base,
-            }
-        } else if Model::discover_plain(&self.dir).is_err() {
-            format!("{base} {NO_PROJECT}")
-        } else if self.has_externals() {
+            };
+        }
+        let model = match here(&self.dir) {
+            Here::Nothing => return format!("{base} {NO_PROJECT}"),
+            Here::Broken(file, e) => return format!("{base} {}", broken(&file, &e.message)),
+            Here::Project(m) => m,
+        };
+        if !model.externals.is_empty() {
             let write = if self.write_externals {
                 "This server was started with --write-externals: it writes there too."
             } else {
@@ -131,11 +180,6 @@ impl TyrServer {
         } else {
             base
         }
-    }
-
-    /// Whether the opened project links into others, so that tools take `project`.
-    fn has_externals(&self) -> bool {
-        Model::discover_plain(&self.dir).is_ok_and(|m| !m.externals.is_empty())
     }
 
     /// Whether tools offer `project`: when the project has externals, and where there is no
@@ -936,7 +980,8 @@ fn point_tool() -> Tool {
 
 pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Result<()> {
     // Without a project the server still starts, so that an assistant can create one with
-    // tyr_init; a read-only server could do nothing there, so it fails early instead.
+    // tyr_init, and with one that cannot be read, so that it can repair it; a read-only
+    // server could do nothing there, so it fails early instead.
     let mode = if readonly { "read-only" } else { "read-write" };
     match Model::discover(dir) {
         Ok(model) => eprintln!(
@@ -944,10 +989,17 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
             model.root.display()
         ),
         Err(e) if readonly => return Err(e.into()),
-        Err(_) => eprintln!(
-            "tyr mcp: no project in {} yet; serving tyr_init ({mode}) on stdio",
-            dir.display()
-        ),
+        Err(_) => match here(dir) {
+            Here::Broken(file, e) => eprintln!(
+                "tyr mcp: {} cannot be read: {}; serving it for repair ({mode}) on stdio",
+                file.display(),
+                e.message
+            ),
+            _ => eprintln!(
+                "tyr mcp: no project in {} yet; serving tyr_init ({mode}) on stdio",
+                dir.display()
+            ),
+        },
     }
     // Time too: rmcp waits a while for answers still being sent when the input closes.
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1000,6 +1052,49 @@ mod tests {
         assert!(super::INSTRUCTIONS.contains(super::THROUGH_TOOLS));
         assert!(super::INSTRUCTIONS.contains(super::WRITE_TOOLS));
         assert!(super::FILE_MODE.contains("{root}"));
+    }
+
+    /// <tyr-item id="009f44f4-1b8d-45d3-800a-14084b449afe" type="unittest">
+    /// The advice on links and models reads as tools over MCP, also with several commands in
+    /// one message; an index that names a project it cannot open is not "no project" either.
+    /// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+    /// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn advice_names_tools() {
+        for (says, over_mcp) in [
+            (
+                "Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review \
+                 --list --to demo/lib:L-1`); if the link still holds, confirm it (`tyr review \
+                 A-1 --to demo/lib:L-1`)",
+                "Is that copy up to date (`tyr_projects`)? Then see what changed (`tyr_review \
+                 (list: true, to: demo/lib:L-1)`); if the link still holds, confirm it \
+                 (`tyr_review (A-1, to: demo/lib:L-1)`)",
+            ),
+            (
+                "or remove the link, which ends this trace (`tyr unlink A-2 verifies 1a2b`)",
+                "or remove the link, which ends this trace (`tyr_unlink (A-2, verifies, 1a2b)`)",
+            ),
+            (
+                "not reviewed yet (`tyr review --list`); `tyr review .` confirms them all",
+                "not reviewed yet (`tyr_review (list: true)`); `tyr_review (.)` confirms them all",
+            ),
+            (
+                "or remove it (`tyr ref notes.md --remove 1a2b`)",
+                "or remove it (`tyr_ref (notes.md, remove: 1a2b)`)",
+            ),
+        ] {
+            assert_eq!(crate::render::for_tools(says), over_mcp);
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-index.yaml"), "projects: [gone]\n").unwrap();
+        let text = super::TyrServer::new(d.path(), false, false, false).instructions();
+        assert!(
+            text.contains("There is a tyr-index.yaml here, and it cannot be read: ")
+                && text.contains("Ask the user which project it is to open; until then")
+                && !text.contains("There is no tyr-model.yaml"),
+            "{text}"
+        );
     }
 
     /// <tyr-item id="5f2e4444-60d1-402c-a724-67cc88ab8901" type="unittest">

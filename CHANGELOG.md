@@ -524,6 +524,11 @@ pre-release and builds from source.
   `refs`, no `.git` folder), as a clone can bring one, could start a program that its settings
   name when tyr read the history. With git 2.38 or later tyr now starts nothing there, and says
   why there is no history.
+- `tyr mcp` with a model it cannot read (a typo, or a project it takes definitions from that is
+  not found) said that there was none and offered `tyr_init`, whose refusal named `force`:
+  followed, the starter model replaced the team's. Its instructions and standard error now give
+  the reason and how to repair it. `tyr init` over a model says that nothing was written and how
+  to change it; `--force` is named on the command line only.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

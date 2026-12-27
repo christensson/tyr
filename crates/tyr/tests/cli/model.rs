@@ -64,7 +64,7 @@ fn init_writes_an_index() {
     assert_eq!(r.code, 2);
     assert!(
         r.stderr
-            .contains("already exists (overwrite it with force)"),
+            .contains("tyr-index.yaml already exists, so nothing was written: edit it to open another project from here\nhint: `tyr init --index brake --force` starts over, losing it"),
         "{}",
         r.stderr
     );

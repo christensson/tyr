@@ -868,6 +868,82 @@ fn answers_that_do_not_mislead() {
     assert_eq!(r["structuredContent"]["count"], 2, "{r}");
 }
 
+/// <tyr-item id="fa47cc0a-ddec-4166-aa57-8a482accf19d" type="integrationtest">
+/// Where a model is there and cannot be read, the MCP server does not say that there is
+/// none: its standard error and its instructions give the reason and how to repair it, for a
+/// project it needs that is not found, to ask the user where that is. `tyr_init` refuses,
+/// names no `force` and leaves the model as it is; repaired as the instructions say, the
+/// tools work.
+/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_broken_model_is_repaired_not_replaced() {
+    let lib = "externals:\n  - {id: demo/lib, uses: {field_types: [level]}}\n";
+    let good = "id: demo/app\nitems:\n  - name: req\n";
+    let typo = good.replace("items:", "itms:");
+    for (model, says) in [
+        (
+            typo.clone(),
+            "Repair it with tyr_edit_model (tyr_model {raw: true} shows it); until then the \
+             other tools answer with this error. Do not start a new one.",
+        ),
+        (
+            good.to_string() + lib,
+            "Ask the user where that project is: the command is theirs to run.",
+        ),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("tyr-model.yaml");
+        std::fs::write(&file, &model).unwrap();
+        // No client: the server says what it serves, and ends.
+        let out = tyr_core::vcs::command_outside_repository(EXE)
+            .arg("-C")
+            .arg(d.path())
+            .arg("mcp")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(
+            err.contains("tyr-model.yaml cannot be read: ")
+                && err.contains("; serving it for repair (read-write) on stdio")
+                && !err.contains("no project"),
+            "{err}"
+        );
+        let mut c = Client::start(d.path(), false);
+        let text = c.info["instructions"].as_str().unwrap().to_string();
+        assert!(
+            text.contains("There is a tyr-model.yaml here, and it cannot be read: ")
+                && text.contains(says)
+                && text.contains("Do not start a new one.")
+                && !text.contains("There is no tyr-model.yaml"),
+            "{text}"
+        );
+        for _ in 0..2 {
+            let r = c.call("tyr_init", json!({}));
+            assert_eq!(r["isError"], true, "{r}");
+            let text = r["content"][0]["text"].as_str().unwrap();
+            assert!(
+                text.ends_with(
+                    "tyr-model.yaml already exists, so nothing was written: change it with \
+                     `tyr_edit_model (replace: OLD, with: NEW)`"
+                ) && !text.contains("force"),
+                "{text}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), model);
+        if model == typo {
+            let r = c.call(
+                "tyr_edit_model",
+                json!({"replace": "itms:", "with": "items:"}),
+            );
+            assert_eq!(r["isError"], false, "{r}");
+            assert_eq!(c.call("tyr_info", json!({}))["isError"], false);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), good);
+        }
+    }
+}
+
 /// <tyr-item id="5d8b2f3a-7c1e-4a9d-b6e0-3f4a2c1d9e57" type="integrationtest">
 /// The server's instructions name the order of work, the batch create, text changes, small
 /// answers, review and the longer guide, in under 300 words; `tyr guide` prints the skill
