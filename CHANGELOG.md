@@ -599,6 +599,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- What is typed in the web UI's New item while the model changes on disk stays where it is typed.
+  The form was drawn again with the keyboard in its title, so that the end of a sentence went
+  there, or ran as shortcuts.
 - A value chosen in the web UI's New item that the model loses meanwhile, renamed by a
   colleague, stays shown as `ccc: no longer in the model`, and **Create** waits for another. The
   form showed the first value of the list, the command below it the lost one, and Create was

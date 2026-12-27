@@ -132,7 +132,7 @@ pub(super) fn Inspector() -> impl IntoView {
                 Shows::Nothing(false) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Shows::Failed(e) => view! { <div class="pad"><p class="error-text">{said(&e)}</p></div> }.into_any(),
                 Shows::Item { id, .. } => {
-                    crate::keyboard::keep(".inspector .edit-form");
+                    crate::keyboard::keep(".inspector .edit-form", false);
                     untrack(|| inspector_body(id, now, gone))
                 }
             }}

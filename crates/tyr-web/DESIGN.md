@@ -642,6 +642,12 @@ shows its error and a link to the Source.
   Under the file a line says what is wrong with it (`file_note`): muted while it has no
   ending yet, in red once it names a file the type may not be in. For a new Markdown file
   **Document title** follows, required.
+  The model changed on disk draws the form again, alone (`form_body`'s own closure), and a
+  toast says so where it asks for something else. Whoever draws a form's controls again
+  calls `keyboard::keep` before it: the control that has the keyboard has it again at the
+  same letter, found by its tag, `data-*` and label (`keyboard/keep.rs`), else the field in its
+  place, never a button. Only a form that opens gives its title the keyboard; back from another
+  perspective it is where it was left.
   It stands where the item will be (`stand`: below a part, `slot`, or within a
   text) and does not move when another place is chosen; when that document is not the one
   shown, on the item's page in Browse, below its text (`on_page`; built once). One left

@@ -47,10 +47,63 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
         .collect()
 }
 
+/// What finds the form on the page.
+const FORM: &str = ".make-items";
+
+thread_local! {
+    /// The form drawn last, by the number of those let go before it, and the model it asks by.
+    static DRAWN_BY: RefCell<Option<(u32, Value)>> = const { RefCell::new(None) };
+    /// Where the keyboard was in that form when the user went elsewhere.
+    static LEFT_AT: RefCell<Option<(u32, crate::keyboard::Held)>> = const { RefCell::new(None) };
+}
+
 /// The form right after the last chosen block, or where a new item goes: how to split the
 /// text, or the place, title and text; the type, the required fields and links, the items it
-/// makes and the command; Make (Create) writes them in one `create`.
+/// makes and the command; Make (Create) writes them in one `create`. The model changed on
+/// disk draws it again, alone, under the hands of who types in it.
 pub fn form_body() -> AnyView {
+    (move || {
+        let model = store().model.get();
+        untrack(|| {
+            let form = st().gone.get();
+            let before = DRAWN_BY.replace(Some((form, model.clone())));
+            let before = before.filter(|(f, _)| *f == form).map(|(_, m)| m);
+            let again = before.is_some() && crate::keyboard::there(FORM);
+            if let Some(old) = before.filter(|m| *m != model) {
+                let asks = |m: &Value| questions(m, &form_file(), &st().ty.get());
+                if asks(&old) != asks(&model) {
+                    store().toast("The model changed: the form follows it", false);
+                }
+            }
+            if again {
+                crate::keyboard::keep(FORM, true);
+            }
+            let body = body();
+            if !again {
+                show_form(true);
+            }
+            body
+        })
+    })
+    .into_any()
+}
+
+/// The file the form writes in.
+fn form_file() -> String {
+    let s = st();
+    let new = (s.new).with(|n| n.as_ref().map(|n| n.file.file.clone()));
+    new.or_else(|| s.choice.with(|c| c.as_ref().map(|c| c.file.clone())))
+        .unwrap_or_default()
+}
+
+/// What the form asks by the model `m` for an item of type `t` in `file`: the types to choose
+/// from, the fields, the links.
+fn questions(m: &Value, file: &str, t: &str) -> (Vec<String>, Vec<Asked>, Vec<LinkRule>) {
+    let types = types_for(m, file).into_iter().map(|(t, _)| t).collect();
+    (types, asked(m, t), link_rules(m, t))
+}
+
+fn body() -> AnyView {
     let s = store();
     let state = st();
     let new = state.new.clone();
@@ -136,7 +189,7 @@ pub fn form_body() -> AnyView {
     // What the choice makes for the type and split, worked out where it is read (cheap
     // for a choice's few blocks; a memo of its own costs the wasm more).
     let hash = StoredValue::new(part.hash.clone());
-    let split = RwSignal::new(None::<Split>);
+    let split = RwSignal::from(st().split);
     let chosen = StoredValue::new((part, blocks, types));
     let plan = move || -> Plan {
         if is_new {
@@ -725,7 +778,6 @@ pub fn form_body() -> AnyView {
         new_item::follow_changes();
         new_item::keep_draft();
     }
-    show_form(true);
     // What stays while the controls below are set again: another type takes nothing typed
     // away. The places are set again only when others are offered.
     let head = is_new.then(|| {
@@ -746,6 +798,7 @@ pub fn form_body() -> AnyView {
             if offered.is_none() {
                 return String::new();
             }
+            crate::keyboard::keep(FORM, true);
             place_row(&offered.unwrap_or_default(), gone)
         };
         let label = |n: &str| escape(&crate::words::name_text(&t, n));
@@ -818,6 +871,7 @@ pub fn form_body() -> AnyView {
     // The form's controls as HTML, set again when the type or the split changes: a view
     // per control would cost the wasm dearly. Their answers come back by `data-*`.
     let controls = move || -> String {
+        crate::keyboard::keep(FORM, true);
         let t = ty.get();
         let p = plan();
         let f = fields.get();
@@ -906,6 +960,7 @@ pub fn form_body() -> AnyView {
     // The fields the item may be given too, folded: unfolded as left last, and when one of
     // them has a value.
     let more = move || -> String {
+        crate::keyboard::keep(FORM, true);
         let t = ty.get();
         let mut filled = false;
         let rows: Vec<String> = fields.with(|f| {
@@ -933,6 +988,7 @@ pub fn form_body() -> AnyView {
     };
     // The items the text makes, below the answers.
     let preview = move || -> String {
+        crate::keyboard::keep(FORM, true);
         let t = ty.get();
         let p = plan();
         let f = fields.get();
@@ -1124,7 +1180,15 @@ pub fn form_body() -> AnyView {
                 }
             }
             on:input=given
-            on:change=given>
+            on:change=given
+            // To another part of the page: back in the form, the keyboard is here again. A
+            // control only drawn again has nothing the keyboard goes to.
+            on:focusout=move |ev| if ev.related_target().is_some() {
+                let e = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+                if let Some(at) = e.and_then(|e| crate::keyboard::held(FORM, &e)) {
+                    LEFT_AT.set(Some((st().gone.get_untracked(), at)));
+                }
+            }>
             {head}
             <div class="asked" inner_html=controls></div>
             {far_rows}
@@ -1287,6 +1351,7 @@ impl LinkChoice {
 
 /// A link a new item is asked for: the types it may reach, and whether an item can do
 /// without it.
+#[derive(Debug, PartialEq)]
 struct LinkRule {
     name: String,
     to: Vec<String>,
@@ -1752,8 +1817,9 @@ fn place_row(offered: &[(new_item::Spot, String)], gone: Option<String>) -> Stri
     h
 }
 
-/// Bring the form into view once it is drawn; `opened`: with the keyboard in its first
-/// control (a new item's title; else what still needs a choice first).
+/// Bring the form into view once it is drawn, the keyboard where it was in it when it was
+/// left; `opened` for the first time: in its first control (a new item's title; else what
+/// still needs a choice first).
 pub(super) fn show_form(opened: bool) {
     // The document or page it stands on may have to be drawn first.
     show_in(opened, 30);
@@ -1783,6 +1849,12 @@ fn show_in(opened: bool, tries: u32) {
             let e = find(sel)?;
             (e.dyn_ref::<web_sys::HtmlInputElement>()?.value().is_empty()).then_some(e)
         };
+        let form = st().gone.get_untracked();
+        let left = LEFT_AT.with_borrow(|l| l.clone().filter(|(f, _)| *f == form));
+        if left.is_some_and(|(_, at)| at.give(FORM, true)) {
+            f.scroll_into_view_with_scroll_into_view_options(&opts);
+            return;
+        }
         let first = empty("[data-file]").or_else(|| empty("[data-doc-title]"));
         let first = first
             .or_else(|| find("[data-title]"))
@@ -2163,6 +2235,60 @@ mod tests {
             let v = &document[document.find(view).unwrap()..];
             let v = &v[..v.find("\n}\n").unwrap()];
             assert!(v.contains("{crate::itemize::unfinished()}"), "{view}");
+        }
+    }
+
+    /// <tyr-item id="e0bd15d6-a054-4a1d-8131-1f65e8edcc8a" type="unittest">
+    /// The model changed on disk draws the form again and nothing else, saying so where it
+    /// asks for something else; the keyboard stays at its letter, also where a part of the
+    /// form is drawn again, and only a form that opens, or comes back, is given it.
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_form_follows_the_model() {
+        let model = |part: &str, other: &str| {
+            json!({
+                "items": [
+                    {"name": "req", "fields": [
+                        {"name": "part", "type": "enum", "values": [part], "required": true}
+                    ]},
+                    {"name": "sys", "fields": [{"name": other, "type": "string"}]}
+                ],
+                "links": [{"name": "refines", "from": ["req"], "to": ["sys"], "require_outgoing": true}]
+            })
+        };
+        let asks = |m: &Value| questions(m, "reqs/a.md", "req");
+        let was = asks(&model("ccc", "note"));
+        assert_eq!(
+            (was.1[0].name.as_str(), was.2[0].name.as_str()),
+            ("part", "refines")
+        );
+        assert_ne!(was, asks(&model("ddd", "note")));
+        // Another type's field is nothing to say.
+        assert_eq!(was, asks(&model("ccc", "remark")));
+
+        let code = include_str!("form.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        let form = &code[code.find("pub fn form_body()").unwrap()..];
+        let form = &form[..form.find("\n}\n").unwrap()];
+        let at = |s: &str| form.find(s).unwrap_or_else(|| panic!("{s}"));
+        assert!(at("store().model.get();") < at("untrack(|| {"));
+        assert!(at("crate::keyboard::keep(FORM, true);") < at("let body = body();"));
+        assert!(form.contains("if !again {\n                show_form(true);"));
+        assert_eq!(code.matches("show_form(true)").count(), 1);
+        // Each part set again as HTML that holds a field.
+        for part in [
+            "let place = move",
+            "let controls = move",
+            "let more = move",
+            "let preview = move",
+        ] {
+            let c = &code[code.find(part).unwrap_or_else(|| panic!("{part}"))..];
+            assert!(
+                c[..c.find("\n    };").unwrap()].contains("keyboard::keep(FORM, true);"),
+                "{part}"
+            );
         }
     }
 

@@ -1,9 +1,11 @@
 //! Where the keyboard goes when something opens, closes or is drawn again (SW-WEB-12). The
 //! one module that moves it: the page's other parts name what gets it, by selectors.
 
+mod keep;
 mod letters;
 mod stray;
 
+pub use keep::{Held, held, keep, there};
 pub use letters::take;
 pub use stray::{moved, start, stray};
 
@@ -336,41 +338,6 @@ pub fn marks(name: &str) -> Vec<String> {
     (all(None, &format!("[{name}]")).iter())
         .filter_map(|e| e.get_attribute(name))
         .collect()
-}
-
-/// `root` is about to be drawn again: a control in it that has the keyboard has it again, at
-/// the same letter, or what is typed next would run as shortcuts.
-pub fn keep(root: &str) {
-    let controls = format!("{root} :is(input, textarea, select, button)");
-    let Some(e) = at().filter(|e| e.matches(&controls).unwrap_or(false)) else {
-        return;
-    };
-    // A tick box has its label's words only.
-    let name = |e: &Element| {
-        let label = || (e.closest("label").ok().flatten()).and_then(|l| l.text_content());
-        (e.tag_name(), e.get_attribute("aria-label").or_else(label))
-    };
-    let had = name(&e);
-    let caret = match (
-        e.dyn_ref::<web_sys::HtmlInputElement>(),
-        e.dyn_ref::<web_sys::HtmlTextAreaElement>(),
-    ) {
-        (Some(i), _) => i.selection_start().ok().flatten(),
-        (_, Some(t)) => t.selection_start().ok().flatten(),
-        _ => None,
-    };
-    drawn(move || {
-        let Some(e) = all(None, &controls).into_iter().find(|e| name(e) == had) else {
-            return;
-        };
-        give(&e);
-        let Some(at) = caret else { return };
-        if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
-            let _ = i.set_selection_range(at, at);
-        } else if let Some(t) = e.dyn_ref::<web_sys::HtmlTextAreaElement>() {
-            let _ = t.set_selection_range(at, at);
-        }
-    });
 }
 
 #[cfg(test)]

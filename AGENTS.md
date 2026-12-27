@@ -114,7 +114,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   together, looked at first; ADR 0052), `asked.rs` (what a new item is asked for),
   `panes.rs` (pane widths, rails, drawers),
   `keyboard.rs` (where the keyboard goes; only it calls `.focus()`; in `keyboard/`: `stray.rs`
-  a key on the bare page goes to the open form, `letters.rs` a typed word is no command),
+  a key on the bare page goes to the open form, `letters.rs` a typed word is no command,
+  `keep.rs` a form drawn again leaves the keyboard and the caret),
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
   combobox of fields and values), `finder.rs` (items the server finds, also in other
   projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy

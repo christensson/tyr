@@ -740,6 +740,38 @@ pub fn takes_keys(rich: RwSignal<bool>, wrap: NodeRef<leptos::html::Div>) {
     });
 }
 
+/// What a rich text holds, and where the caret is in it, for the editor drawn again.
+#[derive(Clone)]
+pub struct Content {
+    step: history::Step,
+    text: String,
+}
+
+/// The words of a text, for whether two say the same: a space typed last is in neither's
+/// Markdown.
+fn words_in(e: &Element) -> String {
+    let t = e.text_content().unwrap_or_default();
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn content(editor: &Element) -> Content {
+    Content {
+        step: history::step(editor, Default::default()),
+        text: words_in(editor),
+    }
+}
+
+/// The caret in `editor` where `c` has it, with the space typed last; at the end of a text
+/// that is another one by now.
+pub fn put_back(editor: &Element, c: &Content) {
+    let mut step = c.step.clone();
+    if words_in(editor) != c.text {
+        step.html = editor.inner_html();
+        step.at = None;
+    }
+    history::show(editor, &step);
+}
+
 /// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
 /// on Ctrl+Enter. `refs`: the file the text is written in, whose references, lists and
 /// tables `check --fix` writes after the save; `/`'s List of items… and Table of items…

@@ -394,7 +394,8 @@ selects the item.
 
 What you type stays when the file changes meanwhile (the document waits, the places follow;
 were the heading or the item to go, the form asks for the place again and offers every
-heading), when the write is refused, and on the first `Escape` or **Cancel**, which asks
+heading), when the model does (the form then asks what it asks now, and you type on at the
+same letter), when the write is refused, and on the first `Escape` or **Cancel**, which asks
 once more. A value you chose that the model has no longer, since it changed meanwhile, stays
 shown as `ccc: no longer in the model`, and **Create** waits until you choose another. When
 you leave the form for another item, document or perspective, or reload the
