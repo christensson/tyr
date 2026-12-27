@@ -284,7 +284,7 @@ true}` counts them in `elsewhere`, by project (`project`), with the command that
 (`command`). Turning
 `review: true` on for a link type that has links makes each of them `unreviewed`: record
 their targets as they are now once with `tyr_review {items: ["."]}` (`tyr_edit_model`'s
-hint says how many). When
+hint says how many), which confirms them unread: only when the user says these links hold. When
 importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches, also in the projects that use this one, when this

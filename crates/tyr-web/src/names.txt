@@ -396,6 +396,7 @@ ProjectInfo@projects.name
 ProjectInfo@projects.path
 ProjectInfo@projects.readonly
 ProjectInfo@projects.source
+ProjectInfo@projects.vcs
 ProjectsResult.projects
 Prose.added
 Prose.removed
@@ -448,6 +449,7 @@ ReviewResult.findings
 ReviewResult.links
 ReviewResult.note
 ReviewResult.reviewed
+ReviewSkip.conflict
 ReviewSkip.item
 ReviewSkip.reason
 ReviewSkip.target
@@ -535,6 +537,10 @@ Through.items
 Through.left_out
 Through.link
 Through.may_be_in
+ToThese.command
+ToThese.items
+ToThese.suspect
+ToThese.unreviewed
 TraceNode.cycle
 TraceNode.item
 TraceNode.link
