@@ -1676,6 +1676,26 @@
       ]
     },
     {
+      "case": "unknown-tag",
+      "hash": "f6ceb5900f6b593e",
+      "id": "180749cb-7d62-40e8-8c34-aec3320e6b5b",
+      "title": "A misspelt tag in an item is an error",
+      "verifies": [
+        "SW-PARSE-2",
+        "SW-CHECK-18"
+      ]
+    },
+    {
+      "case": "unknown-tag-item",
+      "hash": "a6276882f0fad3ab",
+      "id": "2b622f90-3ee0-442d-be5f-f17d2cfe41cc",
+      "title": "An item with a misspelt tag is not missed by coverage",
+      "verifies": [
+        "SW-PARSE-2",
+        "SW-CHECK-18"
+      ]
+    },
+    {
       "case": "unreadable-ignore-line",
       "hash": "36a6c24e10e676da",
       "id": "757d7707-1ae1-46f5-b225-8135f58aae7c",
@@ -2092,6 +2112,23 @@
         "U2",
         "U5"
       ]
+    },
+    {
+      "affects": [
+        "SW-PARSE-2"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "b554771cb668a0ce",
+      "id": "f3452a72-6632-40b0-9be3-ae55ac62e8d0",
+      "key": "KI-23",
+      "kind": "malfunction",
+      "text": "A tag whose name tyr does not know, such as `\u003ctyr-itme>` or `\u003ctyr-lnik>`, or one that a newer tyr wrote, was read as text. The item, link or field was not there for any check: `tyr check --strict` passed, and coverage counted without the item. Notice it by searching the files for `\u003ctyr-` followed by another name than tyr's, or by comparing the number of items of `tyr info` with the one expected. Fixed: `check` gives an `unknown-tag` error for each, naming the tag that was probably meant.",
+      "title": "A misspelt tag was read as text without a word",
+      "uses": [
+        "U2",
+        "U3"
+      ]
     }
   ],
   "requirements": [
@@ -2347,9 +2384,11 @@
         "duplicate-link",
         "duplicate-unique-value",
         "missing-id",
-        "nested-item"
+        "nested-item",
+        "unknown-tag",
+        "unknown-tag-item"
       ],
-      "hash": "09eb26fd9e422cb8",
+      "hash": "69f3902e9718d6e0",
       "id": "66eb2c29-42bc-4c9d-aa12-cce7533fd90a",
       "key": "SW-CHECK-18",
       "title": "One diagnostic per cause, named by item",
@@ -2986,9 +3025,11 @@
     },
     {
       "cases": [
-        "other-markup"
+        "other-markup",
+        "unknown-tag",
+        "unknown-tag-item"
       ],
-      "hash": "27a40ef9d016a891",
+      "hash": "3271a79cd4873cb7",
       "id": "ce1360d8-608b-4da4-aa45-f3ea7863d740",
       "key": "SW-PARSE-2",
       "title": "Tolerant of other markup",

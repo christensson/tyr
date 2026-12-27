@@ -20,6 +20,14 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   ("its files are not scanned") and for a file the scan cannot read, since nothing can be
   said of either; a **warning** for a line of an ignore file that is not a pattern, since more
   is then read, not less (`ignore` passes over an ignore file it cannot open).
+- **And every tag of tyr's form is read or named** (amended 2026-12-27). A tag starting with
+  `tyr-` that is none of tyr's, misspelt or written by a newer tyr, was text without a word:
+  its item or link was in no check, and coverage counted without it. It is still read as
+  text, and is an `unknown-tag` **error**, also without `--strict`. The parser reports it
+  where it would read a tag of tyr's, so what is an example stays one (a code span within a
+  line, a code fence, a string literal, `&lt;`); an address or a path in angle brackets
+  (`<tyr-users@example.org>`), the tags of events files, and with an underscore any name but
+  tyr's own (`<tyr_core::Item>` is code) are none. A pair is one finding, at the misspelt tag.
 - **`not-utf8` is an error where items are lost.** A file that is not UTF-8 is an error
   when its bytes hold `<tyr-` in ASCII or in UTF-16 (LE or BE), else a warning as before:
   a Latin-1 `°` in a comment of a file without items must not fail every legacy project.
@@ -77,7 +85,13 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
 - **`not-utf8` always an error.** Rejected: legacy sources in Latin-1 without a tag would
   fail every check for files with nothing to read.
 
+- **An unknown tag as a warning.** Rejected: `tyr check` without `--strict` would pass with an
+  item unread, unlike every other tag it cannot read (`malformed-tag`).
+
 ## Consequences
+
+- A document that shows a `<tyr-…>` placeholder of its own as plain text fails `tyr check` until
+  it is in backticks.
 
 - A project with an unreadable path, or a tagged file that is not UTF-8, fails `tyr check`
   until the path is readable, saved as UTF-8 or listed in `.tyrignore`.

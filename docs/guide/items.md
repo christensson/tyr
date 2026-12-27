@@ -72,6 +72,12 @@ Any other fenced code block, and `inline code`, is an example, in Markdown files
 source comments alike, so documentation can show tags without making items. An `xml tyr`
 block only holds tags in Markdown files, not in source comments.
 
+A tag that starts with `tyr-` and is none of tyr's is read as text, so the item, link or field
+in it is not there: `tyr check` gives an `unknown-tag` error, for `<tyr-lnik>` with the tag that
+was probably meant, for `<tyr-comment>` saying that a newer tyr may have written it. Put an
+example of a tag in backticks within a line, or in a code block; alone on its line, a tag in
+backticks is read ([How tyr writes tags](#how-tyr-writes-tags)).
+
 Tags can also be written without blocks, so that a rendered document hides them, and over
 several lines: see [How tyr writes tags](#how-tyr-writes-tags).
 

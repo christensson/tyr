@@ -2,9 +2,15 @@
 //! `<tyr-ref>`, `<tyr-list>`, `<tyr-query>` and `<tyr-table>` nodes.
 //!
 //! This is deliberately not an XML parser: item bodies are Markdown or source code and are
-//! full of stray `<` characters. Only the tyr tags are recognised; everything else is text.
+//! full of stray `<` characters. Only the tyr tags are recognised; everything else is text,
+//! and a tag of tyr's form but not of its names is reported too (`parse/unknown.rs`).
+
+mod unknown;
 
 use std::ops::Range;
+
+pub use unknown::UnknownTag;
+pub(crate) use unknown::{may_hold_tags, underscored, unknown_in_text};
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
@@ -252,10 +258,12 @@ pub struct Parsed {
     pub queries: Vec<RawQuery>,
     /// The document's `<tyr-doc>` tag; only the first one counts.
     pub doc: Option<RawDoc>,
+    /// The tags of a `tyr-` name tyr does not know, in file order.
+    pub unknown: Vec<UnknownTag>,
     pub issues: Vec<ParseIssue>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TagName {
     Item,
     Link,
@@ -315,8 +323,9 @@ fn known_attributes(name: TagName) -> Option<(&'static str, &'static [&'static s
     })
 }
 
-/// Find the next tyr tag at or after `from`. Malformed tags are reported and skipped.
-fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
+/// Find the next tyr tag at or after `from`. Malformed and unknown tags are kept in `out`
+/// and skipped.
+fn next_tag(s: &str, from: usize, out: &mut Parsed) -> Option<Tag> {
     let b = s.as_bytes();
     let mut i = from;
     while let Some(p) = s[i..].find('<') {
@@ -327,7 +336,7 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             (false, start + 1)
         };
         let rest = &s[name_at..];
-        if !rest.starts_with("tyr-") {
+        if !rest.starts_with("tyr") {
             i = start + 1;
             continue;
         }
@@ -336,6 +345,7 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
         let after = name_at + len.unwrap_or(rest.len());
         let known = TAGS.iter().find(|(n, _)| *n == &s[name_at..after]);
         let Some((_, Some(name))) = known.filter(|_| b.get(after) != Some(&b'<')) else {
+            out.unknown.extend(unknown::unknown_at(s, start));
             i = after;
             continue;
         };
@@ -350,7 +360,7 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
                 });
             }
             Err(msg) => {
-                issues.push(ParseIssue {
+                out.issues.push(ParseIssue {
                     offset: start,
                     code: Code::MalformedTag,
                     message: msg,
@@ -377,7 +387,7 @@ pub(crate) struct ItemTag {
 pub(crate) fn item_tags(s: &str) -> Vec<ItemTag> {
     let mut out = Vec::new();
     let mut at = 0;
-    while let Some(t) = next_tag(s, at, &mut Vec::new()) {
+    while let Some(t) = next_tag(s, at, &mut Parsed::default()) {
         at = t.span.end;
         if t.name == TagName::Item {
             let id = t.attrs.into_iter().find(|(n, _)| n == "id");
@@ -521,7 +531,7 @@ pub fn parse(views: &Views) -> Parsed {
         })
     };
 
-    while let Some(tag) = next_tag(s, pos, &mut out.issues) {
+    while let Some(tag) = next_tag(s, pos, &mut out) {
         pos = tag.span.end;
         if !tag.closing
             && let Some((name, known)) = known_attributes(tag.name)
@@ -648,6 +658,9 @@ pub fn parse(views: &Views) -> Parsed {
                     }
                 };
                 pos = end;
+                if let Some(inner) = &inner {
+                    unknown::unknown_in(s, inner.clone(), &mut out.unknown);
+                }
                 // A reference in the node's body is read as its text: say so.
                 if let Some(inner) = &inner
                     && let Some(at) = s[inner.clone()].find("<tyr-ref")
@@ -960,6 +973,7 @@ pub fn parse(views: &Views) -> Parsed {
         finish(&mut it, views);
         out.items.push(it);
     }
+    unknown::report(&mut out, s);
     out
 }
 
@@ -1070,12 +1084,12 @@ Some text with <b>html</b> and a < b.
     }
 
     /// <tyr-item id="308ecffc-15f9-4438-a032-827776e478cd" type="unittest">
-    /// Generics, HTML and look-alike tags are left as text.
+    /// Generics, HTML and comparisons are left as text.
     /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
     /// </tyr-item>
     #[test]
     fn java_generics_and_lookalikes() {
-        let t = "List<String> a; <tyr-items> <tyr-itemx a=b>\n<tyr-item id=\"1\" type=\"t\">\nMap<K, List<V>>\n</tyr-item>\n";
+        let t = "List<String> a; a <tyr-> b\n<tyr-item id=\"1\" type=\"t\">\nMap<K, List<V>>\n</tyr-item>\n";
         let r = p("markdown", t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert_eq!(r.items[0].data, "Map<K, List<V>>");
@@ -1089,11 +1103,257 @@ Some text with <b>html</b> and a < b.
     fn every_tag_name_is_read_somewhere() {
         for (name, tag) in TAGS {
             let text = format!("<{name} target=\"a\"/>");
-            let found = next_tag(&text, 0, &mut Vec::new()).map(|t| t.name);
+            let found = next_tag(&text, 0, &mut Parsed::default()).map(|t| t.name);
             assert_eq!(found, tag, "{name}");
             let read = crate::events::read(&text, false);
             let event = !read.events.is_empty() || !read.sources.is_empty();
             assert_eq!(event, tag.is_none(), "{name}");
+        }
+    }
+
+    /// What `check` says of the unknown tags of `t`: their messages.
+    fn unknown(format: &str, t: &str) -> Vec<String> {
+        (p(format, t).issues.into_iter())
+            .filter(|i| i.code == Code::UnknownTag)
+            .map(|i| format!("{}: {}", i.offset, i.message))
+            .collect()
+    }
+
+    /// <tyr-item id="0da58d55-b4cf-4d42-8fb7-96c65425d7b5" type="unittest">
+    /// A tag whose name starts with `tyr-` and is none of tyr's is reported, at its place, and read
+    /// as text: misspelt with the name it was meant to be, else as written for a newer tyr.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unknown_tags_are_reported_and_read_as_text() {
+        let item = |body: &str| format!("<tyr-item id=\"1\" type=\"t\">\nA. {body}\n</tyr-item>\n");
+        let newer = "is no tag this tyr knows";
+        for (tag, said) in [
+            (
+                "<tyr-lnik type=\"a\" target=\"b\"/>",
+                "did you mean `<tyr-link>`?",
+            ),
+            (
+                "<tyr-feild name=\"a\">b</tyr-feild>",
+                "did you mean `<tyr-field>`?",
+            ),
+            (
+                "<tyr-Field name=\"a\" value=\"b\"/>",
+                "did you mean `<tyr-field>`?",
+            ),
+            ("<tyr-itme>x</tyr-itme>", "did you mean `<tyr-item>`?"),
+            ("</tyr-itme>", "did you mean `</tyr-item>`?"),
+            ("<tyr-items>", "did you mean `<tyr-item>`?"),
+            ("<tyr-itemx a=b>", "did you mean `<tyr-item>`?"),
+            (
+                "<tyr_link type=\"a\" target=\"b\"/>",
+                "did you mean `<tyr-link>`?",
+            ),
+            ("<tyr-events/>", "did you mean `<tyr-event>`?"),
+            ("<tyr-comment>x</tyr-comment>", newer),
+            ("<tyr-test/>", newer),
+            ("<tyr-field2x9/>", newer),
+            ("\\<tyr-note>", "put it in backticks"),
+            ("<!-- <tyr-note> -->", newer),
+            ("<tyr-note\n", newer),
+            (
+                "<tyr-link\u{a0}type=\"a\" target=\"b\"/>",
+                "may follow the name",
+            ),
+        ] {
+            let t = item(tag);
+            let r = p("markdown", &t);
+            assert_eq!(r.items.len(), 1, "{tag}");
+            assert!(r.items[0].links.is_empty() && r.items[0].fields.is_empty());
+            assert_eq!(r.items[0].data, format!("A. {}", tag.trim_end()), "{tag}");
+            let found = unknown("markdown", &t);
+            assert_eq!(
+                (found.len(), r.issues.len()),
+                (1, 1),
+                "{tag}: {:?}",
+                r.issues
+            );
+            let at = t.find(tag.trim_start_matches(['\\', '!', '-'])).unwrap();
+            let at = at + t[at..].find("<tyr").or(t[at..].find("</tyr")).unwrap();
+            assert!(
+                found[0].starts_with(&format!("{at}: `<")),
+                "{tag}: {found:?}"
+            );
+            assert!(found[0].contains(said), "{tag}: {found:?}");
+        }
+        // Two tags are two findings, also of one name; what is in a field's or a link's text
+        // is read by no one else.
+        for (t, n) in [
+            (
+                "<tyr-comment>a</tyr-comment> <tyr-comment>b</tyr-comment>",
+                2,
+            ),
+            ("<tyr-comment/>\n<tyr-comment/>\n</tyr-comment>", 3),
+            ("<tyr-comment><tyr-comment>a</tyr-comment></tyr-comment>", 2),
+            ("<tyr-field name=\"a\">b <tyr-lnik/> c</tyr-field>", 1),
+            (
+                "<tyr-link type=\"a\" target=\"b\">b <tyr-note> c</tyr-link>",
+                1,
+            ),
+        ] {
+            assert_eq!(unknown("markdown", &item(t)).len(), n, "{t}");
+        }
+    }
+
+    /// <tyr-item id="c52c4298-dc3b-40d1-a160-f8336ca448a2" type="unittest">
+    /// What is an example, code, an address or a placeholder of no name is no unknown tag, and
+    /// neither are the tags of events files.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn examples_and_code_are_no_unknown_tags() {
+        for t in [
+            "See `<tyr-foo>` and ``<tyr-lnik a=\"b\"/>`` here.",
+            "- `<tyr-foo>`: an example",
+            "```\n<tyr-foo>\n```",
+            "~~~xml\n<tyr-itme>\n</tyr-itme>\n~~~",
+            "&lt;tyr-foo>",
+            "<tyr-> <tyr-…> <tyr-*> </tyr-> <tyr> <tyrant-x> <TYR-x>",
+            "<tyr_core::Item> Vec<tyr_item> <tyr_other> <tyr_item::Id>",
+            "<tyr-users@example.org> <tyr-item.h> <tyr-lib/a.h> <tyr-x:y>",
+            "<tyr-event target=\"a\"/> <tyr-event-source type=\"b\"></tyr-event-source>",
+        ] {
+            let text = format!("Text.\n\n{t}\n");
+            assert!(
+                p("markdown", &text).issues.is_empty(),
+                "{t}: {:?}",
+                p("markdown", &text).issues
+            );
+        }
+        // Where a tag of tyr's is read, an unknown one is reported: alone on its line in a
+        // code span, in a tag block, in an HTML comment, indented by four spaces.
+        for t in [
+            "`<tyr-lnik/>`",
+            "`<tyr_link/>`",
+            "```xml tyr\n<tyr-lnik/>\n```",
+            "<!--\n<tyr-lnik/>\n-->",
+            "    <tyr-lnik/>",
+            "> <tyr-lnik/>",
+        ] {
+            for text in [
+                format!("Text.\n\n{t}\n"),
+                format!("Text.\r\n\r\n{}\r\n", t.replace('\n', "\r\n")),
+            ] {
+                assert_eq!(unknown("markdown", &text).len(), 1, "{text:?}");
+            }
+        }
+    }
+
+    /// <tyr-item id="b10d4b12-0ebe-4447-b32b-e6d0d91b0678" type="unittest">
+    /// Looking for unknown tags takes seconds at most for 20,000 of them, whatever the text
+    /// repeats: no step reads on from each to the end of the file.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unknown_tags_are_found_in_linear_time() {
+        for part in [
+            "<tyr-",
+            "<tyr-a",
+            "<tyr-a ",
+            "<tyr-a b='",
+            "<tyr-a>",
+            "</tyr-a>",
+            "<tyr-a b=\"c\" ",
+            "<tyr_item",
+            "<tyr-itme></tyr-item>",
+            "<tyr-item></tyr-itme>",
+            "<tyr-link/>x</tyr-lnik>",
+        ] {
+            let text = part.repeat(20_000);
+            let started = std::time::Instant::now();
+            p("markdown", &text);
+            assert!(
+                started.elapsed().as_secs() < 5,
+                "{part}: {:?}",
+                started.elapsed()
+            );
+        }
+    }
+
+    /// <tyr-item id="371365ec-1bb2-447c-b619-713925680090" type="unittest">
+    /// A pair of which one tag is misspelt is one finding, at that tag, whichever of tyr's
+    /// tags it is; a tag missing beside it, an item read into another and a field left
+    /// outside an item are findings of their own.
+    /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_misspelt_tag_of_a_pair_is_one_finding() {
+        use Code::*;
+        let codes = |t: &str| -> Vec<Code> {
+            let mut issues = p("markdown", t).issues;
+            issues.sort_by_key(|i| i.offset);
+            issues.into_iter().map(|i| i.code).collect()
+        };
+        let good = "<tyr-item id=\"2\" type=\"t\">\nB\n</tyr-item>\n";
+        let item = |body: &str| format!("<tyr-item id=\"1\" type=\"t\">\nA {body}\n</tyr-item>\n");
+        let link = "<tyr-link type=\"a\" target=\"b\"";
+        for (t, found) in [
+            (
+                format!("<tyr-itme id=\"1\">\nA\n</tyr-itme>\n{good}"),
+                vec![UnknownTag],
+            ),
+            (
+                format!("<tyr-itme id=\"1\">\nA\n</tyr-item>\n{good}"),
+                vec![UnknownTag],
+            ),
+            (
+                format!("{good}<tyr-item id=\"1\">\nA\n</tyr-itme>\n"),
+                vec![UnknownTag],
+            ),
+            (item(&format!("{link}>x</tyr-lnik>")), vec![UnknownTag]),
+            (
+                item("<tyr-lnik type=\"a\" target=\"b\">x</tyr-link>"),
+                vec![UnknownTag],
+            ),
+            (
+                item("<tyr-field name=\"a\">x</tyr-feild>"),
+                vec![UnknownTag],
+            ),
+            (item("<tyr-ref target=\"a\">x</tyr-rfe>"), vec![UnknownTag]),
+            (item("<tyr-lsit>\n- x\n</tyr-list>"), vec![UnknownTag]),
+            (item("<tyr-list>\n- x\n</tyr-lits>"), vec![UnknownTag]),
+            (
+                item("<tyr-tabel columns=\"key\">\nx\n</tyr-table>"),
+                vec![UnknownTag],
+            ),
+            // Two causes.
+            (
+                item(&format!("{link}>x <tyr-lnik/>")),
+                vec![UnterminatedNode, UnknownTag],
+            ),
+            (
+                format!("<tyr-itme id=\"1\">\nA\n{good}</tyr-item>\n"),
+                vec![UnknownTag, StrayClose],
+            ),
+            (
+                "<tyr-itme/>\n</tyr-item>\n".into(),
+                vec![UnknownTag, StrayClose],
+            ),
+            (
+                "</tyr-item>\n<tyr-itme>\n".into(),
+                vec![StrayClose, UnknownTag],
+            ),
+            (
+                "<tyr-comment>\nA\n</tyr-item>\n".into(),
+                vec![UnknownTag, StrayClose],
+            ),
+            // What follows from one that is worth its own word.
+            (
+                format!("<tyr-item id=\"1\">\nA\n</tyr-itme>\n{good}"),
+                vec![UnknownTag, NestedItem],
+            ),
+            (
+                format!("<tyr-itme id=\"1\">\nA {link}/>\n</tyr-itme>\n"),
+                vec![UnknownTag, OutsideItem],
+            ),
+        ] {
+            assert_eq!(codes(&t), found, "{t}");
+            assert_eq!(codes(&t.replace('\n', "\r\n")), found, "CRLF: {t}");
         }
     }
 

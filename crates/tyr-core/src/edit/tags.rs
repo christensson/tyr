@@ -201,6 +201,15 @@ pub(super) fn has_structure_tags(t: &str) -> bool {
     !structure_tags(t).is_empty()
 }
 
+/// Refuse a text to be written that holds a tag of a `tyr-` name tyr does not know, which
+/// `tyr check` would report.
+pub(super) fn refuse_unknown_tags(t: &str) -> Result<()> {
+    match crate::parse::unknown_in_text(t) {
+        Some(message) => bail!(InvalidInput, "{message}"),
+        None => Ok(()),
+    }
+}
+
 /// `t` with the tyr tags that would make items, fields or links written as text (`&lt;tyr-item>`),
 /// for a text typed as prose; references and lists stay.
 pub fn structure_tags_as_text(t: &str) -> String {

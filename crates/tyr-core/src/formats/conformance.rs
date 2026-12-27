@@ -170,6 +170,49 @@ fn views_of_every_format() {
     }
 }
 
+/// <tyr-item id="734745de-be20-4e5c-b965-0ae231d52b14" type="unittest">
+/// In every format, an unknown tag of tyr's form in a comment is an `unknown-tag` error at its
+/// place, and one in a string literal, in a code span within a line or in a code fence is
+/// none.
+/// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+/// </tyr-item>
+#[test]
+fn unknown_tags_in_every_format() {
+    let d = tempfile::tempdir().unwrap();
+    let m = model(d.path());
+    for (name, f, ext) in &file_types(&m) {
+        let s = sample(f.as_ref(), f.comments());
+        let mut lines = vec![
+            (s.comment)("see `<tyr-lnik/>` and Vec<tyr_item>"),
+            (s.comment)("```text"),
+            (s.comment)("<tyr-lnik/>"),
+            (s.comment)("```"),
+            (s.comment)("ö <tyr-lnik/>"),
+        ];
+        lines.extend(s.string.as_ref().map(|string| string("<tyr-lnik/>")));
+        let path = d.path().join(format!("f{ext}"));
+        for nl in ["\n", "\r\n"] {
+            let text = lines.join(nl) + nl;
+            let fs = crate::scan::scan_text(&m, &path, "f", &text).unwrap();
+            let found: Vec<_> = (fs.diagnostics.iter())
+                .map(|d| (d.line, d.col, d.code, d.severity))
+                .collect();
+            let at = lines[4].find("<tyr").unwrap();
+            let col = lines[4][..at].chars().count() + 1;
+            assert_eq!(
+                found,
+                [(
+                    5,
+                    col,
+                    crate::diagnostic::Code::UnknownTag,
+                    crate::diagnostic::Severity::Error
+                )],
+                "{name}: {text}"
+            );
+        }
+    }
+}
+
 /// <tyr-item id="7f619ea5-41c0-4ce9-810e-bca7d57e8444" type="unittest">
 /// In every format, a code fence never closed (in a comment, or in Markdown) before an
 /// item is an `unclosed-code` error at the fence naming the item's line, and the item is

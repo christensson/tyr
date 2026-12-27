@@ -1408,3 +1408,58 @@ fn check_counts_obsolete_items() {
     let line = last(&["check", "requirements/system"]);
     assert!(!line.contains("obsolete"), "{line}");
 }
+
+/// <tyr-item id="3a457083-07b8-433b-ad6e-3bb5f5362e42" type="integrationtest">
+/// A misspelt tag fails `tyr check` without `--strict`, naming the tag meant. A text with one is
+/// refused by `set`, `create` and `doc`, with the same words; an edit of
+/// something else in a file that holds one works and keeps it, and so does one in backticks.
+/// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_unknown_tag_fails_the_check_and_is_not_written() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let before = read(p, sw);
+    let said = "`<tyr-lnik>` is no tag tyr knows: it is read as text; did you mean `<tyr-link>`?";
+    let bad = "See <tyr-lnik type=\"refines\" target=\"x\"/>.";
+    for args in [
+        &["set", "SW-BRK-1", "--text", bad][..],
+        &["set", "SW-BRK-1", "--replace", "shall", "--with", bad],
+        &[
+            "create",
+            "sw_req",
+            sw,
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=B",
+            "--text",
+            bad,
+        ],
+        &["doc", sw, "--add", bad],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
+        assert_eq!(read(p, sw), before, "{args:?}");
+    }
+    let quoted = "See `<tyr-lnik>` for the wrong way.";
+    let r = tyr(p, &["doc", sw, "--add", quoted]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    // By hand, at the end of the document.
+    let text = read(p, sw) + "\n" + bad + "\n";
+    std::fs::write(p.join(sw), &text).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let line = text.lines().count();
+    let found = format!("{sw}:{line}:5: error[unknown-tag]: {said}");
+    assert!(r.stdout.contains(&found), "{}", r.stdout);
+    assert_eq!(r.stdout.matches("unknown-tag").count(), 1, "{}", r.stdout);
+    let r = tyr(p, &["set", "SW-BRK-1", "asil=B"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["doc", sw, "--add", "A last line."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, sw).contains(&format!("{bad}\n")), "{}", read(p, sw));
+}

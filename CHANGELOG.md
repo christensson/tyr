@@ -20,8 +20,15 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-21, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-21 are fixed in
-  this version.
+  KI-1 to KI-21 and KI-23, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19, KI-21 and
+  KI-23 are fixed in this version.
+- U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
+  of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
+  that `check --strict` passed and coverage counted without the item or link (KI-23, found and
+  fixed in 0.2.0). Run `tyr check` once after the update: each new error is a tag that was not
+  read before; put one that is only an example in backticks. Where one tag of a pair is misspelt,
+  that error takes the place of `stray-close`, `unterminated-item` or `unterminated-node`. New
+  cases `unknown-tag` and `unknown-tag-item`; no other case changed.
 - U2, U5: `check` warns `unknown-key` when a `<tyr-query>` names an item by a key that no item
   of its project has (`key == "N-8"`, `key in ["N-7", "N-8"]`): the list silently lacked an item
   whose key changed or that was deleted, and `check --strict` passed (KI-21, found and fixed in

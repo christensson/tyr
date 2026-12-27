@@ -62,6 +62,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `Workspace::all_or_nothing`; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
   link's file and anchor between documents), `scan.rs` `parse.rs` (files → items;
+  `parse/unknown.rs` tags of tyr's form it does not know, ADR 0038;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
   their sides hold), `alloc_count.rs` (tests count a scan's allocations),

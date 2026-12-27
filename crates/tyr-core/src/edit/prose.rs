@@ -44,6 +44,7 @@ pub(crate) fn prose_edited(
     write: bool,
 ) -> Result<Option<(String, usize)>> {
     let text_of = |t: &str| -> Result<()> {
+        refuse_unknown_tags(t)?;
         if has_structure_tags(t) {
             bail!(
                 InvalidInput,

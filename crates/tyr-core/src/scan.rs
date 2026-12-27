@@ -957,6 +957,17 @@ pub(crate) fn scan_text_views(
             .iter()
             .flat_map(|l| [l.open.clone(), l.close.clone()]),
     );
+    // Neither is an unknown tag, reported as such; nor the text between it and the tag it
+    // makes a pair with in one block (`<tyr-comment>text</tyr-comment>`).
+    for u in &parsed.unknown {
+        tags.push(u.span.clone());
+        let Some(partner) = &u.partner else { continue };
+        tags.push(partner.clone());
+        let block = |at| crate::formats::tag_block_at(&views.tag_blocks, at);
+        if block(u.span.start).is_some() && block(u.span.start) == block(partner.start) {
+            tags.push(u.span.start.min(partner.start)..u.span.end.max(partner.end));
+        }
+    }
     // In the order they start (a stable sort keeps the order above for equal starts), with
     // the furthest end so far: the first tag whose running end passes `pos` is the first
     // to start of those ending after `pos`, found by walking on from the last one found
@@ -1295,7 +1306,7 @@ impl Found {
         use std::sync::atomic::Ordering::Relaxed;
         self.count.fetch_add(1, Relaxed);
         self.bytes.fetch_add(text.len() as u64, Relaxed);
-        if !text.contains("<tyr-") && !text.contains("</tyr-") {
+        if !parse::may_hold_tags(text) {
             return;
         }
         self.known.lock().unwrap().push(rel.clone());
@@ -1343,7 +1354,7 @@ impl Found {
                 self.count.fetch_add(1, Relaxed);
                 self.bytes.fetch_add(text.len() as u64, Relaxed);
                 // Cheap pre-filter: most files contain no tyr tag at all.
-                if !text.contains("<tyr-") && !text.contains("</tyr-") {
+                if !parse::may_hold_tags(&text) {
                     return;
                 }
                 self.known.lock().unwrap().push(rel.clone());
@@ -1854,6 +1865,70 @@ mod tests {
         ] {
             assert_eq!(scan(&text).doc_title.as_deref(), Some(title), "{text:?}");
         }
+    }
+
+    /// <tyr-item id="4eacce21-2866-4e21-bb88-d678ff91b705" type="unittest">
+    /// An unknown tag in an `xml tyr` block is an error by its own name and no text in the
+    /// block, alone, with text up to its closing tag, or with the tag of its pair in another
+    /// block; text beside it still is. A file with nothing but `<tyr_item>` is read too.
+    /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unknown_tags_in_tag_blocks() {
+        let block = |t: &str| format!("```xml tyr\n{t}\n```\n\n");
+        let open = format!("<tyr-item id=\"{}\" type=\"req\">", id(1));
+        for (text, unknown, texts) in [
+            (
+                block(&format!("{open}\n<tyr-lnik type=\"a\"/>\n</tyr-item>")),
+                1,
+                0,
+            ),
+            (
+                block(&format!("{open}\n<tyr-note>a b</tyr-note>\n</tyr-item>")),
+                1,
+                0,
+            ),
+            (
+                block(&format!(
+                    "{open}\n<tyr-field name=\"key\">A</tyr-feild>\n</tyr-item>"
+                )),
+                1,
+                0,
+            ),
+            (
+                block("<tyr-itme id=\"a\">") + "Text.\n\n" + &block("</tyr-item>"),
+                1,
+                0,
+            ),
+            (
+                block("<tyr-itme id=\"a\">") + "Text.\n\n" + &block("</tyr-itme>"),
+                1,
+                0,
+            ),
+            (block(&open) + "Text.\n\n" + &block("</tyr-itme>"), 1, 0),
+            (
+                block(&format!("{open}\n<tyr-note/> a b\n</tyr-item>")),
+                1,
+                1,
+            ),
+        ] {
+            for text in [text.clone(), text.replace('\n', "\r\n")] {
+                let fs = scan(&text);
+                assert_eq!(stray(&fs).len(), texts, "{text}");
+                assert_eq!(
+                    fs.diagnostics.len(),
+                    unknown + texts,
+                    "{text}: {:?}",
+                    fs.diagnostics
+                );
+                let d = (fs.diagnostics.iter()).find(|d| d.code == Code::UnknownTag);
+                assert_eq!(d.unwrap().severity, Severity::Error);
+            }
+        }
+        let held = |t: &str| parse::may_hold_tags(t);
+        assert!(held("a <tyr_item>") && held("</tyr_link>") && held("<tyr-x") && held("</tyr-x"));
+        assert!(!held("<tyr_core::Item> tyr-item <a>tyr- /tyr-item <tyr") && !held("tyr-item"));
     }
 
     /// <tyr-item id="62817cbd-144a-414c-9b7e-6c51d39c5124" type="unittest">

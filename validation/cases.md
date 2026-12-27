@@ -3637,3 +3637,45 @@ Malfunction it reveals: A list that silently lost an item whose key changed, or 
 <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="180749cb-7d62-40e8-8c34-aec3320e6b5b" type="case">
+```
+
+### A misspelt tag in an item is an error
+
+Fault: Item `R-1` holds `<tyr-lnik>`, a misspelt link, and `<tyr-comment>`, which no tyr has written; `R-2` holds a field whose closing tag is misspelt.
+
+Near miss: `R-3` shows both tags in backticks within a line and in a code fence, beside a mail address and `&lt;tyr-lnik>`: nothing is reported for it.
+
+Expected: `check` gives three `unknown-tag` errors, two of them naming the tag meant, and nothing else.
+
+Malfunction it reveals: a link, a field or a tag of a newer tyr that was not read, missed because the check passes.
+
+```xml tyr
+<tyr-field name="case">unknown-tag</tyr-field>
+<tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2b622f90-3ee0-442d-be5f-f17d2cfe41cc" type="case">
+```
+
+### An item with a misspelt tag is not missed by coverage
+
+Fault: The opening and closing tags of `R-2`, which refines nothing, are both written `tyr-itme`, so the item is not read and the rule that every requirement refines one says nothing of it.
+
+Near miss: The document shows the tags of events files, `<tyr-event-source>` and `<tyr-event>`, which are tyr's: nothing is reported for them. `R-1` beside it is read and refines `N-1`.
+
+Expected: `check` gives one `unknown-tag` error, at the opening tag of `R-2`, naming `<tyr-item>`; coverage counts one requirement.
+
+Malfunction it reveals: a requirement that was not read, missed because the check passes and coverage is complete.
+
+```xml tyr
+<tyr-field name="case">unknown-tag-item</tyr-field>
+<tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```

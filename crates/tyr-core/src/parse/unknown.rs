@@ -1,0 +1,255 @@
+//! Tags whose name starts with `tyr-` that tyr does not know: misspelt, or written for a
+//! newer tyr. They are read as text and reported, so that no item, link or field is left
+//! out without a word.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use super::{ParseIssue, Parsed, TAGS, TagName, ends_name, next_tag, parse_tag_rest};
+use crate::diagnostic::{Code, did_you_mean, edit_distance};
+
+/// A tag of a name tyr does not know.
+#[derive(Debug)]
+pub struct UnknownTag {
+    /// The name as written, `tyr-itme`.
+    name: String,
+    /// The tag of tyr's it was probably meant to be.
+    near: Option<&'static str>,
+    closing: bool,
+    self_closing: bool,
+    pub span: Range<usize>,
+    /// The tag it makes a pair with, before or after it.
+    pub partner: Option<Range<usize>>,
+}
+
+/// Whether `text` may hold a tag of tyr's, known or not: most files hold none, and are not
+/// parsed.
+pub(crate) fn may_hold_tags(text: &str) -> bool {
+    let b = text.as_bytes();
+    memchr::memmem::find_iter(b, "tyr").any(|at| {
+        let opened = match at.checked_sub(1).map(|i| b[i]) {
+            Some(b'<') => true,
+            Some(b'/') => at >= 2 && b[at - 2] == b'<',
+            _ => false,
+        };
+        opened && (b.get(at + 3) == Some(&b'-') || underscored(&text[at..]).is_some())
+    })
+}
+
+/// The tag of tyr's that `rest`, the text from a name on, writes with an underscore
+/// (`tyr_item`): the only names with one that are tyr's, since `<tyr_core::Item>` in a
+/// comment is code.
+pub(crate) fn underscored(rest: &str) -> Option<&'static str> {
+    let name = &rest[..name_len(rest)];
+    if !name.starts_with("tyr_") {
+        return None;
+    }
+    let meant = name.replace('_', "-");
+    TAGS.iter().map(|(n, _)| *n).find(|n| *n == meant)
+}
+
+/// How long the name at the start of `rest` is: letters, digits, `-` and `_`.
+fn name_len(rest: &str) -> usize {
+    rest.find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(rest.len())
+}
+
+/// The tag starting at `start` (its `<`) of the scan view `s`, when its name is of tyr's
+/// form and none of tyr's.
+pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
+    let rest = &s[start + 1..];
+    let (closing, rest) = match rest.strip_prefix('/') {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    if !rest.starts_with("tyr") {
+        return None;
+    }
+    let name = &rest[..name_len(rest)];
+    let after = &rest[name.len()..];
+    let known = TAGS.iter().map(|(n, _)| *n).find(|n| *n == name);
+    // An address or a path is no tag: `<tyr-users@example.org>`, `<tyr-item.h>`,
+    // `<tyr-x:…>`, `<tyr-lib/a.h>`.
+    let other =
+        after.starts_with(['@', '.', ':']) || (after.starts_with('/') && !after.starts_with("/>"));
+    if other || (known.is_some() && after.chars().next().is_none_or(ends_name)) {
+        return None;
+    }
+    let near = match name.strip_prefix("tyr-") {
+        // `<tyr->` and `<tyr-…>` name nothing.
+        Some(own) if !own.starts_with(char::is_alphabetic) => return None,
+        Some(_) => known.or_else(|| near(name)),
+        // Directly after a word it is code: `Vec<tyr_item>`.
+        None if s[..start].ends_with(char::is_alphanumeric) => return None,
+        None => Some(underscored(rest)?),
+    };
+    let after = s.len() - after.len();
+    let (self_closing, end) = match parse_tag_rest(s, after, closing) {
+        Ok((_, self_closing, end)) => (self_closing, end),
+        // Up to where the next tag may start, on its line.
+        Err(_) => {
+            let line = &s[after..];
+            (false, after + line.find(['<', '\n']).unwrap_or(line.len()))
+        }
+    };
+    Some(UnknownTag {
+        name: name.to_string(),
+        near,
+        closing,
+        self_closing,
+        span: start..end,
+        partner: None,
+    })
+}
+
+/// The unknown tags in `range` of the scan view `s`, where no tag of tyr's is read: the text
+/// of a link or a field.
+pub(super) fn unknown_in(s: &str, range: Range<usize>, out: &mut Vec<UnknownTag>) {
+    let at = memchr::memchr_iter(b'<', &s.as_bytes()[range.clone()]);
+    out.extend(at.filter_map(|at| unknown_at(s, range.start + at)));
+}
+
+/// The name of tyr's that `name` is a slip of: one letter off, the same letters in another
+/// order, or two letters off in a longer name. Nearer than [`did_you_mean`] asks for, since
+/// a tag of a newer tyr (`<tyr-test>`) is no misspelt `<tyr-list>`.
+fn near(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase().replace('_', "-");
+    let names = TAGS.map(|(n, _)| n);
+    if let Some(n) = names.into_iter().find(|n| *n == lower) {
+        return Some(n);
+    }
+    let own = lower.strip_prefix("tyr-")?;
+    let sorted = |s: &str| {
+        let mut letters: Vec<char> = s.chars().collect();
+        letters.sort_unstable();
+        letters
+    };
+    let owns = names.map(|n| &n["tyr-".len()..]);
+    let to = (owns.into_iter().find(|n| sorted(n) == sorted(own))).or_else(|| {
+        did_you_mean(own, &owns)
+            .filter(|to| own.chars().count() >= 5 || edit_distance(own, to) <= 1)
+    })?;
+    (names.into_iter().zip(owns).find(|(_, n)| *n == to)).map(|(n, _)| n)
+}
+
+impl UnknownTag {
+    fn message(&self) -> String {
+        let name = &self.name;
+        let slash = if self.closing { "/" } else { "" };
+        match self.near {
+            Some(near) if near == name => format!(
+                "`<{slash}{name}` is no tag and is read as text: only a space, `/>` or `>` may follow the name"
+            ),
+            Some(near) => format!(
+                "`<{slash}{name}>` is no tag tyr knows: it is read as text; did you mean `<{slash}{near}>`?"
+            ),
+            None => format!(
+                "`<{slash}{name}>` is no tag this tyr knows, and is read as text: written for a newer tyr, or put it in backticks if it is an example"
+            ),
+        }
+    }
+}
+
+/// Report the unknown tags of `out`, read from the scan view `s`, in order: a pair of one
+/// name once, at its opening tag, and a pair of which one tag is misspelt once, at that tag.
+pub(super) fn report(out: &mut Parsed, s: &str) {
+    if out.unknown.is_empty() {
+        return;
+    }
+    let mut open: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut pairs = Vec::new();
+    for (i, u) in out.unknown.iter().enumerate() {
+        if u.closing {
+            if let Some(o) = open.get_mut(u.name.as_str()).and_then(Vec::pop) {
+                pairs.push((o, i));
+            }
+        } else if !u.self_closing {
+            open.entry(&u.name).or_default().push(i);
+        }
+    }
+    let mut closes = vec![false; out.unknown.len()];
+    for (o, c) in pairs {
+        out.unknown[o].partner = Some(out.unknown[c].span.clone());
+        closes[c] = true;
+    }
+    let mut closes = closes.into_iter();
+    out.unknown.retain(|_| !closes.next().unwrap_or(false));
+    explain_lone_tags(out, s);
+    out.issues.extend(out.unknown.iter().map(|u| ParseIssue {
+        offset: u.span.start,
+        code: Code::UnknownTag,
+        message: u.message(),
+    }));
+}
+
+/// Take out the issues of a tag without its other half where an unknown tag is that half,
+/// misspelt: `<tyr-itme>…</tyr-item>`, `<tyr-item>…</tyr-itme>`. Only where no other tag of
+/// the name stands between the two: a tag missing beside is a finding of its own.
+fn explain_lone_tags(out: &mut Parsed, s: &str) {
+    let kind = |u: &UnknownTag| {
+        let near = u.near.filter(|_| u.partner.is_none() && !u.self_closing)?;
+        TAGS.iter().find(|(n, _)| *n == near)?.1
+    };
+    if out.unknown.iter().all(|u| kind(u).is_none()) {
+        return;
+    }
+    /// A tag missing its other half: an unknown one, or that of an issue.
+    enum Half {
+        Unknown(usize),
+        Issue(usize),
+    }
+    // Both kinds as (where, name, closing, span, which), in file order.
+    let mut halves: Vec<(TagName, bool, Range<usize>, Half)> = Vec::new();
+    for (i, u) in out.unknown.iter().enumerate() {
+        halves.extend(kind(u).map(|k| (k, u.closing, u.span.clone(), Half::Unknown(i))));
+    }
+    for (i, issue) in out.issues.iter().enumerate() {
+        if matches!(
+            issue.code,
+            Code::StrayClose | Code::UnterminatedItem | Code::UnterminatedNode
+        ) && let Some(t) = next_tag(s, issue.offset, &mut Parsed::default())
+        {
+            halves.push((t.name, t.closing, t.span, Half::Issue(i)));
+        }
+    }
+    halves.sort_by_key(|h| h.2.start);
+    // The last opening half of each name that waits for its closing one.
+    let mut open: HashMap<TagName, (Range<usize>, Half)> = HashMap::new();
+    let mut explained = std::collections::HashSet::new();
+    for (name, closing, span, half) in halves {
+        if !closing {
+            open.insert(name, (span, half));
+            continue;
+        }
+        let Some((opened, other)) = open.remove(&name) else {
+            continue;
+        };
+        let (u, issue, partner) = match (other, half) {
+            (Half::Unknown(u), Half::Issue(i)) => (u, i, &span),
+            (Half::Issue(i), Half::Unknown(u)) => (u, i, &opened),
+            _ => continue,
+        };
+        let own = TAGS.iter().find(|(_, t)| *t == Some(name));
+        if own.is_some_and(|(n, _)| !s[opened.end..span.start].contains(n)) {
+            out.unknown[u].partner = Some(partner.clone());
+            explained.insert(issue);
+        }
+    }
+    let mut i = 0;
+    out.issues.retain(|_| {
+        i += 1;
+        !explained.contains(&(i - 1))
+    });
+}
+
+/// What is wrong with the first unknown tag of `text`, Markdown to be written: `None`
+/// without one.
+pub(crate) fn unknown_in_text(text: &str) -> Option<String> {
+    if !may_hold_tags(text) {
+        return None;
+    }
+    let scan = crate::formats::code_but_tags_blanked(text);
+    let mut found = Vec::new();
+    unknown_in(&scan, 0..scan.len(), &mut found);
+    found.first().map(UnknownTag::message)
+}

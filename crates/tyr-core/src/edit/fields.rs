@@ -260,6 +260,7 @@ fn text_replaced(
     if old == new {
         return Ok(None);
     }
+    refuse_unknown_tags(new)?;
     if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
             InvalidInput,

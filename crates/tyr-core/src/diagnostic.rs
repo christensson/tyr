@@ -69,6 +69,7 @@ codes! {
     NoItems = "no-items": "The project, or the paths given, hold no item: the check passed over nothing. A warning, so that `tyr check --strict` fails; `tyr info` shows what was scanned.",
     // Tag structure
     MalformedTag = "malformed-tag": "A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute.",
+    UnknownTag = "unknown-tag": "A tag whose name starts with `tyr-` is none that tyr knows, so it is read as text: an item, link or field written so is not read. It is misspelt, or written for a newer tyr. An example of a tag goes in a code span or a code fence, or is written `&lt;tyr-…>`.",
     NestedItem = "nested-item": "An item starts inside another item, usually because the earlier one lacks its closing tag.",
     StrayClose = "stray-close": "A closing tag has no matching opening tag.",
     UnterminatedNode = "unterminated-node": "A <tyr-link>, <tyr-field>, <tyr-ref> or <tyr-list> is neither self-closing nor closed.",
