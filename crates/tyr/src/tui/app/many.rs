@@ -252,11 +252,12 @@ impl App {
 
     /// The question `w` is at, opened with `answer` in it.
     /// False when it is not asked any more.
-    fn reopen(&self, w: &mut Wizard, answer: &str) -> bool {
+    pub(super) fn reopen(&self, w: &mut Wizard, answer: &str) -> bool {
         let Ok(Some(prompt)) = self.next_prompt(w) else {
             return false;
         };
         w.prompt = prompt;
+        w.seen = self.seen_by(w);
         match &mut w.prompt {
             Prompt::Input(i) => i.value = answer.to_string(),
             Prompt::Pick(p) if answer == PLACE_OPT => {

@@ -703,6 +703,21 @@ A write of the terminal UI shall wait for the project's write lock at most 3 s (
 ```
 
 ```xml tyr
+<tyr-item id="47de7152-5307-4113-98d8-8eefe6731cae" type="sw-req" status="implemented">
+```
+
+### Write only over what was seen
+
+A write of the terminal UI that answers a question about a value shall be made only while that value is what the question showed: the field of an item or of a document, chosen from a list, ticked in a checklist or typed, and an item's title. When it is another by then, nothing shall be written: the question shall come again with the value it has now, marked where it is one of a list, keep what the user chose or typed, and say what it was changed to; answered again, it writes. The value alone shall be compared: a change of another field of the item meanwhile shall neither stop the write nor be lost. When the item or the document is gone, the dialog shall close and say that nothing was written.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-56</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2c32202a-4f0c-4cc0-b896-36ed45f9e9b0" type="sw-req" status="implemented">
 ```
 

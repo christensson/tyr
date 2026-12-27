@@ -552,6 +552,11 @@ pre-release and builds from source.
   commands. The keyboard is now back where you were, what you type while a form is open goes
   to it after a click on its heading too, and a word typed on the page runs nothing (`e` and
   `R` wait 150 ms for a next letter). Search opened with nothing searched starts in its box.
+- Setting a field in the terminal UI wrote over what somebody else had set while the question was
+  open, without a word: of an item or a document, from a list, a checklist or typed. Nothing is
+  written now; the question says `its Status was changed meanwhile, to draft: nothing written`,
+  shows the new value and keeps your answer, and `Enter` again writes it. A change of another
+  field does not stop the write.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

@@ -217,6 +217,7 @@ impl App {
         let e = match next {
             Ok(Some(p)) => {
                 w.prompt = p;
+                w.seen = self.seen_by(&w);
                 w.error = None;
                 w.place = self.wizard_place(&w).map(Box::new);
                 self.mode = Mode::Wizard(Box::new(w));
@@ -252,24 +253,22 @@ impl App {
                 None => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
             },
         };
+        // Read again: the write may have found the document changed.
+        if let Some(s) = &mut w.spot {
+            s.read_again(&self.ws);
+        }
+        if let Some(c) = &mut w.chapter {
+            c.read_again(&self.ws);
+        }
         let asked = match w.kind {
             _ if e.is::<Stop>() => false,
             // What would change is looked at anew.
             _ if w.kind.shows_first() => self.ask_many_again(&mut w, &e),
             // A file typed that the item may not be in.
-            WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
-            // The title shown is read again too.
-            WizardKind::Title => self.ask_again(&mut w, &e, true),
-            _ => self.ask_again(&mut w, &e, given_again),
+            WizardKind::Move => !writes && self.ask_again(&mut w, &e),
+            _ => self.ask_again(&mut w, &e),
         };
         if asked {
-            // Read again: the write may have found the document changed.
-            if let Some(s) = &mut w.spot {
-                s.read_again(&self.ws);
-            }
-            if let Some(c) = &mut w.chapter {
-                c.read_again(&self.ws);
-            }
             w.place = self.wizard_place(&w).map(Box::new);
             self.mode = Mode::Wizard(Box::new(w));
             self.status = self.said.take().unwrap_or_default();
@@ -279,10 +278,10 @@ impl App {
     }
 
     /// Open the question that `e` is about again: the first whose answer is refused now (a
-    /// key taken since it was suggested), else the last. What was answered stays in it, or
-    /// for a taken key the next free one. `moved`: the prompt open is not the last
-    /// answer's. False when nothing was answered.
-    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error, moved: bool) -> bool {
+    /// key taken since it was suggested), else the last. It is asked of the project as it is
+    /// now, with what was answered in it, or for a taken key the next free one. False when
+    /// nothing was answered.
+    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
         if w.answers.is_empty() {
             return false;
         }
@@ -292,12 +291,11 @@ impl App {
             let e = self.next_prompt(&early).err()?;
             Some((n, e))
         });
-        let mut moved = moved;
         let e = match &refused {
             Some((n, early)) => {
-                if *n < w.answers.len() {
-                    moved = true;
-                    let mut later = w.answers.split_off(*n);
+                let mut later = w.answers.split_off(*n);
+                // A value is the answer for its field only.
+                if w.kind != WizardKind::SetField {
                     later.append(&mut w.later);
                     w.later = later;
                 }
@@ -306,13 +304,22 @@ impl App {
             None => e,
         };
         let answer = w.answers.pop().unwrap_or_default();
-        if moved && let Ok(Some(p)) = self.next_prompt(w) {
-            w.prompt = p;
-            match &mut w.prompt {
-                Prompt::Input(i) => i.value = answer,
-                Prompt::Pick(p) => p.choose(&answer),
-                Prompt::Look(_) => {}
+        // What was typed to find it, where that question is still the one open.
+        let typed = match &w.prompt {
+            Prompt::Pick(p) if p.answer().as_ref() == Some(&answer) => p.input.clone(),
+            _ => String::new(),
+        };
+        self.reopen(w, &answer);
+        if let Prompt::Pick(p) = &mut w.prompt
+            && p.checked.is_none()
+        {
+            if !typed.is_empty() && p.input.is_empty() {
+                p.input = typed;
+                p.refilter();
+                p.choose(&answer);
             }
+            // Not offered any more: nothing else is chosen in its place.
+            p.unchosen |= p.current().is_none_or(|o| o.value != answer);
         }
         if let (Prompt::Input(i), Some(Taken { free, .. })) =
             (&mut w.prompt, e.downcast_ref::<Taken>())
@@ -948,6 +955,9 @@ impl App {
     }
 
     fn finish(&mut self, w: &Wizard) -> Result<String> {
+        if let Some(seen) = &w.seen {
+            self.still_as_seen(seen)?;
+        }
         let a = &w.answers;
         match w.kind {
             WizardKind::SetField => {

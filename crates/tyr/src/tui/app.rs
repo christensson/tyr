@@ -41,6 +41,7 @@ pub(in crate::tui) mod many;
 mod mouse;
 pub(in crate::tui) mod place;
 mod requests;
+pub(in crate::tui) mod seen;
 mod view_menu;
 mod wizard;
 pub(in crate::tui) use place::NonItem;
@@ -321,10 +322,14 @@ impl Picker {
     /// Choose what `answer` (as [`Picker::answer`] gave it) chose.
     pub fn choose(&mut self, answer: &str) {
         if self.checked.is_some() {
-            for v in answer.split(',') {
-                if let Some(i) = self.options.iter().position(|o| o.value == v) {
-                    self.toggle(i);
-                }
+            // Exactly those, whatever was ticked before.
+            let on: Vec<usize> = (answer.split(','))
+                .filter_map(|v| self.options.iter().position(|o| o.value == v))
+                .collect();
+            let all = 0..self.options.len();
+            self.checked = Some(all.map(|i| on.contains(&i)).collect());
+            if self.ticks.is_some() {
+                self.ticks = Some(on);
             }
             return;
         }
@@ -624,6 +629,8 @@ pub struct Wizard {
     pub name: String,
     /// What a new item takes from the one it goes after ([`WizardKind::Sibling`]).
     pub beside: Option<Box<place::Beside>>,
+    /// The value the question open is about, as it was when it opened.
+    pub(in crate::tui) seen: Option<seen::Value>,
 }
 
 impl Wizard {
@@ -640,6 +647,7 @@ impl Wizard {
             place: None,
             name: String::new(),
             beside: None,
+            seen: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),

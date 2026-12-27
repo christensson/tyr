@@ -267,7 +267,7 @@ fn the_title_is_changed_from_the_actions_menu() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         question(&app).2.as_deref(),
-        Some("its title was changed meanwhile: nothing written")
+        Some("its title was changed meanwhile, to Stop lamp output: nothing written")
     );
     let s = screen(&app, 160, 40);
     assert!(s.contains("now: Stop lamp output"), "{s}");

@@ -39,13 +39,6 @@ impl App {
     }
 
     pub(super) fn set_title(&mut self, w: &Wizard) -> Result<String> {
-        let i = self
-            .origin(w)
-            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-        // Another program's title is not written over unseen: asked again, with it shown.
-        if matches!(&w.prompt, Prompt::Input(p) if p.hint != title_now(&self.ws.item(i).title)) {
-            anyhow::bail!("its title was changed meanwhile: nothing written");
-        }
         let r = set::run_one(
             &mut self.ws,
             &set::SetOne {

@@ -6,6 +6,7 @@ mod chapter;
 mod heading;
 mod many;
 mod questions;
+mod seen;
 mod shown;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">

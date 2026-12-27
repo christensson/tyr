@@ -470,6 +470,12 @@ The actions under `space`:
 An answer that is refused, such as a value or a query, stays in its question, with the
 reason. `Backspace`, where nothing is typed, goes back to the question before.
 
+What somebody else changes while a question is open is never overwritten unseen. If the
+field or title you are setting has another value by then, nothing is written: the question
+says so (`its Status was changed meanwhile, to draft: nothing written`), shows the new value
+and keeps what you chose or typed, and `Enter` again writes yours. A change of another field
+does not stop you, and stays.
+
 ### Change many items
 
 In [Search](#search), choose the items (`*` takes every match) and press `space`: `s` sets a

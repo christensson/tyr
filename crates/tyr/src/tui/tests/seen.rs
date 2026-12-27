@@ -1,0 +1,205 @@
+//! A write made only over what its question showed: what another program changes while the
+//! dialog is open is shown first, and never lost.
+
+use super::*;
+
+const SW: &str = "requirements/software/brake-sw.md";
+const SYS: &str = "requirements/system/brake.md";
+
+fn act(app: &mut App, c: char) {
+    press(app, KeyCode::Char(' '));
+    press(app, KeyCode::Char(c));
+}
+
+fn read(d: &Example, file: &str) -> String {
+    std::fs::read_to_string(d.path().join(file)).unwrap()
+}
+
+/// The question that sets field `name` of the item or document selected.
+fn ask_field(app: &mut App, name: &str) {
+    act(app, 's');
+    typed(app, name);
+    press(app, KeyCode::Enter);
+}
+
+/// <tyr-item id="46759a72-2daa-4242-9c0d-e6f5d7f9cbd6" type="unittest">
+/// A field changed on disk while its question is open is not written over: a value chosen
+/// from a list, one typed and one ticked each stay in the question, which shows the new
+/// value, also at 70 columns, and a second Enter writes; one removed meanwhile is said to
+/// be. An item gone meanwhile closes the dialog with nothing written.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_field_is_set_only_over_the_value_seen() {
+    let (d, mut app) = example();
+    let model = read(&d, "tyr-model.yaml");
+    let more = model.replace(
+        "      - {name: latency_ms,",
+        "      - {name: modes, type: status, multiple: true}\n      - {name: latency_ms,",
+    );
+    std::fs::write(d.path().join("tyr-model.yaml"), more).unwrap();
+    edit_later(
+        &d,
+        SW,
+        r#"latency_ms="10""#,
+        r#"latency_ms="10" modes="draft""#,
+    );
+    app.reload().unwrap();
+
+    // From a list.
+    app.focus_key_for_test("SW-BRK-1");
+    ask_field(&mut app, "status");
+    typed(&mut app, "rev");
+    edit_later(
+        &d,
+        SW,
+        r#"asil="D" status="approved""#,
+        r#"asil="D" status="draft""#,
+    );
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert_eq!(value, "review");
+    assert!(title.contains("draft → ?"), "{title}");
+    let said = "its Status was changed meanwhile, to draft: nothing written";
+    assert_eq!(error.as_deref(), Some(said));
+    assert_eq!(read(&d, SW), theirs);
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 40);
+        assert!(s.contains("was changed meanwhile"), "{w}: {s}");
+    }
+    press_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+    );
+    assert!(screen(&app, 70, 40).contains("(now)"));
+    typed(&mut app, "rev");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains("status: draft → review"),
+        "{}",
+        app.status
+    );
+    let mine = theirs.replacen(r#"status="draft""#, r#"status="review""#, 1);
+    assert_eq!(read(&d, SW), mine);
+
+    // Typed.
+    ask_field(&mut app, "latency_ms");
+    press(&mut app, KeyCode::Backspace);
+    typed(&mut app, "2");
+    edit_later(&d, SW, r#"latency_ms="10""#, r#"latency_ms="15""#);
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert!(
+        title.contains(": 15 → ?") && value == "12",
+        "{title} {value}"
+    );
+    assert!(error.unwrap().contains("changed meanwhile, to 15"));
+    assert_eq!(read(&d, SW), theirs);
+    // Changed once more, removed this time: said again.
+    edit_later(&d, SW, r#" latency_ms="15""#, "");
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let error = question(&app).2.unwrap();
+    assert!(error.contains("was removed meanwhile"), "{error}");
+    assert_eq!(read(&d, SW), theirs);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("(not set) → 12"), "{}", app.status);
+
+    // Ticked: exactly what was ticked stays so, whatever the new value holds.
+    ask_field(&mut app, "modes");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' '));
+    edit_later(&d, SW, r#"modes="draft""#, r#"modes="review,approved""#);
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    assert!(question(&app).2.unwrap().contains("changed meanwhile"));
+    assert_eq!(picker(&app).answer().as_deref(), Some("draft,review"));
+    assert_eq!(read(&d, SW), theirs);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("→ draft"), "{}", app.status);
+    let modes = app.ws.item_ref(app.focus.unwrap()).fields["modes"].clone();
+    assert_eq!(modes, serde_json::json!(["draft", "review"]));
+
+    // Gone.
+    ask_field(&mut app, "latency_ms");
+    typed(&mut app, "9");
+    write_later(&d.path().join(SW), "# Empty\n");
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Browse));
+    let gone = "SW-BRK-1 is gone: nothing written";
+    assert!(app.status.contains(gone), "{}", app.status);
+    assert_eq!(read(&d, SW), "# Empty\n");
+}
+
+/// <tyr-item id="48b4ee88-a417-4b6a-b89c-a589f35c96d0" type="unittest">
+/// Another field and the text of the item changed while a field's question is open do not
+/// stop its write, and stay.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_field_is_set_beside_a_change_of_another() {
+    let (d, mut app) = example();
+    app.focus_key_for_test("SW-BRK-1");
+    ask_field(&mut app, "status");
+    typed(&mut app, "rev");
+    edit_later(&d, SW, r#"latency_ms="10""#, r#"latency_ms="15""#);
+    edit_later(&d, SW, "command the actuator", "tell the actuator");
+    let theirs = read(&d, SW);
+    press(&mut app, KeyCode::Enter);
+    let said = "SW-BRK-1 status: approved → review";
+    assert!(app.status.starts_with(said), "{}", app.status);
+    let both = theirs.replacen(r#"status="approved""#, r#"status="review""#, 1);
+    assert_eq!(read(&d, SW), both);
+}
+
+/// <tyr-item id="81a63496-0eb0-4fde-9add-b0bf38bcd64b" type="unittest">
+/// A document's field changed on disk while its question is open is not written over; a
+/// second Enter writes; a document gone meanwhile closes the dialog with nothing written.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_document_field_is_set_only_over_the_value_seen() {
+    let (d, mut app) = example();
+    app.focus_key_for_test("SYS-BRK-1");
+    select_file(&mut app, SYS);
+    ask_field(&mut app, "owner");
+    typed(&mut app, "s");
+    edit_later(&d, SYS, r#"owner="Brake team""#, r#"owner="Safety""#);
+    let theirs = read(&d, SYS);
+    press(&mut app, KeyCode::Enter);
+    let (_, value, error) = question(&app);
+    assert_eq!(value, "Brake teams");
+    let said = "its Owner was changed meanwhile, to Safety: nothing written";
+    assert_eq!(error.as_deref(), Some(said));
+    assert_eq!(read(&d, SYS), theirs);
+    press(&mut app, KeyCode::Enter);
+    let mine = theirs.replacen(r#"owner="Safety""#, r#"owner="Brake teams""#, 1);
+    assert_eq!(read(&d, SYS), mine, "{}", app.status);
+
+    select_file(&mut app, SYS);
+    ask_field(&mut app, "owner");
+    typed(&mut app, "x");
+    std::fs::remove_file(d.path().join(SYS)).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Browse));
+    let gone = format!("{SYS} is gone: nothing written");
+    assert!(app.status.contains(&gone), "{}", app.status);
+    assert!(!d.path().join(SYS).exists());
+}
+
+/// Select the row of `file` in the tree by files.
+fn select_file(app: &mut App, file: &str) {
+    app.tree.visible = true;
+    app.pane = super::app::Pane::Tree;
+    while app.tree.mode != super::tree::TreeMode::Files {
+        view(app, 'm');
+    }
+    press(app, KeyCode::Home);
+    while app.tree.selected().and_then(|r| r.document()).map(|d| d.1) != Some(file) {
+        let at = app.tree.sel;
+        press(app, KeyCode::Down);
+        assert_ne!(at, app.tree.sel, "no row of {file}");
+    }
+}
