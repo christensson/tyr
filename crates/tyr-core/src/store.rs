@@ -294,10 +294,73 @@ pub fn present(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
-/// Whether `path` is a symbolic link, wherever it leads.
-#[inline]
-pub(crate) fn is_link(path: &Path) -> bool {
-    path.is_symlink()
+/// What stands at a path, links not followed.
+pub(crate) enum Stands {
+    /// A symbolic link, wherever it leads; on Windows a junction too, which `std` counts as one.
+    Link,
+    Folder,
+    File,
+}
+
+/// What stands at `path` itself; `None` when nothing does, or it cannot be looked at.
+pub(crate) fn stands(path: &Path) -> Option<Stands> {
+    let kind = path.symlink_metadata().ok()?.file_type();
+    Some(match (kind.is_symlink(), kind.is_dir()) {
+        (true, _) => Stands::Link,
+        (_, true) => Stands::Folder,
+        _ => Stands::File,
+    })
+}
+
+/// The path `path` leads to when it is a link, or a link to one, also where nothing is yet.
+pub(crate) fn led_to(path: &Path) -> PathBuf {
+    let mut at = path.to_path_buf();
+    // As many as Linux follows: links in a ring lead nowhere.
+    for _ in 0..40 {
+        let Ok(to) = std::fs::read_link(&at) else {
+            break;
+        };
+        at = at.parent().unwrap_or(Path::new("")).join(to);
+    }
+    at
+}
+
+/// `dir` as a person types it: a verbatim Windows path (`\\?\C:\…`, as `canonicalize`
+/// gives) without `\\?\` when the rest is a drive path Windows reads the same way (shorter
+/// than 260 characters, no `/`, no name it would change: `.`, `..`, one ending in a dot or
+/// a space, or a device such as `NUL`); any other path as it is. On text only, so that it
+/// works the same on every platform.
+pub(crate) fn shown_dir(dir: &Path) -> String {
+    let d = dir.display().to_string();
+    let Some(rest) = d.strip_prefix(r"\\?\") else {
+        return d;
+    };
+    let device = |name: &str| {
+        let stem = name.split('.').next().unwrap_or(name).trim_end();
+        let stem = stem.to_ascii_uppercase();
+        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit())
+    };
+    let b = rest.as_bytes();
+    let plain = b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1..3] == *b":\\"
+        && rest.len() < 260
+        && !rest.contains('/')
+        && (rest.len() == 3
+            || (rest[3..].split('\\')).all(|name| {
+                !(name.is_empty()
+                    || name == "."
+                    || name == ".."
+                    || name.ends_with(['.', ' '])
+                    || device(name))
+            }));
+    match plain {
+        true => rest.to_string(),
+        false => d,
+    }
 }
 
 /// When `path` last changed, links followed; `None` when it cannot be looked at.

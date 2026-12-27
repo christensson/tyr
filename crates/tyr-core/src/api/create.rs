@@ -194,9 +194,8 @@ fn run_in_list(
 ) -> Result<CreateResult> {
     if let Some(f) = &args.file
         && let Ok(p) = edit::project_path(&ws.project().model, ws.cwd(), &ws.locate(f))
-        && !crate::store::exists(&p)
     {
-        edit::new_file_inside(&ws.project().model, &p, f)?;
+        edit::writable(&ws.project().model, &p)?;
     }
     let mut before = None;
     write_one(ws, args, list, &mut before).map_err(|e| match &before {

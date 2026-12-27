@@ -47,9 +47,12 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   yet`) instead of calling them met; its exit status stays 0. A PATH that does not exist
   stays an error; a glob matching nothing is the `no-items` case.
 - **Symbolic links and nested projects stay unread, but `--unscanned` searches behind
-  them.** Following links stays off: a write through a link would replace it with a file
-  (`write_atomic` renames), a target outside the root has no project-relative path, and
-  one inside is read at its own path. A nested project stays its own project. On request,
+  them.** Following links stays off: a target outside the root has no project-relative
+  path, and one inside is read at its own path. Writing follows none either (amended
+  2026-12-27): it replaced the link by a file, so that every item of a linked document stood
+  twice, or changed a file outside that no scan reads. `edit::writable` refuses a path with a
+  link below the root, the model too, and names the real file; the root itself may be reached
+  through one. A nested project stays its own project. On request,
   `--unscanned` searches a link to a file outside the root (any extension) and walks a
   link to a directory outside the root as the scan walks (not one holding the root: that
   would search the project again); and it enters a directory
@@ -69,7 +72,8 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
 - **A blank value as missing only for `required` fields.** Rejected: an empty key would
   still name items and collide as a unique value; and a blank value as
   `invalid-field-value` would fail a field left empty on purpose.
-- **Following symbolic links.** Rejected for the reasons above.
+- **Following symbolic links.** Rejected for the reasons above. For writing also because the
+  file might be another project's, whose rules this one cannot check.
 - **`not-utf8` always an error.** Rejected: legacy sources in Latin-1 without a tag would
   fail every check for files with nothing to read.
 

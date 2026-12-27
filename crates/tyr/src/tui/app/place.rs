@@ -738,6 +738,7 @@ impl App {
         let items: Vec<&tyr_core::scan::Item> = from.iter().map(|&i| &p.items[i]).collect();
         let path =
             tyr_core::edit::project_path(&p.model, &p.model.root, std::path::Path::new(file))?;
+        tyr_core::edit::writable(&p.model, &path)?;
         let own = matches!(items[..], [one] if one.file == file);
         if !own {
             tyr_core::api::moving::allowed_in(&p.model, items.iter().copied(), &path)?;

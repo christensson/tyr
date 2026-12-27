@@ -487,4 +487,29 @@ mod tests {
             "{text}"
         );
     }
+
+    /// <tyr-item id="2847cce4-420a-4bde-b6e5-3465a1faced9" type="unittest" runs_on="linux, macos">
+    /// A list of where projects are that is a link, as people keep their settings, stays one: the
+    /// file it leads to is written, over several links, and one that is not there yet is made.
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_projects_file_stays_a_link() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join(PROJECTS_FILE);
+        symlink("between", &file).unwrap();
+        symlink("kept/real.yml", d.path().join("between")).unwrap();
+        for (id, there) in [("org/a", false), ("org/b", true)] {
+            let real = d.path().join("kept/real.yml");
+            assert_eq!(real.exists(), there);
+            let mut reg = Registry::load(&file).unwrap();
+            reg.set(id, &d.path().join("x"), true).unwrap();
+            reg.save().unwrap();
+            assert!(file.is_symlink() && !real.is_symlink());
+            assert!(std::fs::read_to_string(&real).unwrap().contains(id));
+        }
+        assert_eq!(Registry::load(&file).unwrap().projects.len(), 2);
+    }
 }

@@ -164,6 +164,7 @@ impl App {
                     anyhow::bail!("no file given");
                 }
                 let path = tyr_core::edit::project_path(model, &model.root, Path::new(file))?;
+                tyr_core::edit::writable(model, &path)?;
                 let rel = model.rel_path(&path);
                 let all = from.chapter(line).map(|c| c.items).unwrap_or_default();
                 let items = (all.iter())

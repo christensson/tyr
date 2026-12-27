@@ -102,6 +102,12 @@ file atomically (`tyr edit` is the exception: see the known issue below). A link
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
+A file that is a link, or lies in a folder that is one (a symbolic link; on Windows a
+junction too), is not changed, since tyr does not read what is behind a link: the command is
+refused and names the real file, `'reqs/l.md' is a link to 'reqs/b.md': change that file
+instead`. That holds for `tyr-model.yaml` too. The project's own folder may be reached through
+a link, and `tyr-projects.yml` may be one: the file it leads to is written.
+
 Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the
 project, so two writers never take the same key. Editors ignore that lock; for them,

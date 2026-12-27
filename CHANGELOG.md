@@ -442,6 +442,11 @@ pre-release and builds from source.
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
   already; run it again.
+- A write to a file that is a link, or behind a linked folder, replaced the link by a file (the
+  items of a linked document then stood twice) or changed a file outside the project that no
+  scan reads. It is now refused, naming the real file: documents, source files, `tyr-model.yaml`
+  and `tyr-index.yaml`. A linked `tyr-projects.yml` stays a link, and the file it leads to is
+  written.
 - `tyr log`, `tyr diff` and `tyr impact`, and with them `tyr report --base`, went through a file
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file

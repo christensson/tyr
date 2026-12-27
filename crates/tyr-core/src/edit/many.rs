@@ -89,7 +89,8 @@ pub fn plan_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> FilesPla
     };
     for (path, of) in of_file {
         let here: Vec<ItemChanges> = of.iter().filter_map(|&n| changes[n].take()).collect();
-        let made = Doc::load(model, &path).and_then(|first| {
+        let loaded = writable(model, &path).and_then(|()| Doc::load(model, &path));
+        let made = loaded.and_then(|first| {
             let made = changed(model, &first, &here)?;
             if let Some(now) = &made.now {
                 first.resolves(&now.text, model)?;

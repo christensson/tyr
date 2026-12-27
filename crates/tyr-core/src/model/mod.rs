@@ -1439,11 +1439,16 @@ impl Model {
     /// Path relative to the root, with `/` separators on every platform.
     pub fn rel_path(&self, path: &Path) -> String {
         let rel = path.strip_prefix(&self.root).unwrap_or(path);
-        rel.components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/")
+        slashed(rel)
     }
+}
+
+/// The relative path `rel` with `/` between its parts, on Windows too.
+pub(crate) fn slashed(rel: &Path) -> String {
+    (rel.components())
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]

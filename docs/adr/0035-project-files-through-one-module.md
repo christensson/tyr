@@ -34,7 +34,7 @@ silently not be read back.
   `edit::io`, `pins.rs` (the user's pins, outside every project) and `api/init.rs` (the
   project is read whole after `init`) call them. `init` writes atomically too: a
   `--force` overwrite is never left half written, a model or index that is a symbolic
-  link is replaced by a file rather than written through, and a failed write names the
+  link is refused (amended 2026-12-27; it was replaced by a file), and a failed write names the
   temporary file beside it.
 - **An operation can run in memory** (`store::in_memory`; amended 2026-12): what it writes
   on its thread is kept, and read back by its own reads and scans, until
@@ -58,7 +58,8 @@ silently not be read back.
 - The projects file (`tyr-projects.yml`) is written through `edit::write_own`, compared and
   recorded as a project file is, though it lies outside the project: a write recorded
   outside the project only makes the read after it fall back to a walk, and it is written by
-  the CLI alone.
+  the CLI alone. Where it is a link, the file it leads to is written: it is the user's own
+  setting, which people keep elsewhere and link to.
 - Front ends are out of scope: they read project files through the core's operations,
   except `tyr edit` and the TUI's `e`, which hand a file to `$EDITOR`. Their own files
   (the configuration, the server's registry and assets) are not the project's.

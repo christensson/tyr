@@ -1043,7 +1043,8 @@ impl AsTheyWere {
     }
 
     /// Keep `path` as it is now, once. Refused when something is there that cannot be read
-    /// as text: only a file that is not there counts as absent, since the undo removes it.
+    /// as text (only a file that is not there counts as absent, since the undo removes it), or
+    /// that is not written ([`crate::edit::writable`]).
     fn keep(&mut self, model: &Model, path: &Path) -> Result<()> {
         if (self.there.iter().any(|(p, _)| p == path)) || self.absent.iter().any(|(p, _)| p == path)
         {
@@ -1057,11 +1058,12 @@ impl AsTheyWere {
             Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
                 bail!(InvalidInput, "'{rel}' is not valid UTF-8")
             }
-            Ok(bytes) => self.there.push((path.to_path_buf(), bytes)),
+            Ok(bytes) => {
+                crate::edit::writable(model, path)?;
+                self.there.push((path.to_path_buf(), bytes))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if crate::store::present(path) {
-                    bail!(InvalidInput, "'{rel}' is a link that leads nowhere");
-                }
+                crate::edit::writable(model, path)?;
                 let folders = (path.ancestors().skip(1))
                     .take_while(|d| !crate::store::exists(d))
                     .map(Path::to_path_buf);
@@ -1345,6 +1347,7 @@ pub(super) fn prose_edit(
             "give the file, or an item to add prose next to"
         ),
     };
+    crate::edit::writable(&ws.project().model, &path)?;
     let edit = match (&args.replace, &args.with, &args.add, &anchor) {
         (Some(old), Some(new), None, None) => ProseEdit::Replace {
             old: old.clone(),

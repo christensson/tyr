@@ -181,6 +181,7 @@ impl App {
         }
         let path =
             tyr_core::edit::project_path(model, &model.root, std::path::Path::new(file.trim()))?;
+        tyr_core::edit::writable(model, &path)?;
         let last = (self.down.iter().rev())
             .filter(|e| e.item.is_local())
             .map(|e| e.item.item)

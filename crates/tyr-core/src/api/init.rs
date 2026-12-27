@@ -113,6 +113,7 @@ fn start(dir: &Path, args: &InitArgs) -> Result<InitResult> {
         .into_iter()
         .next()
         .unwrap_or_else(|| dir.join(MODEL_NAMES[0]));
+    crate::edit::writable_in(dir, &path)?;
     crate::store::create_dir(dir)?;
     if let Some(id) = &args.id
         && !crate::model::is_project_id(id)
@@ -171,6 +172,7 @@ fn with_index(
             file.display()
         );
     }
+    crate::edit::writable_in(dir, &file)?;
     // The project below has a lock of its own, taken while the caller holds this
     // directory's: always the outer one first, so that two writers never wait for each
     // other. A link back to this directory names the lock already held.

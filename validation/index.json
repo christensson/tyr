@@ -1692,11 +1692,11 @@
         "SW-SCAN-5"
       ],
       "found_in": "0.2.0",
-      "hash": "0c78621e1c553115",
+      "hash": "f3c0d8ce16d6a43a",
       "id": "48965f9a-5a26-4967-a3b2-9bdfe43fe49c",
       "key": "KI-1",
       "kind": "limit",
-      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `\u003ctyr-item` as an `unscanned-tag` error. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
+      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `\u003ctyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
       "title": "Symbolic links are not followed",
       "uses": [
         "U2",

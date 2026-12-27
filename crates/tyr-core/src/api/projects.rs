@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{ExternalState, Workspace};
 use crate::model::{Model, is_project_id};
 use crate::resolver::{self, Locations, PROJECTS_FILE, Registry};
+use crate::store::shown_dir;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -201,44 +202,6 @@ pub fn dir_word(dir: &Path) -> String {
                 .collect();
             format!("\"{escaped}\"")
         }
-    }
-}
-
-/// `dir` as a person types it: a verbatim Windows path (`\\?\C:\…`, as `canonicalize`
-/// gives) without `\\?\` when the rest is a drive path Windows reads the same way (shorter
-/// than 260 characters, no `/`, no name it would change: `.`, `..`, one ending in a dot or
-/// a space, or a device such as `NUL`); any other path as it is. On text only, so that it
-/// works the same on every platform.
-fn shown_dir(dir: &Path) -> String {
-    let d = dir.display().to_string();
-    let Some(rest) = d.strip_prefix(r"\\?\") else {
-        return d;
-    };
-    let device = |name: &str| {
-        let stem = name.split('.').next().unwrap_or(name).trim_end();
-        let stem = stem.to_ascii_uppercase();
-        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-            || (stem.len() == 4
-                && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.as_bytes()[3].is_ascii_digit())
-    };
-    let b = rest.as_bytes();
-    let plain = b.len() >= 3
-        && b[0].is_ascii_alphabetic()
-        && b[1..3] == *b":\\"
-        && rest.len() < 260
-        && !rest.contains('/')
-        && (rest.len() == 3
-            || (rest[3..].split('\\')).all(|name| {
-                !(name.is_empty()
-                    || name == "."
-                    || name == ".."
-                    || name.ends_with(['.', ' '])
-                    || device(name))
-            }));
-    match plain {
-        true => rest.to_string(),
-        false => d,
     }
 }
 

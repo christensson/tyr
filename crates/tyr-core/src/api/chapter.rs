@@ -1,8 +1,6 @@
 //! Moving a chapter (`edit_doc` with `move`, ADR 0053): the arguments as a plan, what the plan
 //! does in words and as data ([`ChapterMove`]), and the write.
 
-use std::path::Path;
-
 mod links;
 
 use super::Workspace;
@@ -161,10 +159,8 @@ fn plan(ws: &Workspace, args: &EditDocArgs, heading: &str) -> Result<ChapterPlan
     // It takes text out of the one and puts it into the other.
     inside(ws, &ws.project().model.rel_path(&from))?;
     inside(ws, &to_rel)?;
-    if let Some(t) = &args.to
-        && !crate::store::exists(&to)
-    {
-        crate::edit::new_file_inside(&ws.project().model, &to, Path::new(t))?;
+    for path in [&from, &to] {
+        crate::edit::writable(&ws.project().model, path)?;
     }
     let beside = |r: &str, side| SectionTo::Heading {
         text: r.to_string(),

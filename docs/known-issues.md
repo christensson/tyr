@@ -11,7 +11,7 @@ The malfunctions and limits of tyr known to affect a classified use (U2 structur
 
 ### Symbolic links are not followed
 
-An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `<tyr-item` as an `unscanned-tag` error. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.
+An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `<tyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.
 
 ```xml tyr
 <tyr-field name="key">KI-1</tyr-field>

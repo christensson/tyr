@@ -16,10 +16,8 @@ use crate::{Error, ErrorKind, Result, bail};
 /// words, and [`Outline::places`].
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
     let (path, rel) = super::document::rel_file(ws, file)?;
-    if !crate::store::exists(&path) {
-        crate::edit::new_file_inside(&ws.project().model, &path, Path::new(file))?;
-    }
-    // Refused as `doc` refuses it: a link to a file outside the project.
+    // No place in a file that is not written.
+    crate::edit::writable(&ws.project().model, &path)?;
     super::document::read(ws.project(), &rel)?;
     crate::edit::places::outline(&ws.project().model, &path)
 }

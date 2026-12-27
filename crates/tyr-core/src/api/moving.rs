@@ -255,6 +255,15 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
             "say where: `before` or `after` an item, `under` a heading, above the code on a `line`, or `to` a file"
         ),
     };
+    crate::edit::writable(model, &to)?;
+    let mut from: Vec<&std::path::Path> = Vec::new();
+    for &i in &set {
+        let path = ws.item(i).path.as_path();
+        if !from.contains(&path) {
+            crate::edit::writable(model, path)?;
+            from.push(path);
+        }
+    }
     let heading = match &args.under {
         Some(under) => Some(place::heading(ws, &to, under, args.line)?),
         None => None,

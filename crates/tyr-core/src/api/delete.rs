@@ -237,13 +237,14 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             )
         })
         .collect();
+    let model = ws.project().model.clone();
     let mut saved: Vec<(std::path::PathBuf, String)> = Vec::new();
     for (path, ..) in &targets {
         if !saved.iter().any(|(p, _)| p == path) {
+            crate::edit::writable(&model, path)?;
             saved.push((path.clone(), crate::store::read_string(path)?));
         }
     }
-    let model = ws.project().model.clone();
     // How each stands in its file, said before the first is gone and the lines move.
     if targets.len() > 1 {
         for (path, id, _, nth) in &targets {

@@ -225,11 +225,12 @@ fn unchanged(shown: &str, path: &Path, was: Was) -> Result<()> {
 }
 
 /// Write `now` to `path`, where `was` stood when it was read: the one way a project file is
-/// written ([`remove_file`] removes one). Refused, and nothing written, when something else
-/// stands there now. The folders of a new file are made; then a temporary file in the same
+/// written ([`remove_file`] removes one). Refused, and nothing written, when it is not
+/// [`writable`] or something else stands there now. The folders of a new file are made; then a temporary file in the same
 /// folder is renamed over the target, on Windows as well as on Unix. Recorded for the read
 /// after the write ([`recording_writes`]).
 pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<()> {
+    writable(model, path)?;
     unchanged(&model.rel_path(path), path, was)?;
     record(path);
     if let Was::Absent = was {
@@ -239,8 +240,10 @@ pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<
 }
 
 /// [`write_atomic`] for a file of the user's, outside every project: the list of where
-/// projects are ([`crate::resolver::Registry`]).
+/// projects are ([`crate::resolver::Registry`]). Where it is a link, the file it leads to is
+/// written: people keep such files elsewhere, linked to where a program looks.
 pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
+    let path = &crate::store::led_to(path);
     unchanged(&path.display().to_string(), path, was)?;
     record(path);
     if let Was::Absent = was {
@@ -252,6 +255,7 @@ pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
 /// Remove a file of the project that held `was` when it was read, refused and recorded as
 /// [`write_atomic`] does.
 pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
+    writable(model, path)?;
     unchanged(&model.rel_path(path), path, Was::Text(was))?;
     record(path);
     crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))
@@ -265,10 +269,9 @@ fn ours() -> impl Fn(&Path) -> bool {
 }
 
 /// Take back a file just made, recorded as [`remove_file`] does, and the folders made for it,
-/// from the innermost, while they are empty: a folder holds nothing the project reads. A link
-/// there is not that file, which was then not made: one that leads nowhere reads as absent.
+/// from the innermost, while they are empty: a folder holds nothing the project reads.
 pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
-    if ours()(file) && !crate::store::is_link(file) {
+    if ours()(file) {
         record(file);
         let _ = crate::store::remove(file);
     }
@@ -299,22 +302,86 @@ pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// Refuse a file that is not there yet at `path`, given as `file`, when its folder is a link
-/// to one outside the project: it would be written where the project does not read it.
-pub fn new_file_inside(model: &Model, path: &Path, file: &Path) -> Result<()> {
-    let real = |p: &Path| crate::store::canonical(p).ok();
-    let folder = path.ancestors().skip(1).find_map(real);
-    if let (Some(folder), Some(root)) = (folder, real(&model.root))
-        && !folder.starts_with(root)
-    {
-        bail!(
+/// Refuse to write or remove `path` where that would not change a file of the project: `path`
+/// lies outside it, or it or a folder of its path below the root is a link, which the scan does
+/// not follow (ADR 0038); a folder; where nothing stands yet, a new file is welcome. The root
+/// itself may be reached through a link. [`write_atomic`] and [`remove_file`] ask; an operation
+/// also asks before its first change, for a refusal before any work.
+pub fn writable(model: &Model, path: &Path) -> Result<()> {
+    writable_in(&model.root, path)
+}
+
+/// [`writable`] for the project at `root`, whose model need not be read (`init`).
+pub(crate) fn writable_in(root: &Path, path: &Path) -> Result<()> {
+    use crate::store::Stands;
+    let normal = normalize(path);
+    let below = match normal.strip_prefix(normalize(root)) {
+        Ok(p) if !p.as_os_str().is_empty() => p,
+        _ => bail!(
             NotAllowed,
-            "'{}' is in a linked folder outside the project at {}; name a file in the project's own folders",
-            file.display(),
-            model.root.display()
-        );
+            "{} is outside the project root {}",
+            path.display(),
+            root.display()
+        ),
+    };
+    let shown = crate::model::slashed(below);
+    let mut at = root.to_path_buf();
+    let mut parts = below.components();
+    while let Some(part) = parts.next() {
+        at.push(part);
+        let rest = parts.as_path();
+        match crate::store::stands(&at) {
+            None => break,
+            Some(Stands::Link) => return Err(behind_a_link(root, &at, &shown, rest)),
+            Some(Stands::Folder) if rest.as_os_str().is_empty() => {
+                bail!(InvalidInput, "'{shown}' is a folder, not a file")
+            }
+            Some(Stands::Folder | Stands::File) => {}
+        }
     }
     Ok(())
+}
+
+/// Why the file `shown` is not written: `link` below the project's `root` is a link, the file
+/// itself, or (with the `rest` of the path below it) a folder of its path. Names the real file.
+fn behind_a_link(root: &Path, link: &Path, shown: &str, rest: &Path) -> crate::Error {
+    let real = |p: &Path| crate::store::canonical(p).ok();
+    let itself = rest.as_os_str().is_empty();
+    let named = crate::model::slashed(link.strip_prefix(root).unwrap_or(link));
+    let Some(to) = real(link) else {
+        return match itself {
+            true => err!(NotAllowed, "'{shown}' is a link that leads nowhere"),
+            false => err!(
+                NotAllowed,
+                "'{shown}' is in '{named}', a link that leads nowhere"
+            ),
+        };
+    };
+    if itself && crate::store::is_dir(&to) {
+        return err!(InvalidInput, "'{shown}' is a link to a folder, not a file");
+    }
+    let inside = real(root).and_then(|r| to.strip_prefix(r).map(Path::to_path_buf).ok());
+    let outside = crate::store::shown_dir(&to);
+    match (inside, itself) {
+        (Some(to), true) => err!(
+            NotAllowed,
+            "'{shown}' is a link to '{}': change that file instead",
+            crate::model::slashed(&to)
+        ),
+        (Some(to), false) => err!(
+            NotAllowed,
+            "'{shown}' is in '{named}', a link to a folder of the project: name the file as '{}'",
+            crate::model::slashed(&to.join(rest))
+        ),
+        (None, true) => err!(
+            NotAllowed,
+            "'{shown}' is a link to a file outside the project, {outside}: change that file instead"
+        ),
+        (None, false) => err!(
+            NotAllowed,
+            "'{shown}' is in '{named}', a link to {outside}, a folder outside the project: name a file in the project's own folders"
+        ),
+    }
 }
 
 /// Lexical normalisation: remove `.` and resolve `..` without touching the file system.

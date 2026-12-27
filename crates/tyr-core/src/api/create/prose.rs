@@ -115,6 +115,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     if !crate::store::exists(&path) {
         bail!(NotFound, "{} does not exist", file.display());
     }
+    edit::writable(&model, &path)?;
     let rel = model.rel_path(&path);
     // Each text where it stands, unchanged since it was read when `expected` is given.
     let mut quotes = Vec::new();

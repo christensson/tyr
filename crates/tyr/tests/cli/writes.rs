@@ -2217,3 +2217,182 @@ fn a_refused_move_leaves_a_link() {
     assert_eq!(to.to_str(), Some("nowhere.md"), "{}", r.stderr);
     assert_eq!(read(p, "a.rs"), code);
 }
+
+/// Everything under `dir`, links not followed: a file with its bytes, a link with where it leads.
+#[cfg(any(unix, windows))]
+fn all_under(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        let kind = p.symlink_metadata().unwrap().file_type();
+        if kind.is_symlink() {
+            let to = std::fs::read_link(&p).unwrap();
+            out.insert(p, format!("-> {}", to.display()).into_bytes());
+        } else if kind.is_dir() {
+            out.extend(all_under(&p));
+        } else {
+            let bytes = std::fs::read(&p).unwrap();
+            out.insert(p, bytes);
+        }
+    }
+    out
+}
+
+/// <tyr-item id="4029c31c-e60d-4aee-997b-8b053be5e193" type="integrationtest" runs_on="linux, macos">
+/// No command writes through a link below the project's root: one to a file inside or outside the
+/// project, one that leads nowhere, a file behind a linked folder. Creating, moving an item or a
+/// chapter there, and changing text there, alone or in a list, is refused with exit status 2,
+/// naming the real file where there is one, and every file and link stays as it was. So is a
+/// change of a model that is a link, and `init --force` on it. A project reached through a link
+/// is written as any other.
+/// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+/// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn links_are_not_written_through() {
+    use std::os::unix::fs::symlink;
+    let d = example();
+    let p = d.path();
+    let out = tempfile::tempdir().unwrap();
+    let outside = out.path().canonicalize().unwrap();
+    std::fs::write(outside.join("o.md"), "# Out\n\nOld text.\n").unwrap();
+    std::fs::write(
+        p.join("plain.md"),
+        "# Plain\n\nOld text.\n\n## Part\n\nMore.\n",
+    )
+    .unwrap();
+    symlink("plain.md", p.join("in.md")).unwrap();
+    symlink(outside.join("o.md"), p.join("out.md")).unwrap();
+    symlink("nowhere.md", p.join("gone.md")).unwrap();
+    symlink("requirements", p.join("ri")).unwrap();
+    symlink(&outside, p.join("ro")).unwrap();
+    symlink("no-folder", p.join("rn")).unwrap();
+    let far = outside.join("o.md").display().to_string();
+    let cases = [
+        (
+            "in.md",
+            "'in.md' is a link to 'plain.md': change that file instead".to_string(),
+        ),
+        (
+            "out.md",
+            format!("'out.md' is a link to a file outside the project, {far}"),
+        ),
+        ("gone.md", "'gone.md' is a link that leads nowhere".into()),
+        ("ri/new.md", "name the file as 'requirements/new.md'".into()),
+        (
+            "ro/new.md",
+            format!(
+                "a link to {}, a folder outside the project",
+                outside.display()
+            ),
+        ),
+        (
+            "ro/o.md",
+            format!(
+                "a link to {}, a folder outside the project",
+                outside.display()
+            ),
+        ),
+        (
+            "rn/new.md",
+            "'rn/new.md' is in 'rn', a link that leads nowhere".into(),
+        ),
+    ];
+    let before = (all_under(p), all_under(&outside));
+    for (file, why) in &cases {
+        let list = json!([
+            {"file": "plain.md", "replace": "Old", "with": "New"},
+            {"file": file, "add": "More."}
+        ])
+        .to_string();
+        let calls: [(&[&str], &str); 6] = [
+            (&["create", "note", file, "--title", "N"], ""),
+            (&["move", "SW-BRK-1", "--to", file], ""),
+            (&["doc", file, "--add", "More."], ""),
+            (&["doc", file, "--replace", "Old", "--with", "New"], ""),
+            (&["doc", "plain.md", "--move", "Part", "--to", file], ""),
+            (&["doc", "--from", "-"], &list),
+        ];
+        for (args, input) in calls {
+            let r = tyr_stdin(p, args, input);
+            assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+            // A document outside is not read either, which is said first.
+            let read = format!("'{file}' is a link to a file outside the project");
+            assert!(
+                r.stderr.contains(why) || r.stderr.contains(&read),
+                "{args:?}: {}",
+                r.stderr
+            );
+            assert!(before == (all_under(p), all_under(&outside)), "{args:?}");
+        }
+    }
+    // The model, shared by a link.
+    std::fs::rename(p.join("tyr-model.yaml"), outside.join("m.yaml")).unwrap();
+    symlink(outside.join("m.yaml"), p.join("tyr-model.yaml")).unwrap();
+    let before = (all_under(p), all_under(&outside));
+    let why = format!(
+        "'tyr-model.yaml' is a link to a file outside the project, {}: change",
+        outside.join("m.yaml").display()
+    );
+    for args in [
+        &[
+            "model",
+            "--replace",
+            "name: Brake controller",
+            "--with",
+            "name: X",
+        ][..],
+        &["init", "--force"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(&why), "{args:?}: {}", r.stderr);
+        assert!(before == (all_under(p), all_under(&outside)), "{args:?}");
+    }
+    // The other files are written as before, also where the project is reached by a link.
+    let there = outside.join("project");
+    symlink(p, &there).unwrap();
+    let r = tyr(&there, &["set", "SW-BRK-1", "--title", "Through the root"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "requirements/software/brake-sw.md").contains("Through the root"));
+}
+
+/// <tyr-item id="2ecf731b-e837-448b-a0ff-6676fbde6515" type="integrationtest" runs_on="windows">
+/// A junction, the link to a folder that Windows lets everybody make, counts as a link: no file
+/// behind one is made or changed, whether it leads out of the project or not.
+/// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+/// </tyr-item>
+#[cfg(windows)]
+#[test]
+fn a_junction_is_not_written_through() {
+    let d = example();
+    let p = d.path();
+    let out = tempfile::tempdir().unwrap();
+    std::fs::write(out.path().join("o.md"), "# Out\n\nOld text.\n").unwrap();
+    let inside = p.join("requirements");
+    for (name, to) in [("ro", out.path()), ("ri", inside.as_path())] {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([p.join(name).as_os_str(), to.as_os_str()])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    let before = (all_under(p), all_under(out.path()));
+    for (file, why) in [
+        ("ro/new.md", "a folder outside the project"),
+        ("ro/o.md", "outside the project"),
+        ("ri/new.md", "name the file as 'requirements/new.md'"),
+    ] {
+        for args in [
+            &["create", "note", file, "--title", "N"][..],
+            &["doc", file, "--add", "More."],
+        ] {
+            let r = tyr(p, args);
+            assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+            assert!(r.stderr.contains(why), "{args:?}: {}", r.stderr);
+            assert!(before == (all_under(p), all_under(out.path())), "{args:?}");
+        }
+    }
+}
