@@ -157,10 +157,12 @@ cd examples/wiper-vehicle
 tyr events ../wiper-platform/test-results/rig-base.log --strict
 ```
 
-Every selected requirement is listed with its status, and the rain requirements as `out
-of scope (a)` with the rule and its reason. A rule removes an expectation, never a
-result: an unselected requirement whose test failed still fails. A run's `commit` is
-compared with the product's last commit, since the targets are the product's.
+Every selected requirement is listed with its status, and the rain requirements as `out of
+scope (a)` with the rule and its reason. A rule removes an expectation, never a result: an
+unselected requirement whose test failed still fails, and one whose test passed reads `pass`.
+As the rule names no `sources`, such a result is no warning: the product's results can be
+judged whole, all files at once. A run's `commit` is compared with the product's last commit,
+since the targets are the product's.
 
 To see only some of the product's requirements, such as those of one safety level, give
 `tyr events` a query: it runs over the product's items as judged here, without `--project`

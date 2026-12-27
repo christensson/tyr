@@ -336,6 +336,55 @@ pub(crate) mod tests {
         assert_eq!(words(super::Steps::of_value().limit), "100,000");
     }
 
+    /// <tyr-item id="e01a4721-54a4-4a16-afa0-5ad854a5f37d" type="unittest">
+    /// An `out_of_scope` rule whose `items` or `sources` is refused for its steps is only the
+    /// error it is: the results it would put out of scope of their run give no
+    /// `event-out-of-scope`, and an outdated pass that it would excuse stays one.
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_refused_rule_says_nothing_of_a_result() {
+        let none = format!("!{LOOPS}");
+        let test = concat!(
+            "<tyr-item id=\"00000008-0000-4000-8000-000000000000\" type=\"test\">\nT\n",
+            "<tyr-link type=\"verifies\" target=\"00000001-0000-4000-8000-000000000000\" ",
+            "reviewed=\"v2:sha256:0123456789abcdef\"/>\n</tyr-item>",
+        );
+        for (items, sources) in [("true", none.as_str()), (none.as_str(), "true")] {
+            let out = format!("{items}', sources: '{sources}");
+            let (d, _) = project(test, "false", &out, "1");
+            let model = d.path().join("tyr-model.yaml");
+            let text = std::fs::read_to_string(&model).unwrap();
+            let text = text.replace("    to: req\n", "    to: req\n    review: true\n");
+            std::fs::write(&model, text).unwrap();
+            let log = concat!(
+                "<tyr-event-source type=\"run\"/>\n",
+                "<tyr-event target=\"00000008-0000-4000-8000-000000000000\" status=\"passed\"/>\n",
+            );
+            std::fs::write(d.path().join("run.log"), log).unwrap();
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let judged = || {
+                let args = EventsArgs {
+                    paths: vec!["run.log".into()],
+                    strict: true,
+                    ..Default::default()
+                };
+                let r = events(&ws, &args).unwrap();
+                let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
+                let status = (r.types[0].through[0].items.iter())
+                    .find(|i| i.item.title == "R1")
+                    .unwrap()
+                    .status;
+                (r.ok, codes.join(" "), status.word())
+            };
+            let refused = (false, "invalid-query".to_string(), "outdated pass");
+            assert_eq!(limited(100, judged), refused, "{out}");
+            let answered = (false, "event-out-of-scope".to_string(), "out of scope");
+            assert_eq!(judged(), answered, "{out}");
+        }
+    }
+
     /// <tyr-item id="b6ccf372-a0a8-435e-93ab-f607921443e7" type="unittest">
     /// Where a query is not typed by the one who reads the answer, one refused for its steps
     /// is told by `check`, and is no answer about any item: a `<tyr-query>` of a document,
@@ -380,7 +429,9 @@ pub(crate) mod tests {
         let (_d, ws) = project("", "false", &format!("true', sources: '{none}"), "1");
         let m = "events 'result': out_of_scope (a): sources: it takes too many steps (over 100): lists inside lists multiply; the rule excuses nothing";
         assert_eq!(limited(100, || run(&ws)), (0, vec![m.into()]));
-        assert_eq!(run(&ws), (3, vec![]));
+        let (out, told) = run(&ws);
+        assert_eq!((out, told.len()), (3, 1), "{told:?}");
+        assert!(told[0].starts_with("this run has a result of 00000009, but rule (a)"));
 
         let (_d, mut ws) = limited(100, || project("", "false", "false", LOOPS));
         assert!(ws.project().items[0].fields.is_empty());

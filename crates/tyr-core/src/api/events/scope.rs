@@ -20,6 +20,8 @@ use crate::query::{Query, ValueExpr, refused_for_steps, refused_value};
 pub(super) struct Scope {
     /// The items out of scope, each with the first rule that excuses it for a source.
     excused: HashMap<ItemRef, usize>,
+    /// What each rule's `items` matches.
+    matched: Vec<HashSet<ItemRef>>,
     /// The rules as the result shows them.
     pub(super) rules: Vec<ScopeRule>,
     /// The rules whose `sources` was refused for its steps, in words.
@@ -31,6 +33,7 @@ impl Scope {
     pub(super) fn none() -> Scope {
         Scope {
             excused: HashMap::new(),
+            matched: Vec::new(),
             rules: Vec::new(),
             problems: Vec::new(),
         }
@@ -99,6 +102,7 @@ impl Scope {
             .collect();
         Scope {
             excused,
+            matched,
             rules,
             problems,
         }
@@ -107,6 +111,22 @@ impl Scope {
     /// The rule that puts `x` out of scope, if one does.
     pub(super) fn rule(&self, x: ItemRef) -> Option<usize> {
         self.excused.get(&x).copied()
+    }
+
+    /// The first rule that puts `x` out of scope of the source with number `n` (of that run,
+    /// not, as [`Scope::rule`], of every one read), one about certain runs before one that
+    /// holds for the whole project.
+    pub(super) fn rule_of_source(&self, x: ItemRef, n: usize) -> Option<usize> {
+        let holds =
+            |r: &usize| self.rules[*r].applies_to.contains(&n) && self.matched[*r].contains(&x);
+        let of =
+            |runs: bool| (0..self.rules.len()).find(|r| self.is_about_runs(*r) == runs && holds(r));
+        of(true).or_else(|| of(false))
+    }
+
+    /// Whether rule `r` names `sources`: what it says is of certain runs.
+    pub(super) fn is_about_runs(&self, r: usize) -> bool {
+        self.rules[r].sources.is_some()
     }
 
     /// Each rule's `items_out`: the targets it puts out of scope that have no event (in
@@ -415,7 +435,9 @@ mod tests {
     /// field a source lacks is `null`; a second source no rule holds for, or none read,
     /// puts everything back in scope; the rule reaches an external project's items;
     /// `--strict` accepts out of scope, `summary` leaves it out, and each rule says which
-    /// sources it held for and how many items it put out of scope.
+    /// sources it held for and how many items it put out of scope; a result of a test out of scope
+    /// is a warning by a rule that names `sources`, also beside one that does not, whose items
+    /// alone give none.
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
     /// <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"></tyr-link>
     /// </tyr-item>
@@ -526,21 +548,43 @@ mod tests {
         assert!(r4.types[0].out_of_scope.iter().all(|x| x.items_out == 0));
         assert_eq!(statuses(&r4)[0].1, Status::None, "R1");
         // --strict: only pass and out of scope is ok; one none is not.
-        let passing = [
-            windows,
-            &event(0x13, "passed"),
-            &event(0x12, "passed"),
-            &event(0x15, "passed"),
-        ]
-        .concat();
+        let passing = [windows, &event(0x13, "passed"), &event(0x15, "passed")].concat();
         assert!(judge(&dir, &passing, true, false).ok);
-        let short = [windows, &event(0x13, "passed"), &event(0x12, "passed")].concat();
+        // A result of a target out of scope counts and is warned of, passed as failed: T18.
+        let more = [passing.as_str(), &event(0x12, "passed")].concat();
+        let r5 = judge(&dir, &more, true, false);
+        assert_eq!(
+            (r5.ok, r5.all_pass, r5.errors, r5.warnings),
+            (false, true, 0, 1)
+        );
+        assert_eq!(statuses(&r5)[1].1, Status::Pass, "R2");
+        let d = &r5.diagnostics[0];
+        assert_eq!(
+            (d.code, d.line),
+            (crate::diagnostic::Code::EventOutOfScope, 1)
+        );
+        // A rule without `sources` leaves out for the whole project: no warning (T22: R6).
+        let whole = [passing.as_str(), &event(0x16, "passed")].concat();
+        let r6 = judge(&dir, &whole, true, false);
+        assert_eq!((r6.ok, r6.warnings), (true, 0));
+        assert_eq!(statuses(&r6)[4].1, Status::Pass, "R6");
+        // Matched by both kinds, that one first: the rule about this run warns.
+        let both = MODEL.replace(
+            "    out_of_scope:\n",
+            "    out_of_scope:\n      - {items: 'title == \"T18\"', reason: Not here.}\n",
+        );
+        std::fs::write(dir.join("tyr-model.yaml"), both).unwrap();
+        let r7 = judge(&dir, &more, true, false);
+        assert_eq!((r7.ok, r7.warnings), (false, 1));
+        assert!(r7.diagnostics[0].message.contains("rule (b) of"));
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+        let short = [windows, &event(0x13, "passed")].concat();
         assert!(!judge(&dir, &short, true, false).ok, "R5 none");
         // `summary` leaves out what is out of scope, as what passes.
         let summed = judge(&dir, &passing, true, true);
         let x = &summed.types[0].through[0];
         assert_eq!((x.items.len(), x.left_out), (0, 6));
-        assert_eq!(x.counts[&Status::OutOfScope], 3);
+        assert_eq!(x.counts[&Status::OutOfScope], 4);
     }
 
     /// Two projects: `ext`, with three tests and an event type of its own if `events` takes

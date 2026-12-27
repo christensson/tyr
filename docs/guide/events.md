@@ -370,8 +370,29 @@ every system, a test meant to run on Linux is expected again.
 event is judged as any other: a failure stands, and a pass counts. A target out of scope
 without an event is left out of the status of the items it links to and listed under
 them with its rule (`← 4a31d54d out of scope (a)`). An item's status becomes `out of
-scope` only where it would have been `partly`, `none` or `no link`: when the item itself
-is out of scope, or when every target linking to it is out of scope without an event.
+scope` only where it would have been `partly`, `none`, `no link` or `outdated pass`: when the
+item itself is out of scope, or when every target linking to it is out of scope without an
+event.
+
+**A result where none was expected is a warning.** A passed or failed event of a target that a
+rule with `sources` puts out of scope of the event's own run, or whose every item is out of
+scope with one of them by such a rule, counts as above, and `event-out-of-scope` names the
+target and the rule, once for each source and rule:
+
+```text
+run.log:1:1: warning[event-out-of-scope]: this run has a result of T-2, but rule (a) of
+'testrun' puts it out of scope (The rig has no light output); it counts all the same:
+check the source's fields, or the rule
+```
+
+Either the source says something wrong of the run (the name of another rig), or the rule
+excuses too much. `--strict` fails on it. A test that also verifies something in scope
+belongs in the run and is not named.
+
+A rule without `sources` gives no warning: it leaves items out for the whole project, such as
+the requirements of a product that a project [does not select](product-lines.md), and says
+nothing of a run. The product's results can be judged whole. A target that both kinds of
+rules excuse is named, by the rule with `sources`.
 
 **A rule that matches tests also excuses the requirements only those tests verify.** In
 the first rule above, a requirement whose only tests need the light output is out of
@@ -462,6 +483,8 @@ with a [table per level](#counts-per-value-of-a-field) if you ask for one
         reason: This run is judged for ASIL B only.
 ```
 
+Such a run holds the results of that level's tests only: a result of another level is a
+warning (`event-out-of-scope`), which fails the gate.
 A failure of another level still fails that gate: a rule excuses a missing result, never a
 failed one.
 
@@ -571,6 +594,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-missing` | The target is no item's full id |
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
+| `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
 | `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |

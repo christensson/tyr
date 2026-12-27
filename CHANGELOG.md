@@ -20,8 +20,8 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-23, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-21 to KI-23 are
-  fixed in this version.
+  KI-1 to KI-23, of which KI-4, KI-8, KI-12, KI-15 to KI-19 and KI-21 to KI-23 are fixed in this
+  version.
 - U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
   of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
   that `check --strict` passed and coverage counted without the item or link (KI-23, found and
@@ -43,7 +43,7 @@ pre-release and builds from source.
   since events were added: a run that stopped or never came is not missed (KI-13), a pass did
   not say that its requirement changed since (KI-14), the report's last line said ok over a
   run that failed (KI-15), `tyr report --events a b` read only `a` (KI-16), and a result out of
-  scope of its run counts without a word (KI-17). No case changed.
+  scope of its run counted without a word (KI-17). No case changed.
 - U4: a link is marked reviewed only for the text that was read. A target changed while a person
   looked at it in the terminal UI or the browser was confirmed as it then was, unseen, and
   `tyr check` was green (KI-18, found and fixed in 0.2.0). Both UIs now mark nothing, say
@@ -350,6 +350,15 @@ pre-release and builds from source.
   for each commit, at the first source that names it and with the number of the others, no longer
   once per source, and says when that commit cannot be read. New cases `events-change-reworded`
   and `events-change-other-items`.
+- U7: **A result out of scope of its own run is a warning now**, `event-out-of-scope`, which
+  fails `tyr events --strict`: a passed or failed event of a target that an `out_of_scope` rule
+  with `sources` excuses for the event's source, or whose every item is out of scope, one of them
+  by such a rule (KI-17). The result counts as before. When it turns red: correct the source's
+  fields (the runner names another rig or system than it is), or narrow the rule. A rule without
+  `sources`, which leaves items out for the whole project, gives no warning, so a project can
+  judge the whole results of a product it uses, as before. New case `event-out-of-scope`;
+  `events-out-of-scope` and `events-out-of-scope-union` gain one warning each, and their statuses
+  and `ok` are as before.
 
 ### Added
 

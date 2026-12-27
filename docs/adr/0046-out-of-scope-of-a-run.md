@@ -22,6 +22,15 @@ not verified, not to leave it out.
   every source read excuses it; a target with an event is judged as always; an item's
   status becomes `out of scope` only where it would have been partly, none or no link.
   A failure always stands.
+- **A result of what is out of scope is a warning** (`event-out-of-scope`, amended 2026-12):
+  a passed or failed event of a target that a rule naming `sources` excuses for the event's
+  own source, or whose every item is excused, one of them by such a rule. It counts, but the
+  source's fields or the rule is wrong, and nothing said so. One warning for each source and
+  rule; `--strict` fails on it. A target that also links to something in scope belongs in the
+  run. A rule without `sources` holds for the whole project (a product's requirements that a
+  project does not select) and says nothing of a run: no warning, so that a project can judge
+  the whole results of the product it uses. Where both kinds match, the one with `sources`
+  holds for this run and warns.
 - **Shown, never hidden**: each rule with its reason, the sources it held for and the
   items it put out of scope, in `events`, `report --events` and `tyr model`.
 - **Applicability and verification environment are the same mechanism**: `items` may

@@ -477,7 +477,8 @@ fn events_out_of_scope() {
 /// The example pair `wiper-platform` and `wiper-vehicle`, the counts taken from queries
 /// rather than written down: both check clean; the vehicle judges the platform's run on
 /// bench 1 through the platform's `verifies` links, every requirement its selection
-/// holds passing and every other one out of scope by its rule, `--strict` ok; a
+/// holds passing and every other one out of scope by its rule, `--strict` ok, as over the
+/// files of both rigs, without a warning of what the vehicle does not select; a
 /// requirement the platform adds to a selected document is a `stale-table` in check and
 /// a `stale-selection` in events naming it, expected at once (`no link`, without a
 /// test yet; `--strict` exits 1), until `tyr check --fix` writes the rows again, while a
@@ -532,6 +533,23 @@ fn wiper_example_end_to_end() {
         .collect()
     };
     let n = |v: &[(String, String)], s: &str| v.iter().filter(|(_, x)| x == s).count();
+    // The whole results of the platform, also of what the vehicle does not select.
+    for dir in [vehicle, platform.as_path()] {
+        let all = [
+            "events",
+            "../wiper-platform/test-results/rig-base.log",
+            "../wiper-platform/test-results/rig-rain.log",
+            "--strict",
+        ];
+        let r = tyr(dir, &all);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        assert!(
+            r.stdout.contains("; 0 errors, 0 warnings\n"),
+            "{}",
+            r.stdout
+        );
+        assert!(!r.stdout.contains("event-out-of-scope"), "{}", r.stdout);
+    }
     let (code, v) = events(true);
     assert_eq!(code, 0, "{v}");
     let st = statuses(&v);

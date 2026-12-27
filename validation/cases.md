@@ -1741,6 +1741,27 @@ Malfunction it reveals: A misspelled rule that excuses every missing result, or 
 ```
 
 ```xml tyr
+<tyr-item id="e20edf18-647b-4cda-b488-ff50b9dccd74" type="case">
+```
+
+### A result that a rule puts out of scope of its run
+
+Fault: A run of the basic edition has passed results of `T-2`, which verifies only `R-2` and `R-3`, of the pro edition, and of `T-5`, which verifies `R-2` and `R-4`. Rule (a), with `sources`, puts the pro requirements out of scope of a basic run; `T-5` itself and `R-4` are out of scope by rules (b) and (c) without `sources` too.
+
+Near miss: `T-4` and `T-6`, whose results are out of scope only by rules (b) and (c), without `sources`, which hold for the whole project; `T-1` verifies `R-1`, in scope, beside `R-2`; `T-3`, out of scope as `T-2`, was skipped in the basic run, which is no result; and the pro run has results of the same tests.
+
+Expected: `events` and the baseline report warn once with `event-out-of-scope`, at the basic run's source: `T-2` and `T-5`, by rule (a). Every requirement passes, by those results too, and with `--strict` the run is not ok.
+
+Malfunction it reveals: a project that cannot judge the whole results of a product it selects from; or a run whose source names the wrong edition or system, or a rule that excuses too much, stays unseen as long as its tests pass.
+
+```xml tyr
+<tyr-field name="case">event-out-of-scope</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="cb3ce080-007f-4290-9566-4e890bc873b2" type="case">
 ```
 

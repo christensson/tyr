@@ -805,6 +805,7 @@ struct Src {
     row: SourceRow,
     sound: bool,
     run: Run,
+    col: usize,
 }
 
 /// The events of the files read so far.
@@ -962,6 +963,7 @@ impl<'a> Judged<'a> {
                     row,
                     sound: false,
                     run,
+                    col: s.col,
                 };
             }
             Some(t) => match model.event_source(t) {
@@ -991,6 +993,7 @@ impl<'a> Judged<'a> {
                         row,
                         sound: false,
                         run,
+                        col: s.col,
                     };
                 }
             },
@@ -1010,7 +1013,12 @@ impl<'a> Judged<'a> {
             run = self.run_of(k, c, &v, at);
             row.other_commit = matches!(run, Run::Other(_));
         }
-        Src { row, sound, run }
+        Src {
+            row,
+            sound,
+            run,
+            col: s.col,
+        }
     }
 
     /// An event as the model takes it.
@@ -1208,18 +1216,15 @@ impl<'a> Judged<'a> {
         let ws = self.ws;
         let model = &ws.project().model;
         let mut types = Vec::new();
-        let mut refused = Vec::new();
         for (k, def) in model.events.iter().enumerate() {
             let named = asked.contains(&def.name);
             if !named && (!asked.is_empty() || self.read[k] == 0) {
                 continue;
             }
-            types.push(self.section(k, def, &mut refused));
+            let (section, found) = self.section(k, def);
+            types.push(section);
+            self.diagnostics.extend(found);
         }
-        self.diagnostics.extend(
-            (refused.into_iter())
-                .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p)),
-        );
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
         let notes = self.unknowns();
@@ -1239,9 +1244,9 @@ impl<'a> Judged<'a> {
         }
     }
 
-    /// The section of event type `def`, the `k`th; what `check` cannot tell of its rules goes
-    /// to `refused`.
-    fn section(&self, k: usize, def: &EventType, refused: &mut Vec<String>) -> TypeSection {
+    /// The section of event type `def`, the `k`th, and what is found of its rules in this run:
+    /// what `check` cannot tell of them, and results they put out of scope.
+    fn section(&self, k: usize, def: &EventType) -> (TypeSection, Vec<Diagnostic>) {
         let mine: Vec<&Ev> = self.events.iter().filter(|e| e.event_type == k).collect();
         // Its sources, numbered in the order first used.
         let mut sources: Vec<SourceRow> = Vec::new();
@@ -1277,7 +1282,11 @@ impl<'a> Judged<'a> {
                 Scope::new(&self.world, model, def, &read)
             }
         };
-        refused.append(&mut scope.problems);
+        // A rule refused for its steps excuses nothing, so it warns of no result either.
+        let mut found: Vec<Diagnostic> = std::mem::take(&mut scope.problems)
+            .into_iter()
+            .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p))
+            .collect();
         let mut by_target: BTreeMap<ItemRef, Vec<&Ev>> = BTreeMap::new();
         for e in &mine {
             by_target.entry(e.target).or_default().push(e);
@@ -1337,7 +1346,8 @@ impl<'a> Judged<'a> {
         };
         let without_result = (def.outcome.as_ref())
             .and_then(|o| self.without_result(def, &o.through, &outcomes, &scope));
-        TypeSection {
+        found.extend(self.out_of_their_scope(def, &by_target, &index, &scope));
+        let section = TypeSection {
             event_type: def.name.clone(),
             label: def.label.clone(),
             outcome: def.outcome.as_ref().map(|o| OutcomeRule {
@@ -1365,7 +1375,8 @@ impl<'a> Judged<'a> {
             events: self.read[k],
             counts,
             without_result,
-        }
+        };
+        (section, found)
     }
 }
 

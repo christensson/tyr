@@ -291,12 +291,13 @@ The last line of `tyr report --events` was the verdict of the check alone, so it
 <tyr-item id="427818da-ac93-49fa-846b-2546095206ac" type="known-issue"
   found_in="0.2.0"
   kind="limit"
-  uses="U7">
+  uses="U7"
+  fixed_in="0.2.0">
 ```
 
 ### A result out of scope of its run counts without a word
 
-A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing says so. Workaround: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.
+A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing said so. Since the fix a result that a rule with `sources` puts out of scope of its run is a warning (`event-out-of-scope`), which `--strict` fails on. A rule without `sources` leaves items out for the whole project, whatever the run: a result of such an item counts, by design and without a warning. Workaround in earlier versions: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.
 
 ```xml tyr
 <tyr-field name="key">KI-17</tyr-field>

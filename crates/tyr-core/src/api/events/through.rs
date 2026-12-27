@@ -1,7 +1,7 @@
 //! The status of each item the targets of an event type link to, from their outcomes: the
 //! links of `outcome.through`, followed one step (ADR 0044).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::outdated::Since;
 use super::scope::Scope;
@@ -9,6 +9,7 @@ use super::{
     Ev, Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult,
     external,
 };
+use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::ItemRef;
 use crate::model::EventType;
 use crate::review::{LinkReview, edge_review};
@@ -214,6 +215,98 @@ impl Judged<'_> {
             left_out: 0,
         }
     }
+    /// The results, passed or failed, that a rule of `scope` naming `sources` puts out of scope
+    /// of the very run they are from: of a target it excuses, or whose every item, through the
+    /// links of `def`, a rule does and it one of them. A rule without `sources` holds for the
+    /// whole project and says nothing of a run: it gives no warning. One warning for each source and rule; the results count all the same
+    /// (ADR 0046). `numbers` are the sources by their numbers in the section.
+    pub(super) fn out_of_their_scope(
+        &self,
+        def: &EventType,
+        by_target: &BTreeMap<ItemRef, Vec<&Ev>>,
+        numbers: &HashMap<usize, usize>,
+        scope: &Scope,
+    ) -> Vec<Diagnostic> {
+        // Of each source and rule the targets, and whether the rule matches the target itself.
+        let mut found: BTreeMap<(usize, usize), Vec<(String, bool)>> = BTreeMap::new();
+        let through = match &def.outcome {
+            Some(o) if (0..scope.rules.len()).any(|r| scope.is_about_runs(r)) => &o.through,
+            _ => return Vec::new(),
+        };
+        let w = &self.world;
+        let vias: Vec<external::Via> = (through.iter())
+            .map(|l| external::Via::new(w, &self.ws.project().model, def, l))
+            .collect();
+        for (&t, events) in by_target {
+            let judged: BTreeSet<usize> = (events.iter())
+                .filter(|e| matches!(e.outcome, Some(Verdict::Pass | Verdict::Fail)))
+                .filter_map(|e| e.source)
+                .collect();
+            let items: Vec<ItemRef> = (w.edges(t).iter())
+                .filter(|e| e.outgoing && !w.item(e.other).obsolete)
+                .filter(|e| vias.iter().any(|v| v.meets(t, &w.link(e).link_type)))
+                .map(|e| e.other)
+                .collect();
+            for s in judged {
+                let n = numbers[&s];
+                let all = || {
+                    let rules: Option<Vec<usize>> = (items.iter())
+                        .map(|&x| scope.rule_of_source(x, n))
+                        .collect();
+                    rules?.into_iter().find(|&r| scope.is_about_runs(r))
+                };
+                let own = scope
+                    .rule_of_source(t, n)
+                    .filter(|&r| scope.is_about_runs(r));
+                if let Some(r) = own.or_else(all) {
+                    let of = found.entry((s, r)).or_default();
+                    of.push((self.name(t), own.is_some()));
+                }
+            }
+        }
+        (found.into_iter())
+            .map(|((s, r), mut of)| {
+                const SHOWN: usize = 5;
+                of.sort();
+                let one = of.len() == 1;
+                let (result, count) = match one {
+                    true => ("a result", "it counts"),
+                    false => ("results", "they count"),
+                };
+                let (them, links) = match one {
+                    true => ("it", "it links to"),
+                    false => ("them", "they link to"),
+                };
+                let what = match (of.iter().all(|x| x.1), of.iter().any(|x| x.1)) {
+                    (true, _) => them.to_string(),
+                    (_, false) => format!("what {links}"),
+                    _ => format!("{them}, or what {links},"),
+                };
+                let names: Vec<&str> = of.iter().take(SHOWN).map(|x| x.0.as_str()).collect();
+                let more = match of.len().saturating_sub(SHOWN) {
+                    0 => String::new(),
+                    n => format!(" and {n} more"),
+                };
+                let src = &self.sources[s];
+                Diagnostic {
+                    file: src.row.file.clone(),
+                    line: src.row.line,
+                    col: src.col,
+                    severity: Severity::Warning,
+                    code: Code::EventOutOfScope,
+                    message: format!(
+                        "this run has {result} of {}{more}, but rule ({}) of '{}' puts {what} out of scope ({}); {count} all the same: check the source's fields, or the rule",
+                        names.join(", "),
+                        super::letter(r),
+                        def.name,
+                        scope.rules[r].reason.trim_end_matches('.'),
+                    ),
+                    item: None,
+                }
+            })
+            .collect()
+    }
+
     /// Of target `t`, with `outcome` from `events`, what changed since it passed: itself, or
     /// item `x`.
     fn passed_since(

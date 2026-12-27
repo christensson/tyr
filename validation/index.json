@@ -508,6 +508,16 @@
       ]
     },
     {
+      "case": "event-out-of-scope",
+      "hash": "a075bda5a308caaf",
+      "id": "e20edf18-647b-4cda-b488-ff50b9dccd74",
+      "title": "A result that a rule puts out of scope of its run",
+      "verifies": [
+        "SW-EVT-9",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "event-source-nested",
       "hash": "80c721e18ba198ed",
       "id": "c1b3c6e8-4eac-423b-adfd-e320d715185d",
@@ -2085,12 +2095,13 @@
       "affects": [
         "SW-EVT-9"
       ],
+      "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "9c83bbb1f5078988",
+      "hash": "17845d59d7393458",
       "id": "427818da-ac93-49fa-846b-2546095206ac",
       "key": "KI-17",
       "kind": "limit",
-      "text": "A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing says so. Workaround: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.",
+      "text": "A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing said so. Since the fix a result that a rule with `sources` puts out of scope of its run is a warning (`event-out-of-scope`), which `--strict` fails on. A rule without `sources` leaves items out for the whole project, whatever the run: a result of such an item counts, by design and without a warning. Workaround in earlier versions: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.",
       "title": "A result out of scope of its run counts without a word",
       "uses": [
         "U7"
@@ -2674,6 +2685,7 @@
       "cases": [
         "event-no-source",
         "event-no-type",
+        "event-out-of-scope",
         "event-source-nested",
         "event-source-unclosed",
         "event-target-missing",
@@ -2686,7 +2698,7 @@
         "events-change-reworded",
         "events-fields"
       ],
-      "hash": "e450d0c4fc1a7883",
+      "hash": "73f17aa5a8340687",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -2710,6 +2722,7 @@
     },
     {
       "cases": [
+        "event-out-of-scope",
         "events-out-of-scope",
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
@@ -2720,7 +2733,7 @@
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type"
       ],
-      "hash": "bd4b98a7dd289d43",
+      "hash": "64ad492f31be35d8",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",

@@ -347,7 +347,6 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-11: an item in a blockquote is read with the quote's marks | `check --strict` in the gate fails on its warning (A15) |
 | KI-13: a run that stopped or never came is not missed | Each run's file wrapped in its source tag, present, and judged alone, then all together (A15); the runner's own exit status |
 | KI-14: a pass is not always known to be of the present wording | `check --strict` and `events --strict` in one pipeline, on committed files, with the commit in every source (A15) |
-| KI-17: a result out of scope of its run counts without a word | The review of the model's `out_of_scope` rules (A4), and the counts per run |
 
 ## Where the standards are answered
 

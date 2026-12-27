@@ -21,7 +21,16 @@
   },
   "events": {
     "all_pass": false,
-    "diagnostics": [],
+    "diagnostics": [
+      {
+        "code": "event-out-of-scope",
+        "col": 1,
+        "file": "windows.log",
+        "line": 1,
+        "message": "this run has a result of T-2, but rule (a) of 'result' puts it out of scope (The test needs a Unix system); it counts all the same: check the source's fields, or the rule",
+        "severity": "warning"
+      }
+    ],
     "errors": 0,
     "files": [
       {
@@ -314,7 +323,7 @@
         }
       }
     ],
-    "warnings": 0
+    "warnings": 1
   },
   "info": {
     "check": {
@@ -344,7 +353,16 @@
   "report": {
     "events": {
       "all_pass": false,
-      "diagnostics": [],
+      "diagnostics": [
+        {
+          "code": "event-out-of-scope",
+          "col": 1,
+          "file": "windows.log",
+          "line": 1,
+          "message": "this run has a result of T-2, but rule (a) of 'result' puts it out of scope (The test needs a Unix system); it counts all the same: check the source's fields, or the rule",
+          "severity": "warning"
+        }
+      ],
       "errors": 0,
       "files": [
         {
@@ -637,7 +655,7 @@
           }
         }
       ],
-      "warnings": 0
+      "warnings": 1
     },
     "items": {
       "count": 9,
@@ -787,7 +805,7 @@
             "type": "result"
           }
         ],
-        "warnings": 0
+        "warnings": 1
       }
     }
   }
