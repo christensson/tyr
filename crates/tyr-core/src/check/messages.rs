@@ -328,8 +328,8 @@ pub(super) fn duplicate_id(
     let delete = match (differ.is_empty(), more) {
         (true, false) => "delete one of the two",
         (false, false) => {
-            "carry over what you need, run `tyr check` again, since that moves lines, then delete one of \
-             the two"
+            "carry over what you need to the one you keep, run `tyr check` again, since that moves \
+             lines, then delete the other"
         }
         (true, true) => "keep one of them; delete this one",
         (false, true) => {

@@ -20,22 +20,9 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
     }
     let made = scan.is_none().then(|| format.views(text).scan);
     let scan = scan.or(made.as_deref()).unwrap_or_default();
-    // In Markdown every line is text; in a source file only those in comments.
-    let source =
-        (format.comments()).map(|spec| crate::formats::comment::comment_ranges(spec, text));
-    // Whether one of `ranges` holds the whole of `r`.
-    let within = |ranges: &[Range<usize>], r: &Range<usize>| {
-        let i = ranges.partition_point(|x| x.start <= r.start);
-        i > 0 && r.end <= ranges[i - 1].end
-    };
-    let example = |r: &Range<usize>| {
-        let blank =
-            || (scan.get(r.clone())).is_some_and(|t| t.bytes().all(|b| b.is_ascii_whitespace()));
-        match &source {
-            None => blank(),
-            Some((comments, strings)) => within(strings, r) || (within(comments, r) && blank()),
-        }
-    };
+    let code = Code::of(text, scan, format);
+    // Those of examples: judged again below.
+    let mut examples = Vec::new();
     let mut out = Vec::new();
     // The conflict being read: its first line, and whether its sides are parted yet.
     let mut open: Option<(usize, bool)> = None;
@@ -48,8 +35,9 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
             (Some('='), Some((_, parted))) => *parted = true,
             (Some('>'), Some((start, true))) => {
                 let all = *start..end;
-                if !example(&all) {
-                    out.push(all);
+                match code.holds(&all) {
+                    true => examples.push(all),
+                    false => out.push(all),
                 }
                 open = None;
             }
@@ -57,7 +45,62 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
         }
         at += line.len();
     }
+    // A code fence that both sides of a conflict open turns text and code about in what
+    // follows: with one side alone, a conflict there is none of an example.
+    for _ in 0..ROUNDS {
+        if out.is_empty() || examples.is_empty() {
+            break;
+        }
+        let one = [true, false].map(|first| sides::alone(text, &out, first));
+        let scans = one.each_ref().map(|t| format.views(t).scan);
+        let codes = [0, 1].map(|i| Code::of(&one[i], &scans[i], format));
+        let (still, more): (Vec<_>, Vec<_>) =
+            (examples.into_iter()).partition(|r| codes.iter().any(|c| c.holds(r)));
+        examples = still;
+        if more.is_empty() {
+            break;
+        }
+        out.extend(more);
+        out.sort_by_key(|r| r.start);
+    }
     out
+}
+
+/// How many times examples are judged again, each time with the conflicts found before.
+const ROUNDS: usize = 4;
+
+type Ranges = Vec<Range<usize>>;
+
+/// Where a text is code: what stands there is an example.
+struct Code<'a> {
+    /// The view of the text that tags are searched in, blank in ordinary code.
+    scan: &'a str,
+    /// The comments and the string literals of a source file; in Markdown every line is text.
+    source: Option<(Ranges, Ranges)>,
+}
+
+impl<'a> Code<'a> {
+    fn of(text: &str, scan: &'a str, format: &dyn Format) -> Code<'a> {
+        let source =
+            (format.comments()).map(|spec| crate::formats::comment::comment_ranges(spec, text));
+        Code { scan, source }
+    }
+
+    /// Whether all of `r` is in ordinary code or in a string literal.
+    fn holds(&self, r: &Range<usize>) -> bool {
+        let blank = || {
+            (self.scan.get(r.clone())).is_some_and(|t| t.bytes().all(|b| b.is_ascii_whitespace()))
+        };
+        // Whether one of `ranges` holds the whole of `r`.
+        let within = |ranges: &[Range<usize>]| {
+            let i = ranges.partition_point(|x| x.start <= r.start);
+            i > 0 && r.end <= ranges[i - 1].end
+        };
+        match &self.source {
+            None => blank(),
+            Some((comments, strings)) => within(strings) || (within(comments) && blank()),
+        }
+    }
 }
 
 /// What to do about each of the conflicts `all` of `text`, for the message that reports it.

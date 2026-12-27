@@ -2337,7 +2337,7 @@ Fault: The marker lines of a merge conflict stand in `a.md` around prose and, wi
 
 Near miss: `R-1`, between the two conflicts of `a.md`, is read as it is; what only looks like a conflict is the case `no-conflict-marker`.
 
-Expected: Three `conflict-marker` errors, at the first line of each conflict and with its last (`a.md:3`, `a.md:14` and `b.rs:4`); the check fails (`ok` false).
+Expected: Three `conflict-marker` errors, at the first line of each conflict and with its last (`a.md:3`, `a.md:14` and `b.rs:4`), the second naming `R-2` as the item both sides are read as; the check fails (`ok` false).
 
 Malfunction it reveals: A file left half merged that passes the check, both sides read as one text.
 

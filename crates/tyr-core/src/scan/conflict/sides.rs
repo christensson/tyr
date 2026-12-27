@@ -103,6 +103,30 @@ fn side(tags: &[ItemTag], r: &Range<usize>) -> Side {
     out
 }
 
+/// `text` with one side alone in each of the conflicts `all`, the `first` or the second; the
+/// rest of them blank, so that every offset stays.
+pub(super) fn alone(text: &str, all: &[Range<usize>], first: bool) -> String {
+    let split: Vec<Option<Parts>> = all.iter().map(|r| parts(text, r)).collect();
+    one_side(text, all, &split, first)
+}
+
+fn one_side(text: &str, all: &[Range<usize>], split: &[Option<Parts>], first: bool) -> String {
+    let mut one = String::with_capacity(text.len());
+    for (r, p) in all.iter().zip(split) {
+        let kept = p.as_ref().map(|p| match first {
+            true => p.first.clone(),
+            false => p.second.clone(),
+        });
+        let kept = kept.unwrap_or(r.end..r.end);
+        one.push_str(&text[one.len()..r.start]);
+        blank(&mut one, &text[r.start..kept.start]);
+        one.push_str(&text[kept.clone()]);
+        blank(&mut one, &text[kept.end..r.end]);
+    }
+    one.push_str(&text[one.len()..]);
+    one
+}
+
 /// The tags of items in `text`, those of each side read with that side alone in every
 /// conflict: with both in it, a code fence or a comment that a side opens hides what
 /// follows. Tags in the old text, and in a conflict whose parts are unclear, are left out.
@@ -114,19 +138,7 @@ fn tags_of(
 ) -> Vec<ItemTag> {
     let mut out = Vec::new();
     for first in [true, false] {
-        let mut one = String::with_capacity(text.len());
-        for (r, p) in all.iter().zip(split) {
-            let kept = p.as_ref().map(|p| match first {
-                true => p.first.clone(),
-                false => p.second.clone(),
-            });
-            let kept = kept.unwrap_or(r.end..r.end);
-            one.push_str(&text[one.len()..r.start]);
-            blank(&mut one, &text[r.start..kept.start]);
-            one.push_str(&text[kept.clone()]);
-            blank(&mut one, &text[kept.end..r.end]);
-        }
-        one.push_str(&text[one.len()..]);
+        let one = one_side(text, all, split, first);
         let of_second = |at: usize| {
             holding(all, at)
                 .and_then(|k| split[k].as_ref())
@@ -185,7 +197,8 @@ fn named(all: &[Opened], name: impl Fn(&Opened) -> String) -> String {
 }
 
 /// For each of the conflicts `all` of `text`, in order, what to do about it; `None` where
-/// the general words fit: no side, or one alone, holds an item, or its parts are unclear.
+/// the general words fit: it stands in no item and no side, or one alone, holds one, or its
+/// parts are unclear.
 pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> Vec<Option<String>> {
     let mut out = vec![None; all.len()];
     let split: Vec<Option<Parts>> = all.iter().map(|r| parts(text, r)).collect();
@@ -209,7 +222,33 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
     for (k, p) in split.iter().enumerate() {
         let Some(p) = p else { continue };
         let (a, b) = (side(&tags, &p.first), side(&tags, &p.second));
+        let delete = match text[p.base.clone()].trim().is_empty() {
+            true => "delete the marker lines",
+            false => "delete the marker lines, with the old text between `|||||||` and `=======`",
+        };
         if a.items.is_empty() && b.items.is_empty() {
+            // The item it stands in, when no other conflict makes that unclear.
+            let before = tags.partition_point(|t| t.span.start < all[k].start);
+            let around = (before.checked_sub(1).map(|i| &tags[i]))
+                .filter(|t| !t.closing && !t.self_closing && inside(t.span.start).is_none());
+            let Some(t) = around else { continue };
+            let of = match &t.id {
+                Some(id) => format!("{} (line {})", short_id(id), line(t.span.start)),
+                None => format!("the item at line {}", line(t.span.start)),
+            };
+            let other = "lines written for another item, which a branch moved or replaced, go \
+                         to that one";
+            out[k] = Some(match a.ends_another && b.ends_another {
+                true => format!(
+                    "both sides hold the end of {of}: keep its `</tyr-item>` once, with what \
+                     each side has above it above, and what each has below it below, and \
+                     {delete}; {other}"
+                ),
+                false => format!(
+                    "keep one side, or both joined, and {delete}. Both sides are read as of \
+                     {of}: {other}"
+                ),
+            });
             continue;
         }
         let here: Vec<Opened> = a.items.iter().chain(&b.items).cloned().collect();
@@ -224,10 +263,6 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
             None => "one without an id".to_string(),
         };
         let with_line = |o: &Opened| format!("{} (line {})", name(o), line(o.at));
-        let delete = match text[p.base.clone()].trim().is_empty() {
-            true => "delete the marker lines",
-            false => "delete the marker lines, with the old text between `|||||||` and `=======`",
-        };
 
         // Items that stand in this file outside the conflict, or in another one's side.
         let elsewhere = |o: &Opened, in_conflict: bool| {
@@ -324,13 +359,22 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                     1 => ("begins", "it"),
                     _ => ("begin", "them"),
                 };
-                let ends = (within(&tags, if of == "second" { &p.first } else { &p.second }))
-                    .first()
-                    .map_or(0, |t| line(t.span.start));
+                let begun = if of == "second" { &p.first } else { &p.second };
+                let closing = (within(&tags, begun).first()).map_or(begun.start, |t| t.span.start);
+                let ends = line(closing);
+                // Its tags may stand in a code fence of their own, which is no place for text.
+                let fence = (text[begun.start..closing].lines().rev())
+                    .find(|l| is_fence(l))
+                    .is_some_and(opens_fence);
+                let fence = match !source && fence {
+                    true => " (text above the code fence around it)",
+                    false => "",
+                };
                 out[k] = Some(format!(
                     "{} {one} on one side only, and the {of} side is of the item above {it}: \
-                     put its lines into that item, above its `</tyr-item>` at line {ends}, \
-                     keeping what each side changed, and {delete}",
+                     put its lines into that item, above its `</tyr-item>` at line {ends}{fence}, \
+                     keeping what each side changed, and {delete}. Lines written for another item, \
+                     which a branch moved or replaced, go to that one",
                     named(&has.items, with_line)
                 ));
             }
@@ -488,8 +532,8 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
 #[cfg(test)]
 mod tests {
     /// <tyr-item id="d17b5e93-0f4a-4c82-a6d9-2e8c3b71f506" type="unittest">
-    /// What the message on a conflict says by what its sides hold: no item, or one side
-    /// alone; two or more different ones that share the lines below, that are whole, whose
+    /// What the message on a conflict says by what its sides hold: no item, in one or outside,
+    /// or one side alone; two or more different ones that share the lines below, that are whole, whose
     /// shared lines hold another conflict, in a source file, or without ids; the same one in
     /// both, by its tag or whole; one that also stands outside the conflict or in another
     /// one; and the general words where the sides cannot be told apart. An example of a tag
@@ -604,8 +648,73 @@ mod tests {
                 vec![
                     "bbbbbbbb (line 6) begins on one side only, and the second side is of the \
                      item above it: put its lines into that item, above its `</tyr-item>` at \
-                     line 5, keeping what each side changed, and delete the marker lines"
+                     line 5, keeping what each side changed, and delete the marker lines. Lines \
+                     written for another item, which a branch moved or replaced, go to that one"
                         .into(),
+                ],
+            ),
+            (
+                "a.md",
+                open(a)
+                    + &conflict(
+                        &format!("Ours.\n\n```xml tyr\n</tyr-item>\n```\n\n{}", open(b)),
+                        "Theirs.\n",
+                    )
+                    + "</tyr-item>\n",
+                vec![
+                    "bbbbbbbb (line 10) begins on one side only, and the second side is of the \
+                     item above it: put its lines into that item, above its `</tyr-item>` at \
+                     line 7 (text above the code fence around it), keeping"
+                        .into(),
+                ],
+            ),
+            // In an item: whose lines they are is for the reader to say.
+            (
+                "a.md",
+                open(a) + &conflict("Ours.\n", "Theirs.\n") + "</tyr-item>\n",
+                vec![
+                    "keep one side, or both joined, and delete the marker lines. Both sides are \
+                     read as of aaaaaaaa (line 1): lines written for another item, which a branch \
+                     moved or replaced, go to that one"
+                        .into(),
+                ],
+            ),
+            (
+                "a.md",
+                open(a)
+                    + &conflict(
+                        "Ours.\n</tyr-item>\n\nProse.\n",
+                        "Theirs.\n</tyr-item>\n\nMore.\n",
+                    ),
+                vec![
+                    "both sides hold the end of aaaaaaaa (line 1): keep its `</tyr-item>` once, \
+                     with what each side has above it above, and what each has below it below, \
+                     and delete the marker lines; lines written for another item"
+                        .into(),
+                ],
+            ),
+            (
+                "a.md",
+                whole(a) + &conflict("Ours.\n", "Theirs.\n") + &whole(b),
+                vec![general.into()],
+            ),
+            // Fences that both sides open and that close once below hide no later conflict.
+            (
+                "a.md",
+                conflict(
+                    &format!("```xml tyr\n{}```\n\nA.\n\n```xml tyr\n", open(a)),
+                    &format!("```xml tyr\n{}```\n\nB.\n\n```xml tyr\n", open(b)),
+                ) + "<tyr-link type=\"t\" target=\"x\"/>\n"
+                    + &conflict(
+                        "<tyr-field name=\"key\">R-1</tyr-field>\n",
+                        "<tyr-field name=\"key\">R-2</tyr-field>\n",
+                    )
+                    + "</tyr-item>\n```\n",
+                vec![
+                    "its sides are two items, aaaaaaaa (line 3) and bbbbbbbb (line 12), and the \
+                     lines from 20 to 27, with another conflict at line 21, belong to both"
+                        .into(),
+                    "it goes on with the conflict at line 1".into(),
                 ],
             ),
             (

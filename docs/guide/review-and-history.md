@@ -183,6 +183,11 @@ The horn shall sound.
    (`duplicate-unique-value`); `tyr set 8ec3dad9 -f key=SW-#` takes the next one by itself.
    Change the one that nobody has cited yet.
 
+**A conflict in an item's text.** `check` names the item that both sides are now read as. When a
+branch replaced or moved the item that the other one changed, git may have taken the new tag
+without a conflict, and the change would become part of the wrong item, without a word from
+`check`. Put it into the item it was written for, or leave it out if that one is gone.
+
 **A chapter moved on one branch, its items changed on the other.** The conflict holds the
 chapter at its old place, and the new place has the items as they were. Take the file from the
 side with the move, then bring back what the other side changed:

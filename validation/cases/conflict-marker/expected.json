@@ -16,7 +16,7 @@
         "file": "a.md",
         "item": "R-2",
         "line": 14,
-        "message": "a merge conflict is not resolved (to line 20): keep one side, or both joined, and delete the marker lines",
+        "message": "a merge conflict is not resolved (to line 20): keep one side, or both joined, and delete the marker lines, with the old text between `|||||||` and `=======`. Both sides are read as of aaaaaaaa (line 13): lines written for another item, which a branch moved or replaced, go to that one",
         "severity": "error"
       },
       {
@@ -119,7 +119,7 @@
             "file": "a.md",
             "item": "R-2",
             "line": 14,
-            "message": "a merge conflict is not resolved (to line 20): keep one side, or both joined, and delete the marker lines",
+            "message": "a merge conflict is not resolved (to line 20): keep one side, or both joined, and delete the marker lines, with the old text between `|||||||` and `=======`. Both sides are read as of aaaaaaaa (line 13): lines written for another item, which a branch moved or replaced, go to that one",
             "severity": "error"
           },
           {

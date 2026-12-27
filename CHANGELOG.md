@@ -87,8 +87,12 @@ pre-release and builds from source.
   "Keep both joined" made one item of two that two branches added at one place, since git keeps
   the lines both have, such as a shared link and the closing tag, only once: the message now
   names both items and the lines to copy. For an item changed on both sides, or one that a
-  branch moved, it says how to keep it once. No code, count or verdict changed. New case
-  `conflict-marker-items`; case `dangling-in-conflict` changed in this text.
+  branch moved, it says how to keep it once. In an item it names the item both sides are read
+  as, since a branch may have moved or replaced the one the lines were written for. No code,
+  count or verdict changed. New case `conflict-marker-items`; cases `conflict-marker` and
+  `dangling-in-conflict` changed in this text.
+- U2: a second conflict below one whose two sides each open a code fence is reported too; it
+  was taken for an example in that code until the first was resolved. No case changed.
 - U4: a new link to an item whose file holds an unresolved merge conflict is written without a
   fingerprint, by `tyr link` and `tyr create`, and so waits for its review: the fingerprint
   was of a text with both sides in it. No case changed.

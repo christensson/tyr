@@ -47,7 +47,7 @@
     },
     {
       "case": "conflict-marker",
-      "hash": "494616379833748d",
+      "hash": "715f75990735a3ae",
       "id": "43e38fab-de38-4b0e-909c-ea5850c455b4",
       "title": "An unresolved merge conflict is an error",
       "verifies": [
@@ -2456,7 +2456,7 @@
         "dangling-in-conflict",
         "no-conflict-marker"
       ],
-      "hash": "4b4f6b4b9eeeda42",
+      "hash": "dc67db64982386c6",
       "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
       "key": "SW-CHECK-29",
       "title": "Unresolved merge conflicts",

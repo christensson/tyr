@@ -731,7 +731,7 @@ fn an_item_changed_on_both_branches() {
     let first = number(says, "z.md:");
     let expected = format!(
         ", and the two differ in release and title; only this one has the link 'refines' to \
-         R-3: carry over what you need, run `tyr check` again, since that moves lines, then delete one of the two (`tyr delete z.md:{later}` \
+         R-3: carry over what you need to the one you keep, run `tyr check` again, since that moves lines, then delete the other (`tyr delete z.md:{later}` \
          or `tyr delete z.md:{first}`), or give"
     );
     assert!(says.contains(&expected), "{expected}\n{says}");
@@ -764,6 +764,55 @@ fn an_item_changed_on_both_branches() {
     for says in ["\"First\"", "\"release\":\"5\"", "0003\""] {
         assert!(v.contains(says), "{says}: {v}");
     }
+}
+
+/// <tyr-item id="ffaec054-baf2-4cfa-93ca-19ddc9991791" type="integrationtest">
+/// One branch replaced an item whose text the other changed, and git merges the new tag
+/// without a conflict: joined as text, the change would become part of the new item, and the
+/// check would pass. The message names the item both sides are now read as, and says that
+/// lines written for another one go there; left out here, the new item is as it was written.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_of_an_item_that_was_replaced() {
+    let Some((_d, p)) = repository() else { return };
+    // Nothing links to it.
+    ok(&p, &["unlink", "R-4", "refines", "R-1"]);
+    commit(&p, "Settings");
+    let was = read(&p);
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    let theirs = was.replace("text of One.", "text of One, now.");
+    std::fs::write(p.join("z.md"), theirs).unwrap();
+    commit(&p, "Theirs");
+    git_ok(&p, &["switch", "-q", "main"]);
+    let ours = was.replace(&item(1, "One", ""), &item(7, "Seven", ""));
+    std::fs::write(p.join("z.md"), &ours).unwrap();
+    commit(&p, "Ours");
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    let all = found(&p, "conflict-marker");
+    assert_eq!(all.len(), 1, "{all:?}");
+    let expected = "keep one side, or both joined, and delete the marker lines. Both sides are \
+                    read as of 9aa15014 (line 4): lines written for another item, which a \
+                    branch moved or replaced, go to that one";
+    assert!(all[0].2.ends_with(expected), "{}", all[0].2);
+
+    let text = read(&p);
+    let lines: Vec<String> = text.split_inclusive('\n').map(String::from).collect();
+    std::fs::write(p.join("z.md"), unmarked(&lines)).unwrap();
+    ok(&p, &["check", "--strict"]);
+    assert!(items_of(&p).values().any(|v| {
+        let v = v.to_string();
+        v.contains("Seven") && v.contains("One, now.")
+    }));
+
+    // The second side was written for the item that is gone.
+    let from = text.find("=======").unwrap();
+    let to = text.find(">>>>>>>").unwrap();
+    let kept = format!("{}{}", &text[..from], &text[to..]);
+    let lines: Vec<String> = kept.split_inclusive('\n').map(String::from).collect();
+    std::fs::write(p.join("z.md"), unmarked(&lines)).unwrap();
+    ok(&p, &["check", "--strict"]);
+    assert_eq!(read(&p), ours);
 }
 
 /// <tyr-item id="94d0b6f1-5e27-4c38-b1a9-8c73e2f5d016" type="integrationtest">
