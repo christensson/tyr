@@ -34,7 +34,7 @@ silently not be read back.
   `edit::io`, `pins.rs` (the user's pins, outside every project) and `api/init.rs` (the
   project is read whole after `init`) call them. `init` writes atomically too: a
   `--force` overwrite is never left half written, a model or index that is a symbolic
-  link is refused (amended 2026-12-27; it was replaced by a file), and a failed write names the
+  link is refused (amended 2026-12-27; it was replaced by a file), and a failed write leaves no
   temporary file beside it.
 - **An operation can run in memory** (`store::in_memory`; amended 2026-12): what it writes
   on its thread is kept, and read back by its own reads and scans, until

@@ -206,7 +206,8 @@ impl Drop for Scratch {
 /// Write via a temporary file in the same directory and a rename, which replaces the target
 /// on Windows as well as on Unix, without recording the write: for a file outside every
 /// project (the user's pinned items), which a rescan must not read, and for `init`, after
-/// which the project is read whole. A project file is written with
+/// which the project is read whole. A write that fails leaves no temporary file, and the file as
+/// it was. A project file is written with
 /// [`crate::edit::write_atomic`], which records it.
 pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
     if keep(path, text)? {
@@ -221,7 +222,11 @@ pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
         .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
         .to_string_lossy();
     let tmp = dir.join(format!(".{name}.tyr-{}.tmp", std::process::id()));
-    std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
+    if let Err(e) = std::fs::write(&tmp, text) {
+        // The disk is full, say: what was written of it goes again.
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err!(Io, "cannot write {}: {e}", path.display()));
+    }
     if let Ok(meta) = std::fs::metadata(path) {
         let _ = std::fs::set_permissions(&tmp, meta.permissions());
     }
@@ -594,6 +599,44 @@ mod tests {
             assert_eq!(canonical(&link).unwrap(), canonical(&target).unwrap());
             remove(&target).unwrap();
             assert!(present(&link) && !exists(&link));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// <tyr-item id="b8971ce1-cef6-440b-94fb-1098f52eb003" type="unittest">
+    /// A write that fails leaves the file as it was and no temporary file beside it, and its
+    /// error names the file that was to be written: where the target is a folder, and on Linux
+    /// where the disk is full.
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let dir = scratch("failed");
+        let names = || -> Vec<_> {
+            let mut all: Vec<_> = (list_dir(&dir).unwrap())
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            all.sort();
+            all
+        };
+        std::fs::create_dir_all(dir.join("folder.md/in")).unwrap();
+        let e = replace_atomic(&dir.join("folder.md"), b"text").unwrap_err();
+        assert!(e.message.contains("folder.md"), "{e}");
+        assert_eq!(names(), ["folder.md"]);
+        #[cfg(target_os = "linux")]
+        {
+            // Nothing can be written to this device: the disk is full.
+            let tmp = format!(".a.md.tyr-{}.tmp", std::process::id());
+            std::os::unix::fs::symlink("/dev/full", dir.join(tmp)).unwrap();
+            std::fs::write(dir.join("a.md"), "was").unwrap();
+            let e = replace_atomic(&dir.join("a.md"), b"now").unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::Io, "{e}");
+            assert!(
+                e.message.starts_with("cannot write ") && !e.message.contains(".tmp"),
+                "{e}"
+            );
+            assert_eq!(names(), ["a.md", "folder.md"]);
+            assert_eq!(read(&dir.join("a.md")).unwrap(), b"was");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

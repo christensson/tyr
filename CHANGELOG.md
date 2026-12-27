@@ -442,6 +442,8 @@ pre-release and builds from source.
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
   already; run it again.
+- A write that failed half-way (a full disk) left a temporary file beside the file, and the
+  error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or
   deleting something in it is now refused, naming the file; so is `tyr check --fix` where it
   would change such a file. On Windows it was refused already, but as held by another program.
