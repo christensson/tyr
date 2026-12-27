@@ -23,6 +23,8 @@ pub mod exceptions;
 pub mod formats;
 pub mod fuzzy;
 pub mod graph;
+#[cfg(test)]
+mod growth;
 pub mod linktext;
 pub mod lock;
 pub mod markdown;

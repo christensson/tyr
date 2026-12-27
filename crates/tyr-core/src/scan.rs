@@ -1781,6 +1781,7 @@ pub fn assign_short_ids(items: &mut [Item]) {
 mod tests {
     use super::*;
     use crate::diagnostic::Code;
+    use crate::growth::{LIMIT, growth};
 
     const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: notes, type: markdown}\nlinks:\n  - name: refines\n";
 
@@ -1987,44 +1988,6 @@ mod tests {
             eprintln!("{file}: {per_item} allocations per item");
             assert!(per_item < limit, "{file}: {per_item} allocations per item");
         }
-    }
-
-    /// The bound on [`growth`] for 16 times as much: linear is 16, quadratic 256, and 64
-    /// lies midway between them (their geometric mean), clear of both load and a
-    /// quadratic regression.
-    const LIMIT: f64 = 64.0;
-
-    /// The best times of a small and a large run, shown with their ratio.
-    struct Growth(std::time::Duration, std::time::Duration);
-
-    impl Growth {
-        /// How many times longer the large run took.
-        fn ratio(&self) -> f64 {
-            self.1.as_secs_f64() / self.0.as_secs_f64()
-        }
-    }
-
-    impl std::fmt::Display for Growth {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            write!(f, "{:?} and {:?}: {:.1}", self.0, self.1, self.ratio())
-        }
-    }
-
-    /// How long `small` and `large` take, best of nine each, taken in turn so that a burst
-    /// of load elsewhere slows both alike; nine, as a burst more often catches the longer
-    /// run.
-    fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> Growth {
-        let time = |f: &mut dyn FnMut()| {
-            let t = std::time::Instant::now();
-            f();
-            t.elapsed()
-        };
-        let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..9 {
-            s = s.min(time(&mut small));
-            l = l.min(time(&mut large));
-        }
-        Growth(s, l)
     }
 
     /// <tyr-item id="f4e5584e-fa70-46b2-af68-90b6f337f2a0" type="unittest">
