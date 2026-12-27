@@ -457,8 +457,8 @@ mod tests {
     /// What a place names: a line with the tags of two items is refused with the lines of
     /// each, copies that share a tag block come apart, a line without an item is not found,
     /// an item in a source file stays refused, the hash expected is the copy's own, and the
-    /// check names the command for each of the two that can be deleted, saying when their
-    /// contents differ.
+    /// check names the command for each of the two that can be deleted, saying in what they
+    /// differ.
     /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
     /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
     /// </tyr-item>
@@ -501,8 +501,8 @@ mod tests {
                 .collect()
         };
         let says = format!(
-            "id 8aa15014 is also used at a.md:{0}, and the two differ: delete one of the two \
-             (`tyr delete a.md:{1}` or `tyr delete a.md:{0}`), or give this one an id of its own",
+            "id 8aa15014 is also used at a.md:{0}, and the two differ in text: carry over what \
+             you need, then delete one of the two (`tyr delete a.md:{1}` or `tyr delete a.md:{0}`), or give this one an id of its own",
             copies[0], copies[1]
         );
         assert!(found(&ws)[0].starts_with(&says), "{:?}", found(&ws));

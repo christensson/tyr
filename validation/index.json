@@ -427,7 +427,7 @@
     },
     {
       "case": "duplicate-id",
-      "hash": "2494966d3d062b54",
+      "hash": "999c2fe81eaf9c1f",
       "id": "fe633c63-13bc-49d4-853e-85fc0ae827c9",
       "title": "The later of two items with one id is reported",
       "verifies": [
@@ -437,7 +437,7 @@
     },
     {
       "case": "duplicate-id-copied",
-      "hash": "7836553fb607b75b",
+      "hash": "e639891915bfcdba",
       "id": "c2cad6c7-ba64-43c4-a097-7aeac0dd8cae",
       "title": "A copy with the id and key of its original is one finding",
       "verifies": [
@@ -2342,7 +2342,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "60551dec03dcf866",
+      "hash": "18ebdabe4d82cfa0",
       "id": "758dc8c9-0259-4352-8f5f-27d3e95f270f",
       "key": "SW-CHECK-21",
       "title": "A problem names its remedy",

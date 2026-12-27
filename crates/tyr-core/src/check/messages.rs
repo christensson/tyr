@@ -266,10 +266,52 @@ pub(super) fn obsolete_message(
     )
 }
 
-/// That `it` has the id of the earlier item `first`, and the ways out: a command for each of
-/// the two that `delete` takes (Markdown items), whichever is to go.
-pub(super) fn duplicate_id(project: &Project, first: &Item, it: &Item) -> String {
-    let deletes: Vec<String> = ([it, first].iter())
+/// How often ids are used twice: for `duplicate-id`, whose commands name lines.
+pub(super) struct Copies {
+    /// The items that have this id.
+    pub of_this: usize,
+    /// The later items of all ids: a deletion moves the lines of the others.
+    pub all: usize,
+}
+
+/// That `it` has the id of the earlier item `first`, in what the two differ, and the ways
+/// out: a command for each of the two that `delete` takes (Markdown items), whichever is to
+/// go. With a third one the first is left out: following the message of each of the others
+/// would delete it, and then what has moved to its line. While a conflict is open in the
+/// file of either, no command.
+pub(super) fn duplicate_id(
+    (project, graph): (&Project, &crate::graph::Graph),
+    first: &Item,
+    it: &Item,
+    copies: &Copies,
+    conflicts: &Conflicts,
+) -> String {
+    let more = copies.of_this > 2;
+    let used = match more {
+        true => format!(
+            "id {} is used by {} items, first at {}",
+            it.short_id(),
+            copies.of_this,
+            first.location()
+        ),
+        false => format!("id {} is also used at {}", it.short_id(), first.location()),
+    };
+    let differ = match first.hash() == it.hash() {
+        true => String::new(),
+        false => differences((project, graph), first, it, more),
+    };
+    let open = conflicts.0.first();
+    if let Some(file) = ([it, first].iter())
+        .map(|x| x.file.as_str())
+        .find(|f| open.is_some_and(|o| o.contains_key(f)))
+    {
+        return format!(
+            "{used}{differ}. {file} holds an unresolved merge conflict. Resolve that first, then \
+             see whether two are left"
+        );
+    }
+    let which: &[&Item] = if more { &[it] } else { &[it, first] };
+    let deletes: Vec<String> = (which.iter())
         .filter(|x| {
             let ft = project.model.file_type_for(&x.path);
             ft.is_some_and(|ft| ft.is_markdown())
@@ -283,13 +325,135 @@ pub(super) fn duplicate_id(project: &Project, first: &Item, it: &Item) -> String
         true => String::new(),
         false => format!(" ({})", deletes.join(" or ")),
     };
-    let differ = match first.hash() == it.hash() {
-        true => "",
-        false => ", and the two differ",
+    let delete = match (differ.is_empty(), more) {
+        (true, false) => "delete one of the two",
+        (false, false) => "carry over what you need, then delete one of the two",
+        (true, true) => "keep one of them; delete this one",
+        (false, true) => {
+            "keep one of them; carry over what it needs from this one, then delete this one"
+        }
+    };
+    let again = match copies.all > 1 && !deletes.is_empty() {
+        true => ", and run `tyr check` again after each deletion, since it moves the lines below",
+        false => "",
     };
     format!(
-        "id {} is also used at {}{differ}: delete one of the two{which}, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
-        it.short_id(),
-        first.location()
+        "{used}{differ}: {delete}{which}{again}, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)"
     )
+}
+
+/// `, and the two differ in title and text; only this one has the link 'refines' to R-1`:
+/// what would be lost with either of two items with one id. `it` is the one reported, `more`
+/// that there are others than these two.
+fn differences(
+    (project, graph): (&Project, &crate::graph::Graph),
+    first: &Item,
+    it: &Item,
+    more: bool,
+) -> String {
+    /// How many links of each are named.
+    const LINKS: usize = 3;
+    let listed = |all: &[String]| match all {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    };
+    let mut what: Vec<String> = Vec::new();
+    let mut add = |differs: bool, name: &str| {
+        if differs && !what.iter().any(|w| w == name) {
+            what.push(name.to_string());
+        }
+    };
+    add(first.item_type != it.item_type, "type");
+    add(first.obsolete != it.obsolete, "obsolete");
+    let value = |x: &Item, name: &str| -> Vec<String> {
+        (x.raw_fields.iter())
+            .filter(|f| f.name == name)
+            .map(|f| f.value.clone())
+            .collect()
+    };
+    for f in first.raw_fields.iter().chain(&it.raw_fields) {
+        add(value(first, &f.name) != value(it, &f.name), &f.name);
+    }
+    // The heading that gives the title apart from the rest of the text.
+    let apart = |x: &Item| {
+        let head = (crate::markdown::heading_lines(&x.data).into_iter())
+            .next()
+            .map(|(k, level, _)| (k, level));
+        let rest: Vec<String> = (x.data.lines().enumerate())
+            .filter(|(k, _)| head.is_none_or(|(h, _)| h != *k))
+            .map(|(_, l)| l.to_string())
+            .collect();
+        (head.map(|(_, level)| level), rest)
+    };
+    if first.data != it.data {
+        let ((la, ta), (lb, tb)) = (apart(first), apart(it));
+        add(la.is_some() && lb.is_some() && la != lb, "level");
+        // Without a heading the title is of the text.
+        let title = first.title != it.title;
+        add(title && (la.is_some() || lb.is_some()), "title");
+        // Where nothing else shows it, such as a setext heading for another.
+        let only_text = ta != tb || (la == lb && first.title == it.title);
+        add(only_text, "text");
+    }
+    let has = |x: &Item, l: &crate::scan::Link| {
+        (x.links.iter())
+            .find(|o| {
+                (&o.link_type, &o.target, &o.project) == (&l.link_type, &l.target, &l.project)
+            })
+            .cloned()
+    };
+    let changed = |a: &crate::scan::Link, b: &crate::scan::Link| a.reviewed != b.reviewed;
+    add(
+        (first.links.iter()).any(|l| has(it, l).is_some_and(|o| changed(l, &o))),
+        "the review of a link",
+    );
+    let only = |x: &Item, other: &Item| -> Option<String> {
+        let mut links: Vec<String> = (x.links.iter())
+            .filter(|l| has(other, l).is_none())
+            .map(|l| {
+                let target = match &l.project {
+                    Some(p) => format!("{p}:{}", crate::scan::short_id(&l.target)),
+                    None => match graph.by_id.get(&l.target) {
+                        Some(&t) => crate::graph::unique_name(project, graph, &project.items[t]),
+                        None => crate::scan::short_id(&l.target).to_string(),
+                    },
+                };
+                format!("'{}' to {target}", l.link_type)
+            })
+            .collect();
+        if links.is_empty() {
+            return None;
+        }
+        let word = if links.len() == 1 { "link" } else { "links" };
+        if links.len() > LINKS {
+            let n = links.len() - LINKS;
+            links.truncate(LINKS);
+            links.push(format!("{n} more"));
+        }
+        Some(format!("the {word} {}", listed(&links)))
+    };
+    let mut links = Vec::new();
+    if let Some(l) = only(it, first) {
+        links.push(format!("only this one has {l}"));
+    }
+    if let Some(l) = only(first, it) {
+        links.push(format!("only the one at {} has {l}", first.location()));
+    }
+    let who = if more {
+        "the first and this one"
+    } else {
+        "the two"
+    };
+    match (what.is_empty(), links.is_empty()) {
+        // As in the order of their fields or links.
+        (true, true) => format!(", and {who} differ"),
+        (true, false) => format!(", and {}", links.join(", ")),
+        (false, true) => format!(", and {who} differ in {}", listed(&what)),
+        (false, false) => format!(
+            ", and {who} differ in {}; {}",
+            listed(&what),
+            links.join(", ")
+        ),
+    }
 }

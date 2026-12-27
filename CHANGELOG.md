@@ -71,6 +71,12 @@ pre-release and builds from source.
 - U2: without the project a model takes a field type from, an event type or event source that
   uses it is no fault of its own any more, nor is what names it (`'result' is not an event
   type`); other faults show as before. The case `shared-unavailable` has both now.
+- U2: words only. `duplicate-id` says in what the two items differ and which links only one of
+  them has, before the commands that delete one. With three items of one id it gives the
+  command for the later one alone, since following both messages could delete an item that has
+  nothing to do with it, and while the file of either holds a merge conflict it gives none. No
+  code, count or verdict changed. Cases `duplicate-id` and `duplicate-id-copied` changed in
+  this text.
 - U2 to U5: a known issue is named, a limit: links and values are judged against the copy of
   another project that is there, of whatever version (KI-20). No case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and

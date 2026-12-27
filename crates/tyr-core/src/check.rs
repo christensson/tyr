@@ -10,7 +10,7 @@ use crate::scan::{Item, Project};
 mod messages;
 
 pub(crate) use messages::Conflicts;
-use messages::{There, dangling_link, duplicate_id, obsolete_message, review_diags};
+use messages::{Copies, There, dangling_link, duplicate_id, obsolete_message, review_diags};
 
 /// What a `link-not-allowed` message adds: the link types allowed between the two types,
 /// else what the source type may link to at all.
@@ -500,8 +500,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     let mut out = project.diagnostics.clone();
     let e = Severity::Error;
 
+    let conflicts = Conflicts::of(w);
+
     // Ids
     let mut first_seen: HashMap<&str, usize> = HashMap::new();
+    let mut later: HashMap<&str, usize> = HashMap::new();
+    for &i in &graph.copies {
+        *later.entry(items[i].id.as_str()).or_default() += 1;
+    }
     for (i, it) in items.iter().enumerate() {
         match &it.raw_id {
             None => out.push(diag(
@@ -528,7 +534,16 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         it.col,
                         e,
                         Code::DuplicateId,
-                        duplicate_id(project, &items[first], it),
+                        duplicate_id(
+                            (project, graph),
+                            &items[first],
+                            it,
+                            &Copies {
+                                of_this: 1 + later.get(it.id.as_str()).copied().unwrap_or(1),
+                                all: graph.copies.len(),
+                            },
+                            &conflicts,
+                        ),
                     ));
                 } else {
                     first_seen.insert(&it.id, i);
@@ -700,7 +715,6 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     }
 
     // Links
-    let conflicts = Conflicts::of(w);
     let here = There {
         project,
         graph,

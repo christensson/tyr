@@ -84,7 +84,7 @@ codes! {
     // Ids and types
     MissingId = "missing-id": "An item has no id; `tyr check --fix` assigns one.",
     InvalidId = "invalid-id": "An item's id is not a UUID.",
-    DuplicateId = "duplicate-id": "Two items have the same id.",
+    DuplicateId = "duplicate-id": "Two items have the same id, such as after a merge of two branches that both moved the item. The message says in what the two differ, and which links only one of them has: carry over what you need before you delete one.",
     MissingType = "missing-type": "An item has no type attribute.",
     UnknownItemType = "unknown-item-type": "An item's type is not defined in the model.",
     FileTypeNotAllowed = "file-type-not-allowed": "The model does not allow this item type in this kind of file.",

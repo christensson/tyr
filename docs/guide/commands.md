@@ -403,8 +403,9 @@ all or nothing, in any order. It is refused:
 - while its tags share a line with other tags or text.
 
 Of two items with the same id, an id or a key names neither: give the place of the one to
-delete, `tyr delete FILE:LINE`, by any line of it. `tyr check` prints the command for both
-places (`duplicate-id`), with the file as seen from the project's root. Links and references
+delete, `tyr delete FILE:LINE`, by any line of it. `tyr check` says in what the two differ and
+prints the command for both places (`duplicate-id`), with the file as seen from the project's
+root. Links and references
 then lead to the one that stays, so they do not refuse it.
 
 While a project the model lists is not available, the items are deleted, and a finding says

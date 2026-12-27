@@ -397,3 +397,96 @@ fn log_of_merges_across_projects() {
     assert_eq!(changed[0]["item"]["key"], "R-1");
     assert_eq!(changed[0]["item"]["project"], "acme/regs");
 }
+
+/// Run tyr and expect success; its output.
+fn ok(p: &std::path::Path, args: &[&str]) -> String {
+    let r = tyr(p, args);
+    assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+    r.stdout
+}
+
+/// The items of the project by id: title, text, fields (the key is one of them) and links
+/// with their review.
+fn items_of(p: &std::path::Path) -> std::collections::BTreeMap<String, Value> {
+    let v: Value = serde_json::from_str(&ok(p, &["list", "--full", "--format", "json"])).unwrap();
+    (v["items"].as_array().unwrap().iter())
+        .map(|i| {
+            let mut links = i["links"].clone();
+            // A key in it follows the target's, not the link.
+            for l in links.as_array_mut().into_iter().flatten() {
+                l.as_object_mut().unwrap().remove("key");
+            }
+            let what = json!([i["title"], i["data"], i["fields"], links]);
+            (i["id"].as_str().unwrap().to_string(), what)
+        })
+        .collect()
+}
+
+/// The messages of `check` with the code `code`, each with its file and line.
+fn found(p: &std::path::Path, code: &str) -> Vec<(String, usize, String)> {
+    let v: Value = serde_json::from_str(&tyr(p, &["check", "--format", "json"]).stdout).unwrap();
+    (v["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == code)
+        .map(|d| {
+            let s = |k: &str| d[k].as_str().unwrap().to_string();
+            (
+                s("file"),
+                d["line"].as_u64().unwrap() as usize,
+                s("message"),
+            )
+        })
+        .collect()
+}
+
+/// <tyr-item id="b7c3e815-2d9f-4e06-8a74-59f1d6c0a3e8" type="integrationtest">
+/// Of three items with one id each later one is reported with the command that deletes it
+/// alone, and with several ids used twice each message says to check again after a deletion:
+/// followed so, one item stays of each and no other is touched.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn three_items_with_one_id() {
+    let d = tempfile::tempdir().unwrap();
+    let p = real_path(d.path());
+    std::fs::write(p.join("tyr-model.yaml"), MODEL.replace("vcs: git\n", "")).unwrap();
+    let one = item(1, "One", "");
+    let all = [
+        one.clone(),
+        item(2, "Two", ""),
+        one.replace("The text", "Another text"),
+        item(3, "Three", ""),
+        one,
+        item(2, "Two", ""),
+        item(4, "Four", ""),
+    ];
+    std::fs::write(p.join("z.md"), all.join("\n")).unwrap();
+    let mut left = 3;
+    loop {
+        let all = found(&p, "duplicate-id");
+        assert_eq!(all.len(), left);
+        let Some((file, line, says)) = all.first() else {
+            break;
+        };
+        assert!(
+            says.contains(&format!("`tyr delete {file}:{line}`")),
+            "{says}"
+        );
+        let three = says.contains(&format!(
+            "is used by 3 items, first at z.md:2, and the first and this one differ in text: keep one \
+             of them; carry over what it needs from this one, then delete this one (`tyr delete \
+             z.md:{line}`), and run `tyr check` again after each deletion"
+        ));
+        assert_eq!(three, left == 3, "{says}");
+        assert_eq!(
+            says.matches("`tyr delete").count(),
+            if three { 1 } else { 2 }
+        );
+        assert_eq!(says.contains("`tyr check` again"), left > 1, "{says}");
+        ok(&p, &["delete", &format!("{file}:{line}")]);
+        left -= 1;
+    }
+    let titles: Vec<String> = (items_of(&p).values())
+        .map(|v| v[0].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(titles, ["One", "Two", "Three", "Four"]);
+}

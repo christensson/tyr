@@ -27,7 +27,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `tag-style` | An item in Markdown, or a document's `<tyr-doc>`, is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
 | `missing-id` | An item has no id; `tyr check --fix` assigns one. |
 | `invalid-id` | An item's id is not a UUID. |
-| `duplicate-id` | Two items have the same id. |
+| `duplicate-id` | Two items have the same id, such as after a merge of two branches that both moved the item. The message says in what the two differ, and which links only one of them has: carry over what you need before you delete one. |
 | `missing-type` | An item has no type attribute. |
 | `unknown-item-type` | An item's type is not defined in the model. |
 | `file-type-not-allowed` | The model does not allow this item type in this kind of file. |
