@@ -606,9 +606,9 @@ pub(in crate::tui) struct DocShown {
     named: bool,
     /// The references written in it, which removing it whole takes along.
     written: usize,
-    /// It as written ([`seen::list_text`]), and which one of those that read the same in
-    /// the file it is, of how many: found by them again, on whatever line it then is.
-    text: String,
+    /// The hash of its text, and which one of those that read the same in the file it is,
+    /// of how many: found by them again, on whatever line it then is.
+    hash: String,
     same: (usize, usize),
 }
 

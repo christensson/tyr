@@ -355,6 +355,7 @@ pub(crate) fn scan_refs(
             end_line: idx.pos(text, l.close.start).0,
             item: l.item,
             layout: l.layout.clone(),
+            hash: crate::scan::text_hash(&views.data[l.open.start..l.close.start]),
         });
     }
     let mut queries = Vec::new();

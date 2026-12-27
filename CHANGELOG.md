@@ -569,6 +569,9 @@ pre-release and builds from source.
 - `space` `d` in the terminal UI chose the list again when it wrote: once another program had
   changed the document, another list could go, or a whole one without asking where only an entry
   was meant. A list that changed meanwhile now stays, and the status line says so.
+- Where the place chosen for a new chapter or an item was gone when it was written, the terminal
+  UI selected another one in the list it opened again, so that a second `Enter` wrote there. Now
+  nothing is selected.
 - Making items of a document's text in the terminal UI (`V`, `c`) made them of whatever the text
   said by then, when it was saved anew during the questions. It is refused now, and the last
   question lists the items of the new text.

@@ -183,7 +183,7 @@ impl App {
         let project = snap.world().member(shown.project).map(|m| m.project);
         let (nth, of) = shown.same;
         let now = project.and_then(|p| {
-            let same = lists_reading(p, &shown.file, &shown.text);
+            let same = lists_reading(p, &shown.file, &shown.hash);
             (same.len() == of).then(|| p.lists[same[nth]].line)
         });
         now.ok_or_else(|| {
@@ -216,23 +216,10 @@ fn lists_items(p: &Picker) -> bool {
         .is_some_and(|o| o.value == super::itemize::MAKE)
 }
 
-/// List or table `li` of `p` as it is written, wherever it stands: its columns, layout and
-/// rows, and the references and queries in it.
-pub(super) fn list_text(p: &tyr_core::scan::Project, li: usize) -> String {
-    let l = &p.lists[li];
-    let refs: Vec<_> = (p.refs.iter().filter(|r| r.list == Some(li)))
-        .map(|r| (&r.target, &r.project, r.show, &r.content))
-        .collect();
-    let queries: Vec<_> = (p.queries.iter().filter(|q| q.list == li))
-        .map(|q| (&q.spec, &q.content))
-        .collect();
-    format!("{:?}", (&l.columns, &l.layout, &l.content, refs, queries))
-}
-
-/// The lists and tables of `file` that are written as `text` says, in the file's order.
-pub(super) fn lists_reading(p: &tyr_core::scan::Project, file: &str, text: &str) -> Vec<usize> {
+/// The lists and tables of `file` whose text has the hash `hash`, in the file's order.
+pub(super) fn lists_reading(p: &tyr_core::scan::Project, file: &str, hash: &str) -> Vec<usize> {
     (0..p.lists.len())
-        .filter(|&li| p.lists[li].file == file && list_text(p, li) == text)
+        .filter(|&li| p.lists[li].file == file && p.lists[li].hash == hash)
         .collect()
 }
 

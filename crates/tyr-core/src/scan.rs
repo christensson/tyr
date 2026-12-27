@@ -164,6 +164,9 @@ pub struct RefList {
     pub item: Option<usize>,
     /// The layout it shows its items by, when it names one.
     pub layout: Option<String>,
+    /// A hash of all that is written from its tag to its closing tag, its text too, without
+    /// comment markers: whether it still reads as it was shown.
+    pub hash: String,
 }
 
 /// A `<tyr-query>`: the items a CEL query finds, as rows of the `<tyr-list>` it is in.

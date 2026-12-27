@@ -513,8 +513,8 @@ impl App {
             })
         };
         let shown = |li: usize, table: bool, named: bool| {
-            let text = super::seen::list_text(p, li);
-            let same = super::seen::lists_reading(p, &v.doc.file, &text);
+            let hash = p.lists[li].hash.clone();
+            let same = super::seen::lists_reading(p, &v.doc.file, &hash);
             Some(DocShown {
                 project: v.project,
                 file: v.doc.file.clone(),
@@ -523,7 +523,7 @@ impl App {
                 named,
                 written: tyr_core::refs::written_in(p, li),
                 same: (same.iter().position(|&l| l == li)?, same.len()),
-                text,
+                hash,
             })
         };
         use tyr_core::api::document::Part;

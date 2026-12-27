@@ -327,7 +327,10 @@ impl App {
             if !typed.is_empty() && p.input.is_empty() {
                 p.input = typed;
                 p.refilter();
-                p.choose(&answer);
+                match answer == PLACE_OPT {
+                    true => super::many::choose_place(p, w.spot.as_ref()),
+                    false => p.choose(&answer),
+                }
             }
             // Not offered any more: nothing else is chosen in its place.
             p.unchosen |= p.current().is_none_or(|o| o.value != answer);

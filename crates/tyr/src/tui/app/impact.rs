@@ -1,5 +1,5 @@
 use super::*;
-use tyr_core::vcs::RefKind;
+use tyr_core::vcs::{Ref, RefKind};
 
 /// The last row of the base picker `p`: what is typed, compared with as it stands, or the
 /// way to type something.
@@ -83,9 +83,23 @@ impl App {
         )?;
         let model = &self.ws.project().model;
         let vcs = tyr_core::vcs::open(model, &model.root)?;
-        let refs = vcs.refs()?;
+        // One that cannot be read leaves the commits to choose from.
+        let (refs, below) = match vcs.refs() {
+            Ok(refs) => (refs, None),
+            Err(e) => (Vec::new(), Some(format!("no tags and branches: {e}"))),
+        };
         let base = self.impact.as_ref().and_then(|r| r.base.clone());
-        let is_base = |id: &str| (base.as_ref()).is_some_and(|b| id.starts_with(b.as_str()));
+        // The base is a tag or branch (as chosen, else by its name, a tag before a branch, as
+        // git reads one), else a commit by the start of its id.
+        let base_ref = base.as_ref().and_then(|b| {
+            let tag = |r: &&Ref| r.name == *b && r.kind == RefKind::Tag;
+            (refs.iter().find(|r| r.rev == *b))
+                .or_else(|| refs.iter().find(tag))
+                .or_else(|| refs.iter().find(|r| r.name == *b))
+        });
+        let is_base = |id: &str| {
+            base_ref.is_none() && base.as_ref().is_some_and(|b| id.starts_with(b.as_str()))
+        };
         let row = |text: &str, here: bool| match here {
             true => format!("● {text}  (now)"),
             false => format!("  {text}"),
@@ -152,8 +166,8 @@ impl App {
                 options.push(Opt {
                     aside: String::new(),
                     label: row(
-                        &format!("{}  {kind}  {date}  {id}", r.name),
-                        base.as_ref() == Some(&r.rev),
+                        &format!("{kind:<6}  {}  {date}  {id}", r.name),
+                        base_ref.is_some_and(|b| std::ptr::eq(b, r)),
                     ),
                     search: format!("{} {kind}", r.name),
                     value: r.rev.clone(),
@@ -164,6 +178,7 @@ impl App {
         let mut p = Picker::new(BASE_TITLE, options);
         (p.headers, p.keep_last) = (headers, true);
         p.typed.names = names;
+        p.typed.below = below;
         // A name or an id typed that is none of them is no other one, but the last row's.
         p.typed.as_typed = true;
         p.refilter();
@@ -171,6 +186,11 @@ impl App {
         let now = |&i: &usize| p.options[i].label.starts_with('●');
         p.selected = p.filtered.iter().position(now).unwrap_or(0);
         Ok(p)
+    }
+
+    #[cfg(test)]
+    pub(in crate::tui) fn set_base_for_test(&mut self, base: &str) {
+        self.set_impact_base(Some(base.into())).unwrap();
     }
 
     /// Use the version chosen in the base picker, which stays open with one that is refused.

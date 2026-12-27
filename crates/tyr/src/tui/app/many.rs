@@ -142,6 +142,17 @@ fn already(n: usize, it: &str) -> Option<(Tone, String)> {
     }
 }
 
+/// Choose the place `was` among the rows of `p`; nothing when it is not there any more.
+pub(super) fn choose_place(p: &mut Picker, was: Option<&place::Spot>) {
+    let Some(was) = was else {
+        return;
+    };
+    let row = (p.places.iter().find(|r| same_place(was, &r.spot)))
+        .and_then(|r| p.filtered.iter().position(|&i| i == r.option));
+    p.unchosen = row.is_none();
+    p.selected = row.unwrap_or(p.selected);
+}
+
 impl App {
     /// The items chosen in Search, in the order of the matches, when there are several and
     /// Search has the keys.
@@ -259,13 +270,7 @@ impl App {
         self.ask(w, prompt);
         match &mut w.prompt {
             Prompt::Input(i) => i.value = answer.to_string(),
-            Prompt::Pick(p) if answer == PLACE_OPT => {
-                let was = w.spot.as_ref();
-                let same = |r: &&place::PlaceRow| was.is_some_and(|s| same_place(s, &r.spot));
-                if let Some(r) = p.places.iter().find(same) {
-                    (p.selected, p.unchosen) = (r.option, false);
-                }
-            }
+            Prompt::Pick(p) if answer == PLACE_OPT => choose_place(p, w.spot.as_ref()),
             Prompt::Pick(p) => p.choose(answer),
             Prompt::Look(_) => {}
         }

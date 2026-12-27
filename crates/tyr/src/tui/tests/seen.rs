@@ -257,6 +257,12 @@ fn only_the_list_shown_is_removed() {
     let s = screen(&app, 160, 40);
     assert!(s.contains("and its 1 written reference"), "{s}");
     assert_eq!(read(&d, DOC), theirs);
+    // Text written in it meanwhile is not removed with it.
+    edit_later(&d, DOC, &entry, &format!("Their note.\n\n{entry}"));
+    let noted = read(&d, DOC);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).2.unwrap(), said);
+    assert_eq!(read(&d, DOC), noted);
     // Moved down meanwhile, below another that reads the same: still the one meant.
     let start = theirs.find("## Not yet approved").unwrap();
     let end = theirs.find("## Safety levels").unwrap();
@@ -290,8 +296,8 @@ fn only_the_list_shown_is_removed() {
     // An entry: its list is another by then, and nothing is asked or written.
     app.focus_key_for_test("SW-BRK-1");
     press(&mut app, KeyCode::Char(' '));
-    let named = format!("- <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"");
-    let line = left.lines().find(|l| l.starts_with(&named)).unwrap();
+    let named = r#"- <tyr-ref target="8b8e724f-75cb-4fca-b665-e6c6a4643fa8""#;
+    let line = left.lines().find(|l| l.starts_with(named)).unwrap();
     let theirs = left.replacen(line, r#"<tyr-query q='key == "SW-BRK-1"'/>"#, 1);
     write_later(&d.path().join(DOC), &theirs);
     press(&mut app, KeyCode::Char('d'));
@@ -371,9 +377,9 @@ fn items_are_made_only_of_the_text_listed() {
 }
 
 /// <tyr-item id="7cb5147c-029a-4f44-b6ad-1306eef15d14" type="unittest">
-/// Every kind of dialog that writes says what the user saw once its last question is open: a
-/// value, or the hash of what was read, or why nothing is compared, and nothing before it is
-/// shown. (That none is left out is checked by the compiler.)
+/// The dialogs of one item say what the user saw once their last question is open: a value,
+/// the hash of what was read, or why nothing is compared; and nothing before it is shown.
+/// (That no kind of dialog is left out is checked by the compiler.)
 /// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -414,6 +420,37 @@ fn every_dialog_says_what_was_seen() {
     assert_ne!(new, hash);
     act(&mut app, 'D');
     assert_eq!(seen(&app), Some(Seen::Hash(vec![new])));
+}
+
+/// <tyr-item id="ae56f956-c1bc-465a-8137-5f1a3c16dead" type="unittest">
+/// The place chosen for a new chapter is gone when its heading is written: the places are
+/// listed again with nothing chosen, so that the next Enter does not write it at another.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_place_that_is_gone_is_not_replaced() {
+    let file = "requirements/plain.md";
+    let (d, mut app) = example();
+    let text = "# Plain\n\n## Alpha\n\nA.\n\n## Beta\n\nB.\n\n## Gamma\n\nC.\n";
+    write_later(&d.path().join(file), text);
+    app.reload().unwrap();
+    app.open_document(file);
+    screen(&app, 120, 40);
+    app.choose_heading(3);
+    act(&mut app, 'h');
+    typed(&mut app, "before Alpha");
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "Fresh");
+    let theirs = text.replace("## Alpha\n\nA.\n\n", "");
+    write_later(&d.path().join(file), &theirs);
+    press(&mut app, KeyCode::Enter);
+    let (title, _, error) = question(&app);
+    assert!(title.starts_with("New chapter in"), "{title} {error:?}");
+    assert!(error.is_some());
+    assert!(picker(&app).unchosen);
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Wizard(_)), "{}", app.status);
+    assert_eq!(read(&d, file), theirs);
 }
 
 /// Select the row of `file` in the tree by files.

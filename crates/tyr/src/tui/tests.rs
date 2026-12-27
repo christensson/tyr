@@ -4547,7 +4547,8 @@ fn impact_perspective() {
 /// tag's name is a row of its own, its kind beside it, and is compared with; `HEAD~1` works
 /// at once by the last row, which names what is typed; an unknown one is refused with the
 /// list still open. The base taken is named in the status line and marked the next time.
-/// Of more than 200 tags the older ones are listed once typed.
+/// Of more than 200 tags the older ones are listed once typed. A tag that cannot be read
+/// leaves the commits to choose from.
 /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -4602,14 +4603,17 @@ fn impact_compares_with_a_tag_or_branch() {
     }
     typed(&mut app, "v0.9");
     let r = rows(&app);
-    assert!(r[0].starts_with("v0.9  tag  "), "{r:?}");
-    assert!(r[1].starts_with("v0.9  branch  "), "{r:?}");
-    assert!(r[2].starts_with("v0.9.1  tag  "), "{r:?}");
+    assert!(r[0].starts_with("tag     v0.9  "), "{r:?}");
+    assert!(r[1].starts_with("branch  v0.9  "), "{r:?}");
+    assert!(r[2].starts_with("tag     v0.9.1  "), "{r:?}");
     assert!(r[3].contains("Prepare v0.9 notes"), "{r:?}");
     assert_eq!(r[4], "Compare with `v0.9`");
     assert_eq!(r.len(), 5, "{r:?}");
     let s = screen(&app, 70, 40);
-    assert!(s.contains("v0.9  tag") && s.contains("v0.9  branch"), "{s}");
+    assert!(
+        s.contains("tag     v0.9 ") && s.contains("branch  v0.9 "),
+        "{s}"
+    );
     press(&mut app, KeyCode::Enter);
     let said = format!("1 item changed since v0.9 (tag, {})", &first[..8]);
     assert_eq!(app.status, said);
@@ -4618,7 +4622,7 @@ fn impact_compares_with_a_tag_or_branch() {
     let r = rows(&app);
     let marked: Vec<_> = r.iter().filter(|r| r.starts_with('●')).collect();
     assert!(
-        marked.len() == 1 && marked[0].contains("v0.9  tag"),
+        marked.len() == 1 && marked[0].contains("tag     v0.9 "),
         "{r:?}"
     );
     typed(&mut app, "v0.9");
@@ -4644,6 +4648,21 @@ fn impact_compares_with_a_tag_or_branch() {
     assert!(screen(&app, 160, 40).contains("changes since HEAD~1"));
     press(&mut app, KeyCode::Esc);
 
+    // Typed by its name it is the tag, as git reads it; a branch named like the start of a
+    // commit's id marks that branch only.
+    let short = &second[..2];
+    assert!(git(p, &["branch", short, "HEAD"]));
+    for (base, row) in [
+        ("v0.9", "tag     v0.9 "),
+        (short, &format!("branch  {short} ")),
+    ] {
+        app.set_base_for_test(base);
+        open(&mut app);
+        let r = rows(&app);
+        let marked: Vec<_> = r.iter().filter(|r| r.starts_with('●')).collect();
+        assert!(marked.len() == 1 && marked[0].contains(row), "{base} {r:?}");
+        press(&mut app, KeyCode::Esc);
+    }
     // Too many to list: the older ones are found by typing.
     let tags: String = (0..205)
         .map(|n| format!("create refs/tags/t{n:03} {first}\n"))
@@ -4659,7 +4678,7 @@ fn impact_compares_with_a_tag_or_branch() {
         .unwrap();
     assert!(made.success());
     open(&mut app);
-    let listed = rows(&app).iter().filter(|r| r.contains("  tag  ")).count();
+    let listed = rows(&app).iter().filter(|r| r.starts_with("tag  ")).count();
     assert_eq!(listed, 200);
     press(&mut app, KeyCode::Home);
     for _ in 0..5 {
@@ -4677,8 +4696,21 @@ fn impact_compares_with_a_tag_or_branch() {
             KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
         );
         typed(&mut app, &name);
-        assert!(rows(&app)[0].starts_with(&name), "{name}");
+        assert!(rows(&app)[0].contains(&format!("  {name}  ")), "{name}");
     }
+    press(&mut app, KeyCode::Esc);
+
+    // One that cannot be read: the commits are listed still, and why no tags are.
+    std::fs::write(
+        p.join(".git/refs/tags/lost"),
+        format!("{}\n", "1".repeat(40)),
+    )
+    .unwrap();
+    open(&mut app);
+    let r = rows(&app);
+    assert!(r.iter().any(|r| r.contains("Prepare v0.9 notes")), "{r:?}");
+    assert!(!r.iter().any(|r| r.starts_with("tag  ")), "{r:?}");
+    assert!(screen(&app, 160, 40).contains("no tags and branches: "));
 }
 
 /// <tyr-item id="34e62ab4-168e-4491-bcb8-fe8317caa20c" type="unittest">
