@@ -163,6 +163,7 @@ EventRow.source
 EventsResult.diagnostics
 EventsResult.errors
 EventsResult.files
+EventsResult.notes
 EventsResult.ok
 EventsResult.query
 EventsResult.types
@@ -295,8 +296,10 @@ LinkView.project
 LinkView.review
 LinkView.target
 LinkView.type
+Linking.changed
 Linking.id
 Linking.name
+Linking.suspect
 ListItem.data
 ListItem.end_line
 ListItem.fields
@@ -526,6 +529,7 @@ ShowResult.refs
 ShowResult.short_id
 ShowResult.title
 ShowResult.type
+SourceRow.events
 SourceRow.fields
 SourceRow.file
 SourceRow.line
@@ -575,6 +579,7 @@ ValueChange.name
 ValueChange.new
 ValueChange.old
 Version.label
+WithoutResult.count
 model.autolinks
 model.autolinks[].match
 model.autolinks[].name

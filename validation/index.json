@@ -591,6 +591,26 @@
       ]
     },
     {
+      "case": "events-change-other-items",
+      "hash": "7f93891d8d813e1d",
+      "id": "612a757a-cada-4084-84cb-845df7362b24",
+      "title": "Changes since the run that no pass is about",
+      "verifies": [
+        "SW-EVT-15",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-change-reworded",
+      "hash": "dcaf53f3ccbb96d0",
+      "id": "3e436f8d-316e-46e4-abf2-8ec319c4603b",
+      "title": "A requirement or a test reworded since the run",
+      "verifies": [
+        "SW-EVT-15",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-except",
       "hash": "dab4e569cc8dc6cc",
       "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
@@ -2014,12 +2034,12 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "b89e31892b845bb7",
+      "hash": "4c19bb20329d451c",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "`tyr events` judges the results of a test, not whether the test still fits its requirement: a test that passed before its requirement was reworded still gives the requirement a pass. That the test no longer fits is said by `tyr check` (a suspect link, where the model reviews that link type), and that the run saw another version by the `events-other-commit` warning (with `vcs: git` and a source field of `role: commit`), which does not notice uncommitted changes. Workaround: gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
-      "title": "A pass does not say that its requirement changed since",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so. Whether a run saw uncommitted changes is not known (a `note:`), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
         "U7"
@@ -2662,9 +2682,11 @@
         "event-unknown-source",
         "event-unknown-type",
         "event-wrong-source",
+        "events-change-other-items",
+        "events-change-reworded",
         "events-fields"
       ],
-      "hash": "16ef1af6138a2d43",
+      "hash": "e450d0c4fc1a7883",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -2783,10 +2805,12 @@
     },
     {
       "cases": [
+        "events-change-other-items",
+        "events-change-reworded",
         "events-outdated",
         "events-outdated-strict"
       ],
-      "hash": "d96037cdf14947e2",
+      "hash": "4441eb52a1586773",
       "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
       "key": "SW-EVT-15",
       "title": "A pass older than its item",

@@ -91,8 +91,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
   files and the judgement are kept 90 days (the artifact `tyr-events` of the CI run); a
   release publishes those of its commit (`tyr-test-events-VERSION.tar.gz`) with its targets'
   self-test events, judged (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
-- **Decision tables:** `validation/cases/` holds a small project per diagnostic code (but
-  `events-other-commit`, pinned by a unit test) and coverage rule shape, with a near miss
+- **Decision tables:** `validation/cases/` holds a small project per diagnostic code and
+  coverage rule shape, with a near miss
   beside the fault, and the whole expected JSON of `check`, `coverage`, `info`, `report`,
   the review list and, for a run's files, `events`. tyr's tests run every case in-process
   (`crates/tyr-core/src/api/cases.rs`), some through the binary

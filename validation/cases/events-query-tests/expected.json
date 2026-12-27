@@ -30,6 +30,9 @@
         "sources": 1
       }
     ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
     "ok": true,
     "query": "\"asil_b\" in safety",
     "types": [
@@ -199,6 +202,9 @@
           "sha256": "12c2fe1ae7499745e2f725bdb1f0f4f17892799494a35763413be3479bbf407f",
           "sources": 1
         }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
       ],
       "ok": true,
       "types": [

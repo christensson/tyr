@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::outdated::Since;
 use super::scope::Scope;
 use super::{
-    Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult, external,
+    Ev, Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult,
+    external,
 };
 use crate::graph::ItemRef;
 use crate::model::EventType;
@@ -18,7 +20,10 @@ impl Judged<'_> {
         &self,
         def: &EventType,
         link: &str,
-        outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        (outcomes, events): (
+            &HashMap<ItemRef, Option<Verdict>>,
+            &BTreeMap<ItemRef, Vec<&Ev>>,
+        ),
         scope: &Scope,
     ) -> Through {
         let w = &self.world;
@@ -90,17 +95,26 @@ impl Judged<'_> {
         let mut items: Vec<StatusRow> = (linking.into_iter())
             .map(|(x, from)| {
                 let mut targets: Vec<Linking> = (from.iter())
-                    .map(|&t| Linking {
+                    .map(|&t| {
+                        (
+                            t,
+                            outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
+                        )
+                    })
+                    .map(|(t, outcome)| (t, outcome, self.passed_since(t, x, outcome, events)))
+                    .map(|(t, outcome, since)| Linking {
                         name: self.name(t),
                         id: w.item(t).id.clone(),
                         at: t,
-                        outcome: outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
+                        outcome,
                         // Out of scope without an event: left out of the status.
                         out_of_scope: match outcomes.contains_key(&t) {
                             true => None,
                             false => scope.rule(t),
                         },
                         suspect: suspect.contains(&(t, x)),
+                        changed_since: since.commits,
+                        changed: since.changed,
                     })
                     .collect();
                 targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
@@ -149,6 +163,8 @@ impl Judged<'_> {
                             outcome: Verdict::None,
                             out_of_scope: None,
                             suspect: false,
+                            changed_since: Vec::new(),
+                            changed: Vec::new(),
                         }));
                         match targets.is_empty() {
                             true => Status::NoLink,
@@ -198,6 +214,21 @@ impl Judged<'_> {
             left_out: 0,
         }
     }
+    /// Of target `t`, with `outcome` from `events`, what changed since it passed: itself, or
+    /// item `x`.
+    fn passed_since(
+        &self,
+        t: ItemRef,
+        x: ItemRef,
+        outcome: Verdict,
+        events: &BTreeMap<ItemRef, Vec<&Ev>>,
+    ) -> Since {
+        match (outcome, events.get(&t)) {
+            (Verdict::Pass, Some(ev)) => self.since(t, Some(x), ev).unwrap_or_default(),
+            _ => Since::default(),
+        }
+    }
+
     /// The targets of `def` without an event that the run is meant to judge, and those of
     /// them that link to nothing with the links `through`.
     pub(super) fn without_result(

@@ -30,6 +30,9 @@
         "sources": 1
       }
     ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
     "ok": true,
     "query": "\"eu\" in market",
     "query_problems": [
@@ -229,6 +232,9 @@
           "sha256": "4ee47e9a982ab063b75ce8cf99d53b88b86c53e5b919faa8eeef897b1fa339c6",
           "sources": 1
         }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
       ],
       "ok": true,
       "types": [

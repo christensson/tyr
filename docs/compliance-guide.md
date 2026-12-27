@@ -231,7 +231,7 @@ the table is the one this guide's setup supports.
 | U4 suspect links (`check`, `review --list`) | A changed target does not flag its links | The approver sees the target change in the host's diff and can find its links with `git grep` | 2 | 2 | 2 |
 | U5 reports (`report`; the JSON and `--stamp` of `check`, `coverage`, `info` and `review --list`) | A report is incomplete or wrong | Change report: the host's diff beside it. Baseline report: the trace sample | 2 | 2 | 2 |
 | U6 reading (`show`, `trace`, TUI, web UI, MCP) | A view shows something wrong | No evidence and no approval rests on a view | 1 | – | 1 |
-| U7 outcomes from events (`events`, `report --events`) | A requirement passes though a test failed or did not run | The test runner's own summary, for a failure; nothing for a run that stopped or never came (KI-13), nor for a pass older than its requirement's wording (KI-14) | 2 | 2 | 2 |
+| U7 outcomes from events (`events`, `report --events`) | A requirement passes though a test failed or did not run | The test runner's own summary, for a failure; nothing for a run that stopped or never came (KI-13), nor for a pass older than its requirement's wording where tyr does not know the run's version (KI-14) | 2 | 2 | 2 |
 
 How to read it:
 
@@ -346,7 +346,7 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-10: two projects with one id are taken for the same | An id of its own for each project; the gate in every project (A15) |
 | KI-11: an item in a blockquote is read with the quote's marks | `check --strict` in the gate fails on its warning (A15) |
 | KI-13: a run that stopped or never came is not missed | Each run's file wrapped in its source tag, present, and judged alone, then all together (A15); the runner's own exit status |
-| KI-14: a pass does not say that its requirement changed since | `check --strict` and `events --strict` in one pipeline, on committed files (A15) |
+| KI-14: a pass is not always known to be of the present wording | `check --strict` and `events --strict` in one pipeline, on committed files, with the commit in every source (A15) |
 | KI-17: a result out of scope of its run counts without a word | The review of the model's `out_of_scope` rules (A4), and the counts per run |
 
 ## Where the standards are answered

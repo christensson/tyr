@@ -43,6 +43,9 @@
         "sources": 1
       }
     ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
     "ok": true,
     "types": [
       {
@@ -251,6 +254,9 @@
           "sha256": "69fe5fe3bc1803c80835d10daec4f6eb7f22de294e08dc932169bfd5a63d107c",
           "sources": 1
         }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
       ],
       "ok": true,
       "types": [

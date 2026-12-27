@@ -216,6 +216,10 @@ fn baseline_report(ws: &Workspace, args: &[String]) -> Value {
 /// the head beside it.
 pub(crate) const CHANGE_PREFIX: &str = "report-change-";
 
+/// The cases of a run made on another commit: `events-change-NAME`, the version the run was
+/// made on in `base/` and the last commit beside it, with the run's files.
+pub(crate) const EVENTS_CHANGE_PREFIX: &str = "events-change-";
+
 /// Run git in `dir` as the cases build their history: no configuration of the user's,
 /// the same author and dates every time.
 fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
@@ -239,14 +243,9 @@ fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
     }
 }
 
-/// The reports of the change case at `dir`: its `base/` committed in a new repository at
-/// `work`, then the head laid over it, reported with `--base HEAD` (`report`) and
-/// `--since HEAD` (`since`); the base's commit written `<base>`.
-pub(crate) fn change_report(
-    dir: &Path,
-    work: &Path,
-    args: &[String],
-) -> std::result::Result<Value, String> {
+/// `base/` of the change case at `dir` committed in a new repository at `work`, and the head
+/// laid over it, uncommitted; the base's commit.
+fn change_history(dir: &Path, work: &Path) -> std::result::Result<String, String> {
     copy_dir(&dir.join("base"), work);
     git(work, &["init", "-q"])?;
     git(work, &["add", "-A"])?;
@@ -264,6 +263,17 @@ pub(crate) fn change_report(
         }
     }
     copy_head(dir, work);
+    Ok(commit)
+}
+
+/// The reports of the change case at `dir`, its history built at `work`: with `--base HEAD`
+/// (`report`) and `--since HEAD` (`since`); the base's commit written `<base>`.
+pub(crate) fn change_report(
+    dir: &Path,
+    work: &Path,
+    args: &[String],
+) -> std::result::Result<Value, String> {
+    let commit = change_history(dir, work)?;
     let ws = Workspace::open(work, Access::ReadOnly).map_err(|e| e.to_string())?;
     let (mut change, mut since) = (report_args(args), report_args(args));
     change.base = Some("HEAD".into());
@@ -273,7 +283,31 @@ pub(crate) fn change_report(
         "since": pinned_report(super::report::report(&ws, &since)),
     });
     normalised(&mut v, &roots(work, Some(&ws.project().model.root)));
-    with_commit(&mut v, &commit);
+    with_commit(&mut v, &commit, "<base>");
+    Ok(v)
+}
+
+/// What `events` and the baseline report give for the case at `dir`, a run made on another
+/// commit: its history built at `work`, `<base>` in the run's files replaced by the base's
+/// commit, and the head committed.
+pub(crate) fn events_change_report(
+    dir: &Path,
+    work: &Path,
+    args: &[String],
+) -> std::result::Result<Value, String> {
+    let base = change_history(dir, work)?;
+    for file in event_paths(args) {
+        let path = work.join(&file);
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
+        std::fs::write(&path, text.replace("<base>", &base)).unwrap();
+    }
+    git(work, &["add", "-A"])?;
+    git(work, &["commit", "-qm", "head"])?;
+    let head = git(work, &["rev-parse", "HEAD"])?;
+    let mut all = report(work, args);
+    let mut v = json!({"events": all["events"].take(), "report": all["report"].take()});
+    with_commit(&mut v, &base, "<base>");
+    with_commit(&mut v, &head, "<head>");
     Ok(v)
 }
 
@@ -293,15 +327,14 @@ fn copy_head(dir: &Path, to: &Path) {
     }
 }
 
-/// Every string in `v` with `commit`, whole or as its first 12 characters, written
-/// `<base>`.
-fn with_commit(v: &mut Value, commit: &str) {
+/// Every string in `v` with `commit`, whole or as its first 12 characters, written `name`.
+fn with_commit(v: &mut Value, commit: &str, name: &str) {
     match v {
         Value::String(s) if s.contains(&commit[..12]) => {
-            *s = s.replace(commit, "<base>").replace(&commit[..12], "<base>");
+            *s = s.replace(commit, name).replace(&commit[..12], name);
         }
-        Value::Array(a) => a.iter_mut().for_each(|v| with_commit(v, commit)),
-        Value::Object(o) => o.values_mut().for_each(|v| with_commit(v, commit)),
+        Value::Array(a) => a.iter_mut().for_each(|v| with_commit(v, commit, name)),
+        Value::Object(o) => o.values_mut().for_each(|v| with_commit(v, commit, name)),
         _ => {}
     }
 }
@@ -337,8 +370,8 @@ pub(crate) fn case_args(name: &str, expected: &str) -> (Value, Vec<String>, Opti
 const FIXED: &[Code] = crate::diagnostic::FIXED_BY_CHECK;
 
 /// Codes only a case built at run time gives (a file the scan cannot read): see
-/// `cases_built_at_run_time`; and `events-other-commit`, which needs a git repository
-/// that a case cannot hold: see `api::events`'s `other_commit`.
+/// `cases_built_at_run_time`; and `events-other-commit`, whose cases (`events-change-*`) need
+/// git, and are run by `events_change_cases`.
 const BUILT_AT_RUN_TIME: &[Code] = &[Code::Unreadable, Code::EventsOtherCommit];
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -416,11 +449,16 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
     let path = dir.join("expected.json");
     let have = std::fs::read_to_string(&path).unwrap();
     let (args, list, pins) = case_args(name, &have);
-    let got = match name.starts_with(CHANGE_PREFIX) {
+    let events_change = name.starts_with(EVENTS_CHANGE_PREFIX);
+    let got = match name.starts_with(CHANGE_PREFIX) || events_change {
         true => {
             let t = tempfile::tempdir().unwrap();
             let work = t.path().join("case");
-            match change_report(&dir, &work, &list) {
+            let built = match events_change {
+                true => events_change_report(&dir, &work, &list),
+                false => change_report(&dir, &work, &list),
+            };
+            match built {
                 Ok(r) => r,
                 Err(e) if e.starts_with("git: ") => {
                     eprintln!("case {name}: git is not installed: skipped");
@@ -779,7 +817,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn diagnostic_cases() {
-        let diagnostic = |n: &str| !n.starts_with("coverage-") && !n.starts_with(CHANGE_PREFIX);
+        let diagnostic = |n: &str| {
+            !["coverage-", CHANGE_PREFIX, EVENTS_CHANGE_PREFIX]
+                .iter()
+                .any(|p| n.starts_with(p))
+        };
         let (mut failed, mut seen) = run_cases(diagnostic, |_| true);
         seen.extend(BUILT_AT_RUN_TIME.iter().map(|c| c.as_str().to_string()));
         let without: Vec<&str> = (Code::ALL.iter())
@@ -827,6 +869,21 @@ mod tests {
     #[test]
     fn report_change_cases() {
         let change = |n: &str| n.starts_with(CHANGE_PREFIX);
+        assert_passed(&run_cases(change, change).0);
+    }
+
+    /// <tyr-item id="e2ece4fd-2d3c-4614-9362-03ac3025db86" type="unittest">
+    /// Every case of a run made on another commit (`events-change-*`: the version the run
+    /// names in `base/`, committed in a new repository at run time, and the head committed
+    /// after it) gives the `events` and the baseline report its `expected.json` holds: a
+    /// requirement and a test reworded since are outdated passes, and other changes mark
+    /// nothing, with one `events-other-commit` warning.
+    /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+    /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn events_change_cases() {
+        let change = |n: &str| n.starts_with(EVENTS_CHANGE_PREFIX);
         assert_passed(&run_cases(change, change).0);
     }
 

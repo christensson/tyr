@@ -33,6 +33,9 @@
     "group_by": [
       "area"
     ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
     "ok": true,
     "types": [
       {
@@ -139,6 +142,9 @@
       ],
       "group_by": [
         "area"
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
       ],
       "ok": true,
       "types": [

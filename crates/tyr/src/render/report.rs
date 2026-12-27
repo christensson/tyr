@@ -1206,6 +1206,11 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     cell(&src.file),
                     src.line,
                     super::events::source_counts(src)
+                        + if src.other_commit {
+                            ", another commit"
+                        } else {
+                            ""
+                        }
                 ));
             }
             b.push('\n');
@@ -1234,7 +1239,11 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&r.item)),
                     cell(&r.item.title),
-                    r.outcome.map_or("", |v| v.word()),
+                    match (r.outcome, r.changed_since.as_slice()) {
+                        (None, _) => String::new(),
+                        (Some(v), []) => v.word().to_string(),
+                        (Some(v), c) => format!("{} ({})", v.word(), super::events::since_words(c)),
+                    },
                     events.join("<br>")
                 ));
             }
@@ -1293,6 +1302,10 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             ),
             &b,
         );
+    }
+    if !e.notes.is_empty() {
+        let notes: String = e.notes.iter().map(|n| format!("- {}\n", cell(n))).collect();
+        section(out, "Events: not known of the run", &(notes + "\n"));
     }
     if !e.diagnostics.is_empty() {
         let rows = Rows {

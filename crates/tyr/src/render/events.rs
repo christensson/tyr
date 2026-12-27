@@ -65,10 +65,25 @@ pub fn linking_words(l: &Linking, name: &str) -> String {
         Some(r) => format!("{name} out of scope ({})", letter(r)),
         None => format!("{name} {}", l.outcome.word()),
     };
-    match l.suspect {
-        true => format!("{said} (link suspect)"),
-        false => said,
+    let mut why = Vec::new();
+    if l.suspect {
+        why.push("link suspect".to_string());
     }
+    if !l.changed_since.is_empty() {
+        let changed = l.changed.join(" and ");
+        why.push(format!("{changed} {}", since_words(&l.changed_since)));
+    }
+    match why.is_empty() {
+        true => said,
+        false => format!("{said} ({})", why.join("; ")),
+    }
+}
+
+/// "changed since the run, 1f731a1", or of several commits "since the runs, …".
+pub fn since_words(commits: &[String]) -> String {
+    let short: Vec<&str> = (commits.iter()).map(|c| c.get(..7).unwrap_or(c)).collect();
+    let runs = if short.len() == 1 { "run" } else { "runs" };
+    format!("changed since the {runs}, {}", short.join(", "))
 }
 
 /// What to do about the outdated passes listed: a line per reason, the first one named.
@@ -76,10 +91,10 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     let rows = (t.through.iter())
         .flat_map(|x| x.items.iter())
         .filter(|i| i.status == Status::OutdatedPass);
-    let suspect: Vec<(String, &Linking)> = rows
+    let (suspect, changed): (Vec<_>, Vec<_>) = rows
         .flat_map(|i| i.targets.iter().map(move |l| (qualified(&i.item), l)))
         .filter(|(_, l)| l.outdated())
-        .collect();
+        .partition(|(_, l)| l.suspect);
     let more = |n: usize| match n {
         0 | 1 => String::new(),
         n => format!(" (and {} more)", n - 1),
@@ -94,6 +109,14 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
         out.push(format!(
             "outdated: judge {test} against {item} again{how}, then run it again if it changed{}",
             more(suspect.len())
+        ));
+    }
+    if let Some((_, l)) = changed.first() {
+        out.push(format!(
+            "outdated: run {} again: {} changed since it passed{}",
+            l.name,
+            l.changed.join(" and "),
+            more(changed.len())
         ));
     }
     out
@@ -459,7 +482,10 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         for (k, src) in t.sources.iter().enumerate() {
             let place = format!("{}:{}", src.file, src.line);
             let head = format!("    [{}] {}  ", k + 1, src.source_type);
-            let held = source_counts(src);
+            let held = match src.other_commit {
+                true => format!("{} (another commit)", source_counts(src)),
+                false => source_counts(src),
+            };
             let used = head.chars().count() + 4 + place.chars().count() + held.chars().count();
             out.push_str(&format!(
                 "{head}{}  {}  {held}\n",
@@ -477,10 +503,15 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
     for row in &t.targets {
         let mark = row.outcome.map(|v| format!("{}  ", verdict(s, v)));
         let used = 4 + row.outcome.map_or(0, |v| v.word().chars().count() + 2);
+        let since = match row.changed_since.is_empty() {
+            true => String::new(),
+            false => format!("  ({})", since_words(&row.changed_since)),
+        };
         out.push_str(&format!(
-            "    {}{}\n",
+            "    {}{}{}\n",
             mark.unwrap_or_default(),
-            item_line(s, &row.item, used, 0).0
+            item_line(s, &row.item, used, since.chars().count()).0,
+            s.warn(&since)
         ));
         let by = t.outcome.as_ref().map(|o| o.field.as_str());
         for e in &row.events {
@@ -618,6 +649,9 @@ impl Text for EventsResult {
                 d.col,
                 s.cmd(&d.message)
             ));
+        }
+        for n in &self.notes {
+            out.push_str(&format!("{}\n", s.dim(&format!("note: {n}"))));
         }
         // Without `strict` the exit status is that of the files; the last line still says
         // that something in them does not pass, or that they hold nothing, for whoever

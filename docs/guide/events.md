@@ -23,8 +23,8 @@ $ tyr events 'test-results/*'
 Test results (testrun, 5 events)
   outcome by status: pass passed; fail failed, error; any other value not concluded
   sources:
-    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3  2 events on 2 targets
-    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1  3 events on 3 targets
+    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3  2 events on 2 targets (another commit)
+    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1  3 events on 3 targets (another commit)
   targets:
     fail  4a31d54d test  The brake light output follows the actuator command.
       [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
@@ -37,12 +37,12 @@ Test results (testrun, 5 events)
     …
   3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
 test-results/hil.xml:3:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
-test-results/run.log:1:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
-not all pass: 5 events in 2 files; 0 errors, 2 warnings; --strict fails on it
+not all pass: 5 events in 2 files; 0 errors, 1 warning; --strict fails on it
 ```
 
-The warnings say that the runs were made on another commit than the project's last one (a
-copy of the example outside a git repository has none).
+The warning says that the runs were made on another commit than the project's last one, once
+for both, and that this commit is not in the repository (a copy of the example outside a git
+repository has a `note:` instead).
 
 [The tags](#the-tags) are what a run writes, [Reading a run](#reading-a-run) says what the
 words mean, and [The model](#the-model) what a project declares first.
@@ -217,7 +217,34 @@ link was reviewed is [suspect](review-and-history.md#reviewed-links), and a pass
 A link that was never reviewed is no such mark: it says nothing of a change. `tyr check
 --strict` reports both.
 
-The test itself still reads `pass`: it did pass. `suspect` marks it at the item in JSON.
+**A change since the run.** With `vcs: git` and a source field of `role: commit`, tyr reads the
+items as the run's commit holds them. Where the requirement or the test read otherwise then,
+the pass is outdated, also without `review: true`:
+
+```text
+    outdated pass  SW-1 53f01fb8 sw_req  Warn in time  ← T-1 pass (SW-1 changed since the run, 1f731a1)
+  …
+  outdated: run T-1 again: SW-1 changed since it passed
+```
+
+Compared is what a review compares ([Reviewed links](review-and-history.md#reviewed-links)):
+the text and the fields, not line endings, the place of the item, its links or a field with
+`suspect: false`. One run that passed with both as they read now is enough, so running the
+test again ends it.
+
+The test itself still reads `pass`: it did pass. In JSON `suspect`, `changed_since` (the commits)
+and `changed` (the names) mark it at the item.
+
+**Where tyr cannot know**, a pass counts as always, and the output says so:
+
+- A run on the last commit is compared with nothing. If the project has uncommitted changes, a
+  `note:` says that whether the run saw them is not known.
+- Without `vcs: git`, or when no source names its commit, a `note:` gives the reason once.
+- A commit that is not in the repository, as in a shallow clone, or that cannot be read, is
+  said in its `events-other-commit` warning. In CI, fetch the history for such a comparison
+  (`fetch-depth: 0`, `GIT_DEPTH: 0`); a run judged on the commit it was made on needs none.
+- Code is no item: a change of the code under test, or of a test's code below its item, marks
+  nothing. The `events-other-commit` warning says that the run was on another commit.
 
 ### Exit status and gates
 
@@ -275,8 +302,9 @@ events:
   and `type` (and an event's `target`) are its own attributes.
 - `role: commit` on a source's field marks the version the events were made on. With
   `vcs: git`, a commit other than the project's last one is a warning
-  (`events-other-commit`); seven characters or more of it name it. Without version control
-  it is only shown. It is the only meaning tyr gives a field. An event type that judges
+  (`events-other-commit`, once for each commit); seven characters or more of its hash name
+  it. With it tyr finds the [passes that are outdated](#outdated-passes). Without version
+  control it is only shown. It is the only meaning tyr gives a field. An event type that judges
   another project's items compares it with that project's commit ([Another project's
   items](#another-projects-items)).
 - Without `outcome`, the events are listed and counted per target (audit records,
@@ -511,7 +539,8 @@ error in `tyr check`. A plain name is a link type of this model.
 
 **The commit.** When every target type of the event types that accept the source is of one
 external project (a product's tests, judged in a project that uses it), the commit is
-compared with that project's last commit, and the warning names it.
+compared with that project's last commit, and the warning names it. Whether an item changed
+since the run is then known for the items of that project only.
 
 **Tests in a project that uses this one.** When only a test in [a project that uses this
 one](several-projects.md#coverage-in-the-project-that-others-use) links to the item, its
@@ -542,7 +571,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-missing` | The target is no item's full id |
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
-| `events-other-commit` | The source's commit is not the project's (a warning) |
+| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |

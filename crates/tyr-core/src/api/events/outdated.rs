@@ -1,0 +1,604 @@
+//! Whether a pass is of the present wording (ADR 0054): with version control, the items as
+//! the commit a run names holds them, compared with the items now by what a review counts
+//! (`review::fingerprint`). Nothing is read when every run names the last commit; else one
+//! scan per commit, whatever the number of events.
+//!
+//! Only what is known marks a pass. What the run read is not known without version
+//! control, without a commit in its source, when the commit is not here (a shallow clone)
+//! or cannot be read, for an item of a project the commit is not of, and for a test the
+//! commit does not hold (the run's files were not that commit's): such a pass counts as
+//! always, and a line or the `events-other-commit` warning says so.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::{Ev, Judged, Verdict};
+use crate::diagnostic::{Code, Severity};
+use crate::graph::ItemRef;
+use crate::model::Model;
+use crate::review;
+use crate::scan::Item;
+use crate::vcs::Vcs;
+
+/// The items of a project as one commit holds them, by id.
+pub(crate) struct Then {
+    items: HashMap<String, Item>,
+}
+
+/// What was read at commits, by the project's root and the commit. A commit never
+/// changes, so a front end that judges again may keep it.
+pub(crate) type Versions = HashMap<(PathBuf, String), Arc<Then>>;
+
+/// The last commit of a project, and the version control that said so.
+pub(super) struct Head {
+    vcs: Box<dyn Vcs>,
+    pub(super) commit: String,
+    dirty: bool,
+}
+
+/// The version a source's events were made on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Run {
+    /// The last commit of the project it names a commit of.
+    Last,
+    /// Another commit: an index into `Judged::others`.
+    Other(usize),
+    /// Its source names no commit.
+    NoCommit,
+    /// It names one of this project, which has none to compare it with.
+    NoVersions(usize),
+}
+
+/// A commit named by sources that is not the project's last one.
+pub(super) struct Other {
+    /// The project it is of, by its index in the world.
+    project: usize,
+    /// As the first source wrote it, where, and in which field.
+    written: String,
+    field: String,
+    at: (String, usize, usize),
+    /// How many sources name it.
+    sources: usize,
+    /// Its whole id, or why it is not known here.
+    commit: Result<String, String>,
+    /// The items there, once read.
+    then: Option<Arc<Then>>,
+}
+
+/// An item now beside the item a commit holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Same,
+    Changed,
+    /// The commit does not have it.
+    NotThere,
+    NotKnown,
+}
+
+/// The runs in which a target passed, none of which read it, and the item it links to, as
+/// they read now.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Since {
+    /// The names of what changed.
+    pub(super) changed: Vec<String>,
+    /// The commits of the runs.
+    pub(super) commits: Vec<String>,
+}
+
+/// What was compared, each once: a requirement may have many tests.
+#[derive(Default)]
+pub(super) struct Readings(std::cell::RefCell<HashMap<(usize, ItemRef), Reading>>);
+
+/// The commit `written` names, whole; or why it is not known here. Only a hash names one:
+/// a branch or a tag may have moved since the run.
+fn resolve(vcs: &dyn Vcs, written: &str) -> Result<String, String> {
+    let w = written.trim().to_ascii_lowercase();
+    if w.len() < 7 || !w.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("that is no commit's hash (seven characters or more)".into());
+    }
+    match vcs.show(&w) {
+        Ok(c) if c.commit.id.starts_with(&w) => Ok(c.commit.id),
+        _ => Err("that is no commit of this repository (or this is a shallow clone)".into()),
+    }
+}
+
+/// Whether `then` reads as `now` to a reviewer: the same fingerprint by today's model, or
+/// the same as written, where only the model reads it otherwise (a field's type changed).
+fn reads_the_same(model: &Model, then: &Item, now: &Item) -> bool {
+    if review::fingerprint(model, then) == review::fingerprint(model, now) {
+        return true;
+    }
+    let written = |it: &Item| -> Vec<(String, String)> {
+        let ty = model.item_type(&it.item_type);
+        let mut fields: Vec<(String, String)> = (it.raw_fields.iter())
+            .filter(|f| review::counts(ty, &f.name) && !f.value.trim().is_empty())
+            .map(|f| (f.name.clone(), f.value.trim().replace("\r\n", "\n")))
+            .collect();
+        fields.sort();
+        fields
+    };
+    then.item_type == now.item_type
+        && then.ref_targets == now.ref_targets
+        && crate::refs::without_contents(&then.data) == crate::refs::without_contents(&now.data)
+        && written(then) == written(now)
+}
+
+/// Whether version control holds `text` in place of a file's own (Git LFS), or text that is
+/// not UTF-8 (an encrypted file): what the file said there is not known.
+fn stands_for_a_file(text: &str) -> bool {
+    text.starts_with("version https://git-lfs.github.com/") || text.contains('\u{fffd}')
+}
+
+impl Judged<'_> {
+    /// The last commit of project `k` of the world (0: the opened one), or why it has none;
+    /// an external's as `tyr report`'s stamp reads it.
+    fn head(&mut self, k: usize) -> &Result<Head, String> {
+        let ws = self.ws;
+        let world = &self.world;
+        self.heads.entry(k).or_insert_with(|| {
+            let none = "its model has no `vcs: git`";
+            let vcs = match k {
+                0 if ws.project().model.vcs.is_none() && ws.home_vcs.is_none() => {
+                    return Err(none.into());
+                }
+                0 => ws.vcs().map_err(|e| e.message)?,
+                _ => {
+                    let own = ws.project().model.vcs.or(ws.home_vcs);
+                    let Some(m) = world.member(k) else {
+                        return Err("it is not available".into());
+                    };
+                    let model = &m.project.model;
+                    if model.vcs.is_none() && own.is_none() {
+                        return Err(none.into());
+                    }
+                    (crate::vcs::open_in(own, model).map_err(|e| e.message)?)
+                        .ok_or("it is not in a git repository")?
+                }
+            };
+            let r = vcs.revision().map_err(|e| e.message)?;
+            Ok(Head {
+                commit: r.commit.ok_or("it has no commit yet")?,
+                dirty: r.dirty,
+                vcs,
+            })
+        })
+    }
+
+    /// The version a source names: `written` in its field `field` at `at`, a commit of
+    /// project `k`.
+    pub(super) fn run_of(
+        &mut self,
+        k: usize,
+        field: &str,
+        written: &str,
+        at: (&str, usize, usize),
+    ) -> Run {
+        let head = match self.head(k) {
+            Ok(h) => h,
+            Err(_) => return Run::NoVersions(k),
+        };
+        if super::same_commit(written, &head.commit) {
+            return Run::Last;
+        }
+        let w = written.trim();
+        let named = |o: &Other| o.project == k && o.written.trim().eq_ignore_ascii_case(w);
+        if let Some(n) = self.others.iter().position(named) {
+            self.others[n].sources += 1;
+            return Run::Other(n);
+        }
+        let Ok(head) = &self.heads[&k] else {
+            return Run::NoVersions(k);
+        };
+        let commit = resolve(&*head.vcs, written);
+        // The same commit, written with more or fewer characters.
+        let same = |o: &Other| o.project == k && commit.is_ok() && o.commit == commit;
+        if let Some(n) = self.others.iter().position(same) {
+            self.others[n].sources += 1;
+            return Run::Other(n);
+        }
+        self.others.push(Other {
+            project: k,
+            written: written.to_string(),
+            field: field.to_string(),
+            at: (at.0.to_string(), at.1, at.2),
+            sources: 1,
+            commit,
+            then: None,
+        });
+        Run::Other(self.others.len() - 1)
+    }
+
+    /// Read the items at each other commit that a pass was made on, those `versions` holds
+    /// aside, and report each commit once.
+    pub(super) fn read_others(&mut self, versions: &mut Versions) {
+        let passed: BTreeSet<usize> = (self.events.iter())
+            .filter(|e| e.outcome == Some(Verdict::Pass))
+            .filter_map(|e| match self.sources[e.source?].run {
+                Run::Other(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        for n in passed {
+            let o = &self.others[n];
+            let (Ok(commit), Ok(head), Some(m)) = (
+                o.commit.clone(),
+                &self.heads[&o.project],
+                self.world.member(o.project),
+            ) else {
+                continue;
+            };
+            let model = &m.project.model;
+            let key = (model.root.clone(), commit.clone());
+            if let Some(then) = versions.get(&key) {
+                self.others[n].then = Some(then.clone());
+                continue;
+            }
+            // What it could not read as it was (`notes`) are other projects' definitions
+            // and ignore files: the items' text is read either way.
+            let read = crate::api::version::project_at(model, &*head.vcs, &commit, &mut Vec::new());
+            match read.map_err(|e| e.message).and_then(|r| r) {
+                Ok(project) => {
+                    let mut items = HashMap::new();
+                    for it in project.items {
+                        // Of copies with one id the first, as everywhere.
+                        items.entry(it.id.clone()).or_insert(it);
+                    }
+                    let then = Arc::new(Then { items });
+                    versions.insert(key, then.clone());
+                    self.others[n].then = Some(then);
+                }
+                Err(why) => {
+                    self.others[n].commit = Err(format!("that version cannot be read: {why}"));
+                }
+            }
+        }
+        for o in &self.others {
+            let Ok(head) = &self.heads[&o.project] else {
+                continue;
+            };
+            let short = &head.commit[..head.commit.len().min(12)];
+            let whose = match o.project {
+                0 => format!("the project's last commit {short}"),
+                k => format!(
+                    "the last commit {short} of {}",
+                    self.world.ids[k].unwrap_or_default()
+                ),
+            };
+            let more = match o.sources {
+                1 => String::new(),
+                n => format!(" (this source and {} more)", n - 1),
+            };
+            let known = match &o.commit {
+                Ok(_) => String::new(),
+                Err(why) => format!("; {why}, so whether the items changed since is not known"),
+            };
+            let (file, line, col) = &o.at;
+            self.diagnostics.push(crate::diagnostic::Diagnostic {
+                file: file.clone(),
+                line: *line,
+                col: *col,
+                severity: Severity::Warning,
+                code: Code::EventsOtherCommit,
+                message: format!(
+                    "field '{}' names commit '{}', not {whose}: these events were made on another version{more}{known}",
+                    o.field, o.written
+                ),
+                item: None,
+            });
+        }
+    }
+
+    /// Item `r` now beside the item other commit `n` holds.
+    fn reading(&self, n: usize, r: ItemRef) -> Reading {
+        let o = &self.others[n];
+        let (Some(then), Some(m)) = (&o.then, self.world.member(r.project)) else {
+            return Reading::NotKnown;
+        };
+        if r.project != o.project {
+            return Reading::NotKnown;
+        }
+        if let Some(known) = self.readings.0.borrow().get(&(n, r)) {
+            return *known;
+        }
+        let now = self.world.item(r);
+        let read = match then.items.get(&now.id) {
+            Some(it) if reads_the_same(&m.project.model, it, now) => Reading::Same,
+            Some(_) => Reading::Changed,
+            None => {
+                let text = match (&o.commit, &self.heads[&o.project]) {
+                    (Ok(c), Ok(h)) => h.vcs.read_at(Some(c), &now.file),
+                    _ => Ok(None),
+                };
+                match text {
+                    Ok(t) if !t.as_deref().is_some_and(stands_for_a_file) => Reading::NotThere,
+                    _ => Reading::NotKnown,
+                }
+            }
+        };
+        self.readings.0.borrow_mut().insert((n, r), read);
+        read
+    }
+
+    /// For target `t`, whose events `events` pass it, and `x`, an item it links to: the runs
+    /// it passed in when it, or `x`, reads otherwise now than in every one of them. `None`
+    /// when one of them read both as they are, or may have.
+    pub(super) fn since(&self, t: ItemRef, x: Option<ItemRef>, events: &[&Ev]) -> Option<Since> {
+        let mut out = Since::default();
+        let mut runs = BTreeSet::new();
+        for e in events.iter().filter(|e| e.outcome == Some(Verdict::Pass)) {
+            match self.sources[e.source?].run {
+                Run::Other(n) => runs.insert(n),
+                _ => return None,
+            };
+        }
+        for n in runs {
+            // A commit without the test is not what the run read.
+            let target = self.reading(n, t);
+            if target == Reading::NotThere {
+                return None;
+            }
+            let linked =
+                x.filter(|x| matches!(self.reading(n, *x), Reading::Changed | Reading::NotThere));
+            let changed = (target == Reading::Changed).then_some(t).into_iter();
+            let before = out.commits.len();
+            for r in changed.chain(linked) {
+                let name = self.name(r);
+                if !out.changed.contains(&name) {
+                    out.changed.push(name);
+                }
+                if out.commits.len() == before {
+                    out.commits.extend(self.others[n].commit.clone().ok());
+                }
+            }
+            if out.commits.len() == before {
+                return None;
+            }
+        }
+        (!out.commits.is_empty()).then_some(out)
+    }
+
+    /// What cannot be known of a pass, each reason once: why no version is compared, and
+    /// changes no commit holds.
+    pub(super) fn unknowns(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let passed: BTreeSet<usize> = (self.events.iter())
+            .filter(|e| e.outcome == Some(Verdict::Pass))
+            .filter_map(|e| e.source)
+            .collect();
+        let unknown = "whether an item changed since its result is not known";
+        let project = |k: usize| match k {
+            0 => "the project".to_string(),
+            k => format!("project {}", self.world.ids[k].unwrap_or_default()),
+        };
+        let runs = || passed.iter().map(|&s| self.sources[s].run);
+        let without: BTreeSet<usize> = runs()
+            .filter_map(|r| match r {
+                Run::NoVersions(k) => Some(k),
+                _ => None,
+            })
+            .collect();
+        for k in without {
+            if let Some(Err(why)) = self.heads.get(&k) {
+                out.push(format!(
+                    "{unknown}: {} has no version to compare with ({why})",
+                    project(k)
+                ));
+            }
+        }
+        let unnamed = runs().filter(|r| *r == Run::NoCommit).count();
+        if unnamed > 0 {
+            let which = match (unnamed, unnamed == passed.len()) {
+                (_, true) => "no source names".to_string(),
+                (1, _) => "1 source names".to_string(),
+                (n, _) => format!("{n} sources name"),
+            };
+            let which = match unnamed == passed.len() {
+                true => format!("{which} the commit of its run"),
+                false => format!("{which} no commit of the run"),
+            };
+            out.push(format!("{unknown}: {which} (a field with `role: commit`)"));
+        }
+        let read: BTreeSet<&str> = self.files.iter().map(|f| f.file.as_str()).collect();
+        let mut dirty: Vec<usize> = (self.heads.iter())
+            .filter(|(_, h)| h.as_ref().is_ok_and(|h| h.dirty))
+            .map(|(k, _)| *k)
+            .collect();
+        dirty.sort_unstable();
+        for k in dirty {
+            let Ok(h) = &self.heads[&k] else { continue };
+            // The files of the run itself are no change of the project.
+            let changed = h
+                .vcs
+                .changed(&h.commit, None)
+                .is_ok_and(|c| c.iter().any(|c| k != 0 || !read.contains(c.path.as_str())));
+            if changed {
+                out.push(format!(
+                    "{} has uncommitted changes; whether the runs saw them is not known",
+                    project(k)
+                ));
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::super::{EventsArgs, EventsResult, Status, judge_with};
+    use super::Versions;
+    use crate::api::{Access, Workspace};
+    use crate::vcs::testing::{git, has_git};
+
+    const MODEL: &str = concat!(
+        "vcs: git\n",
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n  - name: test\n  - name: req\n    fields:\n      - {name: limit, type: string}\n",
+        "links:\n  - {name: verifies, from: test, to: req}\n",
+        "event_sources:\n  - name: run\n    default_event: result\n",
+        "    fields: [{name: commit, type: string, role: commit}]\n",
+        "events:\n  - name: result\n    targets: test\n",
+        "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+        "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+    );
+
+    fn id(kind: char, n: usize) -> String {
+        format!("{kind}{n:07x}-0000-4000-8000-000000000000")
+    }
+
+    /// `n` requirements in `reqs.md`, each with `text`, and a test of each in `tests.md`.
+    fn items(dir: &Path, n: usize, text: &str) {
+        let (mut reqs, mut tests) = (String::new(), String::new());
+        for k in 0..n {
+            reqs += &format!(
+                "<tyr-item id=\"{}\" type=\"req\" limit=\"5\">\n{text}\n</tyr-item>\n\n",
+                id('a', k)
+            );
+            tests += &format!(
+                "<tyr-item id=\"{}\" type=\"test\">\nT\n<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n\n",
+                id('b', k),
+                id('a', k)
+            );
+        }
+        std::fs::write(dir.join("reqs.md"), reqs).unwrap();
+        std::fs::write(dir.join("tests.md"), tests).unwrap();
+    }
+
+    fn commit(dir: &Path) -> String {
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-qm", "c"]);
+        git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    /// A run in which the `n` tests passed at each of `commits`, judged with `versions`.
+    fn judged(dir: &Path, n: usize, commits: &[&str], versions: &mut Versions) -> EventsResult {
+        let mut log = String::new();
+        for c in commits {
+            log += &format!("<tyr-event-source type=\"run\" commit=\"{c}\"/>\n");
+            for k in 0..n {
+                log += &format!("<tyr-event target=\"{}\" status=\"passed\"/>\n", id('b', k));
+            }
+        }
+        std::fs::write(dir.join("run.log"), log).unwrap();
+        let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let args = EventsArgs {
+            paths: vec!["run.log".into()],
+            ..Default::default()
+        };
+        judge_with(&ws, &args, versions).unwrap()
+    }
+
+    fn count(r: &EventsResult, s: Status) -> usize {
+        r.types[0].through[0].counts.get(&s).copied().unwrap_or(0)
+    }
+
+    /// A repository of `n` requirements and tests, and the first commit.
+    fn repository(dir: &Path, n: usize) -> String {
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+        items(dir, n, "Within 9 s.");
+        git(dir, &["init", "-q"]);
+        commit(dir)
+    }
+
+    /// <tyr-item id="45dc35ec-7375-4c4a-83fc-1dee4a7a19bb" type="unittest">
+    /// A run on an earlier commit starts as many git processes for 300 requirements as for
+    /// 3, and one on the last commit reads no version; what was read at a commit is kept by
+    /// who gives it back, so that judging again reads no version either, and the answer is
+    /// the same.
+    /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_commit_is_read_once() {
+        if !has_git() {
+            return;
+        }
+        let runs = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            let dir = crate::store::canonical(d.path()).unwrap();
+            let first = repository(&dir, n);
+            items(&dir, n, "Within 5 s.");
+            let last = commit(&dir);
+            let mut versions = Versions::default();
+            let mut told = Vec::new();
+            for commits in [&[last.as_str()][..], &[&first, &first[..9]], &[&first]] {
+                let _ = crate::vcs::take_runs();
+                let r = judged(&dir, n, commits, &mut versions);
+                let runs = crate::vcs::take_runs();
+                let read = runs.iter().filter(|r| r[0] == "ls-tree");
+                told.push((runs.len(), read.count(), count(&r, Status::OutdatedPass)));
+            }
+            assert_eq!(told[0].1, 0, "the last commit: {told:?}");
+            assert!(told[1].1 > 0, "an earlier one: {told:?}");
+            assert_eq!(told[2].2, n, "kept: {told:?}");
+            assert!(told[2].0 < told[1].0, "kept: {told:?}");
+            assert_eq!((told[0].2, told[1].2), (0, n));
+            told.iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        assert_eq!(runs(3), runs(300));
+    }
+
+    /// <tyr-item id="6b2cfff8-67c9-4794-93a7-8476b5cff129" type="unittest">
+    /// Only a change of what a reviewer reads marks a pass: not an item moved to another
+    /// file, a link or an item added, nor a field whose type the model changed, though
+    /// its value then reads as another kind; a field's value does. A requirement new since the
+    /// run is marked, and one whose file version control holds as a stand-in (Git LFS) is
+    /// not, since what it said is not known.
+    /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_is_a_change() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let dir = crate::store::canonical(d.path()).unwrap();
+        let first = repository(&dir, 2);
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+        let outdated = |commit: &str| {
+            let r = judged(&dir, 2, &[commit], &mut Versions::default());
+            count(&r, Status::OutdatedPass)
+        };
+        let model = MODEL.replace("name: limit, type: string", "name: limit, type: int");
+        assert_ne!(model, MODEL);
+        std::fs::write(dir.join("tyr-model.yaml"), &model).unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::rename(dir.join("reqs.md"), dir.join("sub/moved.md")).unwrap();
+        let tests = read("tests.md");
+        let link = format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id('a', 0));
+        let more = format!("{link}{}", link.replace(&id('a', 0), &id('a', 1)));
+        std::fs::write(dir.join("tests.md"), tests.replace(&link, &more)).unwrap();
+        let second = commit(&dir);
+        assert_eq!(outdated(&first), 0);
+        let moved = read("sub/moved.md");
+        std::fs::write(
+            dir.join("sub/moved.md"),
+            moved.replacen("limit=\"5\"", "limit=\"6\"", 1),
+        )
+        .unwrap();
+        assert_eq!(outdated(&second), 0, "the last commit: not known");
+        commit(&dir);
+        assert_eq!(outdated(&second), 1, "a field's value");
+        std::fs::write(dir.join("sub/moved.md"), &moved).unwrap();
+        // The second requirement is not in the commit: its file there is empty, then a
+        // pointer to what Git LFS keeps elsewhere.
+        for (there, marked) in [
+            ("", 1),
+            (
+                "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n",
+                0,
+            ),
+        ] {
+            let at = moved
+                .find(&format!("<tyr-item id=\"{}\"", id('a', 1)))
+                .unwrap();
+            std::fs::write(dir.join("sub/moved.md"), &moved[..at]).unwrap();
+            std::fs::write(dir.join("other.md"), there).unwrap();
+            let c = commit(&dir);
+            std::fs::write(dir.join("other.md"), &moved[at..]).unwrap();
+            commit(&dir);
+            assert_eq!(outdated(&c), marked, "{there}");
+        }
+    }
+}

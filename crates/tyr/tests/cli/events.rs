@@ -926,6 +926,7 @@ fn counts_per_value_of_a_field() {
         "      in all       1       1        1     1       4\n",
         "      items with several values count in the row of each, and once in the last row\n",
         "  3 targets: 1 fail, 2 pass; 1 without a result; 4 items through verifies: 1 fail, 1 partly, 1 no link, 1 pass\n",
+        "note: whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)\n",
         "failed: 3 events in 1 file; 0 errors, 0 warnings; not all pass\n",
     );
     assert!(r.stdout.ends_with(table), "{}", r.stdout);

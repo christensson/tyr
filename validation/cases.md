@@ -1679,6 +1679,48 @@ Malfunction it reveals: a release gate that passes on results from before a requ
 ```
 
 ```xml tyr
+<tyr-item id="3e436f8d-316e-46e4-abf2-8ec319c4603b" type="case">
+```
+
+### A requirement or a test reworded since the run
+
+Fault: Two sources name an earlier commit, in which `T-1`, `T-2` and `T-3` passed and `T-4` failed. Since then `R-1`, `R-4` and the text of `T-3` were changed. The link type is not reviewed, so no link is suspect.
+
+Near miss: `R-2` and its test read as they did in the run, which passes; the failure of `T-4` stays one, though `R-4` was reworded.
+
+Expected: `events --strict` is not ok: `R-1` and `R-3` are `outdated_pass`, naming the commit and what changed (`R-1`, `T-3`), `T-3` itself says that it changed, `R-4` is `fail`, and the commit is reported once for both sources (`events-other-commit`).
+
+Malfunction it reveals: a pass of an earlier wording shown as a pass of the present one, or a failure softened.
+
+```xml tyr
+<tyr-field name="case">events-change-reworded</tyr-field>
+<tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="612a757a-cada-4084-84cb-845df7362b24" type="case">
+```
+
+### Changes since the run that no pass is about
+
+Fault: The run was made on an earlier commit, so there is a warning. Since then `R-1` was moved to another file, with CRLF line endings, and its `owner`, a field with `suspect: false`, was changed; `T-2` got a link to `R-1`, `R-3` was added and the model got a comment. What `R-1`, `R-2` and their tests say did not change.
+
+Near miss: `events-change-reworded`, where what they say changed.
+
+Expected: `events` and the baseline report warn once with `events-other-commit`, and no item is `outdated_pass`: `R-1` and `R-2` pass, `R-3` is `no_link`.
+
+Malfunction it reveals: a move, a line ending or a new link called a change of the requirement, so that the mark is soon ignored.
+
+```xml tyr
+<tyr-field name="case">events-change-other-items</tyr-field>
+<tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="58ffcf72-0e03-4fc8-98d1-622f630d8d40" type="case">
 ```
 

@@ -39,6 +39,9 @@
     "group_by": [
       "safety"
     ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
     "ok": false,
     "query": "\"asil_b\" in safety",
     "strict": true,
@@ -193,6 +196,9 @@
       ],
       "group_by": [
         "safety"
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
       ],
       "ok": false,
       "strict": true,

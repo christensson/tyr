@@ -238,9 +238,9 @@ A test passes when one of its events passes and none fails, so `tyr events` over
   uses="U4, U7">
 ```
 
-### A pass does not say that its requirement changed since
+### A pass is not always known to be of the present wording
 
-`tyr events` judges the results of a test, not whether the test still fits its requirement: a test that passed before its requirement was reworded still gives the requirement a pass. That the test no longer fits is said by `tyr check` (a suspect link, where the model reviews that link type), and that the run saw another version by the `events-other-commit` warning (with `vcs: git` and a source field of `role: commit`), which does not notice uncommitted changes. Workaround: gate on `tyr check --strict` and `tyr events --strict` together, on committed files.
+A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so. Whether a run saw uncommitted changes is not known (a `note:`), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.
 
 ```xml tyr
 <tyr-field name="key">KI-14</tyr-field>

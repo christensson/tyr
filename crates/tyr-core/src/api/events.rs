@@ -23,10 +23,12 @@ use crate::model::{EventType, FieldDef};
 use crate::{Result, bail, err};
 
 mod external;
+pub(crate) mod outdated;
 pub(crate) mod scope;
 mod stale;
 mod through;
 mod view;
+use outdated::{Head, Other, Readings, Run, Versions};
 use scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -82,7 +84,7 @@ impl Verdict {
 /// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event),
 /// `none` (no target has an event), `no_link` (no target links to it), `outdated_pass`
 /// (every target linking to it passed, but one of those passes is of another wording: its
-/// link is suspect; ADR 0054), `out_of_scope`
+/// link is suspect, or it or the item changed since the run; ADR 0054), `out_of_scope`
 /// (it would be partly, none, no link or an outdated pass, and a model rule says the run is not meant to
 /// judge it or every target linking to it without an event; ADR 0046), `no_link_needed`
 /// (no target links to it, and an exception of the link's rule says it needs none; ADR
@@ -182,6 +184,9 @@ pub struct SourceRow {
     /// short has fewer than the others.
     pub events: usize,
     pub targets: usize,
+    /// It names another commit than the project's last one (`events-other-commit`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_commit: bool,
 }
 
 /// An event of a target.
@@ -206,6 +211,10 @@ pub struct TargetRow {
     /// With an `outcome`: fail when an event fails, pass when one passes and none fails.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Verdict>,
+    /// When it passed, but reads otherwise now than in every run it passed in: the commits
+    /// of those runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_since: Vec<String>,
     pub events: Vec<EventRow>,
 }
 
@@ -227,12 +236,18 @@ pub struct Linking {
     /// another wording.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suspect: bool,
+    /// When it passed, but it or the item reads otherwise now than in every run it passed
+    /// in: the commits of those runs, and in `changed` which of the two changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_since: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
 }
 
 impl Linking {
     /// Whether it passed, but not the present wording.
     pub fn outdated(&self) -> bool {
-        self.outcome == Verdict::Pass && self.suspect
+        self.outcome == Verdict::Pass && (self.suspect || !self.changed_since.is_empty())
     }
 
     /// Whether the target is the opened project's own, where its links are reviewed.
@@ -503,6 +518,10 @@ pub struct EventsResult {
     /// One section per event type with events (or asked for), in the model's order.
     pub types: Vec<TypeSection>,
     pub diagnostics: Vec<Diagnostic>,
+    /// What cannot be known of the run, such as whether an item changed since: why no
+    /// version is compared, and uncommitted changes. No warnings: `strict` accepts them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     pub errors: usize,
     pub warnings: usize,
     /// As the exit status says: no error; with `strict`, no warning either, and every
@@ -605,6 +624,15 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
 /// The run judged, with its groups and with `query` only what it matches; `summary` is not
 /// read, and every row is listed.
 pub(crate) fn judge(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
+    judge_with(ws, args, &mut Versions::default())
+}
+
+/// [`judge`], with the items already read at other commits, and those read now added.
+pub(crate) fn judge_with(
+    ws: &Workspace,
+    args: &EventsArgs,
+    versions: &mut Versions,
+) -> Result<EventsResult> {
     let model = &ws.project().model;
     if model.events.is_empty() {
         bail!(
@@ -634,7 +662,7 @@ pub(crate) fn judge(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     for path in &paths {
         judged.file(path)?;
     }
-    let mut result = judged.finish();
+    let mut result = judged.finish(versions);
     // A selection its rules read, out of date (ADR 0047).
     let shown: Vec<&EventType> = (result.types.iter())
         .filter_map(|t| model.event_type(&t.event_type))
@@ -776,6 +804,7 @@ struct Ev {
 struct Src {
     row: SourceRow,
     sound: bool,
+    run: Run,
 }
 
 /// The events of the files read so far.
@@ -790,9 +819,12 @@ struct Judged<'a> {
     /// Events read per type, with a target or not.
     read: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
-    /// The last commit of each project asked for, by its index in the world; `None`:
-    /// no version control.
-    commits: HashMap<usize, Option<String>>,
+    /// The last commit of each project asked for, by its index in the world, or why it has
+    /// none.
+    heads: HashMap<usize, std::result::Result<Head, String>>,
+    /// The other commits the sources name, each once.
+    others: Vec<Other>,
+    readings: Readings,
 }
 
 impl<'a> Judged<'a> {
@@ -806,7 +838,9 @@ impl<'a> Judged<'a> {
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],
             diagnostics: Vec::new(),
-            commits: HashMap::new(),
+            heads: HashMap::new(),
+            others: Vec::new(),
+            readings: Readings::default(),
         }
     }
 
@@ -838,29 +872,6 @@ impl<'a> Judged<'a> {
             message,
             item,
         });
-    }
-
-    /// The last commit of project `k` of the world (0: the opened one), when it has
-    /// version control that can be read; an external's as `tyr report`'s stamp reads it.
-    fn commit(&mut self, k: usize) -> Option<String> {
-        let ws = self.ws;
-        let world = &self.world;
-        (self.commits.entry(k))
-            .or_insert_with(|| {
-                let vcs = match k {
-                    0 => ws.vcs().ok(),
-                    _ => {
-                        let own = ws.project().model.vcs.or(ws.home_vcs);
-                        let model = &world.member(k)?.project.model;
-                        if model.vcs.is_none() && own.is_none() {
-                            return None;
-                        }
-                        crate::vcs::open_in(own, model).ok().flatten()
-                    }
-                };
-                vcs?.revision().ok()?.commit
-            })
-            .clone()
     }
 
     /// Read the file at `path`.
@@ -934,7 +945,9 @@ impl<'a> Judged<'a> {
             fields: BTreeMap::new(),
             events: 0,
             targets: 0,
+            other_commit: false,
         };
+        let mut run = Run::NoCommit;
         let mut sound = !s.nested && (!s.wrapping || s.closed);
         let def = match ty {
             None | Some("") => {
@@ -945,7 +958,11 @@ impl<'a> Judged<'a> {
                     "a <tyr-event-source> needs a type: <tyr-event-source type=\"…\" …>".into(),
                     None,
                 );
-                return Src { row, sound: false };
+                return Src {
+                    row,
+                    sound: false,
+                    run,
+                };
             }
             Some(t) => match model.event_source(t) {
                 Some(d) => d,
@@ -970,7 +987,11 @@ impl<'a> Judged<'a> {
                         ),
                         None,
                     );
-                    return Src { row, sound: false };
+                    return Src {
+                        row,
+                        sound: false,
+                        run,
+                    };
                 }
             },
         };
@@ -985,28 +1006,11 @@ impl<'a> Judged<'a> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
             && let Some(k) = external::commit_project(&self.world, model, &def.name)
-            && let Some(head) = self.commit(k)
-            && !same_commit(&v, &head)
         {
-            let short = &head[..head.len().min(12)];
-            let whose = match k {
-                0 => format!("the project's last commit {short}"),
-                _ => format!(
-                    "the last commit {short} of {}",
-                    self.world.ids[k].unwrap_or_default()
-                ),
-            };
-            self.diagnostic(
-                at,
-                Severity::Warning,
-                Code::EventsOtherCommit,
-                format!(
-                    "field '{c}' names commit '{v}', not {whose}: these events were made on another version"
-                ),
-                None,
-            );
+            run = self.run_of(k, c, &v, at);
+            row.other_commit = matches!(run, Run::Other(_));
         }
-        Src { row, sound }
+        Src { row, sound, run }
     }
 
     /// An event as the model takes it.
@@ -1198,7 +1202,8 @@ impl<'a> Judged<'a> {
     }
 
     /// The result, with a section per event type that has events or is in `asked`.
-    fn finish(mut self) -> EventsResult {
+    fn finish(mut self, versions: &mut Versions) -> EventsResult {
+        self.read_others(versions);
         let asked = self.asked;
         let ws = self.ws;
         let model = &ws.project().model;
@@ -1216,6 +1221,8 @@ impl<'a> Judged<'a> {
                 .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p)),
         );
         sort_diagnostics(&mut self.diagnostics);
+        // Of a type without an outcome no pass is judged.
+        let notes = self.unknowns();
         EventsResult {
             query: None,
             query_problems: Vec::new(),
@@ -1223,6 +1230,7 @@ impl<'a> Judged<'a> {
             files: std::mem::take(&mut self.files),
             types,
             diagnostics: std::mem::take(&mut self.diagnostics),
+            notes,
             errors: 0,
             warnings: 0,
             all_pass: false,
@@ -1297,6 +1305,10 @@ impl<'a> Judged<'a> {
             .map(|(r, ev)| TargetRow {
                 item: self.ws.summary_ref(*r),
                 outcome: outcomes[r],
+                changed_since: match outcomes[r] {
+                    Some(Verdict::Pass) => (self.since(*r, None, ev)).unwrap_or_default().commits,
+                    _ => Vec::new(),
+                },
                 events: (ev.iter())
                     .map(|e| EventRow {
                         file: e.file.clone(),
@@ -1320,7 +1332,7 @@ impl<'a> Judged<'a> {
         let through = match &def.outcome {
             None => Vec::new(),
             Some(o) => (o.through.iter())
-                .map(|link| self.through(def, link, &outcomes, &scope))
+                .map(|link| self.through(def, link, (&outcomes, &by_target), &scope))
                 .collect(),
         };
         let without_result = (def.outcome.as_ref())

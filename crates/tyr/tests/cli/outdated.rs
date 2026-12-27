@@ -49,3 +49,286 @@ fn a_pass_over_a_suspect_link() {
     let after = tyr(p, &["events", "run.log", "--strict"]);
     assert_eq!(after.code, 0, "{}", after.stdout);
 }
+
+/// A project in git with two requirements and a test of each: what it returns writes them,
+/// given the texts of `R-1`, `R-2` and `T-1`; with `crlf`, in CRLF.
+fn versioned(p: &std::path::Path, crlf: bool) -> impl Fn(&str, &str, &str) {
+    let model = concat!(
+        "vcs: git\n",
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n",
+        "  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: notes, type: text}\n",
+        "  - name: test\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        "links:\n  - {name: verifies, from: test, to: req}\n",
+        "event_sources:\n  - name: run\n    default_event: result\n",
+        "    fields: [{name: commit, type: string, role: commit}]\n",
+        "events:\n  - name: result\n    label: Results\n    targets: [test]\n",
+        "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+        "    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}\n",
+    );
+    write_file(p, "tyr-model.yaml", model);
+    let p = p.to_path_buf();
+    move |r1: &str, r2: &str, t1: &str| {
+        let text = format!(
+            concat!(
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\" key=\"R-1\">\n{}\n",
+                "<tyr-field name=\"notes\">\nFirst line.\n\nLast line.\n</tyr-field>\n</tyr-item>\n\n",
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002\" type=\"req\" key=\"R-2\">\n{}\n</tyr-item>\n\n",
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000a\" type=\"test\" key=\"T-1\">\n{}\n",
+                "<tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-000000000001\"/>\n</tyr-item>\n\n",
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000b\" type=\"test\" key=\"T-2\">\nThe other test.\n",
+                "<tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-000000000002\"/>\n</tyr-item>\n",
+            ),
+            r1, r2, t1
+        );
+        let text = if crlf {
+            text.replace('\n', "\r\n")
+        } else {
+            text
+        };
+        write_file(&p, "r.md", &text);
+    }
+}
+
+/// Everything here in a commit, and its id.
+fn commit(p: &std::path::Path) -> String {
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "c"]));
+    git_out(p, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
+/// A run at commit `c` in which `tests` (`a`: T-1, `b`: T-2) passed, as `file`.
+fn passed(p: &std::path::Path, file: &str, c: &str, tests: &str) {
+    let mut log = match c {
+        "" => "<tyr-event-source type=\"run\"/>\n".to_string(),
+        c => format!("<tyr-event-source type=\"run\" commit=\"{c}\"/>\n"),
+    };
+    for t in tests.chars() {
+        let id = format!("aaaaaaaa-0000-4000-8000-00000000000{t}");
+        log += &format!("<tyr-event target=\"{id}\" status=\"passed\"/>\n");
+    }
+    write_file(p, file, &log);
+}
+
+const ONE: &str = "Within 9 s.";
+const TWO: &str = "Always.";
+const TEST: &str = "Measures the time.";
+
+/// <tyr-item id="735c01ff-302c-4662-995a-d683011fa823" type="integrationtest">
+/// With a run on an earlier commit, a requirement reworded since is an `outdated pass`,
+/// though its link type is not reviewed, and so is one whose test was reworded; the text
+/// names what changed and the commit, says to run the test again, and marks the source and
+/// the test; a requirement that reads as it did passes. The commit is reported once for the
+/// two sources that name it. After a run on the last commit both pass, beside the old one.
+/// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_since_the_run() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    let items = versioned(p, false);
+    items(ONE, TWO, TEST);
+    if !git(p, &["init", "-q"]) {
+        return;
+    }
+    write_file(p, ".gitignore", "*.log\n");
+    let first = commit(p);
+    let short = &first[..7];
+    items("Within 5 s.", TWO, TEST);
+    let last = commit(p);
+    passed(p, "a.log", &first, "ab");
+    passed(p, "b.log", &first[..12], "b");
+    let r = tyr(p, &["events", "*.log"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for want in [
+        "a.log:1  2 events on 2 targets (another commit)\n",
+        &format!("← T-1 pass (R-1 changed since the run, {short})\n"),
+        "    outdated pass  R-1 ",
+        "    pass  R-2 ",
+        "1 outdated pass, 1 pass\n  outdated: run T-1 again: R-1 changed since it passed\n",
+        "not all pass: ",
+        "these events were made on another version (this source and 1 more)\n",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    assert_eq!(
+        r.stdout.matches("events-other-commit").count(),
+        1,
+        "{}",
+        r.stdout
+    );
+    let report = tyr(p, &["report", "--events", "*.log"]).stdout;
+    let want = format!("| outdated pass | T-1 pass (R-1 changed since the run, {short}) |");
+    assert!(report.contains(&want), "{report}");
+    // The test reads otherwise than in its run: said at the test too.
+    items("Within 5 s.", TWO, "Measures the time twice.");
+    let last_two = commit(p);
+    let r = tyr(p, &["events", "*.log"]);
+    for want in [
+        format!("  Measures the time twice.  (changed since the run, {short})\n"),
+        format!("← T-1 pass (T-1 and R-1 changed since the run, {short})\n"),
+    ] {
+        assert!(r.stdout.contains(&want), "{want}\n{}", r.stdout);
+    }
+    let j = tyr(p, &["events", "a.log", "--format", "json"]).json();
+    let row = &j["types"][0]["through"][0]["items"][0];
+    assert_eq!(row["status"], "outdated_pass");
+    assert_eq!(row["targets"][0]["changed_since"], json!([first]));
+    assert_eq!(row["targets"][0]["changed"], json!(["T-1", "R-1"]));
+    assert_eq!(row["targets"][0]["outcome"], "pass");
+    // Another run in between, as outdated: both are named.
+    passed(p, "b.log", &last, "a");
+    let r = tyr(p, &["events", "*.log"]);
+    let both = format!("since the runs, {short}, {})", &last[..7]);
+    assert!(r.stdout.contains(&both), "{both}\n{}", r.stdout);
+    // One run that read both as they are is enough.
+    passed(p, "b.log", &last_two, "a");
+    let r = tyr(p, &["events", "*.log"]);
+    assert!(
+        r.stdout.contains("2 items through verifies: 2 pass\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(
+        p,
+        &["events", "b.log", "--strict", "--query", "key == \"R-1\""],
+    );
+    assert!(!r.stdout.contains("outdated"), "{}", r.stdout);
+}
+
+/// <tyr-item id="f9070936-a9df-4df6-bba8-56962299b32b" type="integrationtest">
+/// How files are checked out makes no pass outdated: a run on the last commit passes with
+/// `--strict` in the repository, in a shallow clone, in a clone with CRLF line endings and on
+/// a merge commit; and a run on an earlier commit marks nothing in a clone with CRLF, nor
+/// where CRLF was committed since, where only the line endings differ, but does mark what
+/// was reworded. In a shallow clone, where that commit is not there, the warning says that it
+/// is not known and nothing is marked.
+/// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_checkout_is_no_change() {
+    let d = tempfile::tempdir().unwrap();
+    let top = &real_path(d.path());
+    let p = &top.join("p");
+    std::fs::create_dir(p).unwrap();
+    let items = versioned(p, false);
+    items(ONE, TWO, TEST);
+    if !git(p, &["init", "-q", "-b", "main"]) {
+        return;
+    }
+    write_file(p, ".gitignore", "*.log\n");
+    let first = commit(p);
+    items(ONE, "Often.", TEST);
+    commit(p);
+    assert!(git(p, &["switch", "-qc", "side", &first]));
+    write_file(p, "code.txt", "x\n");
+    commit(p);
+    assert!(git(p, &["switch", "-q", "main"]));
+    assert!(git(p, &["merge", "-q", "--no-ff", "-m", "m", "side"]));
+    let last = git_out(p, &["rev-parse", "HEAD"]).trim().to_string();
+    // `file://` for a shallow clone of a local repository; `C:/…` takes a third slash.
+    let path = p.to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/'));
+    let clone = |name: &str, options: &[&str]| {
+        let to = top.join(name);
+        let args = [
+            &["clone", "-q"],
+            options,
+            &[url.as_str(), to.to_str().unwrap()],
+        ]
+        .concat();
+        assert!(git(top, &args), "{name}");
+        to
+    };
+    let shallow = clone("shallow", &["--depth", "1"]);
+    let crlf = clone("crlf", &["-c", "core.autocrlf=true"]);
+    assert!(read(&crlf, "r.md").contains("\r\n"));
+    for at in [p, &shallow, &crlf] {
+        passed(at, "now.log", &last, "ab");
+        let r = tyr(at, &["events", "now.log", "--strict"]);
+        assert_eq!(r.code, 0, "{}\n{}", at.display(), r.stdout);
+        assert!(r.stdout.contains(": 2 pass\nok: "), "{}", r.stdout);
+        passed(at, "old.log", &first, "ab");
+    }
+    for at in [p, &crlf] {
+        let r = tyr(at, &["events", "old.log"]);
+        assert!(r.stdout.contains("    outdated pass  R-2 "), "{}", r.stdout);
+        assert!(r.stdout.contains("    pass  R-1 "), "{}", r.stdout);
+    }
+    let r = tyr(&shallow, &["events", "old.log"]);
+    assert!(r.stdout.contains(": 2 pass\n"), "{}", r.stdout);
+    let want = "that is no commit of this repository (or this is a shallow clone), so whether the items changed since is not known";
+    assert!(r.stdout.contains(want), "{}", r.stdout);
+    // CRLF committed: every line of the file differs, and no item.
+    let items = versioned(p, true);
+    items(ONE, "Often.", TEST);
+    assert!(git(p, &["config", "core.autocrlf", "false"]));
+    commit(p);
+    let r = tyr(p, &["events", "old.log"]);
+    assert!(r.stdout.contains("    pass  R-1 "), "{}", r.stdout);
+}
+
+/// <tyr-item id="a2163b10-6c6f-4a15-ba9d-bc2fc588f683" type="integrationtest">
+/// What is not known is said in one line and marks nothing: without version control, without
+/// a commit in the source, with a commit field that names a branch, and with a commit that
+/// does not hold the test, whatever changed since; uncommitted changes are a line too, which
+/// the run's own files are not, and fail no `--strict`. The baseline report has the lines.
+/// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_is_not_known_marks_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    let items = versioned(p, false);
+    items(ONE, TWO, TEST);
+    if !git(p, &["init", "-q", "-b", "main"]) {
+        return;
+    }
+    let first = commit(p);
+    let all_pass = |log: &str, notes: usize| {
+        let r = tyr(p, &["events", log]);
+        assert!(r.stdout.contains(": 2 pass\n"), "{}", r.stdout);
+        assert_eq!(r.stdout.matches("note: ").count(), notes, "{}", r.stdout);
+        r.stdout
+    };
+    // The log itself is not committed: no change of the project.
+    passed(p, "a.log", &first, "ab");
+    all_pass("a.log", 0);
+    items("Within 5 s.", TWO, TEST);
+    let out = all_pass("a.log", 1);
+    let dirty =
+        "note: the project has uncommitted changes; whether the runs saw them is not known\n";
+    assert!(out.contains(dirty), "{out}");
+    assert_eq!(tyr(p, &["events", "a.log", "--strict"]).code, 0);
+    let report = tyr(p, &["report", "--events", "a.log"]).stdout;
+    assert!(
+        report.contains("- the project has uncommitted changes; "),
+        "{report}"
+    );
+    std::fs::remove_file(p.join("a.log")).unwrap();
+    commit(p);
+    write_file(p, ".git/info/exclude", "*.log\n");
+    passed(p, "a.log", "", "ab");
+    let out = all_pass("a.log", 1);
+    let why = "note: whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)\n";
+    assert!(out.contains(why), "{out}");
+    passed(p, "b.log", "main", "ab");
+    let out = all_pass("b.log", 0);
+    assert!(out.contains("that is no commit's hash"), "{out}");
+    // A commit from before the test was there: not what the run read.
+    assert!(git(p, &["switch", "-q", "--orphan", "other"]));
+    write_file(p, "tyr-model.yaml", "vcs: git\nitems:\n  - name: req\n");
+    let empty = commit(p);
+    assert!(git(p, &["switch", "-q", "main"]));
+    passed(p, "c.log", &empty, "ab");
+    all_pass("c.log", 0);
+    let model = read(p, "tyr-model.yaml").replace("vcs: git\n", "");
+    write_file(p, "tyr-model.yaml", &model);
+    passed(p, "a.log", &first, "ab");
+    let out = all_pass("a.log", 1);
+    let why = "the project has no version to compare with (its model has no `vcs: git`)";
+    assert!(
+        out.contains(why) && !out.contains("events-other-commit"),
+        "{out}"
+    );
+}

@@ -40,7 +40,7 @@ pre-release and builds from source.
   target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as
   before. No case changed.
 - U4, U5, U7: five known issues of events and reports are named, met in a trial and behaving so
-  since events were added: a run that stopped or never came is not missed (KI-13), a pass does
+  since events were added: a run that stopped or never came is not missed (KI-13), a pass did
   not say that its requirement changed since (KI-14), the report's last line said ok over a
   run that failed (KI-15), `tyr report --events a b` read only `a` (KI-16), and a result out of
   scope of its run counts without a word (KI-17). No case changed.
@@ -332,14 +332,24 @@ pre-release and builds from source.
   `events-selection-stale`, `events-selection`, `events-shared-own`, `events-shared`,
   `events-strict`, `events-xml-forms` and `invalid-out-of-scope-external`.
 - U4, U7: **`tyr events --strict` can fail now for a run it passed.** A requirement that every
-  test passed is an `outdated pass` (`outdated_pass` in JSON) where one of the tests' links is
-  suspect, that is where the requirement was reworded after the link was reviewed: the test may
-  still check what it said before (KI-14). This concerns models with `review: true` on the link;
-  a pipeline that also runs `tyr check --strict` was red for the same link before. When it turns
-  red: judge the test against the new wording, change it if it no longer fits, confirm the link
-  with the command `tyr events` gives (`tyr review TEST --to ITEM`), and run the test again if it
-  changed. A link never reviewed, and a failure, are as before. New cases `events-outdated` and
-  `events-outdated-strict`; no other case changed.
+  test passed is an `outdated pass` (`outdated_pass` in JSON) where a pass is not of the present
+  wording (KI-14, which names what stays unknown). Either the link of the test is suspect: the
+  requirement was reworded after the link was reviewed, in a model with `review: true` on it
+  (`tyr check --strict` was red for the same link before). Or the requirement or the test reads
+  otherwise than at the commit the run names (`role: commit`; such a run failed `--strict` before
+  too, by `events-other-commit`). When it turns red: judge the test against the new wording,
+  change it if it no longer fits, confirm a suspect link with the command `tyr events` gives
+  (`tyr review TEST --to ITEM`), and run the test again if one of the two changed since. A link
+  never reviewed, a failure and a run on the last commit are as before. New cases
+  `events-outdated`, `events-outdated-strict`, `events-change-reworded` and
+  `events-change-other-items`; no status in another case changed.
+- U7: `tyr events` says what it cannot know of a run: `notes` (a `note:` line, no warning) where
+  the model has no `vcs: git`, where no source names its commit, and where the project has
+  uncommitted changes. The two sentences are in every earlier case with events, all named in the
+  entry on counts above, and nothing else in them changed. `events-other-commit` is reported once
+  for each commit, at the first source that names it and with the number of the others, no longer
+  once per source, and says when that commit cannot be read. New cases `events-change-reworded`
+  and `events-change-other-items`.
 
 ### Added
 

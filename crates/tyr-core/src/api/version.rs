@@ -204,7 +204,7 @@ fn relative(from: &Path, to: &Path) -> Option<String> {
 
 /// The project of `model` as revision `rev` of `vcs` holds it, or why its model does not
 /// load there.
-pub(super) fn project_at(
+pub(crate) fn project_at(
     model: &Model,
     vcs: &dyn Vcs,
     rev: &str,

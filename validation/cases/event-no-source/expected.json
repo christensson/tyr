@@ -36,6 +36,9 @@
         "sources": 1
       }
     ],
+    "notes": [
+      "whether an item changed since its result is not known: the project has no version to compare with (its model has no `vcs: git`)"
+    ],
     "ok": false,
     "types": [
       {
@@ -183,6 +186,9 @@
           "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b",
           "sources": 1
         }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: the project has no version to compare with (its model has no `vcs: git`)"
       ],
       "ok": false,
       "types": [

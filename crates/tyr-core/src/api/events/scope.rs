@@ -477,6 +477,7 @@ mod tests {
             fields: Default::default(),
             events: 0,
             targets: 0,
+            other_commit: false,
         };
         let model = &ws.project().model;
         assert_eq!(

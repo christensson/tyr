@@ -46,7 +46,7 @@ give the same reports twice; a few seconds on threads. The case files are about 
   comparison is shown to work on that machine.
 - **Built at run time.** What git cannot keep is built when the self-test runs: paths it
   cannot read, symbolic links, and 1,000 files 40 directories deep; and the history of a
-  change case (`report-change-*`, ADR 0041), committed in a new git repository, not run
+  change case (`report-change-*`, ADR 0041; `events-change-*`, ADR 0054), committed in a new git repository, not run
   where git cannot be run (amended 2026-12). Each is a case item
   `run-time/NAME`; one a system cannot build is listed as not run, with the reason, never
   as passed. Each classified requirement keeps a committed case (the test of
