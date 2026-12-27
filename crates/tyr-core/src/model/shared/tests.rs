@@ -227,10 +227,11 @@ externals:
 
 /// <tyr-item id="4a8f1c3e-7d2b-4e65-9c0a-3b5e8d1f7a29" type="unittest">
 /// A project the model takes definitions from that cannot be found is an error naming the
-/// project, where tyr looked and the command that says where it is, one that is looked at
+/// project first, then the command that says where it is and where tyr looked, one that is looked at
 /// before what is wrong now: `--local` in the directory of the project whose model gives a
 /// path, with `--force` over a wrong entry there; one that holds another
-/// project is named too; an external the model takes nothing from is no error.
+/// project is named too, and a file of places or a model that does not parse is to be
+/// repaired; an external the model takes nothing from is no error.
 /// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -242,30 +243,56 @@ fn a_source_that_cannot_be_found() {
         "id: tyr/a\nexternals:\n  - {id: tyr/p, uses: {field_types: [verdict]}}\n",
     );
     let e = load(&a).unwrap_err().message;
-    assert!(e.contains("externals 'tyr/p': this model takes definitions from it, and it cannot be read: not found: not given for this run"), "{e}");
-    assert!(e.contains("the model gives no `path:`"), "{e}");
-    assert!(
-        e.ends_with("Say where it is: `tyr projects add tyr/p PATH`"),
+    let lines: Vec<&str> = e.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "this project needs the project tyr/p, which tyr can't find on this machine",
+            "Get a copy of it, then say where it is: `tyr projects add tyr/p PATH`",
+        ],
         "{e}"
     );
+    assert_eq!(
+        lines[2],
+        format!(
+            "For one run: `--project-path tyr/p=PATH`. Needed because {} takes definitions from \
+             it: field types verdict",
+            a.join("tyr-model.yaml").display()
+        ),
+        "{e}"
+    );
+    assert!(
+        lines[3].starts_with("Looked for it: not given for this run")
+            && lines[3].contains("the model gives no `path:`"),
+        "{e}"
+    );
+    assert_eq!(lines.len(), 4, "{e}");
+    assert_eq!(super::sources::without_hint(&e), lines[0]);
 
     project(&d.path().join("p"), "id: tyr/other\n");
     project(
         &a,
         "id: tyr/a\nexternals:\n  - {id: tyr/p, path: ../p, uses: {field_types: [verdict]}}\n",
     );
-    let e = load(&a).unwrap_err().message;
-    assert!(e.contains("holds project 'tyr/other', not 'tyr/p'"), "{e}");
+    let e = load(&a).unwrap_err();
+    assert_eq!(e.kind, crate::ErrorKind::Unavailable);
+    assert_eq!(e.missing[0].id, "tyr/p");
+    let e = e.message;
+    // A place that is there but wrong: the first line says what is wrong with it.
+    let first = e.lines().next().unwrap();
+    assert!(
+        first.starts_with("this project needs the project tyr/p, which tyr can't read: ")
+            && first.ends_with("holds project 'tyr/other', not 'tyr/p'"),
+        "{e}"
+    );
     // The model's own `path:` comes before the user's file, so only a file of the project helps.
     let hint = |e: &str, dir: &Path, command: &str| {
         let there = crate::api::projects::in_own_directory(dir, command);
-        assert!(e.ends_with(&format!("Say where it is: `{there}`")), "{e}");
+        let line = e.lines().nth(1).unwrap();
+        assert_eq!(line, format!("Say where a copy of it is: `{there}`"), "{e}");
     };
     hint(&e, &a, "projects add --local tyr/p PATH");
-    assert!(
-        super::sources::without_hint(&e).ends_with("not 'tyr/p'."),
-        "{e}"
-    );
+    assert_eq!(super::sources::without_hint(&e), first);
     // A path the source's model gives: looked for before it from the source's directory.
     project(
         &d.path().join("p"),
@@ -278,7 +305,26 @@ fn a_source_that_cannot_be_found() {
     std::fs::write(a.join("tyr-projects.yml"), entry).unwrap();
     let e = load(&a).unwrap_err().message;
     hint(&e, &a, "projects add --local --force tyr/p PATH");
+    // A file of places that cannot be read is what to repair: no command gets past it.
+    std::fs::write(a.join("tyr-projects.yml"), "projects: [\n").unwrap();
+    let e = load(&a).unwrap_err();
+    assert_eq!(e.kind, crate::ErrorKind::Unavailable);
+    assert!(
+        e.message.contains("which tyr can't read: invalid ")
+            && e.message.contains("\nRepair that file\n")
+            && !e.message.contains("projects add"),
+        "{e}"
+    );
     std::fs::remove_file(a.join("tyr-projects.yml")).unwrap();
+    // One that is there, with a model that does not parse, is where it should be.
+    project(&d.path().join("p"), "id: tyr/p\nitems: [\n");
+    let e = load(&a).unwrap_err().message;
+    assert!(
+        e.contains(" is not valid: ")
+            && e.contains("\nRepair that model, or get a copy of the project that is right\n")
+            && !e.contains("projects add"),
+        "{e}"
+    );
 
     project(
         &a,
@@ -399,8 +445,8 @@ events:
 ",
     );
     let e = load(&a).unwrap_err().message;
-    assert!(e.contains("externals 'tyr/gone'"), "{e}");
-    assert!(!e.contains("problems"), "{e}");
+    assert!(e.contains("needs the project tyr/gone"), "{e}");
+    assert!(!e.contains("of its own"), "{e}");
 }
 
 /// <tyr-item id="5b02eeab-402f-4be2-b4cc-eb7ce802fb45" type="unittest">
@@ -434,21 +480,30 @@ events:
       - {items: 'true', sources: 'v == \"good\"', reason: Not on the bench.}
 ";
     project(&a, model);
-    let e = load(&a).unwrap_err().message;
-    assert!(e.contains("externals 'tyr/gone'"), "{e}");
-    assert!(!e.contains("problems"), "{e}");
+    let e = load(&a).unwrap_err();
+    assert_eq!(e.kind, crate::ErrorKind::Unavailable);
+    assert!(e.message.contains("needs the project tyr/gone"), "{e}");
+    assert!(!e.message.contains("of its own"), "{e}");
 
     project(
         &a,
         &model.replace("default_event: ran", "default_event: rann"),
     );
-    let e = load(&a).unwrap_err().message;
-    assert!(e.contains("2 problems:"), "{e}");
-    assert!(e.contains("externals 'tyr/gone'"), "{e}");
+    let e = load(&a).unwrap_err();
+    // The model has to be repaired too, so that is its kind.
+    assert_eq!(e.kind, crate::ErrorKind::Model);
+    let e = e.message;
     assert!(
-        e.contains("default_event: 'rann' is not an event type"),
+        e.starts_with("this project needs the project tyr/gone, "),
         "{e}"
     );
+    let (_, own) = e.split_once(" has a problem of its own:\n").unwrap();
+    assert_eq!(own.lines().count(), 1, "{e}");
+    assert!(
+        own.contains("default_event: 'rann' is not an event type"),
+        "{e}"
+    );
+    assert!(super::sources::without_hint(&e).ends_with(own), "{e}");
 
     // A rule on a source that is read is checked, whatever became of another.
     let read = model
@@ -457,6 +512,67 @@ events:
     project(&a, &read);
     let e = load(&a).unwrap_err().message;
     assert!(e.contains("'lnae' is no field of event source rig"), "{e}");
+}
+
+/// <tyr-item id="e30c1fb6-8011-4e93-a5b7-c9f53e534e6d" type="unittest">
+/// Of many missing projects the error names the first five with what is wrong with each,
+/// counts the rest and gives the command of the first: ten lines however many there are. A
+/// project two others take from is one of them, once, and the model's own fault still
+/// shows.
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn many_missing_projects_stay_short() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a");
+    let mut model = "id: tyr/a\nitems:\n  - name: r\nexternals:\n".to_string();
+    for i in 1..=20 {
+        model += &format!("  - {{id: tyr/v{i}, uses: {{field_types: [t{i}], items: [i{i}]}}}}\n");
+    }
+    project(&a, &model);
+    let e = load(&a).unwrap_err();
+    assert_eq!(e.kind, crate::ErrorKind::Unavailable);
+    assert_eq!(e.missing.len(), 20);
+    assert_eq!(
+        e.message,
+        concat!(
+            "this project needs 20 projects that tyr can't find or read on this machine:\n",
+            "- tyr/v1: not found\n",
+            "- tyr/v2: not found\n",
+            "- tyr/v3: not found\n",
+            "- tyr/v4: not found\n",
+            "- tyr/v5: not found\n",
+            "- and 15 more\n",
+            "Say where each of them is, the first with `tyr projects add tyr/v1 PATH`; ",
+            "`tyr projects` lists them all, with what to run"
+        )
+    );
+    project(
+        &a,
+        &format!("{model}links:\n  - {{name: l, from: r, to: rr}}\n"),
+    );
+    let e = load(&a).unwrap_err();
+    assert_eq!(e.kind, crate::ErrorKind::Model);
+    assert!(
+        e.message.starts_with("this project needs 20 projects"),
+        "{e}"
+    );
+    assert!(e.message.contains("'rr'"), "{e}");
+
+    let taking = "externals:\n  - {id: tyr/gone, uses: {field_types: [y]}}\n";
+    project(
+        &a,
+        &format!(
+            "id: tyr/a\nitems:\n  - name: r\n{taking}  - {{id: tyr/b, path: ../b, uses: {{field_types: [y2, y]}}}}\n"
+        ),
+    );
+    project(
+        &d.path().join("b"),
+        &format!("id: tyr/b\nitems:\n  - name: r\n{taking}"),
+    );
+    let e = load(&a).unwrap_err();
+    let ids: Vec<_> = e.missing.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["tyr/gone"], "{e}");
 }
 
 /// <tyr-item id="068b7b71-1c28-4921-8a40-e60ff8cba14b" type="unittest">

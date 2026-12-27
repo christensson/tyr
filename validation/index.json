@@ -3014,7 +3014,7 @@
       "cases": [
         "shared-unavailable"
       ],
-      "hash": "611573d036ad8227",
+      "hash": "b34cfa78dc63e6b6",
       "id": "86a46f4a-aeaf-48f8-ac70-07b9ceb656c9",
       "key": "SW-MODEL-22",
       "title": "A project to take from that cannot be found",
@@ -3431,7 +3431,7 @@
       "cases": [
         "coverage-from-users-unavailable"
       ],
-      "hash": "8ebf0b7139ac5100",
+      "hash": "85fc773d466b5f59",
       "id": "9c76c9c8-6477-4789-acdc-577ff77c0ba0",
       "key": "SW-PROJ-12",
       "title": "A project that uses this one and is not available",

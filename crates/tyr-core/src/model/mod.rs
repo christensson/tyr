@@ -1280,8 +1280,13 @@ impl Model {
             locations: locations.clone(),
             texts: texts.clone(),
         };
-        Model::from_str_with(&text, &root, model_path, &sources)
-            .with_context(|| format!("invalid model {}", model_path.display()))
+        Model::from_str_with(&text, &root, model_path, &sources).map_err(|e| {
+            // Without a project it takes from, the model may well be right.
+            match e.missing.is_empty() {
+                true => e.context(format!("invalid model {}", model_path.display())),
+                false => e,
+            }
+        })
     }
 
     pub fn item_type(&self, name: &str) -> Option<&ItemType> {

@@ -58,13 +58,37 @@ impl<'a> Listed<'a> {
 /// `tyr projects`)`. For every message about a listed project that is not available
 /// ([`Listed::unavailable`]).
 pub fn in_unavailable<P: AsRef<str>>(projects: &[P]) -> String {
+    match projects {
+        [] => String::new(),
+        [p] => format!(
+            "in {}, which is not available (see `tyr projects`)",
+            p.as_ref()
+        ),
+        _ => format!(
+            "in {}, which are not available (see `tyr projects`)",
+            some_of(projects, "or")
+        ),
+    }
+}
+
+/// How many projects a sentence names: a product may list dozens.
+const NAMED: usize = 3;
+
+/// `projects` in a sentence, joined by `word`: `a, b or c`, and of many the first ones and
+/// how many more: `a, b, c or 17 more`.
+pub fn some_of<P: AsRef<str>>(projects: &[P], word: &str) -> String {
     let names: Vec<&str> = projects.iter().map(AsRef::as_ref).collect();
     match names.as_slice() {
         [] => String::new(),
-        [p] => format!("in {p}, which is not available (see `tyr projects`)"),
-        [init @ .., last] => format!(
-            "in {} or {last}, which are not available (see `tyr projects`)",
-            init.join(", ")
+        [p] => p.to_string(),
+        // One more is named rather than counted.
+        [first @ .., last] if names.len() <= NAMED + 1 => {
+            format!("{} {word} {last}", first.join(", "))
+        }
+        _ => format!(
+            "{} {word} {} more",
+            names[..NAMED].join(", "),
+            names.len() - NAMED
         ),
     }
 }
@@ -246,6 +270,29 @@ mod tests {
         let ws = Workspace::open(&top.join("p"), Access::ReadOnly).unwrap();
         let c = crate::check::coverage(&ws.snapshot().world());
         (c[0].covered_from.clone(), c[0].may_be_in.clone())
+    }
+
+    /// <tyr-item id="1c2a9140-4e1b-4809-88b5-5a0b5e755347" type="unittest">
+    /// A sentence about projects that are not available names up to four of them, and of more
+    /// the first three with how many more there are.
+    /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_sentence_names_a_few_projects() {
+        let all: Vec<String> = (1..=20).map(|i| format!("v{i}")).collect();
+        let said = |n: usize| super::in_unavailable(&all[..n]);
+        let end = ", which are not available (see `tyr projects`)";
+        assert_eq!(
+            said(1),
+            "in v1, which is not available (see `tyr projects`)"
+        );
+        assert_eq!(said(2), format!("in v1 or v2{end}"));
+        assert_eq!(said(4), format!("in v1, v2, v3 or v4{end}"));
+        assert_eq!(said(20), format!("in v1, v2, v3 or 17 more{end}"));
+        assert_eq!(
+            crate::api::coverage::may_be_in_line(&all).unwrap(),
+            "missing links may be in v1, v2, v3 and 17 more (not available)"
+        );
     }
 
     /// <tyr-item id="4766e116-3910-4c2c-9ba6-ce1a630235e0" type="unittest">

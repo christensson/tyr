@@ -320,7 +320,14 @@ pub fn model_at_with(dir: &Path, id: &str, texts: &Texts) -> std::result::Result
     else {
         return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
     };
-    let model = Model::load_with(&file, &default_locations(), texts).map_err(|e| e.to_string())?;
+    let model = Model::load_with(&file, &default_locations(), texts).map_err(|e| {
+        match (e.kind, e.missing.is_empty()) {
+            (crate::ErrorKind::Unavailable, _) => crate::model::shared::needs(&e.missing),
+            // Its faults, and what it lacks: `this project` would be read as the opened one.
+            (_, false) => format!("invalid model {}: {}", file.display(), e.message),
+            _ => e.to_string(),
+        }
+    })?;
     match model.id.as_deref() {
         Some(found) if found == id => Ok(model),
         Some(found) => Err(format!(

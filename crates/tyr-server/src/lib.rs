@@ -467,7 +467,7 @@ pub fn status_of(kind: tyr_core::ErrorKind) -> StatusCode {
         K::InvalidInput => StatusCode::BAD_REQUEST,
         K::NotAllowed => StatusCode::UNPROCESSABLE_ENTITY,
         K::ReadOnly => StatusCode::FORBIDDEN,
-        K::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        K::Busy | K::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }

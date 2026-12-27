@@ -23,7 +23,7 @@ pub struct SourceText {
 pub trait Sources {
     /// The model of the project `decl` names, as declared by the model in
     /// `declaring_root`; the error says what is wrong and where tyr looked.
-    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String>;
+    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, Why>;
 
     /// What says where that project is, right or wrong; `None` when nothing does.
     fn found_through(&self, declaring_root: &Path, decl: &ExternalDecl) -> Option<Source>;
@@ -71,14 +71,14 @@ impl Live {
 }
 
 impl Sources for Live {
-    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String> {
+    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, Why> {
         let located = resolver::locate(declaring_root, declaring_root, decl, &self.locations)
-            .map_err(|e| e.message)?;
+            .map_err(|e| Why::Places(e.message))?;
         let Some(at) = located else {
-            return Err(not_found(declaring_root, decl, &self.locations));
+            return Err(Why::NotFound(looked(declaring_root, decl, &self.locations)));
         };
         let (file, text) = model_text(&at.path, &self.texts)
-            .map_err(|why| format!("{why} (found through {})", at.source.describe()))?;
+            .map_err(|why| Why::Wrong(format!("{why} (found through {})", at.source.describe())))?;
         Ok(SourceText {
             dir: at.path,
             file,
@@ -166,19 +166,19 @@ impl<'a> AtRevision<'a> {
 }
 
 impl Sources for AtRevision<'_> {
-    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String> {
+    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, Why> {
         let declaring_root = self.real(declaring_root);
         let now = self.repositories.live.read(declaring_root, decl)?;
         match self.repositories.same(&now.dir) {
             Some(g) => match g.read_at(Some(&self.rev), &now.file) {
                 Ok(Some(text)) => Ok(SourceText { text, ..now }),
-                Ok(None) => Err(format!(
+                Ok(None) => Err(Why::Wrong(format!(
                     "{} has no {} at {}",
                     now.dir.display(),
                     now.file,
                     self.rev
-                )),
-                Err(e) => Err(e.message),
+                ))),
+                Err(e) => Err(Why::Wrong(e.message)),
             },
             None => Ok(SourceText {
                 note: Some(format!(
@@ -195,16 +195,19 @@ impl Sources for AtRevision<'_> {
     }
 }
 
+/// The model file in `dir`.
+fn model_file(dir: &Path) -> Option<PathBuf> {
+    (MODEL_NAMES.iter())
+        .map(|n| dir.join(n))
+        .find(|p| crate::store::is_file(p))
+}
+
 /// The name and text of the model file in `dir`.
 fn model_text(dir: &Path, texts: &Texts) -> Result<(String, String), String> {
     if !crate::store::is_dir(dir) {
         return Err(format!("{} does not exist", dir.display()));
     }
-    let Some(file) = MODEL_NAMES
-        .iter()
-        .map(|n| dir.join(n))
-        .find(|p| crate::store::is_file(p))
-    else {
+    let Some(file) = model_file(dir) else {
         return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
     };
     let name = file
@@ -217,8 +220,8 @@ fn model_text(dir: &Path, texts: &Texts) -> Result<(String, String), String> {
         .map_err(|e| format!("cannot read {}: {e}", file.display()))
 }
 
-/// Where tyr looked for `decl` and found nothing, in one sentence.
-fn not_found(declaring_root: &Path, decl: &ExternalDecl, locations: &Locations) -> String {
+/// Where tyr looked for `decl` and found nothing, in words.
+fn looked(declaring_root: &Path, decl: &ExternalDecl, locations: &Locations) -> String {
     let mut looked = vec!["not given for this run (--project-path, TYR_PROJECTS)".to_string()];
     let files = resolver::local_files(declaring_root);
     if files.is_empty() {
@@ -238,32 +241,202 @@ fn not_found(declaring_root: &Path, decl: &ExternalDecl, locations: &Locations) 
         Some(u) => looked.push(format!("not in {}", u.display())),
         None => looked.push("no user registry on this system".into()),
     }
-    format!("not found: {}", looked.join("; "))
+    looked.join("; ")
 }
 
-/// The error of the source `decl` that cannot be read, which the project in `by_dir`
-/// declares. The hint says how to record it so that it is found before `found`, the
-/// location tyr has for it now.
-pub(super) fn unavailable(
-    decl: &ExternalDecl,
-    why: &str,
-    by_dir: &Path,
-    found: Option<Source>,
-) -> Error {
-    let id = &decl.id;
-    let command = match found {
-        None => format!("tyr projects add {id} PATH"),
-        Some(Source::User(_)) => format!("tyr projects add --force {id} PATH"),
-        Some(Source::ModelPath) => add_local(by_dir, id, "PATH", false),
-        Some(Source::Local(_)) => add_local(by_dir, id, "PATH", true),
-        // Given for this run (or in `TYR_PROJECTS`), before any file.
-        Some(Source::Override) => format!("--project-path {id}=PATH"),
+/// Why a project that definitions are taken from was not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// Nothing says where it is; the places looked at, in words.
+    NotFound(String),
+    /// What the place given for it lacks.
+    Wrong(String),
+    /// It is there, and its model does not parse.
+    Broken(String),
+    /// A file that says where projects are cannot be read.
+    Places(String),
+}
+
+impl Why {
+    /// In words, for one line of a list.
+    pub fn words(&self) -> &str {
+        match self {
+            Why::NotFound(_) => "not found",
+            Why::Wrong(w) | Why::Broken(w) | Why::Places(w) => w,
+        }
+    }
+}
+
+/// A project that a model takes definitions from and that was not read, with what its error
+/// says ([`missing_error`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    pub id: String,
+    pub why: Why,
+    /// What says where it is, in words: the command, or the flag of the run.
+    pub command: String,
+    /// The model that takes from it: the opened project's, or one it takes from in turn.
+    pub by: PathBuf,
+    /// What that model takes: `field types verdict; event types testrun`.
+    pub takes: String,
+}
+
+impl Missing {
+    /// The source `decl`, not read since `why`, which the project in `by_dir` declares and
+    /// takes `takes` from. The command records it so that it is found before `found`, the
+    /// location tyr has for it now.
+    pub(super) fn new(
+        decl: &ExternalDecl,
+        why: Why,
+        by_dir: &Path,
+        takes: String,
+        found: Option<Source>,
+    ) -> Missing {
+        let id = &decl.id;
+        let command = match found {
+            None => format!("tyr projects add {id} PATH"),
+            Some(Source::User(_)) => format!("tyr projects add --force {id} PATH"),
+            Some(Source::ModelPath) => add_local(by_dir, id, "PATH", false),
+            Some(Source::Local(_)) => add_local(by_dir, id, "PATH", true),
+            // Given for this run (or in `TYR_PROJECTS`), before any file.
+            Some(Source::Override) => format!("--project-path {id}=PATH"),
+        };
+        Missing {
+            id: id.clone(),
+            why,
+            command,
+            by: model_file(by_dir).unwrap_or_else(|| by_dir.join(MODEL_NAMES[0])),
+            takes,
+        }
+    }
+
+    /// As the error of one missing project, before the others are known.
+    pub(super) fn error(self) -> Error {
+        missing_error(vec![self])
+    }
+
+    /// What is wrong and what to do, one line each, the first naming the project.
+    fn lines(&self) -> Vec<String> {
+        let (id, command) = (&self.id, &self.command);
+        let for_the_run = command.starts_with("--");
+        let first = match &self.why {
+            Why::NotFound(_) => {
+                format!("this project needs the project {id}, which tyr can't find on this machine")
+            }
+            why => format!(
+                "this project needs the project {id}, which tyr can't read: {}",
+                why.words()
+            ),
+        };
+        let next = match &self.why {
+            Why::NotFound(_) => format!("{GET}, then say where it is: `{command}`"),
+            Why::Wrong(_) if for_the_run => format!("{GIVE}: `{command}` (or in TYR_PROJECTS)"),
+            Why::Wrong(_) => format!("{SAY}: `{command}`"),
+            Why::Broken(_) => {
+                format!("{REPAIR} that model, or get a copy of the project that is right")
+            }
+            Why::Places(_) => format!("{REPAIR} that file"),
+        };
+        let run = match &self.why {
+            Why::Broken(_) => String::new(),
+            _ if for_the_run => String::new(),
+            _ => format!("{RUN}: `--project-path {id}=PATH`. "),
+        };
+        let mut out = vec![
+            first,
+            next,
+            format!(
+                "{run}{NEEDED} {} takes definitions from it: {}",
+                self.by.display(),
+                self.takes
+            ),
+        ];
+        if let Why::NotFound(looked) = &self.why {
+            out.push(format!("{LOOKED}: {looked}"));
+        }
+        out
+    }
+}
+
+// How the lines on what to do start, which `without_hint` leaves out.
+const GET: &str = "Get a copy of it";
+const SAY: &str = "Say where a copy of it is";
+const GIVE: &str = "Give the right place";
+const REPAIR: &str = "Repair";
+const RUN: &str = "For one run";
+const NEEDED: &str = "Needed because";
+const LOOKED: &str = "Looked for it";
+const EACH: &str = "Say where each of them is";
+
+/// How many missing projects the error names one by one.
+const NAMED: usize = 5;
+
+/// The error of a model whose only fault is that the projects `missing`, each once, were not
+/// read: what is missing first, then what to do.
+pub(in crate::model) fn missing_error(missing: Vec<Missing>) -> Error {
+    let message = match missing.as_slice() {
+        [one] => one.lines().join("\n"),
+        many => {
+            let mut lines = vec![format!(
+                "this project needs {} projects that tyr can't find or read on this machine:",
+                many.len()
+            )];
+            lines.extend(
+                (many.iter().take(NAMED)).map(|m| format!("- {}: {}", m.id, m.why.words())),
+            );
+            if many.len() > NAMED {
+                lines.push(format!("- and {} more", many.len() - NAMED));
+            }
+            lines.push(format!(
+                "{EACH}, the first with `{}`; `tyr projects` lists them all, with what to run",
+                many[0].command
+            ));
+            lines.join("\n")
+        }
     };
-    err!(
-        Model,
-        "externals '{id}': this model takes definitions from it, and it cannot be read: {why}. \
-         {HINT}{command}`"
-    )
+    Error {
+        missing,
+        ..Error::new(crate::ErrorKind::Unavailable, message)
+    }
+}
+
+/// The error of the model at `file` that has the faults `own` besides the projects it lacks,
+/// `error`: those first, since nothing works without them, and every other fault after.
+pub(in crate::model) fn beside_missing(mut error: Error, file: &Path, own: &[Error]) -> Error {
+    let what = match own.len() {
+        1 => "a problem of its own".to_string(),
+        n => format!("{n} problems of its own"),
+    };
+    error.kind = crate::ErrorKind::Model;
+    error
+        .message
+        .push_str(&format!("\nThe model {} has {what}:", file.display()));
+    for e in own {
+        error.message.push_str(&format!("\n- {}", e.message));
+    }
+    error
+}
+
+/// Why a project that lacks the projects `missing` cannot be opened from another one, in one
+/// line: `it needs demo/lib, which tyr can't find on this machine: …`.
+pub fn needs(missing: &[Missing]) -> String {
+    match missing {
+        [] => String::new(),
+        [m] => match &m.why {
+            Why::NotFound(_) => format!(
+                "it needs {}, which tyr can't find on this machine: `{}`",
+                m.id, m.command
+            ),
+            why => format!("it needs {}, which tyr can't read: {}", m.id, why.words()),
+        },
+        many => {
+            let ids: Vec<&str> = many.iter().map(|m| m.id.as_str()).collect();
+            format!(
+                "it needs {}, which tyr can't find or read on this machine",
+                crate::users::some_of(&ids, "and")
+            )
+        }
+    }
 }
 
 /// The command that records `path` for the project `id` in the project at `by_dir`, which
@@ -302,18 +475,23 @@ pub(super) fn two_checkouts(
     )
 }
 
-/// How the hint of [`unavailable`] and [`two_checkouts`] starts, up to its command.
+/// How the hint of [`two_checkouts`] starts, up to its command.
 const HINT: &str = "Say where it is: `";
 
-/// Whether an error of a model says that a project it needs is not where tyr looks: the
-/// model may be right, and where projects are is the user's to say.
-pub fn needs_location(message: &str) -> bool {
-    message.contains(HINT)
+/// Whether an error of a model says that a project it needs is not where tyr looks, or at two
+/// places: the model may be right, and where projects are is the user's to say.
+pub fn needs_location(e: &Error) -> bool {
+    !e.missing.is_empty() || e.message.contains(HINT)
 }
 
-/// `message` without the hints of [`unavailable`] and [`two_checkouts`], for an old version:
+/// `message` without the hints of [`missing_error`] and [`two_checkouts`], for an old version:
 /// they change where the project is found now, which may be right.
 pub fn without_hint(message: &str) -> String {
+    let hints = [GET, SAY, GIVE, REPAIR, RUN, NEEDED, LOOKED, EACH];
+    let lines: Vec<&str> = (message.lines())
+        .filter(|l| !hints.iter().any(|h| l.starts_with(h)))
+        .collect();
+    let message = lines.join("\n");
     let hint = format!(" {HINT}");
     let mut parts = message.split(&hint);
     let mut out = parts.next().unwrap_or_default().to_string();

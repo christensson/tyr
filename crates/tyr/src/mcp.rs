@@ -100,10 +100,19 @@ fn here(dir: &Path) -> Here {
     }
 }
 
-/// The instructions' part on a model or an index (`file`) that cannot be read, for `reason`.
-fn broken(file: &Path, reason: &str) -> String {
+/// The instructions' part on a model or an index (`file`) that cannot be read, for `error`.
+fn broken(file: &Path, error: &tyr_core::Error) -> String {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let what = if tyr_core::model::shared::needs_location(reason) {
+    let reason = for_tools(error.message.trim_end_matches('.'));
+    if error.kind == tyr_core::ErrorKind::Unavailable {
+        // The model may be right: nothing to repair here.
+        return format!(
+            "There is a {name} here, but {reason}\nAsk the user where it is: the command is theirs to run. Until then the other tools answer with this error. Do not change the model for it, and do not start a new one."
+        );
+    }
+    let what = if !error.missing.is_empty() {
+        "Ask the user where the missing project is: that command is theirs to run. Repair the model's own faults with tyr_edit_model"
+    } else if tyr_core::model::shared::needs_location(error) {
         "Ask the user where that project is: the command is theirs to run. If it names other problems too, repair those with tyr_edit_model"
     } else if name == tyr_core::model::index::INDEX_NAME {
         "Ask the user which project it is to open"
@@ -111,8 +120,7 @@ fn broken(file: &Path, reason: &str) -> String {
         "Repair it with tyr_edit_model (tyr_model {raw: true} shows it)"
     };
     format!(
-        "There is a {name} here, and it cannot be read: {}. {what}; until then the other tools answer with this error. Do not start a new one.",
-        for_tools(reason.trim_end_matches('.'))
+        "There is a {name} here, and it cannot be read: {reason}. {what}; until then the other tools answer with this error. Do not start a new one."
     )
 }
 
@@ -167,7 +175,7 @@ impl TyrServer {
         }
         let model = match here(&self.dir) {
             Here::Nothing => return format!("{base} {NO_PROJECT}"),
-            Here::Broken(file, e) => return format!("{base} {}", broken(&file, &e.message)),
+            Here::Broken(file, e) => return format!("{base} {}", broken(&file, &e)),
             Here::Project(m) => m,
         };
         if !model.externals.is_empty() {
@@ -1026,6 +1034,10 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
         ),
         Err(e) if readonly => return Err(e.into()),
         Err(_) => match here(dir) {
+            Here::Broken(_, e) if e.kind == tyr_core::ErrorKind::Unavailable => eprintln!(
+                "tyr mcp: {}\nServing ({mode}) on stdio meanwhile; the tools answer once it is found",
+                e.message
+            ),
             Here::Broken(file, e) => eprintln!(
                 "tyr mcp: {} cannot be read: {}; serving it for repair ({mode}) on stdio",
                 file.display(),

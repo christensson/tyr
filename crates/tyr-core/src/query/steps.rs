@@ -55,10 +55,10 @@ impl Steps {
 
     /// Why the query is refused.
     pub(super) fn refusal(&self) -> Error {
-        Error {
-            kind: ErrorKind::InvalidInput,
-            message: format!("{TOO_MANY} {}", self.why()),
-        }
+        Error::new(
+            ErrorKind::InvalidInput,
+            format!("{TOO_MANY} {}", self.why()),
+        )
     }
 
     /// The limit, and what goes past it. A read that is to stop ends here instead, after cel

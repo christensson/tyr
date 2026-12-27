@@ -28,10 +28,12 @@ mod refs;
 mod sources;
 #[cfg(test)]
 pub(super) use sources::READ;
+use sources::two_checkouts;
 pub use sources::{
-    AtRevision, Live, Repositories, SourceText, Sources, Texts, needs_location, without_hint,
+    AtRevision, Live, Missing, Repositories, SourceText, Sources, Texts, Why, needs,
+    needs_location, without_hint,
 };
-use sources::{two_checkouts, unavailable};
+pub(super) use sources::{beside_missing, missing_error};
 
 /// The kinds of definition a model can take from another project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -192,6 +194,54 @@ impl Project {
             }
         }
         out
+    }
+
+    /// What it takes from the project `id`, as its model says: `field types verdict; event
+    /// types testrun`. A long list of names is cut.
+    fn takes_words(&self, id: &str) -> String {
+        let words = |kind: Kind| {
+            let mut names: Vec<&str> = (self.externals.iter())
+                .filter(|(d, _)| d.id == id)
+                .filter_map(|(_, u)| u.as_ref())
+                .flat_map(|u| uses_of(u, kind))
+                .map(|n| n.trim())
+                .collect();
+            let from = |f: &Option<String>| f.as_deref().map(str::trim) == Some(id);
+            match kind {
+                Kind::FieldType => names.extend(
+                    (self.field_types.iter())
+                        .filter(|f| from(&f.from))
+                        .filter_map(|f| f.name.as_deref()),
+                ),
+                Kind::Item => names.extend(
+                    (self.items.iter())
+                        .filter(|i| from(&i.from))
+                        .map(|i| i.name.as_str()),
+                ),
+                // A rule's `from` names item types.
+                Kind::Link => {}
+                Kind::EventSource => names.extend(
+                    (self.event_sources.iter())
+                        .filter(|s| from(&s.from))
+                        .map(|s| s.name.as_str()),
+                ),
+                Kind::Event => names.extend(
+                    (self.events.iter())
+                        .filter(|e| from(&e.from))
+                        .map(|e| e.name.as_str()),
+                ),
+            }
+            let more = names.len().saturating_sub(5);
+            names.truncate(5);
+            let more = match more {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            (!names.is_empty()).then(|| format!("{} {}{more}", kind.words(), names.join(", ")))
+        };
+        (Kind::ALL.into_iter().filter_map(words))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 
     /// The definition of `kind` `name` as this project writes it, if it does.
@@ -393,7 +443,7 @@ struct Resolver<'a> {
     own: String,
     /// The projects already found from a directory: (id, declaring directory).
     checked: std::collections::BTreeSet<(String, PathBuf)>,
-    projects: BTreeMap<String, Result<Project, String>>,
+    projects: BTreeMap<String, Result<Project, Why>>,
     notes: Vec<String>,
     /// What is wrong with an entry that adds to a definition, told beside the rest.
     problems: Vec<Error>,
@@ -407,8 +457,8 @@ impl Resolver<'_> {
             let seen = !self.checked.insert((decl.id.clone(), by_dir.to_path_buf()));
             return match p {
                 Err(why) => {
-                    let found = self.sources.found_through(by_dir, decl);
-                    Err(unavailable(decl, why, by_dir, found))
+                    let why = why.clone();
+                    Err(self.missing(by, by_dir, decl, why))
                 }
                 // The opened project is read as given, wherever another one finds it.
                 Ok(_) if seen || decl.id == self.own => Ok(()),
@@ -428,18 +478,24 @@ impl Resolver<'_> {
         }
         let read = self.sources.read(by_dir, decl).and_then(|s| {
             let opts = serde_saphyr::options! { strict_booleans: true };
-            let raw: RawModel = serde_saphyr::from_str_with_options(&s.text, opts)
-                .map_err(|e| format!("its model is not valid: {e}"))?;
+            let raw: RawModel =
+                serde_saphyr::from_str_with_options(&s.text, opts).map_err(|e| {
+                    let at = s.dir.join(&s.file);
+                    Why::Broken(format!("{} is not valid: {e}", at.display()))
+                })?;
             match raw.id.as_deref().map(str::trim) {
                 Some(found) if found == decl.id => {}
                 Some(found) => {
-                    return Err(format!(
+                    return Err(Why::Wrong(format!(
                         "{} holds project '{found}', not '{}'",
                         s.dir.display(),
                         decl.id
-                    ));
+                    )));
                 }
-                None => return Err(format!("the model in {} has no id", s.dir.display())),
+                None => {
+                    let why = format!("the model in {} has no id", s.dir.display());
+                    return Err(Why::Wrong(why));
+                }
             }
             if let Some(n) = s.note {
                 self.notes.push(n);
@@ -450,12 +506,19 @@ impl Resolver<'_> {
         self.checked.insert((decl.id.clone(), by_dir.to_path_buf()));
         self.projects.insert(decl.id.clone(), read);
         match failed {
-            Some(why) => {
-                let found = self.sources.found_through(by_dir, decl);
-                Err(unavailable(decl, &why, by_dir, found))
-            }
+            Some(why) => Err(self.missing(by, by_dir, decl, why)),
             None => Ok(()),
         }
+    }
+
+    /// The error of `decl`, which the project `by` in `by_dir` takes from, not read.
+    fn missing(&self, by: &str, by_dir: &Path, decl: &ExternalDecl, why: Why) -> Error {
+        let takes = match self.projects.get(by) {
+            Some(Ok(p)) => p.takes_words(&decl.id),
+            _ => String::new(),
+        };
+        let found = self.sources.found_through(by_dir, decl);
+        Missing::new(decl, why, by_dir, takes, found).error()
     }
 
     /// The definition `kind` `name` of project `at`, followed to its home; `way` holds the
@@ -1107,7 +1170,13 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         let found = match found {
             Ok(f) => f,
             Err(e) => {
-                if !errors.iter().any(|x| x.message == e.message) {
+                let ids = |e: &Error| e.missing.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+                let said = |x: &Error| match e.missing.is_empty() {
+                    true => x.message == e.message,
+                    // One project missing is one error, whoever takes from it.
+                    false => ids(x) == ids(&e),
+                };
+                if !errors.iter().any(said) {
                     errors.push(e);
                 }
                 failed.push((kind, name));

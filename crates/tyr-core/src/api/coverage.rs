@@ -98,10 +98,11 @@ pub fn covered_from_line(rows: &[(&str, usize)]) -> Option<String> {
 /// projects.
 pub fn may_be_in_line(projects: &[String]) -> Option<String> {
     (!projects.is_empty()).then(|| {
-        format!(
-            "missing links may be in {} (not available)",
-            projects.join(", ")
-        )
+        let which = match projects.len() {
+            0..=4 => projects.join(", "),
+            _ => crate::users::some_of(projects, "and"),
+        };
+        format!("missing links may be in {which} (not available)")
     })
 }
 

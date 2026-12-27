@@ -359,6 +359,13 @@ pre-release and builds from source.
   judge the whole results of a product it uses, as before. New case `event-out-of-scope`;
   `events-out-of-scope` and `events-out-of-scope-union` gain one warning each, and their statuses
   and `ok` are as before.
+- U2: where a project is not found that the model takes definitions from, the error says that
+  first ("this project needs the project demo/lib, which tyr can't find on this machine"), then
+  the command that says where it is, where it said "invalid model" and put the command last. What is
+  wrong with the model itself comes after it. It is an error as before, with exit status 2; only the words
+  and the error's kind changed (`unavailable`; `model` with a fault of the model's own). Of more than
+  four projects that are not available, a `missing-incoming-link` message names three and counts the rest.
+  Case `shared-unavailable` changed accordingly.
 
 ### Added
 
@@ -521,6 +528,8 @@ pre-release and builds from source.
 
 ### Changed
 
+- For scripts: the error of a missing project no longer starts with `invalid model`. Its kind, over
+  MCP and HTTP, is `unavailable` instead of `model` (HTTP status 503 instead of 500).
 - In the browser **Cancel** asks once more before it drops what you typed, as `Escape` does, in
   every form; and `Escape` leaves the text editor too, where it did nothing. `Ctrl+Enter` saves
   every form, also the fields, **Add link** and **Insert reference…**.

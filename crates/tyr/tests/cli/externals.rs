@@ -674,9 +674,8 @@ fn definitions_taken_from_a_root_project() {
     let r = tyr(&a, &["check"]);
     assert_ne!(r.code, 0);
     assert!(
-        r.stderr.contains(
-            "externals 't/p': this model takes definitions from it, and it cannot be read"
-        ),
+        r.stderr
+            .contains("error: this project needs the project t/p, which tyr can't read: "),
         "{}",
         r.stderr
     );

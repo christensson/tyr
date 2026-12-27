@@ -34,7 +34,7 @@ The core library shall list every operation in one registry with its name, title
 
 ### Typed errors
 
-Operations shall fail with an error that carries a kind (not found, ambiguous, invalid input, not allowed, conflict, read-only, model, I/O or internal) and a message; the MCP server shall return the kind with tool errors.
+Operations shall fail with an error that carries a kind (not found, ambiguous, invalid input, not allowed, conflict, read-only, busy, model, unavailable for a project the model needs, I/O or internal) and a message; the MCP server shall return the kind with tool errors.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-3</tyr-field>

@@ -2032,7 +2032,7 @@ Fault: the model takes the field type `asil` from `base`, whose `path` does not 
 
 Near miss: `external-unavailable`: an external the model takes nothing from, whose absence is only a warning. The event type `result` uses `asil`, and the event source `rig` names `result`: neither is a fault of its own.
 
-Expected: the project does not open: every report is the error naming `base`, where tyr looked, and `tyr projects add base PATH`, and `reslt`, and nothing else.
+Expected: the project does not open: every report is the error that says first that `base` is needed and what is wrong with its place, with the `tyr projects add` command that gives the right one, and after it `reslt` as the model's one problem of its own.
 
 Malfunction it reveals: the model read without the definitions it takes, so that the items of a missing type are checked against nothing, or the run passing as if the project gave nothing; a fault hidden behind the missing project, or one named that is not there.
 

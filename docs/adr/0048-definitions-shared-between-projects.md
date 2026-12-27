@@ -42,6 +42,10 @@ its versions identified.
   departs from ADR 0009, where a missing external is never a load error: without the
   definitions the model cannot be checked, and items checked against less than the model
   says would pass wrongly. An external the model takes nothing from keeps ADR 0009's rule.
+  The error is of its own kind, `unavailable`, and does not call the model invalid: the
+  missing project comes first, then the command, then why it is needed and where tyr looked.
+  Faults of the model itself follow (the kind is then `model`); what only follows from the
+  missing project is left out.
 - **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
   --base`, `report --version`), it reads a source at the same commit when the source is in
   the same repository; otherwise as it is now, and the output says so. `diff` and `report

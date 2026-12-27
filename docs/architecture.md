@@ -267,6 +267,7 @@ Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 | `ReadOnly` | `read-only` | Write requested on a read-only workspace | exit 2 | tool error with kind | 403 |
 | `Busy` | `busy` | Another writer held the write lock past the time limit, or the server is stopping | exit 2 | tool error with kind | 503 |
 | `Model` | `model` | The model file is missing or invalid | exit 2 | tool error with kind | 500 |
+| `Unavailable` | `unavailable` | A project the model takes definitions from is not found or cannot be read; the model itself has no fault | exit 2 | tool error with kind | 503 |
 | `Io` | `io` | Reading or writing a file failed | exit 2 | tool error with kind | 500 |
 | `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |
 

@@ -31,6 +31,9 @@ pub enum ErrorKind {
     Busy,
     /// The model file is missing or invalid (HTTP 500 for a server; a user error locally).
     Model,
+    /// A project the model takes definitions from is not found or cannot be read
+    /// ([`Error::missing`] names it); the model itself has no fault (HTTP 503).
+    Unavailable,
     /// Reading or writing a file failed (HTTP 500).
     Io,
     /// A bug in tyr (HTTP 500).
@@ -48,12 +51,13 @@ impl ErrorKind {
             ErrorKind::ReadOnly => "read-only",
             ErrorKind::Busy => "busy",
             ErrorKind::Model => "model",
+            ErrorKind::Unavailable => "unavailable",
             ErrorKind::Io => "io",
             ErrorKind::Internal => "internal",
         }
     }
 
-    pub const ALL: [ErrorKind; 10] = [
+    pub const ALL: [ErrorKind; 11] = [
         ErrorKind::NotFound,
         ErrorKind::Ambiguous,
         ErrorKind::InvalidInput,
@@ -62,6 +66,7 @@ impl ErrorKind {
         ErrorKind::ReadOnly,
         ErrorKind::Busy,
         ErrorKind::Model,
+        ErrorKind::Unavailable,
         ErrorKind::Io,
         ErrorKind::Internal,
     ];
@@ -71,6 +76,11 @@ impl ErrorKind {
 pub struct Error {
     pub kind: ErrorKind,
     pub message: String,
+    /// The projects the model takes definitions from that were not found or not read, each
+    /// once: of kind [`ErrorKind::Unavailable`], and of [`ErrorKind::Model`] where the model
+    /// has faults of its own too. The message names them.
+    #[serde(skip)]
+    pub missing: Vec<crate::model::shared::Missing>,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -88,6 +98,7 @@ impl Error {
         Error {
             kind,
             message: message.into(),
+            missing: Vec::new(),
         }
     }
 

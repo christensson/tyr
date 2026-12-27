@@ -927,15 +927,26 @@ fn a_broken_model_is_repaired_not_replaced() {
     let lib = "externals:\n  - {id: demo/lib, uses: {field_types: [level]}}\n";
     let good = "id: demo/app\nitems:\n  - name: req\n";
     let typo = good.replace("items:", "itms:");
-    for (model, says) in [
+    for (model, is, says) in [
         (
             typo.clone(),
+            "There is a tyr-model.yaml here, and it cannot be read: ",
             "Repair it with tyr_edit_model (tyr_model {raw: true} shows it); until then the \
              other tools answer with this error. Do not start a new one.",
         ),
         (
             good.to_string() + lib,
-            "Ask the user where that project is: the command is theirs to run.",
+            "There is a tyr-model.yaml here, but this project needs the project demo/lib, which \
+             tyr can't find on this machine\nGet a copy of it, then say where it is: `tyr \
+             projects add demo/lib PATH`\n",
+            "Ask the user where it is: the command is theirs to run. Until then the other tools \
+             answer with this error. Do not change the model for it, and do not start a new one.",
+        ),
+        (
+            good.replace("name: req", "{name: req, files: nope}") + lib,
+            "it cannot be read: this project needs the project demo/lib, ",
+            "Ask the user where the missing project is: that command is theirs to run. Repair \
+             the model's own faults with tyr_edit_model",
         ),
     ] {
         let d = tempfile::tempdir().unwrap();
@@ -950,18 +961,23 @@ fn a_broken_model_is_repaired_not_replaced() {
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
-        assert!(
-            err.contains("tyr-model.yaml cannot be read: ")
-                && err.contains("; serving it for repair (read-write) on stdio")
-                && !err.contains("no project"),
-            "{err}"
-        );
+        let served = match says.contains("Do not change the model") {
+            true => {
+                err.starts_with("tyr mcp: this project needs the project demo/lib, ")
+                    && err.contains("\nServing (read-write) on stdio meanwhile")
+            }
+            false => {
+                err.contains("tyr-model.yaml cannot be read: ")
+                    && err.contains("; serving it for repair (read-write) on stdio")
+            }
+        };
+        assert!(served && !err.contains("no project"), "{err}");
         let mut c = Client::start(d.path(), false);
         let text = c.info["instructions"].as_str().unwrap().to_string();
         assert!(
-            text.contains("There is a tyr-model.yaml here, and it cannot be read: ")
+            text.contains(is)
                 && text.contains(says)
-                && text.contains("Do not start a new one.")
+                && text.to_lowercase().contains("do not start a new one.")
                 && !text.contains("There is no tyr-model.yaml"),
             "{text}"
         );

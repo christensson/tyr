@@ -1398,6 +1398,17 @@ impl Model {
                         .contains(&format!("any_of names '{b}', which is not a link name"))
             })
         });
+        // The projects it lacks first, then its own faults.
+        let (missing, mut errors): (Vec<_>, Vec<_>) =
+            errors.into_iter().partition(|e| !e.missing.is_empty());
+        if !missing.is_empty() {
+            let missing = missing.into_iter().flat_map(|e| e.missing).collect();
+            let e = super::shared::missing_error(missing);
+            return Err(match errors.is_empty() {
+                true => e,
+                false => super::shared::beside_missing(e, model_path, &errors),
+            });
+        }
         match errors.len() {
             0 => {}
             1 => return Err(errors.remove(0)),
