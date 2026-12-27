@@ -453,7 +453,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Projects(ProjectsCli {
             action: Some(action),
-            ..
+            // Of the list, not of an action.
+            all: _,
         }) => {
             let loc = config::locations();
             // `--local` writes a file of the project; without it, one of the user's.
@@ -675,7 +676,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 types: a.types,
                 field: a.field,
                 linked_to: a.linked_to,
-                ..Default::default()
+                // Not part of the query: the first two are given to the terminal UI below,
+                // `project` is refused above, and clap refuses the rest beside --tui.
+                paths: Vec::new(),
+                obsolete: false,
+                project: None,
+                full: false,
+                select: Vec::new(),
+                count: false,
+                group_by: Vec::new(),
+                limit: None,
+                offset: None,
+                search: None,
+                sort: Vec::new(),
             };
             let query = api::list::as_query(&ws, &args)?;
             start_tui_in(
@@ -727,7 +740,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 strict: a.strict,
                 require_externals: a.require_externals,
                 unscanned: a.unscanned,
-                ..Default::default()
+                coverage: false,
+                found: None,
+                rules: Vec::new(),
+                types: Vec::new(),
             };
             start_tui_in(
                 ws,
@@ -746,7 +762,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 coverage: true,
                 rules: a.rule,
                 types: a.types,
-                ..Default::default()
+                strict: false,
+                require_externals: false,
+                unscanned: false,
+                found: None,
             };
             start_tui_in(
                 ws,
@@ -921,7 +940,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             check,
             from,
             expected,
-            ..
+            // What to show, or where: clap refuses them beside a change.
+            schema: _,
+            raw: _,
+            tui: _,
+            readonly: _,
+            no_mouse: _,
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
             if write {
                 refuse(&read_only)?;
@@ -1650,7 +1674,10 @@ fn run_project(
             errors,
             stamp,
             paths,
-            ..
+            // Only for the terminal UI, which ran above.
+            tui: _,
+            readonly: _,
+            no_mouse: _,
         }) => {
             query_hint(ws, &paths)?;
             let r = check::run(
@@ -1690,7 +1717,18 @@ fn run_project(
             to,
             expected,
             line,
-            ..
+            // How to show documents: nothing to a write.
+            containing: _,
+            tree: _,
+            all: _,
+            plain: _,
+            rendered: _,
+            outline: _,
+            item_text: _,
+            // Only for the terminal UI, which ran above.
+            tui: _,
+            readonly: _,
+            no_mouse: _,
         }) if replace.is_some() || add.is_some() || from.is_some() || move_section.is_some() => {
             let args = api::document::EditDocArgs {
                 file: path,
@@ -1774,7 +1812,8 @@ fn run_project(
                         ws,
                         &api::document::DocArgs {
                             file: Some(p.clone()),
-                            ..Default::default()
+                            item_text: false,
+                            all: false,
                         },
                     )?;
                     let mode = show_mode(plain, rendered)?;
@@ -2047,7 +2086,13 @@ fn run_project(
                 ws,
                 &check::CheckArgs {
                     paths: vec![path.to_string_lossy().into_owned()],
-                    ..Default::default()
+                    fix: false,
+                    strict: false,
+                    require_externals: false,
+                    unscanned: false,
+                    summary: false,
+                    errors: false,
+                    stamp: false,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -2184,7 +2229,10 @@ fn run_project(
             no_reviewed_version,
             stamp,
             strict,
-            ..
+            // Only for the terminal UI, which ran above.
+            tui: _,
+            readonly: _,
+            no_mouse: _,
         }) => {
             for t in &targets {
                 if !is_path(ws, t)
