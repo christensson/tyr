@@ -415,21 +415,11 @@ fn event_loop(
             Action::WriteText(e) => {
                 set_mouse(false);
                 ratatui::restore();
-                let r = text_in_editor(&e);
+                let r = text_in_editor(&e, |p| crate::editor::open(p, 1, 1));
                 *terminal = ratatui::init();
                 set_mouse(app.mouse);
                 app.status = match r {
-                    Ok((path, Some(text))) => match app.write_text(&e, &text, &path) {
-                        said if said.starts_with("error") => said,
-                        said => {
-                            let _ = std::fs::remove_file(&path);
-                            said
-                        }
-                    },
-                    Ok((path, None)) => {
-                        let _ = std::fs::remove_file(&path);
-                        "no text typed: nothing written".into()
-                    }
+                    Ok(t) => app.typed_text(&e, t),
                     Err(err) => format!("error: {err:#}"),
                 };
             }
@@ -454,77 +444,105 @@ fn event_loop(
 /// Markdown, so the editor highlights it. Returns the file and the new value when it changed;
 /// the caller removes the file once the value is written. An emptied file removes the field.
 fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
-    let ext = if e.markdown { "md" } else { "txt" };
-    let path = own_file(&[&e.name, &e.field], ext)?;
     let start = if e.value.is_empty() {
         String::new()
     } else {
         format!("{}\n", e.value)
     };
-    std::fs::write(&path, &start)?;
-    let r = crate::editor::open(&path, 1, 1).and_then(|_| Ok(std::fs::read_to_string(&path)?));
-    let new = match r {
-        Ok(t) => tyr_core::model::long_value(&t),
-        Err(err) => {
-            let _ = std::fs::remove_file(&path);
-            return Err(err);
+    let ext = if e.markdown { "md" } else { "txt" };
+    let path = own_file(&[&e.name, &e.field], ext, &start)?;
+    let r = crate::editor::open(&path, 1, 1);
+    let typed = std::fs::read_to_string(&path);
+    match (r, typed) {
+        (Ok(()), Ok(t)) => {
+            let new = tyr_core::model::long_value(&t);
+            Ok((path, (new != e.value).then_some(new)))
         }
-    };
-    Ok((path, (new != e.value).then_some(new)))
+        // Saved, then left with an error: what was typed is not thrown away.
+        (Err(err), Ok(t)) if t != start => {
+            anyhow::bail!("{err:#}; your text is kept in {}", path.display())
+        }
+        (r, typed) => {
+            let _ = std::fs::remove_file(&path);
+            r?;
+            Err(typed
+                .err()
+                .map_or_else(|| anyhow::anyhow!("nothing read"), Into::into))
+        }
+    }
+}
+
+/// What came of a text typed in your editor.
+#[derive(Debug)]
+pub(crate) struct Typed {
+    pub path: std::path::PathBuf,
+    /// As saved, without blank lines at either end; empty: nothing to write.
+    pub text: String,
+    /// Why the editor did not end well: nothing is written, the text is kept.
+    pub failed: Option<String>,
 }
 
 /// Write a text for a heading or a document in your editor, in a file of its own, or in the
-/// one a text refused before was kept in. Returns the file and the text, if there is one.
+/// one a text refused before was kept in.
 fn text_in_editor(
     e: &app::heading::TextEdit,
-) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
+    open: impl FnOnce(&std::path::Path) -> anyhow::Result<()>,
+) -> anyhow::Result<Typed> {
     let path = match &e.kept {
         Some(p) => p.clone(),
-        None => {
-            // Never over a text kept for another heading of like words.
-            let mut n = 1;
-            loop {
-                let p = own_file(&[&e.name, "text", &n.to_string()], "md")?;
-                if !p.exists() {
-                    std::fs::write(&p, "")?;
-                    break p;
-                }
-                n += 1;
-            }
-        }
+        None => own_file(&[&e.name, "text"], "md", "")?,
     };
-    let text = match crate::editor::open(&path, 1, 1) {
-        Ok(()) => std::fs::read_to_string(&path)
-            .map_err(|err| anyhow::anyhow!("cannot read {}: {err}", path.display()))?,
-        Err(err) => {
-            if e.kept.is_none() {
-                let _ = std::fs::remove_file(&path);
-            }
-            return Err(err);
-        }
-    };
-    let text = tyr_core::model::long_value(&text);
-    Ok((path, (!text.trim().is_empty()).then_some(text)))
+    let failed = open(&path).err().map(|err| format!("{err:#}"));
+    let text = std::fs::read_to_string(&path)
+        .map_err(|err| anyhow::anyhow!("cannot read {}: {err}", path.display()))?
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n");
+    let mut text = text.trim_end();
+    while let Some((blank, rest)) = text.split_once('\n')
+        && blank.trim().is_empty()
+    {
+        text = rest;
+    }
+    let text = text.to_string();
+    Ok(Typed { path, text, failed })
 }
 
-/// A file in tyr's runtime directory (readable by you only), named after `parts`.
-fn own_file(parts: &[&str], ext: &str) -> anyhow::Result<std::path::PathBuf> {
+/// A new file with `start` in it in tyr's runtime directory (readable by you only), named
+/// after `parts`; never one that is there, which may keep a text that was refused.
+fn own_file(parts: &[&str], ext: &str, start: &str) -> anyhow::Result<std::path::PathBuf> {
+    use std::io::Write;
     let safe = |s: &&str| -> String {
-        s.chars()
-            .take(60)
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
+        let mut out = String::new();
+        for c in s.chars() {
+            let keep = c.is_alphanumeric() || c == '-' || c == '_';
+            let c = if keep { c } else { '_' };
+            // A file's name has 255 bytes at most.
+            if out.len() + c.len_utf8() > 80 {
+                break;
+            }
+            out.push(c);
+        }
+        out
     };
     let dir = tyr_core::lock::runtime_dir()?.join("edit");
     std::fs::create_dir_all(&dir)?;
     let name = parts.iter().map(safe).collect::<Vec<_>>().join("-");
-    Ok(dir.join(format!("{name}-{}.{ext}", std::process::id())))
+    let pid = std::process::id();
+    let mut n = 1;
+    loop {
+        let path = dir.join(match n {
+            1 => format!("{name}-{pid}.{ext}"),
+            n => format!("{name}-{pid}-{n}.{ext}"),
+        });
+        match std::fs::File::create_new(&path) {
+            Ok(mut f) => {
+                f.write_all(start.as_bytes())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 /// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow

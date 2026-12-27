@@ -340,18 +340,64 @@ impl App {
                 }
             }
         }
-        let rows = self.outline();
-        let row = (rows.iter())
-            .position(|r| matches!(r, OutlineRow::Heading { line: l, .. } if *l == line));
-        let focus = self.focus;
-        if let Some(d) = &mut self.doc {
-            d.outline_sel = row.unwrap_or(d.outline_sel);
-            d.shown = focus;
-        }
+        // Scrolling takes the outline along.
         self.scroll_to_line(line);
+        self.select_line(line);
         self.choice = None;
         if chosen {
             self.choose_heading(line);
+        }
+    }
+
+    /// Select the heading at `line` of the open document in the outline, else its row.
+    pub(super) fn select_line(&mut self, line: usize) {
+        let rows = self.outline();
+        let heading =
+            |r: &OutlineRow| matches!(r, OutlineRow::Heading { line: l, .. } if *l == line);
+        let own = |r: &OutlineRow| matches!(r, OutlineRow::File { open: true, .. });
+        let row = (rows.iter().position(heading)).or_else(|| rows.iter().position(own));
+        if let (Some(row), Some(d)) = (row, &mut self.doc) {
+            d.outline_sel = row;
+            // Else the next key selects the item in focus.
+            d.shown = self.focus;
+        }
+    }
+
+    /// The heading or document selected in the outline, before the document is read again.
+    pub(super) fn heading_row(&self) -> Option<OutlineRow> {
+        let d = self.doc.as_ref()?;
+        // The item in focus is not selected there yet: it will be.
+        if d.shown != self.focus {
+            return None;
+        }
+        let row = self.outline().get(d.outline_sel).cloned();
+        row.filter(|r| matches!(r, OutlineRow::Heading { .. } | OutlineRow::File { .. }))
+    }
+
+    /// Select `row` in the outline of the document read again: the heading of its words
+    /// nearest to where it was, else the document.
+    pub(super) fn select_again(&mut self, row: Option<OutlineRow>) {
+        let Some(row) = row else { return };
+        let rows = self.outline();
+        let at = match &row {
+            OutlineRow::Heading { text, line, .. } => (rows.iter().enumerate())
+                .filter_map(|(n, r)| match r {
+                    OutlineRow::Heading {
+                        text: t, line: l, ..
+                    } if t == text => Some((l.abs_diff(*line), n)),
+                    _ => None,
+                })
+                .min()
+                .map(|(_, n)| n),
+            OutlineRow::File { path, .. } => rows
+                .iter()
+                .position(|r| matches!(r, OutlineRow::File { path: p, .. } if p == path)),
+            _ => None,
+        };
+        let open = |r: &OutlineRow| matches!(r, OutlineRow::File { open: true, .. });
+        if let (Some(at), Some(d)) = (at.or_else(|| rows.iter().position(open)), &mut self.doc) {
+            d.outline_sel = at;
+            d.shown = self.focus;
         }
     }
 }

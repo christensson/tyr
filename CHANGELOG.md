@@ -423,6 +423,12 @@ pre-release and builds from source.
   they cannot read the document. Move stays at the place chosen, when it is gone back to or a
   document changed, also where the next heading under the same one reads the same: it went to the
   first of them.
+- `tyr doc --add` refuses a text whose comment (`<!--`) or code fence is left open, where it would
+  hide a heading below it, and an item then stood under another one; text added at the end of a
+  document without headings is said to be there, not at the start.
+- Terminal UI: the heading selected in the outline of Document stays selected when a file changes;
+  the next key went to the item in focus. A field of several lines saved in an editor that then
+  fails is kept in its file, and a value kept there before is not written over.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - The terminal UI closed the question of a field whose value was refused, and what was typed was
   gone. It stays open with the value and the reason.

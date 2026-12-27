@@ -548,7 +548,7 @@ In the actions menu of a heading of Document's outline, of one heading chosen wi
 
 ### Write text under a heading in the TUI
 
-`i` in the actions menu of a heading or a document's row (SW-TUI-54) shall open the user's editor on an empty Markdown file of its own and write what was saved, if anything, last in the heading's own text, or at the end of the document, with the document's line ends. A tyr tag in it that would make an item, a field or a link shall be written as text. A text that is refused, since the heading is gone or the document may not be written, shall stay in its file, which the status line names, and the same action at the same heading shall open that file again. Afterwards the document shall be shown at the text and the status line say where it stands.
+`i` in the actions menu of a heading or a document's row (SW-TUI-54) shall open the user's editor on an empty Markdown file of its own and write what was saved, if anything, last in the heading's own text, or at the end of the document, with the document's line ends. A tyr tag in it that would make an item, a field or a link shall be written as text. Blank lines and indentation within the text shall stay. A text with a heading that would end the chapter shall be refused. A text that is refused, or was saved in an editor that then failed, shall stay in its file, which no other text is written over and the status line names; the same action at the same heading, or at another of the document when that one is gone, shall open that file again. Afterwards the document shall be shown at the text and the status line say where it stands.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-55</tyr-field>

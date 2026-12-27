@@ -421,9 +421,11 @@ in Browse's tree by files:
   under the heading, after the text and items it has and before its subchapters, or at the end
   of the document; a text that starts with a heading goes after the subchapters. An empty file
   writes nothing. A tyr tag such as `<tyr-item>` stays text (written `&lt;tyr-item>`), while a
-  reference such as `<tyr-ref>` is one. When the text is refused, since the heading was renamed
-  meanwhile for example, the status line names the file it is kept in, and `space` `i` at the
-  same heading opens it again.
+  reference such as `<tyr-ref>` is one. A text that cannot be written, or that you saved in an
+  editor that then failed, stays in its file, which the status line names: `space` `i` at the
+  same heading opens it again, or, when that heading was renamed or removed meanwhile, at any
+  other of the document. Refused is a text with a heading of the chapter's own level or a
+  higher one, which would end the chapter, or with a comment or code fence it leaves open.
 
 Text that is there already is changed in your editor: `e` on the heading opens its line.
 

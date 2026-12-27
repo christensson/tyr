@@ -317,6 +317,7 @@ impl App {
             return false;
         }
         let file = d.doc.file.clone();
+        let row = self.heading_row();
         let mut d = self.doc.take().expect("open");
         match d.reopen(&self.ws) {
             Ok(()) => self.status = format!("{file} changed on disk: read again"),
@@ -328,6 +329,7 @@ impl App {
         }
         self.doc = Some(d);
         self.scroll_doc(0);
+        self.select_again(row);
         true
     }
 

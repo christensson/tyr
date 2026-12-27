@@ -1182,7 +1182,16 @@ fn run_edit_one(
         });
     }
     let line = line.filter(|_| args.add.is_some());
-    let place = line.and_then(|l| text_place(ws, &rel, l));
+    let mut place = line.and_then(|l| text_place(ws, &rel, l));
+    // Below other text, under no heading and after no item.
+    if let Some(p) = &mut place
+        && matches!(edit, crate::edit::ProseEdit::Append { .. })
+        && p.under.is_none()
+        && p.after.is_none()
+        && line.is_some_and(|l| l > 1)
+    {
+        p.text = "at the end".to_string();
+    }
     let out = EditDocResult {
         file: rel,
         changed,
@@ -1582,6 +1591,52 @@ mod tests {
             matches!(&inside.parts[..], [Part::Text { text, .. }] if text == "Inside."),
             "{:?}",
             inside.parts
+        );
+    }
+
+    /// <tyr-item id="6c59b764-a6f9-48e2-af59-c995e63c8d58" type="unittest">
+    /// An added text with a comment or a code fence it does not close is refused where a heading
+    /// below it would then be hidden, and nothing is written; at the end of a document, where
+    /// nothing is hidden, it is written, and the answer says that it is at the end. A tyr tag
+    /// is made text outside code, references stay.
+    /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_added_text_hides_no_heading() {
+        let text = "Intro.\n\n## A\n\nWords.\n\n## B\n";
+        let (d, _) = project(&[("a.md", text), ("b.md", "Only text.\n")], MODEL);
+        let mut ws = crate::api::Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+        let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+        let add = |file: &str, under: Option<&str>, text: &str| EditDocArgs {
+            file: Some(d.path().join(file).to_string_lossy().into_owned()),
+            add: Some(text.to_string()),
+            under: under.map(str::to_string),
+            ..Default::default()
+        };
+        for open in ["<!-- not closed", "```\ncode", "~~~\ncode\n```"] {
+            let e = run_edit_doc(&mut ws, &add("a.md", Some("A"), open)).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::InvalidInput);
+            assert!(
+                e.message.contains("the heading 'B' below it"),
+                "{open}: {}",
+                e.message
+            );
+        }
+        assert_eq!(read("a.md"), text);
+        run_edit_doc(&mut ws, &add("a.md", Some("A"), "<!-- closed -->\n\n### C")).unwrap();
+        assert_eq!(
+            read("a.md"),
+            text.replace("## B", "<!-- closed -->\n\n### C\n\n## B")
+        );
+        let r = run_edit_doc(&mut ws, &add("b.md", None, "```\ncode")).unwrap();
+        assert_eq!(r.place.unwrap().text, "at the end");
+        assert_eq!(read("b.md"), "Only text.\n\n```\ncode\n");
+
+        assert_eq!(
+            crate::edit::structure_tags_as_text(
+                "é <tyr-item> `<tyr-doc>` </tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
+            ),
+            "é &lt;tyr-item> `<tyr-doc>` &lt;/tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
         );
     }
 }

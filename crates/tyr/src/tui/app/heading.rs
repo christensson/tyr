@@ -25,6 +25,15 @@ pub struct TextEdit {
     pub kept: Option<PathBuf>,
 }
 
+/// A text that was not written.
+pub(super) struct KeptText {
+    /// The document and the heading it is for.
+    file: String,
+    name: String,
+    /// The file it is in.
+    path: PathBuf,
+}
+
 impl PartialEq for TextEdit {
     fn eq(&self, o: &TextEdit) -> bool {
         (&self.spot.file, &self.spot.at, &self.name) == (&o.spot.file, &o.spot.at, &o.name)
@@ -132,8 +141,7 @@ impl App {
                     h if h.is_empty() => spot.file.clone(),
                     h => h,
                 };
-                let key = (spot.file.clone(), name.clone());
-                let kept = self.kept_texts.get(&key).filter(|p| p.exists()).cloned();
+                let kept = self.kept_text(&spot, &name);
                 Action::WriteText(Box::new(TextEdit { spot, name, kept }))
             }
             Err(why) => {
@@ -141,6 +149,33 @@ impl App {
                 Action::None
             }
         }
+    }
+
+    /// The file of a text refused before for the heading `name`, or for one the document does
+    /// not have any more, such as one renamed while the text was typed.
+    fn kept_text(&self, spot: &Spot, name: &str) -> Option<PathBuf> {
+        let o = spot.outline.as_ref()?;
+        let gone = |n: &str| n != spot.file && !o.headings().any(|h| h.label() == n);
+        let mut own = (self.kept_texts.iter()).filter(|k| k.file == spot.file && k.path.exists());
+        own.clone()
+            .find(|k| k.name == name)
+            .or_else(|| own.find(|k| gone(&k.name)))
+            .map(|k| k.path.clone())
+    }
+
+    /// Remember that the text of `e` is still in `path`; how to go on with it.
+    pub fn keep_text(&mut self, e: &TextEdit, path: &Path) -> String {
+        self.kept_texts.retain(|k| k.path != path);
+        self.kept_texts.push(KeptText {
+            file: e.spot.file.clone(),
+            name: e.name.clone(),
+            path: path.to_path_buf(),
+        });
+        let at = match e.spot.found(&self.ws) {
+            Ok(_) => format!("at {}", e.name),
+            Err(_) => format!("at another heading of {}", e.spot.file),
+        };
+        format!("space i {at} goes on with it, kept in {}", path.display())
     }
 
     /// The next question of a new chapter: its place, then its heading. None: write it.
@@ -331,10 +366,23 @@ impl App {
         Ok(said)
     }
 
+    /// Write what came of `e` in your editor, and remove its file once nothing in it is lost.
+    pub fn typed_text(&mut self, e: &TextEdit, t: crate::tui::Typed) -> String {
+        let done = |said: String| {
+            let _ = std::fs::remove_file(&t.path);
+            said
+        };
+        match (&t.failed, t.text.is_empty()) {
+            (Some(why), true) => done(format!("error: {why}")),
+            (Some(why), false) => format!("error: {why}; {}", self.keep_text(e, &t.path)),
+            (None, true) => done("no text typed: nothing written".into()),
+            (None, false) => self.write_text(e, &t.text, &t.path),
+        }
+    }
+
     /// Write `text`, typed in your editor into the file `path`, where `e` says. Refused, the
     /// text stays in that file, and `i` there goes on with it.
-    pub fn write_text(&mut self, e: &TextEdit, text: &str, path: &Path) -> String {
-        let key = (e.spot.file.clone(), e.name.clone());
+    fn write_text(&mut self, e: &TextEdit, text: &str, path: &Path) -> String {
         let chosen = self.chosen_heading().is_some();
         let done = self.locked(|app| {
             let now = app.ws.project().model.root.join(&e.spot.file);
@@ -344,6 +392,17 @@ impl App {
             let line = at.heading_line();
             let under = line.and_then(|l| o.headings().find(|h| h.line == l));
             anyhow::ensure!(under.is_some() || line.is_none(), "{} is gone", e.name);
+            let ends = |h: &Heading| {
+                let all = tyr_core::markdown::headings(text);
+                all.into_iter().find(|(_, level, _)| *level <= h.level)
+            };
+            if let Some((h, (_, level, t))) = under.and_then(|h| Some((h, ends(h)?))) {
+                anyhow::bail!(
+                    "the heading '{t}' in it is at level {level} and would end the chapter {}: \
+                     give it more #, or make a chapter with space h",
+                    h.text
+                );
+            }
             let args = EditDocArgs {
                 file: Some(now.to_string_lossy().into_owned()),
                 add: Some(tyr_core::edit::structure_tags_as_text(text)),
@@ -354,7 +413,8 @@ impl App {
         });
         let msg = match done {
             Ok((r, heading)) => {
-                self.kept_texts.remove(&key);
+                self.kept_texts.retain(|k| k.path != path);
+                let _ = std::fs::remove_file(path);
                 let at = r.line.unwrap_or(1);
                 let place = r.place.as_ref().map_or("", |p| &p.text);
                 let said = format!("wrote the text {place}, {}:{at}", r.file);
@@ -367,16 +427,19 @@ impl App {
                     Ok(_) => {
                         self.stand_on(&r.file, heading.unwrap_or(at), chosen);
                         self.scroll_to_line(at);
+                        self.select_line(heading.unwrap_or(0));
                         said
                     }
                 }
             }
             Err(err) => {
-                self.kept_texts.insert(key, path.to_path_buf());
-                format!(
-                    "error: {err:#}; your text is kept in {}: space i there goes on with it",
-                    path.display()
-                )
+                // The document may have been read again: the keys stay where they were.
+                let line =
+                    (e.spot.found(&self.ws).ok()).and_then(|at| e.spot.at_now(at).heading_line());
+                if self.doc.as_ref().is_some_and(|d| d.doc.file == e.spot.file) {
+                    self.select_line(line.unwrap_or(0));
+                }
+                format!("error: {err:#}; {}", self.keep_text(e, path))
             }
         };
         self.after_write(msg)

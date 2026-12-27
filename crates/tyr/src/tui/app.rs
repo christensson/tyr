@@ -864,8 +864,8 @@ pub struct App {
     /// The documents left by following a link in the prose (project, file, first row
     /// shown), the last on top: `Esc` in Document goes back to it.
     pub doc_back: Vec<(usize, String, usize)>,
-    /// The files of texts that were not written, by the document and heading they are for.
-    kept_texts: std::collections::HashMap<(String, String), PathBuf>,
+    /// The texts typed for a heading or a document that were not written.
+    kept_texts: Vec<heading::KeptText>,
     /// How often the idle look walks the whole tree (`watch.walk_every`, ADR 0030).
     pub walk_every: std::time::Duration,
     /// How long a write waits for the project's write lock ([`WAIT`]; a test shortens it).
@@ -1153,7 +1153,7 @@ impl App {
             quick: None,
             disk: DiskState::default(),
             doc_back: Vec::new(),
-            kept_texts: std::collections::HashMap::new(),
+            kept_texts: Vec::new(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             lock_wait: WAIT,
             walked: std::time::Instant::now(),
@@ -1465,6 +1465,7 @@ impl App {
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
         let kept = self.doc.as_ref().is_some_and(|d| d.kept);
+        let row = self.heading_row();
         // Found changed by a look or a walk: only the files that changed are read, the
         // others' parses reused (ADR 0030); else everything.
         // Without `now`, the tree is walked before reading, so that a write landing
@@ -1540,6 +1541,7 @@ impl App {
         if let Some(k) = doc_row {
             self.tree.select_row(&k);
         }
+        self.select_again(row);
         // A document kept open without items stays open: the focus did not move.
         if kept && let Some(d) = &mut self.doc {
             d.kept = true;

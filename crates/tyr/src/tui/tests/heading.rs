@@ -18,15 +18,43 @@ fn on_document(app: &mut App, file: &str) {
     app.doc.as_mut().unwrap().outline_sel = at;
 }
 
-/// The text `text` typed in the editor that `action` opens, written.
-fn write(app: &mut App, action: app::Action, dir: &std::path::Path, text: &str) -> String {
+/// The text `text` typed in the editor that `action` opens, which then ends as `end` says.
+fn typed_in_editor(
+    app: &mut App,
+    action: app::Action,
+    text: &str,
+    end: Result<(), &str>,
+) -> String {
     let app::Action::WriteText(e) = action else {
         panic!("{action:?}: {}", app.status);
     };
-    let path = e.kept.clone().unwrap_or_else(|| dir.join("typed.txt"));
-    std::fs::write(&path, text).unwrap();
-    app.status = app.write_text(&e, text, &path);
+    let open = |p: &std::path::Path| -> anyhow::Result<()> {
+        std::fs::write(p, text)?;
+        end.map_err(|e| anyhow::anyhow!("{e}"))
+    };
+    let t = crate::tui::text_in_editor(&e, open).unwrap();
+    app.status = app.typed_text(&e, t);
     app.status.clone()
+}
+
+fn write(app: &mut App, action: app::Action, text: &str) -> String {
+    typed_in_editor(app, action, text, Ok(()))
+}
+
+/// The file a text is kept in, that `action` goes on with.
+fn kept(action: &app::Action) -> Option<std::path::PathBuf> {
+    match action {
+        app::Action::WriteText(e) => e.kept.clone(),
+        _ => panic!("{action:?}"),
+    }
+}
+
+/// The document of the outline's row that has the keys.
+fn document(app: &App) -> String {
+    match app.selected_row() {
+        Some(app::place::NonItem::Document(0, file)) => file,
+        other => panic!("{other:?}"),
+    }
 }
 
 /// <tyr-item id="a8d5375e-7be6-49a9-9790-3bfa566c357d" type="unittest">
@@ -127,6 +155,11 @@ fn a_new_chapter_is_added() {
 fn a_new_chapter_in_any_document() {
     for (text, place, want) in [
         ("", "at the end of notes.md", "# Lamp\n"),
+        (
+            "---\nowner: x\n---\n",
+            "at the end of notes.md",
+            "---\nowner: x\n---\n\n# Lamp\n",
+        ),
         (
             "Only text.",
             "at the end of notes.md",
@@ -323,12 +356,7 @@ fn text_is_written_under_a_heading() {
     let was = read(&d, KETTLE);
     on(&mut app, "Lid", 0);
     let a = choose(&mut app, 'i');
-    let said = write(
-        &mut app,
-        a,
-        d.path(),
-        "Shuts <tyr-item> well.\n\n- `<tyr-doc>`",
-    );
+    let said = write(&mut app, a, "Shuts <tyr-item> well.\n\n- `<tyr-doc>`");
     assert!(said.starts_with("wrote the text under Lid, "), "{said}");
     let want = was.replace(
         "## Lid\r\n\r\n",
@@ -343,9 +371,9 @@ fn text_is_written_under_a_heading() {
     let a = choose(&mut app, 'i');
     let renamed = want.replace("### Tests\r\n\r\nLid", "### Checks\r\n\r\nLid");
     write_later(&d.path().join(KETTLE), &renamed);
-    let said = write(&mut app, a, d.path(), "Kept words.");
+    let said = write(&mut app, a, "Kept words.");
     assert!(
-        said.starts_with("error: ") && said.contains("your text is kept in "),
+        said.starts_with("error: ") && said.contains("goes on with it, kept in "),
         "{said}"
     );
     assert_eq!(read(&d, KETTLE), renamed);
@@ -355,12 +383,9 @@ fn text_is_written_under_a_heading() {
     screen(&app, 160, 40);
     on(&mut app, "Tests", 1);
     let a = choose(&mut app, 'i');
-    let kept = match &a {
-        app::Action::WriteText(e) => e.kept.clone().unwrap(),
-        _ => panic!("{a:?}"),
-    };
-    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "Kept words.");
-    write(&mut app, a, d.path(), "Kept words.");
+    let path = kept(&a).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "Kept words.");
+    write(&mut app, a, "Kept words.");
     assert!(
         read(&d, KETTLE).ends_with("Lid tests.\r\n\r\nKept words.\r\n"),
         "{}",
@@ -371,11 +396,114 @@ fn text_is_written_under_a_heading() {
     screen(&app, 160, 40);
     on_document(&mut app, "notes.md");
     let a = choose(&mut app, 'i');
-    write(&mut app, a, d.path(), "More.");
+    write(&mut app, a, "More.");
     assert_eq!(
         read(&d, "notes.md"),
         "# Notes\r\n\r\nWords.\r\n\r\nMore.\r\n"
     );
+    assert!(!path.exists());
+    assert_eq!(document(&app), "notes.md");
+}
+
+/// <tyr-item id="339e46ae-b5c7-4528-baf5-f6bbb04354e7" type="unittest">
+/// A text is written as it was saved: blank lines and indentation within it stay. After one at
+/// the end of a document the keys stay on that document. One with a heading that would end the
+/// chapter, or with a comment it does not close, is refused and kept, as is one saved in an
+/// editor that then fails; one for a heading renamed meanwhile is gone on with at another
+/// heading of the document. Each text has a file of its own.
+/// <tyr-link type="verifies" target="1ff38e6d-96c3-4b8e-a040-31fbbed9ab39"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_typed_text_is_not_lost() {
+    let (d, mut app) = project("\n");
+    app.open_document(PUMP);
+    screen(&app, 160, 40);
+    on_document(&mut app, PUMP);
+    let a = choose(&mut app, 'i');
+    let said = write(&mut app, a, "\n\n    code\n\n\n    more  \n\n");
+    assert!(
+        read(&d, PUMP).ends_with("```\n\n    code\n\n\n    more\n"),
+        "{said}"
+    );
+    assert_eq!(document(&app), PUMP);
+    let a = choose(&mut app, 'i');
+    assert_eq!(write(&mut app, a, " \n"), "no text typed: nothing written");
+
+    app.open_document(KETTLE);
+    screen(&app, 160, 40);
+    let mut paths = Vec::new();
+    for (text, end, why) in [
+        ("Low.\n\n## More", Ok(()), "would end the chapter Heating"),
+        (
+            "Low.\n\n<!-- later",
+            Ok(()),
+            "would hide the heading 'Limits' below it",
+        ),
+        (
+            "```\ncode",
+            Ok(()),
+            "would hide the heading 'Limits' below it",
+        ),
+        (
+            "Saved.",
+            Err("editor exited with 1"),
+            "editor exited with 1",
+        ),
+    ] {
+        on(&mut app, "Heating", 0);
+        let a = choose(&mut app, 'i');
+        let said = typed_in_editor(&mut app, a, text, end);
+        assert!(said.starts_with("error: ") && said.contains(why), "{said}");
+        assert!(
+            said.contains("space i at Heating goes on with it"),
+            "{said}"
+        );
+        assert_eq!(read(&d, KETTLE), kettle());
+        assert_eq!(heading(&app).0, "Heating");
+        let a = choose(&mut app, 'i');
+        let path = kept(&a).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        paths.push(path);
+        app.status = write(&mut app, a, "");
+    }
+    // One of two kept texts by its own heading, the other when its heading is gone.
+    for (name, text) in [("Lid", "Of the lid."), ("Safety", "Of safety.")] {
+        on(&mut app, name, 0);
+        let a = choose(&mut app, 'i');
+        typed_in_editor(&mut app, a, text, Err("failed"));
+    }
+    on(&mut app, "Heating", 0);
+    assert_eq!(kept(&choose(&mut app, 'i')), None);
+    write_later(
+        &d.path().join(KETTLE),
+        &kettle().replace("## Lid", "## Cover"),
+    );
+    assert!(app.files_changed());
+    assert_eq!(heading(&app).0, "Heating");
+    on(&mut app, "Safety", 0);
+    let of = |a: &app::Action| std::fs::read_to_string(kept(a).unwrap()).unwrap();
+    assert_eq!(of(&choose(&mut app, 'i')), "Of safety.");
+    on(&mut app, "Cover", 0);
+    let a = choose(&mut app, 'i');
+    assert_eq!(of(&a), "Of the lid.");
+    write(&mut app, a, "Of the lid.");
+    assert!(
+        read(&d, KETTLE).contains("## Cover\n\nOf the lid.\n\n### Tests"),
+        "{}",
+        app.status
+    );
+
+    // In words of any script, however long, never over another's file.
+    let long = "Ä ö/日".repeat(60);
+    let new = |s: &str| crate::tui::own_file(&[s, "text"], "md", s).unwrap();
+    let (a, b) = (new(&long), new(&long));
+    assert_ne!(a, b);
+    let name = a.file_name().unwrap().to_str().unwrap().to_string();
+    assert!(name.starts_with("Ä_ö_日") && name.len() < 200, "{name}");
+    for p in [a, b] {
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), long);
+        std::fs::remove_file(p).unwrap();
+    }
 }
 
 /// <tyr-item id="b03d169f-dfc9-4cb1-a25b-7388bbf626b3" type="unittest">
