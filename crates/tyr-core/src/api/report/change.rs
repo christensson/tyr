@@ -1,5 +1,5 @@
 //! `tyr report --base`: what a change introduced and closed (ADR 0041). The base version
-//! comes from [`super::version::at`]; findings are matched without places, coverage gaps
+//! comes from [`crate::api::version::at`]; findings are matched without places, coverage gaps
 //! per rule, reviews by the fingerprints a change wrote, and external projects whose
 //! version moved are listed with what here must answer their changes.
 
@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::api::diff::{ItemDiff, LinkChange};
+use crate::api::version;
 
 /// A finding's identity across two versions: its code, its item (by id, else its name as
 /// given) or its file, and its message without places (`FILE:LINE` and `line N`). Of a

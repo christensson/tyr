@@ -4,7 +4,7 @@
 //! gate, every item with its hash, a matrix per coverage rule both ways and every open
 //! finding; with `since`, what changed since that version. A change report (`base`)
 //! checks the base version too, read as the base wrote its files and model
-//! ([`version::at`]), and gives what the change introduced and closed. Everything comes
+//! ([`super::version::at`]), and gives what the change introduced and closed. Everything comes
 //! from the operations that show each part on its own (`check`, `coverage`, `review
 //! --list`, `diff`, `impact`): the report adds the base version, the matching and the
 //! matrices, and decides nothing of its own. It reads files and version control and
@@ -28,7 +28,6 @@ use crate::graph::ItemRef;
 use crate::{Result, bail};
 
 mod change;
-mod version;
 mod weakened;
 
 pub use change::without_places;

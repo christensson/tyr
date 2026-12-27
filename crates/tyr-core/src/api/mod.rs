@@ -41,6 +41,7 @@ pub mod scope;
 pub mod set;
 pub mod stamp;
 mod used;
+mod version;
 pub mod wire;
 
 use std::collections::HashMap;

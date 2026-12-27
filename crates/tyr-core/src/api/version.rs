@@ -8,10 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::super::stamp::ModelStamp;
-use super::super::{
-    External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace, load_externals,
-};
+use super::stamp::ModelStamp;
+use super::{External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace, load_externals};
 use crate::Result;
 use crate::graph::{Cross, Graph};
 use crate::model::Model;
@@ -261,7 +259,7 @@ pub(super) fn project_at(
                 over.insert(c.path, t);
             }
             FileStatus::Deleted => {
-                if super::super::history::in_project(&at_model, &c.path)
+                if super::history::in_project(&at_model, &c.path)
                     && let Some(t) = text()?
                 {
                     extra.push((c.path, t));

@@ -1,0 +1,183 @@
+//! The status of each item the targets of an event type link to, from their outcomes: the
+//! links of `outcome.through`, followed one step (ADR 0044).
+
+use std::collections::{BTreeMap, HashMap};
+
+use super::scope::Scope;
+use super::{Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, external};
+use crate::graph::ItemRef;
+use crate::model::EventType;
+
+impl Judged<'_> {
+    /// The status of each item the targets of `def` link to with `link`, and of each item
+    /// of a type such links may reach that none does.
+    pub(super) fn through(
+        &self,
+        def: &EventType,
+        link: &str,
+        outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        scope: &Scope,
+    ) -> Through {
+        let w = &self.world;
+        let ws = self.ws;
+        // The link, and the types it may reach from a target, by the rules of the model
+        // it is of: this one, or for `PROJECT:LINK` that project's (ADR 0047).
+        let via = external::Via::new(w, &ws.project().model, def, link);
+        let mut linking: BTreeMap<ItemRef, Vec<ItemRef>> = BTreeMap::new();
+        for (k, m) in w.members.iter().enumerate() {
+            let Some(m) = m else { continue };
+            for (i, it) in m.project.items.iter().enumerate() {
+                let r = ItemRef {
+                    project: k,
+                    item: i,
+                };
+                if it.obsolete || m.graph.is_copy(i) || !def.targets_type(&w.type_name(r, 0)) {
+                    continue;
+                }
+                for e in w.edges(r).iter().filter(|e| e.outgoing) {
+                    if via.meets(r, &w.link(e).link_type) && !w.item(e.other).obsolete {
+                        let list = linking.entry(e.other).or_default();
+                        if !list.contains(&r) {
+                            list.push(r);
+                        }
+                    }
+                }
+            }
+        }
+        for (k, m) in w.members.iter().enumerate() {
+            let Some(m) = m else { continue };
+            for (i, it) in m.project.items.iter().enumerate() {
+                let r = ItemRef {
+                    project: k,
+                    item: i,
+                };
+                if via.reaches(&w.type_name(r, 0)) && !it.obsolete && !m.graph.is_copy(i) {
+                    linking.entry(r).or_default();
+                }
+            }
+        }
+        // Those that need no link by the rules of the model the link is of (ADR 0049).
+        let without: Vec<ItemRef> = (linking.iter())
+            .filter(|(_, from)| from.is_empty())
+            .map(|(&x, _)| x)
+            .collect();
+        let excepted = match via.project.unwrap_or(Some(0)) {
+            Some(k) => crate::exceptions::Incoming::new(w, k, &via.name, &without),
+            None => Default::default(),
+        };
+        // An item here that no target links to, but a test of a project that uses this one
+        // does (ADR 0048): linked, as coverage has it, and without a result in this run.
+        let users = crate::users::Users::new(w);
+        let model = &ws.project().model;
+        let counts = |name: &str, from: &str, to: &str| {
+            name == via.name
+                && def.targets_type(from)
+                && (model.links.iter())
+                    .any(|l| l.name == name && l.allows_from(from) && l.allows_to(to))
+        };
+        let elsewhere = |x: ItemRef| match via.project.is_none() && x.is_local() {
+            true => users.linking(x.item, &counts),
+            false => Vec::new(),
+        };
+        let mut items: Vec<StatusRow> = (linking.into_iter())
+            .map(|(x, from)| {
+                let mut targets: Vec<Linking> = (from.iter())
+                    .map(|&t| Linking {
+                        name: self.name(t),
+                        id: w.item(t).id.clone(),
+                        at: t,
+                        outcome: outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
+                        // Out of scope without an event: left out of the status.
+                        out_of_scope: match outcomes.contains_key(&t) {
+                            true => None,
+                            false => scope.rule(t),
+                        },
+                    })
+                    .collect();
+                targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
+                let judged: Vec<&Linking> = targets
+                    .iter()
+                    .filter(|t| t.out_of_scope.is_none())
+                    .collect();
+                let has = |v: Verdict| judged.iter().any(|t| t.outcome == v);
+                let status = if judged.is_empty() {
+                    Status::NoLink
+                } else if has(Verdict::Fail) {
+                    Status::Fail
+                } else if judged.iter().all(|t| t.outcome == Verdict::Pass) {
+                    Status::Pass
+                } else if has(Verdict::NotConcluded) {
+                    Status::NotConcluded
+                } else if has(Verdict::Pass) {
+                    Status::Partly
+                } else {
+                    Status::None
+                };
+                // Out of scope only where nothing was judged to pass or fail (ADR 0046).
+                let own = scope.rule(x);
+                let excused = own.is_some() || (!targets.is_empty() && judged.is_empty());
+                // An exception holds in every run, so it is said before the run's rules.
+                let exception = excepted.of(x).filter(|_| status == Status::NoLink);
+                let status = match status {
+                    Status::NoLink if exception.is_some() => Status::NoLinkNeeded,
+                    Status::Partly | Status::None | Status::NoLink if excused => Status::OutOfScope,
+                    s => s,
+                };
+                let status = match status {
+                    Status::NoLink => {
+                        targets.extend(elsewhere(x).into_iter().map(|t| Linking {
+                            name: self.name(t),
+                            id: w.item(t).id.clone(),
+                            at: t,
+                            outcome: Verdict::None,
+                            out_of_scope: None,
+                        }));
+                        match targets.is_empty() {
+                            true => Status::NoLink,
+                            false => Status::None,
+                        }
+                    }
+                    s => s,
+                };
+                StatusRow {
+                    item: self.ws.summary_ref(x),
+                    status,
+                    // Only where the rule changed the status: a fail stays a fail.
+                    out_of_scope: own.filter(|_| status == Status::OutOfScope),
+                    exception,
+                    targets,
+                }
+            })
+            .collect();
+        let without = |r: &StatusRow| r.item.project.is_none() && r.status == Status::NoLink;
+        let may_be_in = match via.project.is_none() && items.iter().any(without) {
+            true => users.unknown.iter().map(|p| p.to_string()).collect(),
+            false => Vec::new(),
+        };
+        items.sort_by(|a, b| {
+            (a.status, a.item.name(), &a.item.id).cmp(&(b.status, b.item.name(), &b.item.id))
+        });
+        let mut counts = BTreeMap::new();
+        for i in &items {
+            *counts.entry(i.status).or_insert(0) += 1;
+        }
+        let exceptions = (excepted.exceptions.iter().enumerate())
+            .map(|(k, e)| LinkException {
+                items: e.items.clone(),
+                reason: e.reason.clone(),
+                count: items.iter().filter(|i| i.exception == Some(k)).count(),
+            })
+            .collect();
+        Through {
+            link: link.to_string(),
+            exceptions,
+            may_be_in,
+            items,
+            counts,
+            matching: None,
+            groups: Vec::new(),
+            groups_overlap: false,
+            left_out: 0,
+        }
+    }
+}
