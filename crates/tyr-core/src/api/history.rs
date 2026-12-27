@@ -115,9 +115,10 @@ pub struct AffectedItem {
     pub item: ItemSummary,
     /// Links from the nearest changed item (1: linked to it directly).
     pub distance: usize,
-    /// The link type of the last step.
+    /// The link type of the link named: of those a change reaches the item by, one that waits
+    /// for a review, however far that way is, else the nearest.
     pub link: String,
-    /// The item it was reached from: its key, else its short id, `PROJECT:KEY` for one of
+    /// The item at the other end of that link: its key, else its short id, `PROJECT:KEY` for one of
     /// another project.
     pub via: String,
     /// `suspect` or `unreviewed` when that link waits for a review now, as `trace` says it;
@@ -125,7 +126,8 @@ pub struct AffectedItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
     /// True when that link leads to an item that changed and was reviewed since: its
-    /// fingerprint is the item's as it is now.
+    /// fingerprint is the item's as it is now, and not the one the base version has. Absent
+    /// when nobody reviewed it, such as after a change that was undone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reviewed: bool,
 }
@@ -399,6 +401,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     )?;
     let mut changed = classify(ws, &v, head.is_none(), &scope, None);
     with_parts(ws, project, None, &v, &mut changed);
+    let mut reviews = Reviews::new();
+    reviewed_since(model, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
     let mut notes = Vec::new();
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
@@ -418,7 +422,15 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
                 ));
                 continue;
             };
-            match external_changes(ws, &home, (k, pid), m.project, args.base.as_deref(), head) {
+            match external_changes(
+                ws,
+                &home,
+                (k, pid),
+                m.project,
+                args.base.as_deref(),
+                head,
+                &mut reviews,
+            ) {
                 Ok(c) => changed.extend(c),
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not counted: {}",
@@ -434,7 +446,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         also_changed,
         upstream,
         reaches,
-    } = affected(ws, &w, &listed, &mut changed);
+    } = affected(ws, &w, &listed, &reviews, &mut changed);
     let refers = refers(ws, &w, &changed, &affected);
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
@@ -467,6 +479,7 @@ fn external_changes(
     project: &crate::scan::Project,
     base: Option<&str>,
     head: Option<&str>,
+    reviews: &mut Reviews,
 ) -> Result<Vec<ChangedItem>> {
     let model = &project.model;
     let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
@@ -492,7 +505,53 @@ fn external_changes(
     )?;
     let mut changed = classify_external(ws, k, project, &v, head.is_none());
     with_parts(ws, project, Some(pid), &v, &mut changed);
+    reviewed_since(model, vcs.as_ref(), &v, (base, head), k, reviews)?;
     Ok(changed)
+}
+
+/// The links reviewed since the base: the project and id of the item that has the link, its
+/// type and its target.
+type Reviews = HashSet<(usize, String, String, String)>;
+
+/// Add to `reviews` the links of project `k` whose fingerprint in the working tree is not the
+/// one `base` has. `v` compares `base` with `head`; as the marks say how a link stands now,
+/// the working tree is read by itself when `head` is another version.
+fn reviewed_since(
+    model: &Model,
+    vcs: &dyn Vcs,
+    v: &Versions,
+    (base, head): (&str, Option<&str>),
+    k: usize,
+    reviews: &mut Reviews,
+) -> Result<()> {
+    let now;
+    let v = match head {
+        None => v,
+        Some(_) => {
+            let mut changes = vcs.changed(base, None)?;
+            changes.retain(|c| in_project(model, &c.path));
+            let at = (At::Rev(base), At::WorkingTree);
+            now = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
+            &now
+        }
+    };
+    for (id, (it, _)) in &v.now {
+        let before = (v.before.get(id)).map_or(&[][..], |(b, _)| b.links.as_slice());
+        for l in it.links.iter().filter(|l| l.reviewed.is_some()) {
+            let same = |b: &&crate::scan::Link| {
+                b.link_type == l.link_type && b.target == l.target && b.project == l.project
+            };
+            if before
+                .iter()
+                .find(same)
+                .is_none_or(|b| b.reviewed != l.reviewed)
+            {
+                let target = crate::scan::canonical_id(&l.target);
+                reviews.insert((k, id.clone(), l.link_type.clone(), target));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Say of each modified item of `changed`, compared between the versions `v` of `project`,

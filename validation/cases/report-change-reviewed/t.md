@@ -12,3 +12,8 @@ Holds on ice.
 <tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000001" reviewed="v2:sha256:c036044364441a26"/>
 Holds for two hours.
 </tyr-item>
+
+<tyr-item id="aaaaaaaa-0000-4000-8000-000000000014" type="test" key="T-4">
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000002" reviewed="v2:sha256:2e33f0936635ee3b"/>
+Releases.
+</tyr-item>

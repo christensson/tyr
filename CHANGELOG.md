@@ -20,8 +20,8 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-21 and KI-23, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19, KI-21 and
-  KI-23 are fixed in this version.
+  KI-1 to KI-23, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-21 to KI-23 are
+  fixed in this version.
 - U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
   of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
   that `check --strict` passed and coverage counted without the item or link (KI-23, found and
@@ -35,8 +35,6 @@ pre-release and builds from source.
   0.2.0). `check --strict` can fail now for a project it passed. An obsolete item's key counts
   as there; a key only left out (`!=`), a prefix and a project that is not available are not
   reported. New case `unknown-key`; no other case changed.
-  KI-1 to KI-20 and KI-22, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-22 are
-  fixed in this version.
 - U4: `tyr review --list` names a commit that changed the target as the version a suspect link
   was reviewed against; it could be one that only moved a chapter around it, or none after the
   target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as
@@ -476,11 +474,11 @@ pre-release and builds from source.
 - `tyr impact`, also in the terminal and web UI, lists the items a change affects whose links
   were reviewed since, marks each with what its link needs (`suspect`, `unreviewed`, `reviewed
   since`), names what refers to a modified item in its text ("Refer to a change", `refers` in
-  JSON), and counts those that changed themselves instead of passing over them. Changed items with another
-  text come first, each modified one with what changed in it (`parts` in JSON: `text`, `fields`,
-  `links`, `file`); both UIs put Modified before Added. With nothing changed, it names the command
-  for a change not yet made: `tyr trace ITEM --down`. In the browser the address keeps the
-  version Impact compares with (`?base=main`).
+  JSON), and counts those that changed themselves instead of passing over them. Changed items
+  with another text come first, each modified one with what changed in it (`parts` in JSON:
+  `text`, `fields`, `links`, `file`); both UIs put Modified before Added. With nothing changed,
+  it names the command for a change not yet made: `tyr trace ITEM --down`. In the browser the
+  address keeps the version Impact compares with (`?base=main`).
 - `tyr check` names two comparisons on standard error while a git merge is resolved and not
   committed yet (`tyr diff --base HEAD`, `--base MERGE_HEAD`): a side taken whole can drop what
   the other branch wrote, and pass. The guide has recipes for

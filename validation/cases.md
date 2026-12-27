@@ -2940,11 +2940,11 @@ Malfunction it reveals: A finding of the base taken for one of the head (or the 
 
 ### What a change affects after its reviews
 
-Fault: Between the base and the head the text of `R-1` changes, which three tests verify by reviewed links. `T-1` is reviewed again; `T-3` gets another text and is not.
+Fault: Between the base and the head the text of `R-1` changes, which three tests verify by reviewed links. `T-1` is reviewed again; `T-3` gets another text and is not. `R-2` gets back the text of which `T-4` was reviewed before the base.
 
-Near miss: `T-2`, untouched, is affected as `T-1` is, but its link still waits.
+Near miss: `T-2`, untouched, is affected as `T-1` is, but its link still waits. `T-4` is affected too and its link waits no longer, although nobody reviewed it.
 
-Expected: `report --base HEAD` lists `T-1` as affected and reviewed since, and `T-2` as suspect, counts one more item that changed itself, `T-3`, and lists its link and that of `T-2` as made suspect; `report --since HEAD` marks and counts the same.
+Expected: `report --base HEAD` lists `T-1` as affected and reviewed since, `T-2` as suspect and `T-4` without a mark, counts one more item that changed itself, `T-3`, and lists its link and that of `T-2` as made suspect; `report --since HEAD` marks and counts the same.
 
 Malfunction it reveals: A change reported to affect nothing once its links are reviewed, or an item that still waits for a review shown as done.
 

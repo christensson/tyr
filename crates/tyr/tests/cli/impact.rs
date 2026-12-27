@@ -357,3 +357,84 @@ fn impact_names_what_refers_to_a_change() {
         r.stdout
     );
 }
+
+/// <tyr-item id="593d7039-743e-445e-b02f-3c9bbf984a89" type="integrationtest">
+/// An affected item is marked by the link that waits for a review, also when a reviewed link
+/// or one to a removed item reaches it from nearer; the distance stays the nearest.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_names_the_link_that_waits() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    // T-6 verifies R-1 and repeats T-5, which verifies R-1 too; repeats is reviewed here.
+    change(p, "tyr-model.yaml", "to: test}", "to: test, review: true}");
+    let link = |kind: &str, to: &str| format!("<tyr-link type=\"{kind}\" target=\"{}\"/>", id(to));
+    let both = format!("{}\n{}", link("verifies", "R-1"), link("repeats", "T-5"));
+    change(p, "tests.md", &link("repeats", "T-1"), &both);
+    assert_eq!(tyr(p, &["review", "."]).code, 0);
+    change(p, "tests.md", "Text of T-5", "Another text of T-5");
+    assert!(git(
+        p,
+        &["commit", "-qam", "T-5 reworded, T-6 not reviewed"]
+    ));
+
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    assert_eq!(tyr(p, &["review", "T-6", "--to", "R-1"]).code, 0);
+    let t6 = |j: serde_json::Value| {
+        let mark = marks(&j).into_iter().find(|m| m.starts_with("T-6"));
+        let row = j["affected"].as_array().unwrap().iter();
+        let distance = row.clone().find(|a| a["item"]["key"] == "T-6").unwrap()["distance"].clone();
+        (mark.unwrap(), distance)
+    };
+    let impact = || tyr(p, &["impact", "--format", "json"]).json();
+    assert_eq!(t6(impact()), ("T-6 < T-5 suspect".to_string(), json!(1)));
+
+    // The same with R-1 removed.
+    let text = read(p, "reqs.md");
+    let end = text.find("</tyr-item>").unwrap() + "</tyr-item>".len();
+    write_file(p, "reqs.md", &text[end..]);
+    assert_eq!(t6(impact()), ("T-6 < T-5 suspect".to_string(), json!(1)));
+}
+
+/// <tyr-item id="6e9724ab-a9c6-4b22-afa8-5dd9b8d2c4d9" type="integrationtest">
+/// `impact` says "reviewed since" only of a link reviewed after the base: not when a change
+/// was undone or a removed item put back, which leaves the fingerprint as it was. With
+/// `--head` a review made later in the working tree counts.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_claims_no_review_that_nobody_made() {
+    let Some(d) = reviewed_project() else {
+        return;
+    };
+    let p = d.path();
+    let first = read(p, "reqs.md");
+    let of_r1 = |more: &[&str]| -> Vec<String> {
+        let j = tyr(p, &[&["impact", "--format", "json"], more].concat()).json();
+        let all = marks(&j).into_iter();
+        all.filter(|m| m.contains("< R-1") && m.starts_with('T'))
+            .collect()
+    };
+    let end = first.find("</tyr-item>").unwrap() + "</tyr-item>".len();
+    for other in [
+        first.replace("Text of R-1", "Another text"),
+        first[end..].to_string(),
+    ] {
+        write_file(p, "reqs.md", &other);
+        assert!(git(p, &["commit", "-qam", "Change"]));
+        write_file(p, "reqs.md", &first);
+        assert_eq!(
+            of_r1(&[]),
+            ["T-1 < R-1", "T-2 < R-1", "T-3 < R-1", "T-5 < R-1"]
+        );
+        assert!(git(p, &["commit", "-qam", "Back"]));
+    }
+    change(p, "reqs.md", "Text of R-1", "Another text of R-1");
+    assert!(git(p, &["commit", "-qam", "Reword"]));
+    assert_eq!(tyr(p, &["review", "T-1", "--to", "R-1"]).code, 0);
+    let later = of_r1(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert_eq!(later[..2], ["T-1 < R-1 reviewed", "T-2 < R-1 suspect"]);
+}

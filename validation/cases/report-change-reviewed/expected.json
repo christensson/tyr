@@ -10,7 +10,7 @@
       "rev": "HEAD"
     },
     "changed": {
-      "count": 2,
+      "count": 3,
       "rows": [
         {
           "change": "modified",
@@ -20,7 +20,7 @@
             "id": "aaaaaaaa-0000-4000-8000-000000000001",
             "key": "R-1",
             "line": 1,
-            "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
             "title": "The brake shall hold the vehicle on a slope.",
             "type": "req"
           },
@@ -39,6 +39,37 @@
               {
                 "op": "insert",
                 "text": "hold the vehicle on a slope."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "The brake shall release.",
+            "type": "req"
+          },
+          "text": {
+            "added": 1,
+            "removed": 4,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The brake shall "
+              },
+              {
+                "op": "delete",
+                "text": "release on a slope."
+              },
+              {
+                "op": "insert",
+                "text": "release."
               }
             ]
           }
@@ -78,7 +109,18 @@
     },
     "findings": {
       "closed": {
-        "count": 0
+        "count": 1,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-4",
+            "line": 17,
+            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed. See what changed (`tyr review --list --to R-2`); if the link still holds, confirm it (`tyr review T-4 --to R-2`)",
+            "severity": "warning"
+          }
+        ]
       },
       "introduced": {
         "count": 2,
@@ -116,7 +158,7 @@
     },
     "impact": {
       "affected": {
-        "count": 2,
+        "count": 3,
         "rows": [
           {
             "distance": 1,
@@ -139,6 +181,16 @@
             "link": "verifies",
             "review": "suspect",
             "via": "R-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "name": "T-4",
+              "title": "Releases."
+            },
+            "link": "verifies",
+            "via": "R-2"
           }
         ]
       },
@@ -192,7 +244,7 @@
     "verdict": {
       "change": {
         "compared": true,
-        "findings_closed": 0,
+        "findings_closed": 1,
         "findings_introduced": 2,
         "gaps_closed": 0,
         "gaps_introduced": 0,
@@ -227,7 +279,7 @@
       "rev": "HEAD"
     },
     "items": {
-      "count": 4,
+      "count": 6,
       "rows": [
         {
           "file": "r.md",
@@ -236,6 +288,15 @@
           "key": "R-1",
           "line": 1,
           "title": "The brake shall hold the vehicle on a slope.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "0693b4af99c1080a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "The brake shall release.",
           "type": "req"
         },
         {
@@ -263,6 +324,15 @@
           "key": "T-3",
           "line": 11,
           "title": "Holds for two hours.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "fd5ebd5f943b0692",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 16,
+          "title": "Releases.",
           "type": "test"
         }
       ]
@@ -324,7 +394,7 @@
     },
     "since": {
       "affected": {
-        "count": 2,
+        "count": 3,
         "rows": [
           {
             "distance": 1,
@@ -347,12 +417,22 @@
             "link": "verifies",
             "review": "suspect",
             "via": "R-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "name": "T-4",
+              "title": "Releases."
+            },
+            "link": "verifies",
+            "via": "R-2"
           }
         ]
       },
       "also_changed": 1,
       "changed": {
-        "count": 3,
+        "count": 4,
         "rows": [
           {
             "change": "modified",
@@ -362,8 +442,24 @@
               "id": "aaaaaaaa-0000-4000-8000-000000000001",
               "key": "R-1",
               "line": 1,
-              "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
               "title": "The brake shall hold the vehicle on a slope.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 7,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "key": "R-2",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "title": "The brake shall release.",
               "type": "req"
             },
             "parts": [

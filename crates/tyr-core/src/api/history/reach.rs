@@ -154,12 +154,15 @@ pub(super) fn refers(
 ///
 /// A changed item that affects others is walked on from, and only counted where a change
 /// reaches it; the link it was reached by is noted in `changed` when it waits for a review.
-/// One that was only reviewed is listed as any other. Of several links that reach an item
-/// from as near, one that waits for a review is named before one that does not.
+/// One that was only reviewed is listed as any other. Of several links that reach an item,
+/// also one to a removed item, one that waits for a review is named before one that does
+/// not, from however far; `distance` stays that of the nearest. `reviews`: the links reviewed
+/// since the base.
 pub(super) fn affected(
     ws: &Workspace,
     w: &World,
     listed: &Listed,
+    reviews: &Reviews,
     listed_changes: &mut [ChangedItem],
 ) -> Reach {
     let changed = &*listed_changes;
@@ -185,11 +188,19 @@ pub(super) fn affected(
     let state = |from: ItemRef, e: &WorldEdge| edge_review(w, from, e);
     let reached = |from: ItemRef, e: &WorldEdge, distance: usize, via: String| {
         let review = state(from, e);
-        let target = if e.outgoing { e.other } else { from };
+        let (source, target) = match e.outgoing {
+            true => (from, e.other),
+            false => (e.other, from),
+        };
+        let l = w.link(e);
+        let since = || {
+            let ((k, id), to) = (id_of(source), crate::scan::canonical_id(&l.target));
+            reviews.contains(&(k, id, l.link_type.clone(), to))
+        };
         AffectedItem {
             review: review.and_then(LinkReview::word).map(str::to_string),
-            reviewed: review == Some(LinkReview::Current) && is_changed(target),
-            ..entry(e.other, distance, &w.link(e).link_type, via)
+            reviewed: review == Some(LinkReview::Current) && is_changed(target) && since(),
+            ..entry(e.other, distance, &l.link_type, via)
         }
     };
     // Where the walk is: an item, whether it was reached through this project, and how far.
@@ -229,6 +240,8 @@ pub(super) fn affected(
             }
         }
     }
+    // Where `out` has an item.
+    let mut place: HashMap<ItemRef, usize> = HashMap::new();
     let walked = (0..w.members.len()).filter(|&k| listed.sees(k) && !removed.is_empty());
     for (k, m) in walked.filter_map(|k| Some((k, w.member(k)?))) {
         for (item, it) in m.project.items.iter().enumerate() {
@@ -263,6 +276,7 @@ pub(super) fn affected(
                         hit.push(r);
                     }
                     if through && !is_changed(r) {
+                        place.insert(r, out.len());
                         out.push((r, entry(r, 1, &l.link_type, via)));
                     } else if through {
                         themselves.entry(id_of(r)).or_default();
@@ -272,8 +286,6 @@ pub(super) fn affected(
             }
         }
     }
-    // Where `out` has an item reached by a link that is there: one to a removed item stays.
-    let mut place: HashMap<ItemRef, usize> = HashMap::new();
     while let Some((r, through, d)) = queue.pop_front() {
         let mut edges = w.neighbours(r, Direction::Down);
         edges.sort_by_key(|e| {
@@ -300,11 +312,11 @@ pub(super) fn affected(
             if !seen.insert((o, through)) {
                 // Reached before: named by the link that waits for a review.
                 if let Some(&at) = place.get(&o).filter(|_| through)
-                    && out[at].1.distance == d + 1
                     && urgency(state(r, &e).and_then(LinkReview::word))
                         > urgency(out[at].1.review.as_deref())
                 {
-                    out[at].1 = reached(r, &e, d + 1, name(&ws.summary_ref(r)));
+                    let nearest = out[at].1.distance;
+                    out[at].1 = reached(r, &e, nearest, name(&ws.summary_ref(r)));
                 }
                 continue;
             }

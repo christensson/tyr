@@ -116,9 +116,9 @@ An item is modified when a changed line is inside it or it moved to another file
 lines differ only in the review fingerprints `tyr review` wrote is listed as `reviewed` and
 affects nothing. Items with another text come first, each modified one with what changed in it
 (`text`, `fields`, `links`, `file`); one of which `only fields that need no review` or `only the
-way it is written` changed affects nothing either. Affected items are everything downstream of the changed ones (the direction
-`tyr trace` shows), plus items that link to a removed one. Where links are reviewed, each says
-whether it still needs work:
+way it is written` changed affects nothing either. Affected items are everything downstream of
+the changed ones (the direction `tyr trace` shows), plus items that link to a removed one. Where
+links are reviewed, each says whether it still needs work:
 
 ```
 Affected downstream (links away)
@@ -128,7 +128,10 @@ Affected downstream (links away)
 ```
 
 `(suspect)` or `(unreviewed)`: the link still waits for a review; `(reviewed since)`: it was
-reviewed after the change. An item downstream that changed itself is counted, not listed again:
+reviewed after the change. A row without a mark waits for nothing: its link needs no review, or
+fits although nobody reviewed it, as after a change that was undone. Of several ways a change
+reaches an item, the row names a link that still waits, also one further away than the distance
+says. An item downstream that changed itself is counted, not listed again:
 its row under the changed items says `(suspect)` while its own link waits. Under "Refer to a
 change" stand the items, and the lines of a document's text, that name a modified item with a
 [reference](items.md#references-in-text) and are not listed above: read whether what they say

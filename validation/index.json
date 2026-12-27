@@ -1409,7 +1409,7 @@
     },
     {
       "case": "report-change-reviewed",
-      "hash": "7006051ea2d452f4",
+      "hash": "abb6773f00c93558",
       "id": "9f65a219-a515-4c90-96bd-8070f332e727",
       "title": "What a change affects after its reviews",
       "verifies": [
@@ -2140,10 +2140,10 @@
       "title": "The change report counted no item as affected once its link was reviewed",
       "uses": [
         "U5"
-        ]
-      },
-      {
-        "affects": [
+      ]
+    },
+    {
+      "affects": [
         "SW-PARSE-2"
       ],
       "fixed_in": "0.2.0",
