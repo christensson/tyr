@@ -185,6 +185,42 @@ fn report_refuses_a_result_file_as_its_scope() {
         files(&["logs/a.log", "--events", "logs/b 2.log"]),
         (2, json!(null))
     );
+    // Every --events given is in what the refusal says.
+    let r = tyr(
+        p,
+        &[
+            "report",
+            "--events",
+            "test-results/run.log",
+            "--events",
+            "logs/a.log",
+            "logs/b 2.log",
+        ],
+    );
+    assert!(
+        r.code == 2
+            && r.stderr.contains(
+                "`tyr report --events test-results/run.log --events \"logs/*.log\"`), or"
+            )
+            && r.stderr
+                .contains("run.log --events logs/a.log --events \"logs/b 2.log\"`)"),
+        "{}",
+        r.stderr
+    );
+    // Documents a shell lists, one of them without an item, are a scope; alone it is not,
+    // nor with an event in it.
+    write_file(p, "requirements/index.md", "# Contents\n");
+    let (index, brake) = ("requirements/index.md", "requirements/system/brake.md");
+    assert_eq!(
+        files(&["logs/*.log", index, brake]),
+        (2, json!([index, brake]))
+    );
+    let code =
+        |paths: &[&str]| tyr(p, &[&["report", "--events", "logs/a.log"], paths].concat()).code;
+    assert_eq!(code(&[index]), 2);
+    write_file(p, index, &log);
+    assert_eq!(code(&[index, brake]), 2);
+    std::fs::remove_file(p.join(index)).unwrap();
     // A scope that holds items, and a pattern, stay one.
     for (scope, label) in [
         ("requirements", "requirements/"),

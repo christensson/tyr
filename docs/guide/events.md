@@ -448,8 +448,8 @@ tyr report --events 'build/test-results/*.log' > baseline.md
 Quote a pattern: tyr expands it itself, and `--events` takes one value. Of the files that a
 shell makes of an unquoted one, the others would be paths to limit the report to; as they hold
 no item, the report is refused (exit status 2) with the command that reads them all.
-`--events` can be repeated, and a directory or file of requirements after it limits the
-report as always.
+`--events` can be repeated, and a directory or files of requirements after it limit the
+report as always, a document without items among them too.
 
 The last line starts with the worst of the check's verdict and the run's, in this order:
 `failed`, `no events`, `not all pass`, `ok`. Then it names both:

@@ -1042,12 +1042,17 @@ impl Text for ReportResult {
                 t.push_str(&more(&i.changed));
                 t.push('\n');
             }
-            for id in &self.inputs_unknown {
+            for (id, available) in &self.inputs_unknown {
                 t.push_str(&format!(
-                    "{}: its version at the base is not known (a note says why). It is taken as \
-                     it is now at both versions, so findings it caused are not among those \
-                     introduced.\n\n",
-                    code(id)
+                    "{}: {}\n\n",
+                    code(id),
+                    match available {
+                        true =>
+                            "its version at the base is not known (a note says why). It is \
+                             taken as it is now at both versions, so findings it caused are not \
+                             among those introduced.",
+                        false => "it is not available, so what changed in it was not compared.",
+                    }
                 ));
             }
             // Without the base's model there was nothing to compare; a note says so.

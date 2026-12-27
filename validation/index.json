@@ -2541,7 +2541,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "677860b95a797602",
+      "hash": "1d58adb4e8e542ae",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -3236,7 +3236,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "29df6fd451d7e063",
+      "hash": "c2c392af28eb9878",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",

@@ -1184,6 +1184,13 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
                 "expected.json: `expects` takes only \"error\", not {other}"
             ));
         }
+        if case.has_report() && case.expects_error() && only_error(&case.wanted()).is_none() {
+            verdict = "fail";
+            differences.push(
+                "expected.json says `\"expects\": \"error\"`, but holds a report that is none"
+                    .to_string(),
+            );
+        }
         if !case.has_report() && verdict == "pass" {
             let error = match runs.first() {
                 Some(Ok((_, given))) => only_error(&given["reports"]),

@@ -302,6 +302,15 @@ fn self_test_does_not_bless_only_errors() {
     let before = blessed.replace("  \"expects\": \"error\",\n", "");
     assert_ne!(before, blessed);
     std::fs::write(dir.join("acc/mistyped/expected.json"), before).unwrap();
+    // A report beside `expects` contradicts it.
+    let own = read(&cases, "link-cycle/expected.json");
+    let own = own.replacen('{', "{\"expects\": \"error\",", 1);
+    std::fs::write(dir.join("acc/other/expected.json"), own).unwrap();
+    let r = run(&[]);
+    assert!(
+        r[3].0 == "fail" && r[3].1.contains("holds a report that is none"),
+        "{r:?}"
+    );
     for name in ["no-error", "other"] {
         std::fs::remove_dir_all(dir.join("acc").join(name)).unwrap();
     }

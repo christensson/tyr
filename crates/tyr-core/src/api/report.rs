@@ -302,7 +302,8 @@ pub struct ChangeVerdict {
     pub model_changed: bool,
     pub inputs_changed: bool,
     /// External projects whose version at the base is not known: each is taken as it is now
-    /// at both versions, so nothing it changed is among what was introduced.
+    /// at both versions, or is not available, so nothing it changed is among what was
+    /// introduced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs_unknown: Vec<String>,
 }
@@ -532,7 +533,7 @@ pub struct ModelChanges {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weakened: Vec<String>,
     /// Exceptions of link rules changed both ways, in words, with how many more and fewer
-    /// items they excuse: for the tool owner too.
+    /// items they excuse, and `out_of_scope` rules likewise: for the tool owner too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exceptions_changed: Vec<String>,
     /// What the readers of older versions said: a project the model takes definitions
@@ -690,9 +691,10 @@ pub struct ReportResult {
     /// With `changed`, for text output: the verdict's `only_reviewed`.
     #[serde(skip)]
     pub only_reviewed: usize,
-    /// With `inputs`, for text output: the verdict's `inputs_unknown`.
+    /// With `inputs`, for text output: the verdict's `inputs_unknown`, each with whether
+    /// the project is available.
     #[serde(skip)]
-    pub inputs_unknown: Vec<String>,
+    pub inputs_unknown: Vec<(String, bool)>,
     /// What could not be read as asked, and how the report took it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -778,8 +780,10 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         );
     }
     super::diff::check_fields(&ws.project().model, &args.fields)?;
-    if let (Some(first), Some(left)) = (args.events.last(), left_out_result(ws, &args.paths)) {
-        bail!(InvalidInput, "{}", take_as_events(first, left));
+    if !args.events.is_empty()
+        && let Some(left) = left_out_result(ws, &args.paths)
+    {
+        bail!(InvalidInput, "{}", take_as_events(&args.events, left));
     }
     let scope = Scope::resolve(ws, &args.paths)?;
     let size = Size {
@@ -822,25 +826,47 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
 /// Of the paths a report with `events` is limited to, a file that holds no item: one that a
 /// shell made of an unquoted pattern after `--events`, which would be left out of the
 /// results and, as the only place reported on, leave out every item too. A directory or a
-/// pattern is a scope, whatever is there.
+/// pattern is a scope, whatever is there; so is a file of a type tyr reads items in, such as
+/// an overview, that holds no event, beside a path with items.
 fn left_out_result<'a>(ws: &Workspace, paths: &'a [String]) -> Option<&'a str> {
     let bases = ws.bases();
-    paths.iter().map(|p| p.trim()).find(|p| {
-        !p.is_empty()
-            && (bases.iter().map(|b| b.join(p)))
-                .find(|f| crate::store::exists(f))
-                .is_some_and(|f| crate::store::is_file(&f))
-            // Outside the project no file holds an item of it.
-            && Scope::resolve(ws, &[p.to_string()]).map_or(true, |s| {
-                !ws.project().items.iter().any(|it| s.contains(&it.file))
-            })
+    let paths: Vec<&str> = (paths.iter().map(|p| p.trim()))
+        .filter(|p| !p.is_empty())
+        .collect();
+    // Outside the project no file holds an item of it.
+    let holds_items = |p: &str| {
+        Scope::resolve(ws, &[p.to_string()])
+            .is_ok_and(|s| ws.project().items.iter().any(|it| s.contains(&it.file)))
+    };
+    let model = &ws.project().model;
+    let a_document = |f: &std::path::Path| {
+        (model.file_type_for(f))
+            .is_some_and(|t| model.scanned_file_types().iter().any(|s| s.name == t.name))
+            && crate::store::read(f)
+                .is_ok_and(|b| !b.windows(b"<tyr-event".len()).any(|w| w == b"<tyr-event"))
+    };
+    let some_items = paths.iter().any(|p| holds_items(p));
+    paths.into_iter().find(|p| {
+        (bases.iter().map(|b| b.join(p)))
+            .find(|f| crate::store::exists(f))
+            .is_some_and(|f| crate::store::is_file(&f) && !(some_items && a_document(&f)))
+            && !holds_items(p)
     })
 }
 
-/// The refusal of `left`, a file without items given beside the events of `first`, with the
-/// commands that read both.
-fn take_as_events(first: &str, left: &str) -> String {
+/// The refusal of `left`, a file without items given beside the files of `events`, with the
+/// commands that read them all.
+fn take_as_events(events: &[String], left: &str) -> String {
     let word = super::command_word;
+    let command = |files: &[&str]| -> String {
+        let all: Vec<String> = (files.iter())
+            .map(|f| format!(" --events {}", word(f)))
+            .collect();
+        format!("`tyr report{}`", all.concat())
+    };
+    let mut files: Vec<&str> = events.iter().map(String::as_str).collect();
+    // The shell put its files after the last `--events`.
+    let first = files.last().copied().unwrap_or_default();
     // The pattern a shell may have made both of: one directory, one extension.
     let parts = |p: &str| {
         let (dir, name) = p.split_at(p.rfind(['/', '\\']).map_or(0, |i| i + 1));
@@ -849,16 +875,20 @@ fn take_as_events(first: &str, left: &str) -> String {
     };
     let pattern = match (parts(first), parts(left)) {
         (Some(a), Some(b)) if a == b => {
-            let all = word(&format!("{}*{}", a.0, a.1));
-            format!("give the pattern in quotes (`tyr report --events {all}`), or ")
+            let all = format!("{}*{}", a.0, a.1);
+            let before = &files[..files.len() - 1];
+            format!(
+                "give the pattern in quotes ({}), or ",
+                command(&[before, &[all.as_str()]].concat())
+            )
         }
         _ => String::new(),
     };
+    files.push(left);
     format!(
         "{left} holds no item to report on. To read it as events too, {pattern}give each file \
-         by itself (`tyr report --events {} --events {}`)",
-        word(first),
-        word(left)
+         by itself ({})",
+        command(&files)
     )
 }
 

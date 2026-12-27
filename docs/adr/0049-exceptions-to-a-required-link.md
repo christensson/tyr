@@ -71,7 +71,8 @@ in a run, but it says something else (this run was not meant to judge it) and `c
   second a rationale, which the exception's query can ask for (`verified_by == "none" &&
   size(rationale) > 0`). The guide shows both; tyr does not build the difference in.
 - An exception that is too broad is a claim the team reviews, as an `out_of_scope` rule is;
-  `report --base` lists a new or changed one as a weakened rule, and the items it excepts.
+  `report --base` lists a new one as a weakened rule, and the items it excepts; of a changed
+  one, how many more and fewer items it excepts.
 - A query in an exception and in `tyr list` differ for an unset field of several values.
 - JSON consumers of `events` meet a new status in models that use `except`.
 - Models without `except` give the same reports as before.

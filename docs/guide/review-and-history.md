@@ -181,11 +181,13 @@ the working tree, or with `--head REV`:
   required, unique or suspect, a type or file type removed, an exception added; of a run's
   events a value more that passes or one fewer that fails, a link no longer followed, a new
   `out_of_scope` rule). Exceptions changed both ways, such as one whose query changed, are
-  named apart with how many more and fewer items they excuse at the head;
+  named apart with how many more and fewer items they excuse at the head, and
+  `out_of_scope` rules changed both ways with what they say now;
 - the external projects whose version moved, with what here must answer their changes. Of one
   whose version at REV is not known (it is in another repository, or in none), the report
   says so (`not known: what changed in …`): it is taken as it is now at both versions, so a
-  finding that a change there caused is not among those introduced.
+  finding that a change there caused is not among those introduced. One that is not
+  available is named the same way: it was not compared.
 
 A finding is the same at both versions when its code, item and message without places are,
 leaving out what a missing incoming link's message says of other projects. A note names each

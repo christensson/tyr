@@ -387,6 +387,30 @@ fn report_leaves_out_an_external_of_another_repository() {
     std::fs::rename(top.join("up/.git"), top.join("up/.not-git")).unwrap();
     let md = tyr(&home, &["report", "--base", "HEAD", "--section", "inputs"]).stdout;
     assert!(md.contains("Inputs (0 projects, 1 not known)"), "{md}");
+    // Not available: not compared, nor unmoved.
+    let md = tyr(&home, &["report", "--base", "HEAD", "--no-externals"]).stdout;
+    for want in [
+        "**not known: what changed in `t/up`**",
+        "1 not known)</summary>\n\n`t/up`: it is not available, so what changed in it was not compared.",
+    ] {
+        assert!(md.contains(want), "{want}\n{md}");
+    }
+    assert!(!md.contains("version moved"), "{md}");
+    // New at the head: what it brings is introduced, so nothing is unknown.
+    let model = "id: t/home\nvcs: git\nitems:\n  - name: req\n  - name: test\n";
+    write_file(&home, "tyr-model.yaml", model);
+    assert!(git(&home, &["commit", "-qam", "Alone"]));
+    write_file(
+        &home,
+        "tyr-model.yaml",
+        &format!(
+            "{model}links:\n  - {{name: verifies, from: test, to: 't/up:req', require_incoming: true}}\nexternals:\n  - {{id: t/up, path: ../up}}\n"
+        ),
+    );
+    let v = tyr(&home, &["report", "--base", "HEAD", "--format", "json"]).json();
+    let change = &v["verdict"]["change"];
+    assert_eq!(change["findings_introduced"], 1, "{v}");
+    assert!(change.get("inputs_unknown").is_none(), "{v}");
 }
 
 /// <tyr-item id="5b3d921f-f33f-46c3-8f7a-59b5fd49aea6" type="integrationtest">

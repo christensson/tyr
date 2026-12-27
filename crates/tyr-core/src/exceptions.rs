@@ -104,23 +104,32 @@ pub fn problems(w: &World) -> Vec<String> {
 
 /// How many items the exceptions of `rule`, of the opened project, excuse that `before` in
 /// their place would not, and how many `before` would excuse that they do not, over the
-/// items as they are; `None` when a query of either cannot be answered over these (it names
-/// what they do not have, or fails).
+/// items as they are; else why they cannot be counted: a query of either names what they do
+/// not have or fails, or a project of theirs is not available.
 pub fn moved(
     w: &World,
     rule: &LinkRule,
     incoming: bool,
     before: &[Exception],
-) -> Option<(usize, usize)> {
+) -> std::result::Result<(usize, usize), &'static str> {
     let model = &w.own().project.model;
+    let ends = if incoming { &rule.to } else { &rule.from };
+    let away = |t: &String| {
+        split_qualified(t).is_some_and(|(p, _)| w.index_of(p).and_then(|k| w.member(k)).is_none())
+    };
+    if ends.iter().any(away) {
+        return Err("a project of theirs is not available");
+    }
     let about = subjects(w, 0, rule, incoming);
     let items = |except: &[Exception]| {
         let found = excepted(w, except, &about);
         (found.problems.is_empty() && mistakes(w, model, rule, incoming, except).is_empty())
             .then(|| found.by.into_keys().collect::<BTreeSet<ItemRef>>())
     };
-    let (then, now) = (items(before)?, items(rule.exceptions(incoming))?);
-    Some((now.difference(&then).count(), then.difference(&now).count()))
+    let fails = "a query cannot be answered over them";
+    let then = items(before).ok_or(fails)?;
+    let now = items(rule.exceptions(incoming)).ok_or(fails)?;
+    Ok((now.difference(&then).count(), then.difference(&now).count()))
 }
 
 /// The mistakes in the exceptions of a rule with subjects in other projects, when all of

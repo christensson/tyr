@@ -3,26 +3,51 @@
 
 use crate::diagnostic::Severity;
 use crate::graph::World;
-use crate::model::{Exception, LinkRule, Model};
+use crate::model::{Exception, LinkRule, Model, ScopeRule};
 
-/// Each link rule of `old` with the same rule in `new`, when it is still there.
-fn pairs<'a>(old: &'a Model, new: &'a Model) -> Vec<(&'a LinkRule, Option<&'a LinkRule>)> {
+/// A link rule of the old model, how it is named, and the same rule in the new one, when it
+/// is still there.
+type Pair<'a> = (String, &'a LinkRule, Option<&'a LinkRule>);
+
+/// Each link rule of `old` with the same rule in `new`; of several of one name each is named
+/// by its number, as the changed lines name it: `verifies#2`.
+fn pairs<'a>(old: &'a Model, new: &'a Model) -> Vec<Pair<'a>> {
     let same_key =
         |a: &LinkRule, b: &LinkRule| a.name == b.name && a.from == b.from && a.to == b.to;
+    let named = |m: &'a Model, name: &str| -> Vec<&'a LinkRule> {
+        m.links.iter().filter(|x| x.name == name).collect()
+    };
+    // How many rules of `m` have the name and types of `x`.
+    let alike = |m: &Model, x: &LinkRule| m.links.iter().filter(|y| same_key(x, y)).count();
     let find = |(at, o): (usize, &'a LinkRule)| {
-        // The rule of the same name and types (the second such for the second), else the
-        // only one of its name.
+        // The rule of the same name and types (the second such for the second), else, of the
+        // rules of its name left over in both, the one in the same place: its types changed.
         let nth = old.links[..at].iter().filter(|x| same_key(x, o)).count();
-        let named: Vec<_> = new.links.iter().filter(|n| n.name == o.name).collect();
-        let only = match named.as_slice() {
-            [one] => Some(*one),
-            _ => None,
+        let (was, is) = (named(old, &o.name), named(new, &o.name));
+        let same = (is.iter().copied()).filter(|n| same_key(n, o)).nth(nth);
+        let over = |list: &[&'a LinkRule], other: &Model| -> Vec<&'a LinkRule> {
+            (list.iter().enumerate())
+                .filter(|(i, x)| {
+                    list[..*i].iter().filter(|y| same_key(x, y)).count() >= alike(other, x)
+                })
+                .map(|(_, x)| *x)
+                .collect()
         };
-        let same = (named.iter().copied())
-            .filter(|n| same_key(n, o))
-            .nth(nth)
-            .or(only);
-        (o, same)
+        let same = same.or_else(|| {
+            let k = (over(&was, new).iter()).position(|x| std::ptr::eq(*x, o))?;
+            over(&is, old).get(k).copied()
+        });
+        let place = |list: &[&LinkRule], x: &LinkRule| {
+            (list.iter().position(|y| std::ptr::eq(*y, x))).map_or(1, |i| i + 1)
+        };
+        let name = match was.len().max(is.len()) {
+            0 | 1 => o.name.clone(),
+            _ => {
+                let at = same.map_or_else(|| place(&was, o), |n| place(&is, n));
+                format!("{}#{at}", o.name)
+            }
+        };
+        (name, o, same)
     };
     old.links.iter().enumerate().map(find).collect()
 }
@@ -44,7 +69,7 @@ fn code(text: &str) -> String {
 /// that the items of `w`, the project with the model `new`, are counted.
 pub(super) fn exceptions_changed(old: &Model, new: &Model, w: &World) -> Vec<String> {
     let mut out = Vec::new();
-    for (o, n) in pairs(old, new) {
+    for (name, o, n) in pairs(old, new) {
         let Some(n) = n else { continue };
         for (what, incoming) in [("require_incoming", true), ("require_outgoing", false)] {
             let (a, b) = (o.exceptions(incoming), n.exceptions(incoming));
@@ -54,22 +79,52 @@ pub(super) fn exceptions_changed(old: &Model, new: &Model, w: &World) -> Vec<Str
             }
             let items = |n: usize| format!("{n} more item{}", if n == 1 { "" } else { "s" });
             let counts = match crate::exceptions::moved(w, n, incoming, a) {
-                Some((more, fewer)) => format!("excuses {} and {fewer} fewer", items(more)),
-                None => "its exceptions changed (items not counted: a query cannot be answered \
-                         over them)"
-                    .to_string(),
+                Ok((more, fewer)) => format!("excuses {} and {fewer} fewer", items(more)),
+                Err(why) => format!("its exceptions changed (items not counted: {why})"),
             };
             let now: Vec<String> = (added.iter())
                 .map(|x| format!("{}: {}", code(&x.items), x.reason))
                 .collect();
             out.push(format!(
-                "links[{}].{what}: {counts}, now where {}",
-                o.name,
+                "links[{name}].{what}: {counts}, now where {}",
                 now.join("; and where ")
             ));
         }
     }
+    // What a run is not meant to judge, likewise: how many depends on the runs.
+    for o in &old.events {
+        let Some(n) = new.event_type(&o.name) else {
+            continue;
+        };
+        let added = scopes_not_in(&n.out_of_scope, &o.out_of_scope);
+        if added.is_empty() || scopes_not_in(&o.out_of_scope, &n.out_of_scope).is_empty() {
+            continue;
+        }
+        let now: Vec<String> = added.into_iter().map(scope_words).collect();
+        out.push(format!(
+            "events[{}].out_of_scope: its rules changed (which results that leaves out depends \
+             on the run), now {}",
+            o.name,
+            now.join("; and ")
+        ));
+    }
     out
+}
+
+/// The `out_of_scope` rules of `list` that `other` does not have, whatever their reasons.
+fn scopes_not_in<'a>(list: &'a [ScopeRule], other: &[ScopeRule]) -> Vec<&'a ScopeRule> {
+    (list.iter())
+        .filter(|r| !(other.iter()).any(|x| x.items == r.items && x.sources == r.sources))
+        .collect()
+}
+
+/// An `out_of_scope` rule in words, with its reason.
+fn scope_words(r: &ScopeRule) -> String {
+    let runs = match &r.sources {
+        Some(s) => format!("runs where {}", code(s)),
+        None => "every run".to_string(),
+    };
+    format!("{} in {runs}: {}", code(&r.items), r.reason)
 }
 
 /// What `new` no longer asks of a run's events that `old` did: an event type that judges
@@ -105,18 +160,14 @@ fn events_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
                 ));
             }
         }
-        let same = |r: &&crate::model::ScopeRule| {
-            (o.out_of_scope.iter()).any(|x| x.items == r.items && x.sources == r.sources)
-        };
-        for r in n.out_of_scope.iter().filter(|r| !same(r)) {
+        // With some dropped too, it is no weakening by itself ([`exceptions_changed`]).
+        if !scopes_not_in(&o.out_of_scope, &n.out_of_scope).is_empty() {
+            continue;
+        }
+        for r in scopes_not_in(&n.out_of_scope, &o.out_of_scope) {
             out.push(format!(
-                "events[{name}] no longer expects a result of {} in {}: {}",
-                code(&r.items),
-                match &r.sources {
-                    Some(s) => format!("runs where {}", code(s)),
-                    None => "every run".to_string(),
-                },
-                r.reason
+                "events[{name}] no longer expects a result of {}",
+                scope_words(r)
             ));
         }
     }
@@ -128,13 +179,13 @@ fn events_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
 /// show less.
 pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
     let mut out = Vec::new();
-    for (o, n) in pairs(old, new) {
+    for (name, o, n) in pairs(old, new) {
         let Some(n) = n else {
             if o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review {
-                out.push(format!(
-                    "link type '{}' was removed, with its rules",
-                    o.name
-                ));
+                out.push(match new.links.iter().any(|x| x.name == o.name) {
+                    true => format!("links[{name}] was removed"),
+                    false => format!("link type '{}' was removed, with its rules", o.name),
+                });
             }
             continue;
         };
@@ -144,16 +195,16 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
         ] {
             match (a, b) {
                 (Some(_), None) => {
-                    out.push(format!("links[{}].{what} was turned off", o.name));
+                    out.push(format!("links[{name}].{what} was turned off"));
                 }
                 (Some(Severity::Error), Some(Severity::Warning)) => {
-                    out.push(format!("links[{}].{what} became warn", o.name));
+                    out.push(format!("links[{name}].{what} became warn"));
                 }
                 _ => {}
             }
         }
         if o.review && !n.review {
-            out.push(format!("links[{}].review was turned off", o.name));
+            out.push(format!("links[{name}].review was turned off"));
         }
         // More link names meet a rule.
         for (what, on, a, b) in [
@@ -176,8 +227,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
                 .collect();
             if on && !more.is_empty() {
                 out.push(format!(
-                    "links[{}].{what} is also met by {}",
-                    o.name,
+                    "links[{name}].{what} is also met by {}",
                     more.join(", ")
                 ));
             }
@@ -192,8 +242,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             }
             for x in not_in(b, a) {
                 out.push(format!(
-                    "links[{}].{what} no longer asks for the link where {}: {}",
-                    o.name,
+                    "links[{name}].{what} no longer asks for the link where {}: {}",
                     code(&x.items),
                     x.reason
                 ));
@@ -208,8 +257,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
                 .collect();
             if ruled && !dropped.is_empty() && !b.is_empty() {
                 out.push(format!(
-                    "links[{}].{end} no longer names {}",
-                    o.name,
+                    "links[{name}].{end} no longer names {}",
                     dropped.join(", ")
                 ));
             }
@@ -383,7 +431,25 @@ mod tests {
         };
         let except = "{except: [{items: 'by == \"a\"', reason: Why.}]}";
         let w = super::weakened(&two("true"), &two(except));
-        assert!(w.len() == 1 && says(&w, "no longer asks"), "{w:?}");
+        assert!(
+            w.len() == 1 && says(&w, "links[verifies#2].require_incoming no longer asks"),
+            "{w:?}"
+        );
+        // One whose types changed too is the one left over, not a rule removed.
+        let other = |second: &str| {
+            self::model(&format!(
+                "items:\n  - name: req\n  - name: need\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: req, require_incoming: true}}\n{second}"
+            ))
+        };
+        let second = |to: &str, require: &str| {
+            other(&format!(
+                "  - {{name: verifies, from: test, to: {to}, require_incoming: {require}}}\n"
+            ))
+        };
+        let w = super::weakened(&second("need", "true"), &second("[need, req]", "warn"));
+        assert_eq!(w, ["links[verifies#2].require_incoming became warn"]);
+        let w = super::weakened(&second("need", "true"), &other(""));
+        assert_eq!(w, ["links[verifies#2] was removed"]);
         let w = super::weakened(&with("by == \"a\"", "warn"), &with("by == \"a\"", "off"));
         assert!(w.len() == 1 && says(&w, "require_incoming"), "{w:?}");
     }
@@ -439,6 +505,27 @@ mod tests {
             assert!(w.len() == 2 && w[0].contains("items not counted"), "{w:?}");
         }
         let both = format!("{a}, {b}");
+        // Of a project not available, nothing is counted.
+        let away = |query: &str| {
+            format!(
+                "id: t/a\nexternals:\n  - {{id: t/up, path: missing}}\nitems:\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: 't/up:req', require_incoming: {{except: [{}]}}}}\n",
+                x(query)
+            )
+        };
+        let up = tempfile::tempdir().unwrap();
+        std::fs::write(up.path().join("tyr-model.yaml"), away("n < 3")).unwrap();
+        let ws = Workspace::open(up.path(), crate::api::Access::ReadOnly).unwrap();
+        let snapshot = ws.snapshot();
+        let w = super::exceptions_changed(
+            &model(&away("n < 5")),
+            &snapshot.project.model,
+            &snapshot.world(),
+        );
+        assert!(
+            w.len() == 1
+                && w[0].contains("items not counted: a project of theirs is not available"),
+            "{w:?}"
+        );
         let reworded = a.replace("Why", "Because");
         for (old, new) in [(&a, &both), (&both, &a), (&a, &reworded)] {
             assert!(changed(old, new).is_empty(), "{old} -> {new}");
@@ -477,6 +564,23 @@ mod tests {
             ]
         );
         assert!(super::weakened(&new, &old).is_empty());
+        // One narrowed is dropped and added: named apart, not as weaker.
+        let scope = |items: &str| {
+            run(&format!(
+                "    outcome: {{field: status, pass: [passed]}}\n    out_of_scope:\n      - {{items: '{items}', reason: Why.}}\n"
+            ))
+        };
+        let (wide, narrow) = (scope("type == \"test\""), scope("type == \"test\" && true"));
+        assert!(super::weakened(&wide, &narrow).is_empty());
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let ws = crate::api::Workspace::open(d.path(), crate::api::Access::ReadOnly).unwrap();
+        assert_eq!(
+            super::exceptions_changed(&wide, &narrow, &ws.snapshot().world()),
+            [
+                "events[testrun].out_of_scope: its rules changed (which results that leaves out depends on the run), now `type == \"test\" && true` in every run: Why."
+            ]
+        );
         let listed = super::weakened(&old, &run(""));
         assert_eq!(
             listed,

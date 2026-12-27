@@ -394,7 +394,7 @@ pub(super) fn change(
             only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
-            inputs_unknown: unknown.clone(),
+            inputs_unknown: unknown.iter().map(|(id, _)| id.clone()).collect(),
         });
         r.verdict = Some(v);
     }
@@ -754,21 +754,24 @@ fn inputs(
     out
 }
 
-/// The external projects loaded at both versions whose version at the base is not known, so
-/// that the base was read with them as they are now (a note says why); those `inputs` lists
-/// were compared.
+/// The external projects of both versions whose version at the base is not known, each with
+/// whether it is available: the base was then read with it as it is now (a note says why),
+/// else it was not read. Those `inputs` lists were compared, and one that the base's model
+/// does not name is new: what it brings is among what was introduced.
 fn unknown_inputs(
     head: &Workspace,
     base: &Workspace,
     r: &ReportResult,
     inputs: &[Input],
-) -> Vec<String> {
+) -> Vec<(String, bool)> {
     let loaded =
         |w: &Workspace, id: &str| (w.snapshot().external(id)).is_some_and(|e| e.loaded().is_some());
+    let lists = |w: &Workspace, id: &str| (w.project().model.externals.iter()).any(|x| x.id == id);
     (r.base.iter().flat_map(|b| &b.externals))
-        .filter(|e| e.commit.is_none() && loaded(head, &e.id) && loaded(base, &e.id))
+        .filter(|e| e.commit.is_none() && head.snapshot().external(&e.id).is_some())
+        .filter(|e| lists(base, &e.id) || !lists(head, &e.id))
         .filter(|e| inputs.iter().all(|i| i.id != e.id))
-        .map(|e| e.id.clone())
+        .map(|e| (e.id.clone(), loaded(head, &e.id) && loaded(base, &e.id)))
         .collect()
 }
 
