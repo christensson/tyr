@@ -153,7 +153,7 @@ fn model_stamp(model: &Model) -> ModelStamp {
 
 /// The revision of the project of `model`, seen from a project that uses `own`; `None`
 /// without version control (ADR 0007).
-fn revision(own: Option<VcsKind>, model: &Model) -> Result<Option<Revision>> {
+pub(super) fn revision(own: Option<VcsKind>, model: &Model) -> Result<Option<Revision>> {
     if model.vcs.is_none() && own.is_none() {
         return Ok(None);
     }

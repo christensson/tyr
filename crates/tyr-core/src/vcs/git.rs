@@ -527,6 +527,14 @@ impl Vcs for Git {
         })
     }
 
+    fn describe(&self) -> Result<Option<String>> {
+        if self.start(None)?.is_none() {
+            return Ok(None);
+        }
+        let name = self.run(&["describe", "--tags", "--always", "--abbrev=8"])?;
+        Ok(Some(name.trim().to_string()).filter(|n| !n.is_empty()))
+    }
+
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {
         self.check_rev(base)?;
         let mut args = vec![

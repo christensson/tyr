@@ -9,6 +9,7 @@ use super::{ExternalState, Workspace};
 use crate::model::{Model, is_project_id};
 use crate::resolver::{self, Locations, PROJECTS_FILE, Registry};
 use crate::store::shown_dir;
+use crate::vcs::{Revision, VcsKind};
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -57,6 +58,45 @@ pub struct ProjectInfo {
     /// there, only in its own directory.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub readonly: bool,
+    /// With version control: the last commit of the copy found, and whether its files differ
+    /// from it. Left out when it cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vcs: Option<Revision>,
+    /// That commit as people name it: its tag, else the nearest tag before it with the
+    /// distance (`v1.0-3-g0427f7fd`), else its short id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub describe: Option<String>,
+}
+
+impl ProjectInfo {
+    /// Which version of the project the copy is: `at v1.0 (0427f7fd), uncommitted changes`.
+    pub fn version(&self) -> Option<String> {
+        let vcs = self.vcs.as_ref()?;
+        let commit = vcs.commit.as_deref()?;
+        let short = &commit[..commit.len().min(8)];
+        let name = self.describe.as_deref().unwrap_or(short);
+        // A name that ends in the commit says it already.
+        let id = name.rsplit_once("-g").map_or(name, |(_, id)| id);
+        let at = match commit.starts_with(id) {
+            true => format!("at {name}"),
+            false => format!("at {name} ({short})"),
+        };
+        Some(match vcs.dirty {
+            true => format!("{at}, uncommitted changes"),
+            false => at,
+        })
+    }
+
+    /// With the version of the copy at the root of `model`, seen from a project that uses
+    /// `own`.
+    fn at(mut self, own: Option<VcsKind>, model: &Model) -> ProjectInfo {
+        self.vcs = super::stamp::revision(own, model).ok().flatten();
+        if self.vcs.as_ref().is_some_and(|v| v.commit.is_some()) {
+            self.describe = (crate::vcs::open_in(own, model).ok().flatten())
+                .and_then(|v| v.describe().ok().flatten());
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -67,7 +107,8 @@ pub struct ProjectsResult {
 pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
     let snap = ws.snapshot();
     let model = &snap.project.model;
-    let mut projects = vec![ProjectInfo {
+    let own = model.vcs.or(ws.home_vcs);
+    let this = ProjectInfo {
         id: model.id.clone(),
         name: model.name.clone(),
         role: Role::This,
@@ -77,13 +118,16 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
         items: Some(snap.project.items.len()),
         problem: None,
         readonly: false,
-    }];
+        vcs: None,
+        describe: None,
+    };
+    let mut projects = vec![this.at(ws.home_vcs, model)];
     for e in &snap.externals {
         let (loaded, problem) = match &e.state {
             ExternalState::Loaded(l) => (Some(l), None),
             ExternalState::Unavailable(why) => (None, Some(why.clone())),
         };
-        projects.push(ProjectInfo {
+        let info = ProjectInfo {
             id: Some(e.id.clone()),
             name: loaded.and_then(|l| l.project.model.name.clone()),
             role: if e.direct {
@@ -97,6 +141,12 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             items: loaded.map(|l| l.project.items.len()),
             problem,
             readonly: model.readonly_external(&e.id),
+            vcs: None,
+            describe: None,
+        };
+        projects.push(match loaded {
+            Some(l) => info.at(own, &l.project.model),
+            None => info,
         });
     }
     if args.all {
@@ -117,7 +167,8 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
                 }
                 let path = reg.get(id).unwrap_or_default();
                 let found = resolver::model_at(&path, id);
-                projects.push(ProjectInfo {
+                let model = found.as_ref().ok().cloned();
+                let info = ProjectInfo {
                     id: Some(id.clone()),
                     name: found.as_ref().ok().and_then(|m| m.name.clone()),
                     role: Role::Registered,
@@ -127,6 +178,12 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
                     items: None,
                     problem: found.err(),
                     readonly: false,
+                    vcs: None,
+                    describe: None,
+                };
+                projects.push(match model {
+                    Some(m) => info.at(own, &m),
+                    None => info,
                 });
             }
         }

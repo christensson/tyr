@@ -125,7 +125,7 @@ fn an_older_copy_costs_no_link() {
     assert!(
         l.ends_with(&format!(
             "A-2: link 'verifies' points to {gone}, which is not in project 'demo/lib' as found \
-             here. Is that copy up to date (`tyr projects` shows where it is)? If it is, link \
+             here. Is that copy up to date (`tyr projects` shows where it is and its commit)? If it is, link \
              what took the item's place, or remove the link, which ends this trace \
              (`tyr unlink A-2 verifies {gone}`)"
         )),
@@ -139,7 +139,12 @@ fn an_older_copy_costs_no_link() {
     // The first command shows which copy it is.
     let asked = commands(&line(&app, "dangling-link")).remove(0);
     let shown = follow(&app, &asked);
-    assert!(shown.contains("demo/lib"), "{shown}");
+    let lib_line = shown.lines().find(|l| l.starts_with("demo/lib")).unwrap();
+    let commit = git_out(&lib, &["rev-parse", "HEAD"]);
+    assert!(
+        lib_line.ends_with(&format!("  1 item  at v1.0 ({})", &commit[..8])),
+        "{shown}"
+    );
     assert!(git(&lib, &["checkout", "-q", "v2.0"]));
     let r = tyr(&app, &["check", "--strict"]);
     assert_eq!(r.code, 0, "{}", r.stdout);
@@ -439,4 +444,40 @@ fn a_review_leads_to_what_changed_first() {
     follow(p, &commands(&l)[0]);
     let l = line(p, "suspect-link");
     assert!(l.contains("T-1: 'verifies' link to R-2"), "{l}");
+}
+
+/// <tyr-item id="28ffc564-f096-453d-855d-893717b95386" type="integrationtest">
+/// `tyr projects` names the version of each copy with version control: its tag and commit,
+/// the distance from the nearest tag, the commit alone without a tag, and whether files
+/// differ from it (`vcs` and `describe` in JSON); a project without version control has
+/// none.
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn projects_shows_the_version_of_each_copy() {
+    let Some(d) = library_and_app() else { return };
+    let (lib, app) = (d.path().join("lib"), d.path().join("app"));
+    let ends = |dir: &std::path::Path, id: &str| {
+        let out = tyr(dir, &["projects"]).stdout;
+        let l = out.lines().find(|l| l.starts_with(id)).unwrap();
+        l.rsplit_once("items").unwrap().1.to_string()
+    };
+    let short = || git_out(&lib, &["rev-parse", "HEAD"])[..8].to_string();
+    assert_eq!(ends(&app, "demo/lib"), format!("  at v2.0 ({})", short()));
+    // In no repository: no version, and no error.
+    assert_eq!(ends(&app, "demo/app"), "");
+    let j = tyr(&app, &["projects", "--format", "json"]).json();
+    assert_eq!(j["projects"][1]["describe"], "v2.0", "{j}");
+    assert_eq!(j["projects"][1]["vcs"]["dirty"], false, "{j}");
+    assert!(j["projects"][0].get("vcs").is_none(), "{j}");
+    write_file(&lib, "note.md", "A note.\n");
+    assert_eq!(
+        ends(&app, "demo/lib"),
+        format!("  at v2.0 ({}), uncommitted changes", short())
+    );
+    assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "Note"]));
+    assert_eq!(ends(&app, "demo/lib"), format!("  at v2.0-1-g{}", short()));
+    assert!(git(&lib, &["tag", "-d", "v1.0", "v2.0"]));
+    assert_eq!(ends(&app, "demo/lib"), format!("  at {}", short()));
+    assert_eq!(ends(&lib, "demo/lib"), format!("  at {}", short()));
 }

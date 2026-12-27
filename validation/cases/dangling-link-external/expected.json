@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "R-2",
         "line": 7,
-        "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000004, which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is)? If it is, link what took the item's place, or remove the link, which ends this trace (`tyr unlink R-2 satisfies aaaaaaaa-0000-4000-8000-000000000004`)",
+        "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000004, which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is and its commit)? If it is, link what took the item's place, or remove the link, which ends this trace (`tyr unlink R-2 satisfies aaaaaaaa-0000-4000-8000-000000000004`)",
         "severity": "error"
       },
       {
@@ -26,7 +26,7 @@
         "file": "r.md",
         "item": "R-2",
         "line": 8,
-        "message": "reference to aaaaaaaa-0000-4000-8000-000000000004 (it reads \"N-2\"), which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is)? If it is, point the reference at the item meant, or remove it (`tyr ref R-2 --remove aaaaaaaa-0000-4000-8000-000000000004`)",
+        "message": "reference to aaaaaaaa-0000-4000-8000-000000000004 (it reads \"N-2\"), which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is and its commit)? If it is, point the reference at the item meant, or remove it (`tyr ref R-2 --remove aaaaaaaa-0000-4000-8000-000000000004`)",
         "severity": "error"
       }
     ],
@@ -173,7 +173,7 @@
             "file": "r.md",
             "item": "R-2",
             "line": 7,
-            "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000004, which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is)? If it is, link what took the item's place, or remove the link, which ends this trace (`tyr unlink R-2 satisfies aaaaaaaa-0000-4000-8000-000000000004`)",
+            "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000004, which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is and its commit)? If it is, link what took the item's place, or remove the link, which ends this trace (`tyr unlink R-2 satisfies aaaaaaaa-0000-4000-8000-000000000004`)",
             "severity": "error"
           },
           {
@@ -182,7 +182,7 @@
             "file": "r.md",
             "item": "R-2",
             "line": 8,
-            "message": "reference to aaaaaaaa-0000-4000-8000-000000000004 (it reads \"N-2\"), which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is)? If it is, point the reference at the item meant, or remove it (`tyr ref R-2 --remove aaaaaaaa-0000-4000-8000-000000000004`)",
+            "message": "reference to aaaaaaaa-0000-4000-8000-000000000004 (it reads \"N-2\"), which is not in project 'up' as found here. Is that copy up to date (`tyr projects` shows where it is and its commit)? If it is, point the reference at the item meant, or remove it (`tyr ref R-2 --remove aaaaaaaa-0000-4000-8000-000000000004`)",
             "severity": "error"
           }
         ]

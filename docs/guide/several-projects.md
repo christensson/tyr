@@ -29,14 +29,16 @@ from the first of these that names its id:
    this machine.
 
 ```sh
-tyr projects                          # this project and its externals, and where they are
+tyr projects                          # this project and its externals, where and at which commit
 tyr projects add                      # record the project here in your tyr-projects.yml
 tyr projects add ../customer-reqs     # record the project in that directory
 tyr projects add --local ../hw-reqs   # in ./tyr-projects.yml: this checkout only
 ```
 
 The directory must hold a model with the expected id. A project that is not found is
-listed as unavailable, and everything else still works.
+listed as unavailable, and everything else still works. One with version control is listed with
+the version of the copy found: `at v1.0 (0427f7fd), uncommitted changes`, or
+`at v1.0-3-g0427f7fd` for the third commit after that tag.
 
 `readonly: true` on an entry says the project is maintained elsewhere: from this project
 tyr changes nothing in it, in any front end (`tyr --project ID`, the terminal and web UIs,

@@ -199,7 +199,7 @@ pub(super) fn dangling_link(l: &crate::scan::Link, from: &str, there: &There) ->
     let there = match there.pid {
         Some(pid) => format!(
             "is not in project '{pid}' as found here. Is that copy up to date (`tyr projects` \
-             shows where it is)? If it is, link what took the item's place,"
+             shows where it is and its commit)? If it is, link what took the item's place,"
         ),
         None => "no item here has. If the item was lost in an edit or a merge, bring it back; \
                  if another took its place, link that one instead;"

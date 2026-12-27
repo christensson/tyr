@@ -2,7 +2,8 @@ use super::*;
 
 impl Text for ProjectsResult {
     fn text(&self, s: &Styles) -> String {
-        // Columns: id, where it is (or that it is missing), how that is known, what is there.
+        // Columns: id, where it is (or that it is missing), how that is known, what is there
+        // and at which version.
         let rows: Vec<[String; 4]> = self
             .projects
             .iter()
@@ -42,6 +43,7 @@ impl Text for ProjectsResult {
             } else {
                 s.warn(&r[3])
             };
+            let version = (p.version()).map_or(String::new(), |v| s.dim(&format!("  {v}")));
             let mut note = match p.role {
                 Role::Indirect => s.dim("  (through another external)"),
                 Role::Registered => s.dim("  (not used here)"),
@@ -51,7 +53,7 @@ impl Text for ProjectsResult {
                 note.push_str(&s.dim("  (read-only from here)"));
             }
             let line = format!(
-                "{}{}  {place}{}  {}{}  {what}{note}",
+                "{}{}  {place}{}  {}{}  {what}{version}{note}",
                 s.id(&r[0]),
                 pad(&r[0], w0),
                 pad(&r[1], w1),

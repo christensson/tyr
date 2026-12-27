@@ -52,6 +52,16 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// What git prints for `args` in `dir`, trimmed.
+fn git_out(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = tyr_core::vcs::command_outside_repository("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 /// A project with a multiple enum field `market`, a single field `asil`, and links that
 /// record what they reviewed.
 fn market_project() -> tempfile::TempDir {

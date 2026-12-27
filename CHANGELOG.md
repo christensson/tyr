@@ -20,7 +20,7 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-19, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18 and KI-19 are fixed in this
+  KI-1 to KI-20, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18 and KI-19 are fixed in this
   version.
 - U4: `tyr review --list` names a commit that changed the target as the version a suspect link
   was reviewed against; it could be one that only moved a chapter around it, or none after the
@@ -66,6 +66,8 @@ pre-release and builds from source.
   `fingerprint-across-projects`, `fingerprint-differs`, `old-fingerprint`, `reviewed-links`,
   `report-change-findings` and `report-change-input` changed in these texts, in no code, count or
   verdict.
+- U2 to U5: a known issue is named, a limit: links and values are judged against the copy of
+  another project that is there, of whatever version (KI-20). No case changed.
 - U5, U7: the last line of `tyr report --events` starts with the worst of the check's verdict and
   the run's (`failed`, `no events`, `not all pass`, `ok`) and names both; it was the check's
   alone, `ok:` also below a failed test (KI-15, found and fixed in 0.2.0). Files without any
@@ -415,6 +417,9 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr projects` shows the version of each project's copy that has version control
+  (`at v1.0 (0427f7fd), uncommitted changes`; `vcs` and `describe` in JSON): where to look when
+  `check` asks whether a copy is up to date.
 - `tyr review ITEM` whose own links are current says when links *to* it wait
   (``nothing to review in R-1's own links; 2 links to it are suspect
   (`tyr review --list --to R-1`)``, `to_these` in JSON), where it said `nothing to review`; the

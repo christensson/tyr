@@ -339,3 +339,21 @@ The commit a suspect link was reviewed against was found by following line numbe
 <tyr-link type="affects" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="64fb6d7c-af79-4705-98cb-f7a38ef50737" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U2, U3, U4, U5">
+```
+
+### Links and values are judged against the copy of another project that is there
+
+A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.
+
+```xml tyr
+<tyr-field name="key">KI-20</tyr-field>
+<tyr-link type="affects" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+<tyr-link type="affects" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+</tyr-item>
+```

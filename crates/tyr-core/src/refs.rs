@@ -2041,7 +2041,7 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
             }
             return format!(
                 "reference to {}{reads}, which is not in project '{p}' as found here. Is that \
-                 copy up to date (`tyr projects` shows where it is)? If it is, point the \
+                 copy up to date (`tyr projects` shows where it is and its commit)? If it is, point the \
                  reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
                 r.target, r.target
             );

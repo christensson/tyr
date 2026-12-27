@@ -35,7 +35,7 @@ An external project's directory shall be taken from the first source that names 
 
 ### The projects command
 
-`tyr projects` shall list the opened project and each external with its directory, the source of that, its item count or why it is unavailable, and with `--all` the projects the location files know that are not used. `tyr projects add` shall record the project here or in a given directory in the user's file, or with `--local` in the project's own `tyr-projects.yml` with a relative path, and shall keep an entry that points elsewhere unless `--force` is given; `tyr projects remove` shall delete an entry.
+`tyr projects` shall list the opened project and each external with its directory, the source of that, its item count or why it is unavailable, and with version control the version of the copy found (`at v1.0 (0427f7fd)`: the last commit by its tag, or by the nearest tag before it and the distance, else by its short id, and `uncommitted changes`; `vcs` and `describe` in JSON, left out when it cannot be read), and with `--all` the projects the location files know that are not used. `tyr projects add` shall record the project here or in a given directory in the user's file, or with `--local` in the project's own `tyr-projects.yml` with a relative path, and shall keep an entry that points elsewhere unless `--force` is given; `tyr projects remove` shall delete an entry.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-3</tyr-field>

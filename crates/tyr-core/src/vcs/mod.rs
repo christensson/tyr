@@ -139,6 +139,9 @@ pub trait Vcs {
     /// The last commit and whether the files under the project's root differ from it,
     /// for a report to name its source (`--stamp`).
     fn revision(&self) -> Result<Revision>;
+    /// The last commit as people name it (git: its tag, the nearest tag before it with the
+    /// distance, else its short id); `None` before the first commit.
+    fn describe(&self) -> Result<Option<String>>;
     /// Files changed between `base` and `head`; `None` for `head` means the working tree,
     /// with files not under version control yet counted as added.
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;

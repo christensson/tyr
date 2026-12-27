@@ -121,7 +121,7 @@ fn links_into_another_project() {
         r.stdout.contains("error[dangling-link]")
             && r.stdout.contains(
                 "which is not in project 'tyr/brake-customer-reqs' as found here. Is that copy up \
-                 to date (`tyr projects` shows where it is)? If it is, link what took the \
+                 to date (`tyr projects` shows where it is and its commit)? If it is, link what took the \
                  item's place, or remove the link, which ends this trace (`tyr unlink "
             ),
         "{}",
