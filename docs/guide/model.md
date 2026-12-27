@@ -207,6 +207,14 @@ text (multi-line mode; group `title`, else the first group) or, on item types, f
 when it finds nothing, the first heading is used, else the first line (in a comment, the
 first sentence, which may wrap over lines).
 
+A title is that line as rendered Markdown shows it: `**bold**` without its stars,
+`[the guide](guide.md)` as its label, `\#3` as `#3`, a code span with its backticks. Every
+other character stays as written: `Range [°C]`, `Multiplies 2 * 3`, `t_max_`, and in a source
+comment a name such as `__init__`. (A title from a regex or a field is taken as it is.) Where
+tyr writes a title into Markdown (references, lists, tables, reports), it escapes what would be
+markup there: `Range \[°C\]`. `tyr set --title` takes Markdown, and the forms of both UIs offer
+the title as written; `tyr show --format json` gives that one as `title_source` where it differs.
+
 ## Templates
 
 A template gives a new item its text. Templates use

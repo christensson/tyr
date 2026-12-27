@@ -1659,6 +1659,17 @@
       ]
     },
     {
+      "case": "title-as-written",
+      "hash": "7d1b6665d0b11142",
+      "id": "50b7e3d9-9678-4fc0-adb2-6bd92beb774e",
+      "title": "A title is shown with the characters it is written with",
+      "verifies": [
+        "SW-PARSE-5",
+        "SW-TREF-2",
+        "SW-REP-1"
+      ]
+    },
+    {
       "case": "unclosed-code",
       "hash": "05591f1a44eb8d46",
       "id": "4a3c4863-d64b-4d6c-8fbe-46ff25b3fa67",
@@ -2208,6 +2219,22 @@
       "uses": [
         "U2",
         "U3"
+      ]
+    },
+    {
+      "affects": [
+        "SW-REP-1"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "e4ab1279016c1b86",
+      "id": "6708296b-3df3-4472-a6e6-3648dd703b20",
+      "key": "KI-26",
+      "kind": "malfunction",
+      "text": "`[`, `]`, `*` and `_` were left out of an item's title also where they are no markup, and the backslash of an escaped character was shown: `Range [°C]` read `Range °C`, `Array a[0]` read `Array a0`, `Multiplies 2 * 3` read `Multiplies 2 3`, `t_max_` read `t_max` and `\\+4 °C` kept its backslash, in every list, report and reference. The item's text was right, and so was every check, count and fingerprint. Workaround: put such a part in backticks, `` `[°C]` ``. Fixed: a title is the line as rendered Markdown shows it. The first `tyr check` with the new version reports each list, table and reference that shows such a title as out of date; `tyr check --fix` rewrites them.",
+      "title": "A title lost some of the characters it was written with",
+      "uses": [
+        "U5"
       ]
     }
   ],
@@ -3479,7 +3506,8 @@
     },
     {
       "cases": [
-        "*"
+        "*",
+        "title-as-written"
       ],
       "hash": "adb9cf190cbc914c",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",

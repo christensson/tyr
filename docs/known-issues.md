@@ -414,3 +414,21 @@ A tag whose name tyr does not know, such as `<tyr-itme>` or `<tyr-lnik>`, or one
 <tyr-link type="affects" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6708296b-3df3-4472-a6e6-3648dd703b20" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5">
+```
+
+### A title lost some of the characters it was written with
+
+`[`, `]`, `*` and `_` were left out of an item's title also where they are no markup, and the backslash of an escaped character was shown: `Range [°C]` read `Range °C`, `Array a[0]` read `Array a0`, `Multiplies 2 * 3` read `Multiplies 2 3`, `t_max_` read `t_max` and `\+4 °C` kept its backslash, in every list, report and reference. The item's text was right, and so was every check, count and fingerprint. Workaround: put such a part in backticks, `` `[°C]` ``. Fixed: a title is the line as rendered Markdown shows it. The first `tyr check` with the new version reports each list, table and reference that shows such a title as out of date; `tyr check --fix` rewrites them.
+
+```xml tyr
+<tyr-field name="key">KI-26</tyr-field>
+<tyr-link type="affects" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```

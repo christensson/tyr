@@ -3766,6 +3766,28 @@ Malfunction it reveals: A list that silently lost an item whose key changed, or 
 ```
 
 ```xml tyr
+<tyr-item id="50b7e3d9-9678-4fc0-adb2-6bd92beb774e" type="case">
+```
+
+### A title is shown with the characters it is written with
+
+Fault: Two items have the title `Range [°C]`, and the list row of `R-2` reads `Range °C`, as earlier versions of tyr wrote it.
+
+Near miss: The list row of `R-1` reads `Range \[°C\]`, which Markdown shows as `Range [°C]`; an emphasised word and a link in the title of `R-3` are shown without their markup.
+
+Expected: One `stale-query` warning at `r.md:9`, quoting both rows; the report names `R-1` and `R-2` `Range [°C]` and `R-3` `Keep t_max_ and the limit`.
+
+Malfunction it reveals: A title in a report or a list that is not what the requirement says.
+
+```xml tyr
+<tyr-field name="case">title-as-written</tyr-field>
+<tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"/>
+<tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+<tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="180749cb-7d62-40e8-8c34-aec3320e6b5b" type="case">
 ```
 

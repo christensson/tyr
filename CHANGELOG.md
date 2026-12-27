@@ -22,6 +22,17 @@ pre-release and builds from source.
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
   KI-1 to KI-23, of which KI-4, KI-8, KI-12, KI-15 to KI-19 and KI-21 to KI-23 are fixed in this
   version.
+  KI-1 to KI-23 and KI-26, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19, KI-21 to KI-23
+  and KI-26 are fixed in this version.
+- U5: an item's title keeps the characters it is written with. `[`, `]`, `*` and `_` were left
+  out also where they are no markup, and the backslash of an escaped character was shown:
+  `Range [°C]` read `Range °C` in reports and lists, `Multiplies 2 * 3` read `Multiplies 2 3`,
+  `t_max_` read `t_max` (KI-26, found and fixed in 0.2.0). A title is now the line as rendered
+  Markdown shows it, and what tyr writes into Markdown is escaped so that it reads the same.
+  `check` gives `stale-ref`, `stale-query` or `stale-table` once for each reference, list or table
+  that shows such a title, so `check --strict` can fail now for a project it passed: run `tyr check
+  --fix` once after the update. No link becomes suspect, since a fingerprint never held the title,
+  and links to such headings still lead there. New case `title-as-written`; no other case changed.
 - U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
   of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
   that `check --strict` passed and coverage counted without the item or link (KI-23, found and
@@ -689,6 +700,14 @@ pre-release and builds from source.
   colleague, stays shown as `ccc: no longer in the model`, and **Create** waits for another. The
   form showed the first value of the list, the command below it the lost one, and Create was
   refused. A link whose item may not be its target any more is asked for again.
+- The forms that change a title, in the terminal UI and in the browser, offer it as it is written:
+  a title such as `Keep \*all\*` lost its stars or its backslashes when another word in it was
+  changed. `tyr show --format json` (MCP `tyr_show`) gives it as `title_source` where it differs
+  from `title`.
+- A title given with `#`s at its end (`Fix #`) keeps them in Markdown, where they closed the
+  heading and were lost; a code span in a title written into a list or a table keeps its brackets
+  and `<` without a backslash or `&lt;`.
+- A task box (`- [ ] `) at the start of an item's text is not part of its title.
 - In the browser's rich text, a paragraph selected with a triple click is changed alone. What was
   typed or pasted over it went into the list, quote or paragraph after it, or, before a table or
   a code block, into the paragraph above; **Quote** took the next block along and **Inline

@@ -11,6 +11,9 @@ stakeholder requirement for it first (AGENTS.md "Every change").
   --group-by` counts the results of a run (ADR 0050).
 - `tyr check` for ordinary links (`other.md#limits`) that lead nowhere, as a warning a project
   turns on. Today only the write that breaks one names it (ADR 0053).
+- One rule for inline Markdown in the three renderers (`tyr-web/src/md.rs`,
+  `tyr/src/tui/markdown.rs`, `formats/title.rs`): the terminal UI may drop a `*` that is no markup
+  in an item's *text*, such as `f(char *p, int *q)`. Titles read it right.
 - `tyr obsolete ITEM --replaced-by OTHER`: the item that took its place, kept on the obsolete
   one, so that `link-to-obsolete` names it and a command moves the links there. Today the
   message says to link the replacement and leaves it to the reader to know which that is.
