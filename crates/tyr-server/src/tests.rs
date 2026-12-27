@@ -2133,9 +2133,9 @@ fn only_changes_wake_the_watcher() {
 }
 
 /// <tyr-item id="f836d245-8854-429c-9c69-b731277bdb9d" type="unittest">
-/// With the poll out of the way, reading every directory and file of a project for a
-/// second, as the rescan's own walk and other programs do, rescans nothing; a file
-/// written then is rescanned without waiting for the poll.
+/// With the poll out of the way, reading every directory and file of a project again and
+/// again for a second, as the rescan's own walk and other programs do, rescans nothing; a
+/// file written then is rescanned without waiting for the poll.
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -2175,11 +2175,14 @@ async fn reads_do_not_wake_the_watcher() {
             }
         }
     }
+    // Fewer reads than Linux keeps events of (16,384, one or two for each file or directory
+    // opened), however late the watcher takes them: past that it loses some, and the server
+    // rightly walks, since one of them may have been a write.
     let r = root.clone();
     blocking(move || {
-        let end = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < end {
+        for _ in 0..100 {
             read_all(&r);
+            std::thread::sleep(Duration::from_millis(10));
         }
     })
     .await;
