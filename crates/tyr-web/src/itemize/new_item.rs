@@ -323,8 +323,11 @@ impl New {
         };
         let offered = new.offered();
         if !offered.iter().any(|(at, _)| Some(at) == new.at.as_ref()) {
-            // What is above the heading's text, or the item it went before, is gone.
-            new.at = first.filter(|_| new.gone.is_none());
+            // What is above the heading's text, or the item it went before, is gone. Above
+            // code that is gone, or once refused, the user says where.
+            let asked = matches!(self.at, None | Some(Spot::Line(_)));
+            let asked = asked && same_file && self.gone.is_none();
+            new.at = first.filter(|_| new.gone.is_none() && !asked);
         }
         new
     }
@@ -399,6 +402,13 @@ impl New {
                 a["file"] = json!(self.file.file);
                 if let Some(o) = &self.file.outline {
                     under_args(o, at, &mut a);
+                    // Above code: refused when the file changed and other code stands there.
+                    let mut codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
+                    let code = codes.find(|c| *at == Spot::Line(c.line));
+                    // A draft from before the text was kept has none.
+                    if let Some(c) = code.filter(|c| !c.text.is_empty()) {
+                        a["expected"] = json!(c.text);
+                    }
                 }
             }
         }
@@ -1951,7 +1961,9 @@ mod tests {
     /// <tyr-item id="fa7a14d0-4097-468b-8392-fbb5d63de3e1" type="unittest">
     /// New downstream in a source file starts at its end and offers every place there: after
     /// each item and above the code without one, asked for by its line, which follows the
-    /// code by its name while the file changes. A place that names an item has that one's
+    /// code by its name while the file changes, and is sent with the code seen there; once
+    /// that is gone, or the write was refused, the place is asked for again. A
+    /// place that names an item has that one's
     /// title behind it, a long one cut; a heading's words get none.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
@@ -1965,6 +1977,7 @@ mod tests {
                     name: name.to_string(),
                     from: line,
                     line,
+                    text: format!("{name}() {{"),
                     twice: false,
                 }),
                 parts: (item.into_iter())
@@ -1997,9 +2010,22 @@ mod tests {
             at: n.offered().into_iter().nth(1).map(|(at, _)| at),
             ..n
         };
-        assert_eq!(above.args(), json!({"file": "tests/a.rs", "line": 9}));
+        assert_eq!(
+            above.args(),
+            json!({"file": "tests/a.rs", "line": 9, "expected": "fn b() {"})
+        );
+        // Refused, or that code gone: asked for again, whatever else changes.
+        let refused = New {
+            at: None,
+            ..above.clone()
+        };
+        assert_eq!(refused.follow(source(12), Some("R-1")).at, None);
+        assert_eq!(above.follow(source(0), Some("R-1")).at, None);
         let later = above.follow(source(12), Some("R-1"));
-        assert_eq!(later.args(), json!({"file": "tests/a.rs", "line": 12}));
+        assert_eq!(
+            later.args(),
+            json!({"file": "tests/a.rs", "line": 12, "expected": "fn b() {"})
+        );
 
         let title = |n: &str| match n {
             "T-1" => Some("Too hot".to_string()),

@@ -17,6 +17,9 @@ pub struct Code {
     pub from: usize,
     /// Its own line: what `line` names.
     pub line: usize,
+    /// That line as it reads, not indented: what `create` takes as `expected`.
+    #[serde(default)]
+    pub text: String,
     /// More than one piece of code offered reads so.
     pub twice: bool,
 }
@@ -32,12 +35,24 @@ impl Code {
 }
 
 impl Outline {
-    /// The code of `was` on `line`, where this outline of the same file has it: the one of
-    /// its name, of several the one with as many before it.
+    /// The code of `was` on `line`, where this outline of the same file has it: the line that
+    /// reads the same, else the one of its name; of several the one with as many before it.
     pub fn same_code(&self, was: &Outline, line: usize) -> Option<usize> {
+        // A name leaves out what tells `it('opens')` from `it('closes')`.
+        let text = |c: &Code| Some(c.text.clone()).filter(|t| !t.is_empty());
+        (self.same_by(was, line, text))
+            .or_else(|| self.same_by(was, line, |c| Some(c.name.clone())))
+    }
+
+    fn same_by(
+        &self,
+        was: &Outline,
+        line: usize,
+        by: impl Fn(&Code) -> Option<String>,
+    ) -> Option<usize> {
         let codes = |o: &Outline| -> Vec<(String, usize)> {
             let all = o.chapters.iter().filter_map(|c| c.code.as_ref());
-            all.map(|c| (c.name.clone(), c.line)).collect()
+            all.filter_map(|c| Some((by(c)?, c.line))).collect()
         };
         let (old, new) = (codes(was), codes(self));
         let name = &old.iter().find(|c| c.1 == line)?.0;
@@ -101,6 +116,10 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
             name: code_name(line_at(text, ls)),
             from: code_top(text, &comments, &starts, line - 1) + 1,
             line,
+            text: line_at(text, ls)
+                .trim_start_matches('\u{feff}')
+                .trim()
+                .to_string(),
             twice: false,
         }
     };
@@ -453,5 +472,31 @@ mod tests {
         ] {
             assert!(attribute_line(line), "{line}");
         }
+    }
+
+    /// <tyr-item id="0a51545d-776e-46ef-80d8-78e58daad9a7" type="unittest">
+    /// A place above code is found again by the line as it was read, which a source file's
+    /// places give, also where the names of several are equal (`it("opens")`), and by its
+    /// name once the line reads otherwise.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn code_is_found_again_by_its_line() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = d.path().join("a.js");
+        let outline = |lines: &str| {
+            std::fs::write(&path, lines).unwrap();
+            crate::edit::places::outline(&m, &path).unwrap()
+        };
+        let was = outline("  it('opens', () => {\n  });\nit('closes', () => {\n});\n");
+        let codes = was.chapters.iter().filter_map(|c| c.code.as_ref());
+        let texts: Vec<&str> = codes.map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["it('opens', () => {", "it('closes', () => {"]);
+        let swapped = outline("it('closes', () => {\n});\n\nit('opens', () => {\n});\n");
+        assert_eq!(swapped.same_code(&was, 1), Some(4));
+        assert_eq!(swapped.same_code(&was, 3), Some(1));
+        let changed = outline("\nit('opens late', () => {\n});\nit('closes', () => {\n});\n");
+        assert_eq!(changed.same_code(&was, 1), Some(2));
     }
 }

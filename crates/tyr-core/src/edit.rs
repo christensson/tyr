@@ -1553,6 +1553,7 @@ mod tests {
                 &Placement::AtLine {
                     path: p.clone(),
                     line,
+                    code: None,
                 },
                 &new(id),
             )
@@ -1730,6 +1731,7 @@ mod tests {
             let place = Placement::AtLine {
                 path: p.clone(),
                 line,
+                code: None,
             };
             insert_item(&m, &place, &new).unwrap();
             std::fs::read_to_string(&p).unwrap()
@@ -1796,6 +1798,7 @@ mod tests {
             let place = Placement::AtLine {
                 path: p.clone(),
                 line,
+                code: None,
             };
             insert_item(&m, &place, &new).map(|_| {
                 (
@@ -1871,6 +1874,7 @@ mod tests {
                 &Placement::AtLine {
                     path: p.clone(),
                     line,
+                    code: None,
                 },
                 &item(A, "test", vec![]),
             )

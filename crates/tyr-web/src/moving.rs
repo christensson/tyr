@@ -1066,6 +1066,7 @@ mod tests {
                     name: name.to_string(),
                     from: line,
                     line,
+                    text: name.to_string(),
                     twice: false,
                 }),
                 parts,

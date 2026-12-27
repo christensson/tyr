@@ -691,6 +691,15 @@ fn body() -> AnyView {
                         refused.set((v, e.message));
                         show_answer(format!("[data-value=\"{name}\"]"));
                     } else {
+                        // Other code stands where it was to go: where is asked again.
+                        if tyr_core::api::create::other_code_there(&e.kind, &e.message) {
+                            st().new.update(|n| {
+                                if let Some(n) = n {
+                                    n.at = None;
+                                }
+                            });
+                            redraw.update(|n| *n += 1);
+                        }
                         // The form as it is, saying why; the keyboard where it is about.
                         show_answer(about(&e.message, &untrack(|| file_now.get())));
                         st().said.set(e.message);
@@ -798,6 +807,7 @@ fn body() -> AnyView {
             if offered.is_none() {
                 return String::new();
             }
+            redraw.track();
             crate::keyboard::keep(FORM, true);
             place_row(&offered.unwrap_or_default(), gone)
         };
@@ -1246,6 +1256,9 @@ fn body() -> AnyView {
 /// The control a refusal is about: the field it names, the title, the file (`file`: the
 /// one asked for); empty when it is about none of them.
 fn about(message: &str, file: &str) -> String {
+    if tyr_core::api::create::other_code_there("conflict", message) {
+        return "[data-place]".to_string();
+    }
     let field = (message.split_once("field '")).and_then(|(_, m)| Some(m.split_once('\'')?.0));
     match field {
         Some("title") => "[data-title]".to_string(),
@@ -2218,6 +2231,11 @@ mod tests {
             about("'../a.md' is a link to a file outside the project"),
             "[data-file]"
         );
+        // Other code stands where the item was to go: where is asked again.
+        let moved = "line 9 of d/new.xyz changed since it was read: it holds `a` now, not `b`";
+        assert_eq!(about(moved), "[data-place]");
+        let refused = &code[code.find("other_code_there(&e.kind").unwrap()..];
+        assert!(refused.find("n.at = None;").unwrap() < refused.find("show_answer(").unwrap());
         // About nothing it asks for: the keyboard stays where it is.
         assert_eq!(about("no item has the title"), "");
         // Closed, a form leaves nothing for the next: neither Make items' title.

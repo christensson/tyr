@@ -724,7 +724,8 @@ fn items_of_a_documents_text_over_mcp() {
 /// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">
 /// `tyr_create {file, line}` puts an item above the code at that line of a source file and
 /// returns the code below it; with `items`, the later ones follow the first, and lines of
-/// their own mean the file as it was read before the call.
+/// their own mean the file as it was read before the call. With `expected` a line that holds
+/// other code by now is refused and no item is written.
 /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -764,6 +765,39 @@ fn create_at_a_line_over_mcp() {
     let made = &r["structuredContent"]["created"];
     assert_eq!(made[0]["code_below"], "def test_a", "{r}");
     assert_eq!(made[1]["code_below"], "def test_b", "{r}");
+
+    // `expected`: the code of the line as read, of the call or of each item; none is written
+    // when one is another now.
+    let now = "def test_c():\n    pass\n\n\ndef test_a():\n    pass\n";
+    std::fs::write(d.path().join("v.py"), now).unwrap();
+    for args in [
+        json!({"type": "test", "file": "v.py", "line": 1, "expected": "def test_a():", "title": "A."}),
+        json!({"type": "test", "file": "v.py", "line": 1, "expected": "def test_a():",
+            "items": [{"title": "A."}, {"title": "B."}]}),
+        json!({"type": "test", "file": "v.py", "items": [
+            {"title": "C.", "line": 1, "expected": "def test_c():"},
+            {"title": "A.", "line": 1, "expected": "def test_a():"}
+        ]}),
+    ] {
+        let r = c.call("tyr_create", args);
+        let said = r["content"][0]["text"].as_str().unwrap();
+        assert!(r["isError"] == true, "{r}");
+        assert!(
+            said.contains("changed since it was read") && said.contains("line 5 now"),
+            "{said}"
+        );
+        let text = std::fs::read_to_string(d.path().join("v.py")).unwrap();
+        assert_eq!(text, now);
+    }
+    // The second line moves with the item written above it.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "test", "file": "v.py", "items": [
+            {"title": "C.", "line": 1, "expected": "def test_c():"},
+            {"title": "A.", "line": 5, "expected": "def test_a():"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
 }
 
 /// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">

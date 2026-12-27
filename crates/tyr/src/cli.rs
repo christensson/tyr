@@ -2144,9 +2144,10 @@ pub struct CreateCli {
     /// standard input. `tyr delete ITEM --keep-text` turns it back into text.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true, conflicts_with_all = ["text", "after", "before", "under", "heading", "doc_title", "intro"])]
     pub prose: Option<String>,
-    /// With --prose: the `hash` of its prose part as `tyr doc FILE --outline --format json`
-    /// gave it; refused if the text changed since.
-    #[arg(long, value_name = "HASH")]
+    /// Refuse to write if what the item is about changed since it was read. With --prose: the
+    /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it. With --line
+    /// in a source file: the code on that line, as it was read.
+    #[arg(long, value_name = "HASH|CODE", allow_hyphen_values = true)]
     pub expected: Option<String>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]

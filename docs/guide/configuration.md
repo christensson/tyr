@@ -125,7 +125,8 @@ project, so two writers never take the same key. Editors ignore that lock; for t
 the write is refused with a conflict, and nothing written, when the item changed since it
 was read. `review ITEM --to TARGET` takes it too, as the hash of the target: a link is confirmed
 only for the text that was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
---format json` each prose part's for `doc FILE --replace … --expected`.
+--format json` each prose part's for `doc FILE --replace … --expected`. `create FILE --line N`
+takes the code of that line instead, as it was read.
 
 Without `--expected` too, a file that another program saves while tyr changes it, between
 tyr's read and its replacing the file (a few milliseconds), is not written over: the command

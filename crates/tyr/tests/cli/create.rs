@@ -134,6 +134,70 @@ fn create_at_a_line() {
     assert_eq!(v["code_below"], "pub fn apply", "{}", r.stdout);
 }
 
+/// <tyr-item id="f3c9c8b0-b152-4a35-823b-d882c053f063" type="integrationtest">
+/// `create --line N --expected CODE` writes above the code only where line N still reads as
+/// CODE, its indentation aside. Other code there is a conflict that names both and where
+/// CODE is now, or that it is gone or there twice, and the file stays as it is; also for a
+/// line that is blank or past the end by now. Without a line of code it is refused.
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_at_a_line_as_it_was_read() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        "items:\n  - name: test\n  - name: req\n",
+    )
+    .unwrap();
+    let c = |body: &str| format!("void test_one(void) {{\n}}\n\n{body}\nint last;\n");
+    let file = p.join("t.c");
+    let two = "  void test_two(void) {\n  }\n";
+    let make = |line: &str, code: &str| {
+        let args = ["create", "test", "t.c", "--line", line, "--expected", code];
+        tyr(p, &[&args[..], &["--title", "Two."]].concat())
+    };
+    for (now, line, said) in [
+        // Two lines came above it.
+        (
+            c(&format!("void test_new(void) {{\n}}\n{two}")),
+            "4",
+            "line 4 of t.c changed since it was read: it holds `void test_new(void) {` now, not `void test_two(void) {`, which is on line 6 now",
+        ),
+        (
+            c("void test_2(void) {\n}\n"),
+            "4",
+            "which the file no longer has: read the file again",
+        ),
+        (
+            c(&format!("\n{two}{two}")),
+            "4",
+            "it is blank now, not `void test_two(void) {`, which is there 2 times now, first on line 5",
+        ),
+        (c(two), "40", "it is past the end of the file now, not"),
+    ] {
+        std::fs::write(&file, &now).unwrap();
+        let r = make(line, "void test_two(void) {");
+        assert_ne!(r.code, 0);
+        assert!(r.stderr.contains(said), "{said}: {}", r.stderr);
+        assert_eq!(read(p, "t.c"), now);
+    }
+    std::fs::write(&file, c(two)).unwrap();
+    // Without it, what stands there gets the item, as before.
+    let r = make("4", "void test_two(void) {");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("above `void test_two`"), "{}", r.stdout);
+
+    std::fs::write(p.join("r.md"), "# R\n\n## Limits\n").unwrap();
+    for args in [&["t.c"][..], &["r.md", "--under", "Limits", "--line", "3"]] {
+        let more = ["--title", "T", "--expected", "x"];
+        let r = tyr(p, &[&["create", "req"], args, &more].concat());
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        assert!(r.stderr.contains("with `--line`"), "{}", r.stderr);
+    }
+}
+
 /// <tyr-item id="0d7e3b96-5a21-4c8f-b4e0-9f6a2c1d8e53" type="integrationtest">
 /// `create --before` in a Rust file puts the new test into the other one's comment, above
 /// its tag, about the same function.

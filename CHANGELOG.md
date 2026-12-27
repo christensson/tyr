@@ -599,6 +599,10 @@ pre-release and builds from source.
 - A new item in the terminal UI gets no link that nobody chose either: `n` after an item asks for
   the links where it took over all of that item's, and under a heading and for items made of a
   document's text nothing is chosen. What the neighbour links to is first (`as SW-BRK-1`).
+- `tyr create FILE --line N --expected CODE` (MCP `expected`) writes above the code of line N
+  only while that line reads as it was read; else it is refused with what stands there now and
+  the line that code is on. The web UI's **New downstream** sends it: a test put above a function
+  while the file changed could go above another one.
 
 ### Fixed
 

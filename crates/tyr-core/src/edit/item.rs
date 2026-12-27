@@ -39,7 +39,12 @@ pub enum Placement {
     /// Insert before the item with this id, in `path`: in a source file, in its comment.
     Before { path: PathBuf, id: String },
     /// Insert above the code at `line` (1-based) of the source file `path`.
-    AtLine { path: PathBuf, line: usize },
+    AtLine {
+        path: PathBuf,
+        line: usize,
+        /// The code there as it was read: another one by now is refused.
+        code: Option<String>,
+    },
     /// Under the heading on `line` (1-based) of the Markdown document `path`: last in its
     /// own text, before its first subheading, or with `first` right below it.
     Under {
@@ -361,7 +366,9 @@ pub fn insert_item(
             Ok((path.clone(), line))
         }
         Placement::Before { path, id } => insert_before(model, path, id, item),
-        Placement::AtLine { path, line } => insert_at_line(model, path, *line, item),
+        Placement::AtLine { path, line, code } => {
+            insert_at_line(model, path, *line, code.as_deref(), item)
+        }
         Placement::Under { path, line, first } => {
             let doc = Doc::load(model, path)?;
             let at = under_at(model, &doc, *line, *first)?;
@@ -661,17 +668,57 @@ pub fn check_anchor(model: &Model, path: &Path, id: &str) -> Result<()> {
 }
 
 /// Refuse what [`insert_item`] cannot place an item above: Markdown, a line past the end, a
-/// blank line and a line in a comment or a string of the source file `path`.
-pub fn check_code_line(model: &Model, path: &Path, line: usize) -> Result<()> {
-    code_line(model, &Doc::load(model, path)?, path, line).map(drop)
+/// blank line and a line in a comment or a string of the source file `path`; and other code
+/// than `code` there, the line as it was read.
+pub fn check_code_line(model: &Model, path: &Path, line: usize, code: Option<&str>) -> Result<()> {
+    code_line(model, &Doc::load(model, path)?, path, line, code).map(drop)
 }
 
-/// The starts of the lines of `doc` and its comments, when `line` is one of code.
+/// Refuse the `line` of `rel` whose code is another than `was`, the line as it was read,
+/// saying what stands there now and where that code is. Only the indentation may differ.
+fn still_there(text: &str, starts: &[usize], rel: &str, line: usize, was: &str) -> Result<()> {
+    let of = |ls: usize| line_at(text, ls).trim_start_matches('\u{feff}').trim();
+    let was = was.trim();
+    let now = (line.checked_sub(1))
+        .and_then(|k| starts.get(k))
+        .map(|&ls| of(ls));
+    if now == Some(was) {
+        return Ok(());
+    }
+    let short = |t: &str| {
+        let cut: String = t.chars().take(80).collect();
+        let more = if t.chars().count() > 80 { "…" } else { "" };
+        format!("`{cut}{more}`")
+    };
+    let now = match now {
+        Some("") => "is blank now".to_string(),
+        Some(now) => format!("holds {} now", short(now)),
+        None => "is past the end of the file now".to_string(),
+    };
+    let at: Vec<usize> = (1..=starts.len())
+        .filter(|l| of(starts[l - 1]) == was)
+        .collect();
+    let found = match at[..] {
+        [] => "which the file no longer has: read the file again".to_string(),
+        [l] => format!("which is on line {l} now"),
+        [l, ..] => format!("which is there {} times now, first on line {l}", at.len()),
+    };
+    bail!(
+        Conflict,
+        "line {line} of {rel}{}: it {now}, not {}, {found}",
+        crate::api::CHANGED_SINCE_READ,
+        short(was)
+    )
+}
+
+/// The starts of the lines of `doc` and its comments, when `line` is one of code, and still
+/// `code`, where that is given.
 fn code_line(
     model: &Model,
     doc: &Doc,
     path: &Path,
     line: usize,
+    code: Option<&str>,
 ) -> Result<(Vec<usize>, Vec<Range<usize>>)> {
     let rel = model.rel_path(path);
     if doc.layout.markdown {
@@ -681,6 +728,9 @@ fn code_line(
         );
     }
     let starts = line_starts(&doc.text);
+    if let Some(code) = code {
+        still_there(&doc.text, &starts, &rel, line, code)?;
+    }
     if line == 0 || line > starts.len() {
         bail!(
             InvalidInput,
@@ -715,15 +765,16 @@ fn code_line(
 /// the attributes and decorators directly over it. When an item's comment ends directly
 /// above, the new item joins that comment at its end (as `after` that item); otherwise it
 /// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
-/// a blank line and a line in a comment.
+/// a blank line and a line in a comment, and other code there than `code`.
 fn insert_at_line(
     model: &Model,
     path: &Path,
     line: usize,
+    code: Option<&str>,
     item: &NewItem,
 ) -> Result<(PathBuf, usize)> {
     let doc = Doc::load(model, path)?;
-    let (starts, comments) = code_line(model, &doc, path, line)?;
+    let (starts, comments) = code_line(model, &doc, path, line, code)?;
     let k = code_top(&doc.text, &comments, &starts, line - 1);
     let at = starts[k];
     // An item whose comment ends directly above: the new item joins it.

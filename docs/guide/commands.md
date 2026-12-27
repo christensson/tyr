@@ -48,7 +48,7 @@ the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--under HEADING [--first]] [--line N] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, at the end of FILE (created if missing) or [where you say](items.md#where-a-new-item-goes). `--prose` makes it of text that stands there already ([more](#tyr-create)). |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--under HEADING [--first]] [--line N [--expected CODE]] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, at the end of FILE (created if missing) or [where you say](items.md#where-a-new-item-goes). `--prose` makes it of text that stands there already ([more](#tyr-create)). |
 | `tyr set ITEM…\|-q QUERY [NAME=VALUE…] [--check] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of items: NAME=VALUE, and one's title or text. An empty value removes the field; ITEM may also be a document's path; several items, or all that `-q` finds, change together, and `--check` shows first what would change ([more](#tyr-set)). |
 | `tyr link FROM\|-q QUERY [LINKTYPE] TO… [--unreviewed]` | Add links: FROM [LINKTYPE] TO…. The link is written into FROM; with several TO, or with `-q` for the sources, every source is linked to every TO, all or nothing, and links that exist are counted. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
@@ -319,7 +319,8 @@ The place:
   `--first` right below the heading; `--line N` tells apart headings that read the same;
 - `--line N` in a source FILE puts it above the code at line N and above the attributes or
   decorators over it, joining a doc comment there after its description (the answer names
-  that code: "above `fn name`");
+  that code: "above `fn name`"); `--expected CODE`, that line as you read it, refuses it
+  where other code stands there by now, naming the line CODE is on;
 - without FILE, `--after` or `--before`, the item is printed for pasting.
 
 What it holds:

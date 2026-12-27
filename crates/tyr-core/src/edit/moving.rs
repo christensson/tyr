@@ -724,6 +724,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
                 true => line.saturating_sub(src.text[span.clone()].matches('\n').count()),
                 false => *line,
             },
+            code: None,
         },
         MoveTo::End => Placement::Append(to.to_path_buf()),
         MoveTo::After(a) => Placement::After {

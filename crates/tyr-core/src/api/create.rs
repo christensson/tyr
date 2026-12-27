@@ -74,7 +74,7 @@ pub struct CreateArgs {
     /// a leading heading is the title.
     #[serde(default)]
     pub prose: Option<String>,
-    /// With `prose`: its part's `hash` from `doc`; refused if changed.
+    /// Refused if changed: with `prose`, its part's `hash` from `doc`; with `line`, the code there.
     #[serde(default)]
     pub expected: Option<String>,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
@@ -202,10 +202,10 @@ fn run_in_list(
 
 /// The writes of [`run_in_list`], which undoes them where one fails.
 fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Result<CreateResult> {
-    if args.expected.is_some() {
+    if args.expected.is_some() && (args.line.is_none() || args.under.is_some()) {
         bail!(
             InvalidInput,
-            "`expected` goes with `prose`: the hash of the document's text the item is made of"
+            "`expected` goes with `prose` (the hash of the document's text the item is made of) or, in a source file, with `line` (the code on that line, as read)"
         );
     }
     let p = prepare(ws, args, &[])?;
@@ -610,7 +610,11 @@ pub(crate) fn prepare<'w>(
                         first: args.first,
                     }
                 }
-                (None, Some(line)) => Placement::AtLine { path, line },
+                (None, Some(line)) => Placement::AtLine {
+                    path,
+                    line,
+                    code: args.expected.clone(),
+                },
                 (None, None) => Placement::Append(path),
             })
         }
@@ -858,6 +862,14 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
     }
 }
 
+/// Whether `create` was refused (a refusal of kind `kind`, `message`) because other code
+/// stands on the line given: the place is to be chosen again.
+pub fn other_code_there(kind: &str, message: &str) -> bool {
+    kind == crate::ErrorKind::Conflict.name()
+        && message.starts_with("line ")
+        && message.contains(super::CHANGED_SINCE_READ)
+}
+
 /// `create` with `items`: every item in turn, each seeing the ones before it, so that next
 /// free keys count up and links may name them; all of them or none.
 pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResult> {
@@ -944,6 +956,7 @@ fn create_each(
             one.after = after.clone();
             one.before = args.before.clone();
             one.line = args.line.filter(|_| at_line);
+            one.expected = one.expected.or(args.expected.clone().filter(|_| at_line));
             one.under = under.clone();
             one.first = args.first && under.is_some();
             if one.after.is_some() || one.before.is_some() {
@@ -1061,11 +1074,16 @@ impl Lines {
                 || it.under.is_some()
                 || it.line.is_some();
             // The call's own line is the first item's that has no place of its own.
-            let (line, under) = match placed {
-                true => (it.line, &it.under),
+            let (line, under, code) = match placed {
+                true => (it.line, &it.under, &it.expected),
                 false => (
                     args.line.filter(|_| std::mem::take(&mut shared)),
                     &args.under,
+                    if it.expected.is_some() {
+                        &it.expected
+                    } else {
+                        &args.expected
+                    },
                 ),
             };
             let (Some(line), Some(file)) = (line, it.file.as_ref().or(args.file.as_ref())) else {
@@ -1078,7 +1096,7 @@ impl Lines {
             let checked = edit::project_path(model, ws.cwd(), &ws.locate(file)).and_then(|path| {
                 match under {
                     Some(under) => place::heading(ws, &path, under, Some(line)).map(drop)?,
-                    None => edit::check_code_line(model, &path, line)?,
+                    None => edit::check_code_line(model, &path, line, code.as_deref())?,
                 }
                 Ok(path)
             });

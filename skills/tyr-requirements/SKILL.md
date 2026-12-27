@@ -244,6 +244,7 @@ The tool descriptions are short; what they leave out is here.
   only in that list, or alone the whole list or table.
 - **`expected`**: every write takes the item's `hash` as last read and is refused with a
   conflict if the item changed since; give it when someone else may write meanwhile.
+  `tyr_create` with a code `line` takes that line as you read it.
 - **History**: `tyr_log` reads `depth` commits (default 1000, `"all"`) and lists `limit`
   (default 20); `next` in the answer continues it. `tyr_impact` leaves out changes only to
   fields marked `suspect: false`, and lists an item whose links were only reviewed as

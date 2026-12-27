@@ -307,7 +307,7 @@ fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) ->
             model.rel_path(to)
         );
     }
-    crate::edit::check_code_line(model, to, line)
+    crate::edit::check_code_line(model, to, line, None)
 }
 
 pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
