@@ -7,12 +7,11 @@
 use std::collections::{BTreeMap, HashSet};
 
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
-use crate::api::{self, ApiError};
+use crate::api::ApiError;
 use crate::choice::{Choice, choice_box};
 use crate::drafts::{self, Of};
 use crate::edit::{FieldSpec, field_input, type_fields_in, write_in_form};
@@ -578,6 +577,16 @@ type Rows = Vec<(String, String, String, String)>;
 const ANEW: &str =
     "An item changed meanwhile. What would change now is shown again: look, then press the button.";
 
+/// Why a change was refused because of what is in the project now, in the core's words, which
+/// name the item or file, and what to do; `shown`: what it would change is shown again.
+fn refused(why: &str, shown: bool) -> String {
+    let what = match shown {
+        true => "What would change now is shown again: look, then press the button.",
+        false => "Look at what is shown, then press the button again.",
+    };
+    format!("{}. {what}", why.trim_end_matches('.'))
+}
+
 /// Below the search box: the form, or the line that says one is not finished.
 pub fn view() -> AnyView {
     let s = store();
@@ -674,13 +683,12 @@ fn form() -> AnyView {
     // What would change, looked at again when the answers, the items or the project change.
     let look = RwSignal::new(None::<(Asked, Result<Value, ApiError>)>);
     let again = RwSignal::new(0u32);
-    let turn = StoredValue::new(0u32);
+    let looks = crate::latest::Latest::of_view();
     let last = StoredValue::new(None::<Asked>);
     crate::effects::effect(move || {
         let _ = (s.rev.get(), again.get());
-        turn.update_value(|t| *t += 1);
-        let mine = turn.get_value();
         let Some(a) = asked.get() else {
+            looks.forget();
             last.set_value(None);
             return look.set(None);
         };
@@ -696,26 +704,16 @@ fn form() -> AnyView {
             c.done.set(None);
         } else if was.is_some_and(|w| w.hashes != a.hashes)
             && look.with_untracked(|l| matches!(l, Some((_, Ok(_)))))
+            // Not over why it was refused, which says more.
+            && c.said.with_untracked(String::is_empty)
         {
             c.said.set(ANEW.into());
         }
-        let project = s.project();
         // Typing rests first.
-        let wait = std::time::Duration::from_millis(if same { 0 } else { 200 });
-        set_timeout(
-            move || {
-                if turn.try_get_value() != Some(mine) {
-                    return;
-                }
-                spawn_local(async move {
-                    let r = api::read(&project, "set", a.args(true)).await;
-                    if turn.try_get_value() == Some(mine) {
-                        look.set(Some((a, r.map(|v| as_many(&v)))));
-                    }
-                });
-            },
-            wait,
-        );
+        let wait = if same { 0 } else { 200 };
+        looks.read(wait, "set", Some(a.args(true)), move |r| {
+            look.set(Some((a, r.map(|v| as_many(&v)))));
+        });
     });
     // What is shown is about what is given now, with something to write.
     let ready = crate::effects::memo(move || {
@@ -856,7 +854,7 @@ fn form() -> AnyView {
                     focus_after();
                 }
                 Err(e) if e.kind == "conflict" => {
-                    c.said.set(ANEW.into());
+                    c.said.set(refused(&e.message, set.is_some()));
                     let _ = again.try_update(|n| *n += 1);
                     focus_after();
                 }
@@ -1234,6 +1232,27 @@ mod tests {
 
     fn types(t: &[&str]) -> Vec<String> {
         t.iter().map(|t| t.to_string()).collect()
+    }
+
+    /// <tyr-item id="44df45c2-783b-4907-8d34-800cb03c97e6" type="unittest">
+    /// A change refused because the project changed says why in the core's words, which name
+    /// the item or file, and what to do next. What a change of the items says does not take
+    /// their place.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_refused_change_names_what_changed() {
+        assert_eq!(
+            refused("reqs/a.md changed meanwhile; nothing was changed", true),
+            "reqs/a.md changed meanwhile; nothing was changed. \
+             What would change now is shown again: look, then press the button."
+        );
+        assert!(refused("K-1 has changed.", false).starts_with("K-1 has changed. Look at"));
+        let code = include_str!("change.rs");
+        assert!(code.contains("c.said.set(refused(&e.message, set.is_some()));"));
+        let anew = code.find("c.said.set(ANEW.into())").unwrap();
+        assert!(code[..anew].ends_with("{\n            "));
+        assert!(code[anew - 200..anew].contains("c.said.with_untracked(String::is_empty)"));
     }
 
     /// <tyr-item id="1c9d8a52-6f0e-4d3b-9b61-5a7e2f4c8d13" type="unittest">

@@ -274,7 +274,6 @@ mod tests {
     /// resource, in a queue, compared by their caller, writes, or not yet moved to [`Latest`].
     const OTHER_CALLS: &str = "\
 build.rs 1
-change.rs 1
 change_key.rs 3
 chapters/form.rs 1
 current.rs 3
