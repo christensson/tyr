@@ -249,6 +249,10 @@ shows it, and the change since the link was reviewed, word by word, with **Mark 
 (`R`). The list and each card scroll on their own; drag the border between the cards (or
 focus it and press ↑ ↓) to give either more room.
 
+**Mark reviewed** counts for the text you were shown. If someone changed the linked item
+meanwhile, nothing is marked, a message says so, and the card shows the new text: look again,
+then `R`.
+
 A linked item with no change since the review is shown as it is now, saying so; with
 changes, as it is now under the diff. When what changed cannot be shown (never reviewed, no
 version control, the version reviewed not in the history), it is shown as it is now under

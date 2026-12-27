@@ -239,9 +239,11 @@ pub fn diff_words(v: &Value) -> (Vec<String>, bool, Vec<String>) {
 }
 
 /// Which project the `diff` with these arguments is asked of (`home`: the one shown), and
-/// with what: a `project` in them names another (a commit of its repository, in the Log).
+/// with what: a `project` in them names another (a commit of its repository, in the Log), and
+/// `read` the hash its item was read at (Review), which `diff` does not take.
 pub fn diff_asks(args: &Value, home: &str) -> (String, Value) {
     let mut a = args.clone();
+    a.as_object_mut().and_then(|o| o.remove("read"));
     let project = (a.as_object_mut())
         .and_then(|o| o.remove("project"))
         .and_then(|p| p.as_str().map(str::to_string));
@@ -422,7 +424,8 @@ fn top_on_another_row(args: Signal<Option<Value>>, panel: NodeRef<leptos::html::
 }
 
 /// A diff, with what `extra` adds for the arguments it was read with and its answer: in
-/// place of the diff when that has no change, after it otherwise. Read again when `args`,
+/// place of the diff when that has no change, after it otherwise, after the error (its
+/// answer null) when it could not be read. Read again when `args`,
 /// `keyed` (what the diff shows changed) or the history moves; while the arguments read
 /// with are not those wanted (another row chosen), it says it compares (`diff_shown`), as
 /// it does while nothing is chosen and the choice `waiting` (for the project's items).
@@ -541,7 +544,7 @@ pub(super) fn diff_panel_with(
                         (x, _) => view! { {bar}{move || diff_view(&v, side.get(), rich.get())}{x} }.into_any(),
                     }
                 }
-                (DiffShown::Answer, Some(Some((_, Err(e))))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
+                (DiffShown::Answer, Some(Some((a, Err(e))))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p>{extra(&a, &Value::Null)} }.into_any(),
                 (DiffShown::NoneChosen, _) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 _ => crate::shell::loading_block("Comparing…"),
             }}}

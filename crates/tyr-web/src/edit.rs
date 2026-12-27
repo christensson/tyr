@@ -2343,15 +2343,17 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
     .into_any()
 }
 
-/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE); `then` learns whether
-/// the write answered that it was.
-pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool) + 'static) {
-    write(
-        "review",
-        json!({"items": [item], "to": target, "link": ty}),
-        "Marked reviewed",
-        |r| then(r.is_ok_and(|v| v["reviewed"] == true)),
-    );
+/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE --expected HASH), given as
+/// `review` takes it (`views::to_mark`); refused when its target, `name`, changed since
+/// `expected` was read. `then` learns whether the write answered that it was marked.
+pub fn mark_reviewed(args: Value, name: String, then: impl FnOnce(bool) + 'static) {
+    write_in_form("review", args, "Marked reviewed", move |r| {
+        if let Err(e) = &r {
+            let said = tyr_core::api::review::changed_while_read(&name, &e.kind, &e.message);
+            store().toast(said.unwrap_or_else(|| e.message.clone()), true);
+        }
+        then(r.is_ok_and(|v| v["reviewed"] == true))
+    });
 }
 
 #[cfg(test)]

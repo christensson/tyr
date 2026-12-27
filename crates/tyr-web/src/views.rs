@@ -620,6 +620,44 @@ mod tests {
         assert_eq!(with_version(&link, &json!({"links": []})), link);
     }
 
+    /// <tyr-item id="d55207e6-e9d5-4185-a96e-0a1a4e5b9afc" type="unittest">
+    /// Review marks a link with the hash its target was read at: the target is read before its
+    /// change, the diff is asked for with that hash among its arguments, so that an answer for
+    /// another hash is not shown as this one's, and `diff` itself is not told of it; without a
+    /// diff the hash is that of the text drawn.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_is_marked_as_it_was_read() {
+        let l = json!({"item": {"id": "i1"}, "type": "refines",
+            "target": {"id": "t2", "key": "CUS-1", "project": "lib"},
+            "reviewed_version": {"id": "abc"}});
+        assert_eq!(
+            to_mark(&l, "h1"),
+            json!({"items": ["i1"], "to": "lib:t2", "link": "refines", "expected": "h1"})
+        );
+        let (was, now) = (diff_args(&l, Some("h1")), diff_args(&l, Some("h2")));
+        assert_eq!(
+            diff_shown(Some(Some(&was)), Some(&now), false),
+            DiffShown::Comparing
+        );
+        assert_eq!(
+            diff_asks(&now, "home"),
+            ("home".to_string(), json!({"item": "t2", "base": "abc"}))
+        );
+        assert!(diff_args(&l, None).get("read").is_none());
+        let review = include_str!("views/review.rs");
+        let body = &review[review.find("let looked = RwSignal::new").unwrap()..];
+        let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("\"show\", json!({\"item\": r.0})).await") < at("\"review\", v.clone()).await"));
+        assert!(body.contains("mark_reviewed(to_mark(&l, &hash)"));
+        assert!(body.contains("diff_panel_with(args.into(),"));
+        // Only a diff that is drawn counts as read, not one still compared.
+        assert!(body.contains("compared.set(a[\"read\"]"));
+        assert!(body.contains("read.filter(|h| compared.get().as_ref() == Some(h))"));
+    }
+
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">
     /// When no change of a link's target can be shown, Review's card gives the TUI's
     /// reason as a sentence instead of reading a diff, from what `review --list` says of
