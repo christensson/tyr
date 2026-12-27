@@ -469,6 +469,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr webui --host` and `tyr mcp --port --host` print, open and register the address they
+  listen on. With another than 127.0.0.1 they named that one, which the server refused or
+  nothing answered on, and a second `tyr webui` or a `tyr point` did not find the server.
 - A folder among a project's files that is laid out as a git repository (`HEAD`, `objects` and
   `refs`, no `.git` folder), as a clone can bring one, could start a program that its settings
   name when tyr read the history. With git 2.38 or later tyr now starts nothing there, and says

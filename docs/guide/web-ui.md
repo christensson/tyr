@@ -677,8 +677,14 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
   `wasm-bindgen-cli` of the version in `crates/tyr-web/Cargo.lock`), then build tyr again.
-- It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` say otherwise;
-  pages of other sites cannot use it, and every write goes through tyr's operations, with
+- It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` say otherwise:
+  `tyr webui --host 192.0.2.7 --allowed-host 192.0.2.7`. That is for one person reaching
+  their own server from another computer, not for serving a team: whoever logs in is you, and
+  the connection is not encrypted. The address printed is the one it listens on, or the first
+  `--allowed-host` when that names another; with `--host 0.0.0.0` (or `::`) it is
+  loopback's, which works on that computer, and elsewhere you put the allowed host in its
+  place. An address logs in once: `tyr webui` run again there prints a new one.
+- Pages of other sites cannot use it, and every write goes through tyr's operations, with
   the [write lock and hashes](configuration.md#editing-behaviour) that keep writers from
   overwriting each other.
 - `--port N`, or `webui.port` in

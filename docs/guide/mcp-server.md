@@ -79,7 +79,8 @@ claude mcp add --transport http tyr http://127.0.0.1:7979/mcp --header "Authoriz
 ```
 
 It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` name another
-address and the name clients use. `tyr webui --mcp` serves the same endpoint beside the web
+address and the name clients use; the line above then names that address (for `0.0.0.0`
+loopback's, which works on the same computer). `tyr webui --mcp` serves the same endpoint beside the web
 UI, so you watch and review what the agent writes as it writes it; `--mcp-readonly` keeps
 the agent to reading while you edit, `--mcp-files` gives it file mode. `tyr tui --mcp` does
 the same beside the terminal UI: what the agent writes shows at once, named as the agent's

@@ -8,6 +8,7 @@
 //! API clients send a bearer token. [`Authenticator`] is the seam for a multi-user
 //! service.
 
+mod address;
 pub mod auth;
 pub mod hub;
 pub mod point;
@@ -29,6 +30,8 @@ use tyr_core::api::wire::{
     ChapterSays, ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
+
+pub use address::Address;
 
 pub use auth::{Authenticator, LocalSession, Principal};
 pub use axum;
@@ -112,6 +115,8 @@ pub struct Server {
     pub hub: Arc<Hub>,
     pub auth: Arc<LocalSession>,
     pub addr: SocketAddr,
+    /// How it is reached: for every address printed, opened or registered.
+    pub address: Address,
     listener: tokio::net::TcpListener,
     router: Router,
     walk_every: std::time::Duration,
@@ -190,20 +195,10 @@ impl Server {
             .map_err(|e| format!("cannot listen on {}:{}: {e}", opts.host, opts.port))?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let port = addr.port();
-        let mut hosts = vec![
-            format!("127.0.0.1:{port}"),
-            format!("localhost:{port}"),
-            format!("[::1]:{port}"),
-        ];
-        for h in &opts.allowed_hosts {
-            hosts.push(if h.contains(':') && !h.ends_with(']') {
-                h.clone()
-            } else {
-                format!("{h}:{port}")
-            });
-        }
+        let address = Address::new(addr, &opts.allowed_hosts);
+        let hosts = address::hosts(&address, &opts.allowed_hosts);
         let auth = Arc::new(LocalSession::new(port));
-        let mcp_url = mcp.as_ref().map(|_| format!("http://127.0.0.1:{port}/mcp"));
+        let mcp_url = mcp.as_ref().map(|_| address.url("/mcp"));
         let mcp_auth = mcp.as_ref().map(|(_, token)| {
             Arc::new(auth::AgentToken {
                 token: token.clone(),
@@ -251,6 +246,7 @@ impl Server {
             hub,
             auth,
             addr,
+            address,
             listener,
             router,
             walk_every: opts.walk_every,
@@ -259,12 +255,7 @@ impl Server {
 
     /// The address a browser opens: with a one-time code that logs it in.
     pub fn login_url(&self, path: &str) -> String {
-        format!(
-            "http://127.0.0.1:{}/auth?code={}&next={}",
-            self.addr.port(),
-            self.auth.new_code(),
-            path
-        )
+        self.address.login_url(&self.auth.new_code(), path)
     }
 
     /// Serve until Ctrl+C, or on Unix until SIGTERM (`kill`): either way the caller then

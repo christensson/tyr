@@ -215,6 +215,104 @@ fn webui_serves_and_is_found_again() {
     }
 }
 
+/// <tyr-item id="dc0dd794-e9d3-45d2-b8e9-fbd4a6b40bab" type="integrationtest">
+/// With `--host 127.0.0.2`, `tyr webui --mcp` and `tyr mcp --port` print the address they
+/// listen on: the login address logs a browser in there, a second `tyr webui` finds the
+/// server and names the same address, `tyr point` reaches it, and it answers to no other
+/// name than before. With `--host 0.0.0.0` the address printed is loopback's, and works.
+/// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+/// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
+/// </tyr-item>
+// The other systems have one loopback address unless more are set up.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_address_printed_is_the_one_served() {
+    // GET `url` as a browser does, its host in the `Host` header or `host`.
+    let get = |url: &str, host: Option<&str>| -> String {
+        let (at, path) = url
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once('/')
+            .unwrap();
+        let mut s = std::net::TcpStream::connect(at).unwrap();
+        let host = host.unwrap_or(at);
+        write!(
+            s,
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+    // The address after `before` in a line, up to a blank or a `;`.
+    let after = |line: &str, before: &str| -> String {
+        let at = line
+            .find(before)
+            .unwrap_or_else(|| panic!("{before} in {line}"))
+            + before.len();
+        line[at..].split([' ', ';']).next().unwrap().to_string()
+    };
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let web = ["webui", "--no-open", "--port", "0", "--mcp", "--host"];
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &[&web[..], &["127.0.0.2"]].concat(),
+        4,
+    );
+    let base = after(&s.lines[0], " at ");
+    assert!(base.starts_with("http://127.0.0.2:"), "{:?}", s.lines);
+    assert!(!s.lines.concat().contains("127.0.0.1"), "{:?}", s.lines);
+    let login = get(s.lines[1].trim(), None);
+    assert!(login.contains("set-cookie: "), "{login}");
+    assert_eq!(after(&s.lines[2], ": "), format!("{base}mcp"));
+    assert!(get(&base, Some("other:80")).starts_with("HTTP/1.1 421"));
+
+    let again = start(d.path(), runtime.path(), &["webui", "--no-open"], 2);
+    assert!(
+        again.lines[0].ends_with(&format!(" at {base}")),
+        "{:?}",
+        again.lines
+    );
+    let login = get(again.lines[1].trim(), None);
+    assert!(login.contains("set-cookie: "), "{login}");
+    let point = tyr_core::vcs::command_outside_repository(EXE)
+        .args(["point", "SW-BRK-1"])
+        .current_dir(d.path())
+        .env("TYR_RUNTIME_DIR", runtime.path().join("tyr"))
+        .env("TYR_STATE_DIR", common::state_dir())
+        .output()
+        .unwrap();
+    assert!(point.status.success(), "{point:?}");
+
+    let mcp = ["mcp", "--port", "0", "--host", "127.0.0.2"];
+    let m = start(d.path(), runtime.path(), &mcp, 2);
+    let url = after(&m.lines[0], " on ");
+    assert!(url.starts_with("http://127.0.0.2:"), "{:?}", m.lines);
+    assert!(
+        m.lines[1].contains(&format!(" tyr {url} ")),
+        "{:?}",
+        m.lines
+    );
+    assert!(
+        get(&url, None).starts_with("HTTP/1.1 401"),
+        "it asks for the token"
+    );
+    drop(s);
+
+    let all = [&web[..], &["0.0.0.0", "--allowed-host", "box"]].concat();
+    let s = start(d.path(), runtime.path(), &all, 2);
+    assert!(
+        s.lines[0].contains(" at http://127.0.0.1:"),
+        "{:?}",
+        s.lines
+    );
+    let login = get(s.lines[1].trim(), None);
+    assert!(login.contains("set-cookie: "), "{login}");
+}
+
 /// <tyr-item id="f5a8c3d1-62b0-4e97-a1d4-0c3e7b9f2a05" type="integrationtest">
 /// `tyr mcp --port 0 --files` serves MCP over HTTP: it prints the address and a
 /// `claude mcp add` line with its token, answers `initialize` with the file mode's

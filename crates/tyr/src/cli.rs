@@ -1512,8 +1512,8 @@ pub struct McpCli {
     /// HTTP at /mcp (0 takes a free port).
     #[arg(long, value_name = "N")]
     pub port: Option<u16>,
-    /// The address to listen on (default 127.0.0.1); another than loopback needs
-    /// --allowed-host.
+    /// The address to listen on (default 127.0.0.1), printed as the server's; another than
+    /// loopback needs --allowed-host.
     #[arg(long, value_name = "ADDR", requires = "port")]
     pub host: Option<std::net::IpAddr>,
     /// A host name clients use to reach the server, besides loopback's (repeatable).
@@ -1602,8 +1602,9 @@ pub struct WebuiCli {
     /// The port to serve on (default: webui.port in tyr-config.yml, else a free one).
     #[arg(long, value_name = "N")]
     pub port: Option<u16>,
-    /// The address to listen on (default 127.0.0.1); another than loopback needs
-    /// --allowed-host.
+    /// The address to listen on (default 127.0.0.1), printed and opened as the server's;
+    /// for one person reaching their own server, not for a team. Another than loopback
+    /// needs --allowed-host.
     #[arg(long, value_name = "ADDR")]
     pub host: Option<std::net::IpAddr>,
     /// A host name the browser uses to reach the server, besides loopback's (repeatable).

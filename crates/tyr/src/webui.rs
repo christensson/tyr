@@ -45,13 +45,13 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
 }
 
 /// A UI serving a project, as its registration file in the runtime directory says: which
-/// (`web`, `tui`), its port on 127.0.0.1 and its token.
+/// (`web`, `tui`), its address and its token.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 #[derive(Debug, Clone)]
 pub struct Registered {
     path: PathBuf,
     pub ui: String,
-    pub port: u16,
+    address: tyr_server::Address,
     token: String,
     /// The server's instance ([`tyr_server::Hub::instance`]): it names every answer.
     instance: String,
@@ -87,6 +87,8 @@ fn register(root: &Path, ui: &str, server: &tyr_server::Server) -> Result<Regist
         &serde_json::json!({
             "ui": ui,
             "port": port,
+            "connect": server.address.connect.to_string(),
+            "host": server.address.host,
             "token": token,
             "instance": server.hub.instance,
             "pid": std::process::id(),
@@ -125,9 +127,15 @@ fn registrations(root: &Path) -> Vec<Registered> {
                 let _ = std::fs::remove_file(&path);
                 return None;
             }
+            let port = u16::try_from(v["port"].as_u64()?).ok()?;
+            let address = match (v["connect"].as_str(), v["host"].as_str()) {
+                (Some(connect), Some(host)) => tyr_server::Address::read(connect, host)?,
+                // Of an older tyr, which looks on loopback only.
+                _ => tyr_server::Address::new(([127, 0, 0, 1], port).into(), &[]),
+            };
             let r = Registered {
                 ui: v["ui"].as_str()?.to_string(),
-                port: u16::try_from(v["port"].as_u64()?).ok()?,
+                address,
                 token: v["token"].as_str()?.to_string(),
                 instance: v["instance"].as_str()?.to_string(),
                 path,
@@ -213,15 +221,15 @@ enum Http {
     Silent,
 }
 
-/// POST `body` (JSON, may be empty) to the registered UI `r` on 127.0.0.1 with its token,
+/// POST `body` (JSON, may be empty) to the registered UI `r` at its address with its token,
 /// once the port proved to be that UI (it named the registered instance without the
 /// token); a registration whose UI is gone is removed.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn ask(r: &Registered, path: &str, body: &str) -> Reached {
     let ours = |instance: &Option<String>| instance.as_deref() == Some(r.instance.as_str());
-    let reached = match http(r.port, "GET", "/api/v1/hello", None, "") {
+    let reached = match http(&r.address, "GET", "/api/v1/hello", None, "") {
         Http::Answer(_, instance, _) if ours(&instance) => {
-            match http(r.port, "POST", path, Some(&r.token), body) {
+            match http(&r.address, "POST", path, Some(&r.token), body) {
                 Http::Answer(401, ..) => Reached::Gone,
                 Http::Answer(status, instance, text) if ours(&instance) => {
                     Reached::Answer(status, text)
@@ -239,14 +247,20 @@ fn ask(r: &Registered, path: &str, body: &str) -> Reached {
     reached
 }
 
-/// Send `body` (JSON, may be empty) to the server on 127.0.0.1:`port`, with the bearer
+/// Send `body` (JSON, may be empty) to the server at `to`, with the bearer
 /// `token` when given.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
-fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) -> Http {
+fn http(
+    to: &tyr_server::Address,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &str,
+) -> Http {
     use std::io::Read;
     // Long enough for a refused connection to say so on every system.
     let mut s = match std::net::TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        &to.connect,
         std::time::Duration::from_millis(2500),
     ) {
         Ok(s) => s,
@@ -260,7 +274,8 @@ fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) ->
     }
     let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: {}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        to.host,
         body.len()
     );
     let mut answer = String::new();
@@ -282,18 +297,22 @@ fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) ->
     }
 }
 
+/// Where this UI listens, once it does.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+type OwnAddress = std::sync::Arc<std::sync::OnceLock<std::net::SocketAddr>>;
+
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 /// The relay a UI serving the project at `root` passes its users' answers on with: to
 /// every other UI registered for it, in order, on a thread of its own. The cell takes
-/// this UI's port once it is bound, so that it does not send to itself.
-fn relay(root: &Path) -> (tyr_server::Relay, std::sync::Arc<std::sync::OnceLock<u16>>) {
+/// this UI's address once it is bound, so that it does not send to itself.
+fn relay(root: &Path) -> (tyr_server::Relay, OwnAddress) {
     let own = std::sync::Arc::new(std::sync::OnceLock::new());
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let (root, me) = (root.to_path_buf(), own.clone());
     std::thread::spawn(move || {
         while let Ok(body) = rx.recv() {
             for r in registrations(&root) {
-                if Some(&r.port) != me.get() {
+                if Some(&r.address.connect) != me.get() {
                     let _ = ask(&r, "/api/v1/point/answer", &body);
                 }
             }
@@ -533,18 +552,21 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         .find_map(|r| match ask(&r, "/api/v1/codes", "") {
             Reached::Answer(200, answer) => {
                 let v = serde_json::from_str::<serde_json::Value>(&answer).ok()?;
-                Some((r.port, v["code"].as_str()?.to_string()))
+                Some((r.address, v["code"].as_str()?.to_string()))
             }
             _ => None,
         });
-    if let Some((port, code)) = running {
-        let url = format!("http://127.0.0.1:{port}/auth?code={code}&next={next}");
+    if let Some((address, code)) = running {
+        let url = address.login_url(&code, &next);
         println!(
-            "tyr webui: already serving {} at http://127.0.0.1:{port}/",
-            root.display()
+            "tyr webui: already serving {} at {}{}",
+            root.display(),
+            address.url("/"),
+            address.listening()
         );
         println!("  {url}");
-        open_or_print(&url, a.no_open, config.webui.browser.as_deref());
+        let no_open = a.no_open || !address.opens_here();
+        open_or_print(&url, no_open, config.webui.browser.as_deref());
         return Ok(());
     }
 
@@ -566,7 +588,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         opts.port = a.port.or(config.webui.port).unwrap_or(0);
         opts.walk_every = config.watch.walk_every();
         opts.allowed_hosts = a.allowed_host.clone();
-        let (relay, own_port) = relay(&root);
+        let (relay, own_address) = relay(&root);
         opts.relay = Some(relay);
         let mcp = if a.mcp {
             Some(mcp_mount(
@@ -582,19 +604,20 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         let server = tyr_server::Server::bind(opts, mcp.map(|m| (m.0, m.1)))
             .await
             .map_err(anyhow::Error::msg)?;
-        let port = server.addr.port();
-        let _ = own_port.set(port);
+        let _ = own_address.set(server.address.connect);
         // Removed when the server stops (Ctrl+C, SIGTERM).
         let _registration = register(&root, "web", &server)?;
         let url = server.login_url(&next);
         println!(
-            "tyr webui: serving {} at http://127.0.0.1:{port}/ ({}); Ctrl+C stops it",
+            "tyr webui: serving {} at {} ({}{}); Ctrl+C stops it",
             root.display(),
+            server.address.url("/"),
             if a.readonly {
                 "read-only"
             } else {
                 "read-write"
-            }
+            },
+            server.address.listening()
         );
         if !tyr_server::has_web() {
             println!(
@@ -603,17 +626,18 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         }
         println!("  {url}");
         if let Some(t) = token {
-            print_mcp(port, &t, a.mcp_readonly);
+            print_mcp(&server.address.url("/mcp"), &t, a.mcp_readonly);
         }
-        open_or_print(&url, a.no_open, config.webui.browser.as_deref());
+        let no_open = a.no_open || !server.address.opens_here();
+        open_or_print(&url, no_open, config.webui.browser.as_deref());
         server.run().await.map_err(anyhow::Error::msg)
     })
 }
 
 #[cfg(feature = "webui")]
-fn print_mcp(port: u16, token: &str, readonly: bool) {
+fn print_mcp(url: &str, token: &str, readonly: bool) {
     println!(
-        "  MCP{}: http://127.0.0.1:{port}/mcp\n  claude mcp add --transport http tyr http://127.0.0.1:{port}/mcp --header \"Authorization: Bearer {token}\"",
+        "  MCP{}: {url}\n  claude mcp add --transport http tyr {url} --header \"Authorization: Bearer {token}\"",
         if readonly { " (read-only)" } else { "" }
     );
 }
@@ -695,20 +719,30 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
         }
         opts.port = a.port.unwrap_or(0);
         opts.allowed_hosts = a.allowed_host.clone();
-        let (router, token) =
-            mcp_mount_with(&root, a.readonly, a.write_externals, a.files, a.token.clone())?;
+        let (router, token) = mcp_mount_with(
+            &root,
+            a.readonly,
+            a.write_externals,
+            a.files,
+            a.token.clone(),
+        )?;
         let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
             .await
             .map_err(anyhow::Error::msg)?;
-        let port = server.addr.port();
+        let url = server.address.url("/mcp");
         println!(
-            "tyr mcp: serving {} ({}{}) on http://127.0.0.1:{port}/mcp; Ctrl+C stops it",
+            "tyr mcp: serving {} ({}{}{}) on {url}; Ctrl+C stops it",
             root.display(),
-            if a.readonly { "read-only" } else { "read-write" },
-            if a.files { ", file mode" } else { "" }
+            if a.readonly {
+                "read-only"
+            } else {
+                "read-write"
+            },
+            if a.files { ", file mode" } else { "" },
+            server.address.listening()
         );
         println!(
-            "  claude mcp add --transport http tyr http://127.0.0.1:{port}/mcp --header \"Authorization: Bearer {token}\""
+            "  claude mcp add --transport http tyr {url} --header \"Authorization: Bearer {token}\""
         );
         server.run().await.map_err(anyhow::Error::msg)
     })
@@ -755,19 +789,19 @@ pub fn tui_server(
                 opts.web = false;
                 opts.point = true;
                 opts.port = port.unwrap_or(0);
-                let (relay, own_port) = relay(&root);
+                let (relay, own_address) = relay(&root);
                 opts.relay = Some(relay);
                 let (router, token) =
                     mcp_mount_with(&root, readonly, write_externals, files, None)?;
                 let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
                     .await
                     .map_err(anyhow::Error::msg)?;
-                let port = server.addr.port();
-                let _ = own_port.set(port);
+                let _ = own_address.set(server.address.connect);
                 let registration = register(&root, "tui", &server)?;
                 let about = format!(
-                    "MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
+                    "MCP{} at {}, token {token}",
                     if readonly { " (read-only)" } else { "" },
+                    server.address.url("/mcp"),
                 );
                 anyhow::Ok((server, about, registration))
             };
@@ -969,7 +1003,10 @@ mod tests {
         let root = Model::discover(&dir).unwrap().root;
         let files = registrations(&root);
         assert_eq!(files.len(), 1, "{files:?}");
-        assert_eq!((files[0].ui.as_str(), files[0].port), ("tui", port));
+        assert_eq!(
+            (files[0].ui.as_str(), files[0].address.connect.port()),
+            ("tui", port)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1015,7 +1052,7 @@ mod tests {
             .port();
         let runtime = tyr_core::lock::runtime_dir().unwrap();
         let key = tyr_core::lock::root_key(&root);
-        let left: Vec<PathBuf> = [(dead, "t"), (live.port, "wrong")]
+        let left: Vec<PathBuf> = [(dead, "t"), (live.address.connect.port(), "wrong")]
             .iter()
             .enumerate()
             .map(|(k, (port, token))| {
@@ -1068,11 +1105,10 @@ mod tests {
                 .unwrap();
             rt.block_on(async move {
                 let mut opts = tyr_server::Options::new(root.clone());
-                let (relay, own_port) = relay(&root);
+                let (relay, own_address) = relay(&root);
                 opts.relay = Some(relay);
                 let server = tyr_server::Server::bind(opts, None).await.unwrap();
-                let port = server.addr.port();
-                let _ = own_port.set(port);
+                let _ = own_address.set(server.address.connect);
                 let reg = register(&root, "web", &server).unwrap();
                 tx.send((server.hub.clone(), reg)).unwrap();
                 let _ = server.run().await;
@@ -1208,7 +1244,7 @@ mod tests {
             f
         };
         // A process that is gone, on the live UI's port with its token.
-        let dead = write(0x7fff_fff0, live.port, &live.token);
+        let dead = write(0x7fff_fff0, live.address.connect.port(), &live.token);
         let taken = write(std::process::id(), port, "secret-token");
         assert_eq!(registrations(&root).len(), 2);
         assert!(!dead.exists());
