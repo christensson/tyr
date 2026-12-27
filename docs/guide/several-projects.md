@@ -189,7 +189,9 @@ events:
 ```
 
 - Each time the model is read, tyr reads the other project's model file (not its items):
-  a change there applies at once, and `tyr check` reports the items that no longer fit.
+  a change there applies at once, and `tyr check` reports the items that no longer fit. For a
+  value that a taken field type refuses it names that project ("values from tyr/wiper-platform
+  as found here"): your copy may be older than the value.
 - A taken definition keeps its name. The field types it uses come with it; the item types
   and links an event type names are the other project's (`test` reads
   `tyr/wiper-platform:test`), unless you take those too (below).

@@ -1871,7 +1871,7 @@ Fault: `R-2` has `asil="E"`, and the field type `asil`, taken from the project `
 
 Near miss: `R-1` has `asil="B"`, one of them.
 
-Expected: one `invalid-field-value` error on `R-2`, naming the values `base` gives.
+Expected: one `invalid-field-value` error on `R-2`, naming the values `base` gives, and that they are from `base` as found here.
 
 Malfunction it reveals: a taken field type not applied, an item of it accepted with any value, or the model refused because the type is not defined in it.
 

@@ -403,6 +403,9 @@ fn pattern_source(re: &Regex) -> &str {
 pub struct FieldDef {
     pub name: String,
     pub kind: FieldKind,
+    /// The project that defines its named type, when the model takes that type from another
+    /// one (ADR 0048).
+    pub type_from: Option<String>,
     pub required: bool,
     pub unique: bool,
     pub show: bool,
@@ -451,6 +454,18 @@ pub enum Here {
 }
 
 impl FieldDef {
+    /// What a message that refuses a value ends in, when another project defines the type:
+    /// the copy of it here may be older than the value.
+    pub fn whose_type(&self) -> String {
+        let what = match self.kind {
+            FieldKind::Enum(_) => "values",
+            _ => "type",
+        };
+        (self.type_from.as_ref()).map_or(String::new(), |p| {
+            format!(" ({what} from {p} as found here)")
+        })
+    }
+
     /// The autolinks that apply to the field's value: those it names, else every rule on a
     /// `markdown` field and none on others.
     pub fn autolinks_here(&self) -> crate::autolink::Which<'_> {

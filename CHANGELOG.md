@@ -366,6 +366,9 @@ pre-release and builds from source.
   and the error's kind changed (`unavailable`; `model` with a fault of the model's own). Of more than
   four projects that are not available, a `missing-incoming-link` message names three and counts the rest.
   Case `shared-unavailable` changed accordingly.
+- U2: `invalid-field-value` says whose type refused the value when the field type is taken from
+  another project: "(values from demo/lib as found here)", since that copy may be older than the
+  value. Only the words changed. Case `shared-field-type` changed accordingly.
 
 ### Added
 

@@ -288,6 +288,7 @@ fn build_fields(
         fields.push(FieldDef {
             name: f.name,
             kind,
+            type_from: shown.from,
             required: f.required,
             unique: f.unique,
             show: f.show,
@@ -330,6 +331,8 @@ fn build_fields(
 struct Shown {
     case: Option<Case>,
     labels: BTreeMap<String, String>,
+    /// The project that defines the type, when it is another one.
+    from: Option<String>,
 }
 
 /// The `display:` and `labels:` of a field type of kind `kind`, checked: only for enum and
@@ -402,7 +405,11 @@ fn value_display(
             "{what}: the values '{a}' and '{b}' both read '{text}'; give one a label (`labels: {{{b}: …}}`)"
         );
     }
-    Ok(Shown { case, labels })
+    Ok(Shown {
+        case,
+        labels,
+        from: None,
+    })
 }
 
 fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
@@ -761,7 +768,8 @@ impl Model {
                 }
                 let what = format!("field_types '{name}'{}", origin(Kind::FieldType, &name));
                 let kind = build_kind(ft, &what)?;
-                let shown = value_display(ft, &kind, &what, &display)?;
+                let mut shown = value_display(ft, &kind, &what, &display)?;
+                shown.from = took.find(Kind::FieldType, &name).map(|t| t.home.clone());
                 named.push((name, kind, shown));
                 Ok(())
             })();

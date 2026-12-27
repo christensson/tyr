@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "R-2",
         "line": 5,
-        "message": "field 'asil': 'E' is not one of the allowed values: QM, A, B, C, D",
+        "message": "field 'asil': 'E' is not one of the allowed values: QM, A, B, C, D (values from base as found here)",
         "severity": "error"
       }
     ],
@@ -104,7 +104,7 @@
             "file": "r.md",
             "item": "R-2",
             "line": 5,
-            "message": "field 'asil': 'E' is not one of the allowed values: QM, A, B, C, D",
+            "message": "field 'asil': 'E' is not one of the allowed values: QM, A, B, C, D (values from base as found here)",
             "severity": "error"
           }
         ]

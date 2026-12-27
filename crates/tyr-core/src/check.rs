@@ -376,7 +376,8 @@ fn check_fields(
                         ),
                     ));
                 }
-                if let Err(mut msg) = fd.parse(&f.value) {
+                if let Err(why) = fd.parse(&f.value) {
+                    let mut msg = format!("{why}{}", fd.whose_type());
                     // Several values in a field that holds one.
                     let parts: Vec<&str> = f.value.split(',').map(str::trim).collect();
                     if !fd.multiple

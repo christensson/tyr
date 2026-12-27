@@ -657,7 +657,7 @@ fn definitions_taken_from_a_root_project() {
     let r = tyr(&top.join("b"), &["check"]);
     assert!(
         r.stdout
-            .contains("'maybe' is not one of the allowed values: passed, failed"),
+            .contains("'maybe' is not one of the allowed values: passed, failed (values from t/p as found here)"),
         "{}",
         r.stdout
     );

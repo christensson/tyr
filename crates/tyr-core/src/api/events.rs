@@ -1432,7 +1432,7 @@ fn typed_fields(
                     at,
                     Severity::Error,
                     Code::InvalidFieldValue,
-                    format!("field '{name}' of {what}: {why}"),
+                    format!("field '{name}' of {what}: {why}{}", d.whose_type()),
                     None,
                 );
                 ok = false;

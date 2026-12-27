@@ -1538,7 +1538,7 @@
     },
     {
       "case": "shared-field-type",
-      "hash": "ec29656f6cc9ed3a",
+      "hash": "675188cda26dba87",
       "id": "3fd682c8-d035-4ad6-9805-9bd4a44e96f0",
       "title": "An item is checked against a field type taken from another project",
       "verifies": [
@@ -1583,7 +1583,7 @@
     },
     {
       "case": "shared-unavailable",
-      "hash": "f948bbb53c2d295c",
+      "hash": "89d650c1cc629650",
       "id": "e4a8248e-4862-4cdd-a524-e0a332d9c6dd",
       "title": "A model whose project to take from cannot be found is refused",
       "verifies": [
@@ -2989,7 +2989,7 @@
         "events-shared",
         "shared-field-type"
       ],
-      "hash": "17d61e07a153a8f3",
+      "hash": "20105ac1437ca350",
       "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
       "key": "SW-MODEL-20",
       "title": "Definitions taken from another project",
