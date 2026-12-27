@@ -77,6 +77,17 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     });
 }
 
+/// Row `at` of `rows`, below the deepest one shown, chosen: item `id`, that one's, is
+/// focused and Current shows its trace.
+fn trace_of(rows: &[NavRow], at: usize, id: &str) {
+    let s = store();
+    if let Some(n) = s.index.with_untracked(|i| i.find(id).map(Row::name)) {
+        keep_row(rows, at - 1);
+        s.focus(&n);
+        crate::current::trace_here();
+    }
+}
+
 thread_local! {
     /// The navigator's folds, for the palette's commands.
     static FOLDS: std::cell::Cell<Option<RwSignal<[Folds; 2]>>> = const { std::cell::Cell::new(None) };
@@ -372,12 +383,16 @@ pub(super) fn Navigator() -> impl IntoView {
             changed
         });
         let Some(id) = id else { return p };
+        let end = path.last().map(|(_, x)| x.clone());
         // Once the rows are built anew.
         let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
             let Some(t) = tree.get_untracked() else {
                 return;
             };
-            let pos = rows.with_untracked(|r| kept_row(r, &id));
+            // An item deeper than the tree unfolds: the row it ends at above the item.
+            let pos = rows.with_untracked(|r| {
+                kept_row(r, &id).or_else(|| end.as_deref().and_then(|e| kept_row(r, e)))
+            });
             if let Some(pos) = pos {
                 // The tree's top padding lies above the first row.
                 let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
@@ -488,6 +503,7 @@ pub(super) fn Navigator() -> impl IntoView {
                     folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(group));
                     cursor.set(rows.with_untracked(|r| r.get(at).map(|x| x.place.clone())));
                 }
+                NavKind::Deeper { item } => trace_of(&all, at, item),
             },
         }
     };
@@ -671,6 +687,16 @@ pub(super) fn Navigator() -> impl IntoView {
                                     title="Show the other rows" on:click=move |_| folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(&group))>
                                     <span class="twisty"></span>
                                     <span class="title">{format!("{n} more")}</span>
+                                </div>
+                            }.into_any(),
+                            // The deepest level: what is below shows in the item's own trace.
+                            NavKind::Deeper { item } => view! {
+                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
+                                    {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
+                                    title=format!("The tree ends at level {}: Current shows what is below this item", crate::tree::MAX_DEPTH + 1)
+                                    on:click=move |_| rows.with_untracked(|r| trace_of(r, i, &item))>
+                                    <span class="twisty"></span>
+                                    <span class="title">"More below: show its trace"</span>
                                 </div>
                             }.into_any(),
                         }

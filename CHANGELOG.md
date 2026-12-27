@@ -460,6 +460,8 @@ pre-release and builds from source.
 - The web UI's tree by trace shows items that link in a circle (two that refine each other), as
   the terminal UI does: they were missing from it. In both, an item that only hangs below a
   circle is no longer at the top as well.
+- The web UI's tree by trace says where it ends: below its 13th level a row "More below: show
+  its trace" shows the trace of the item above it. A longer chain ended there without a word.
 - A list of edits (`tyr doc --from FILE`, MCP `tyr_edit_doc` with `edits`) that named a file
   tyr could not read as text (one in Latin-1, a picture, a file without the right to read it),
   as `file` or `to`, deleted that file and said that nothing was changed. Such a file is

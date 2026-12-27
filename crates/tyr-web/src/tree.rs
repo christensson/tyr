@@ -15,8 +15,10 @@ use crate::state::{Index, Row};
 /// The tree's top level, as a group: the roots, or the files.
 pub const TOP: &str = "";
 
-/// How deep the trace tree unfolds at most (cycles and long chains).
-const MAX_DEPTH: usize = 12;
+/// How deep the trace tree unfolds at most: an item under several parents is in the tree
+/// once for each way down to it, so a deep one unfolded whole grows without bounds. A row
+/// [`NavKind::Deeper`] says where it ends.
+pub const MAX_DEPTH: usize = 12;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavRow {
@@ -52,6 +54,10 @@ pub enum NavKind {
     More {
         group: String,
         n: usize,
+    },
+    /// The tree ends here ([`MAX_DEPTH`]), with more below item `item` (an id).
+    Deeper {
+        item: String,
     },
 }
 
@@ -255,7 +261,9 @@ pub fn root_note(idx: &Index, obsolete: bool, i: usize) -> Option<&'static str> 
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
 /// to it, `(group, row)`; for the trace tree its first place in the tree's order, through
-/// obsolete items only when they are shown (`obsolete`). Empty when it is not in the tree.
+/// obsolete items only when they are shown (`obsolete`). To an item only deeper than the
+/// tree unfolds, the path to a row it ends at above the item. Empty when it is not in the
+/// tree.
 pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(String, String)> {
     let Some(row) = idx.find(id) else {
         return Vec::new();
@@ -274,32 +282,54 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
         return Vec::new();
     };
     let ch = idx.children();
-    let shown = |i: usize| obsolete || !idx.rows[i].obsolete;
+    // The items the target is below, the only ones on a way to it.
+    let mut up = vec![Vec::new(); ch.len()];
+    for (p, c) in ch.iter().enumerate() {
+        if obsolete || !idx.rows[p].obsolete {
+            c.iter().for_each(|&c| up[c].push(p));
+        }
+    }
+    let mut above = vec![false; ch.len()];
+    above[target] = obsolete || !idx.rows[target].obsolete;
+    let mut next = vec![target];
+    while let Some(i) = next.pop() {
+        for &p in &up[i] {
+            if !std::mem::replace(&mut above[p], true) {
+                next.push(p);
+            }
+        }
+    }
+    /// Whether the way from `i` leads to the target; `end`: the first way cut by the depth.
     fn find(
         i: usize,
         target: usize,
         ch: &[Vec<usize>],
-        shown: &dyn Fn(usize) -> bool,
+        above: &[bool],
         stack: &mut Vec<usize>,
+        end: &mut Vec<usize>,
     ) -> bool {
-        if stack.contains(&i) || stack.len() > MAX_DEPTH || !shown(i) {
+        if !above[i] || stack.contains(&i) {
+            return false;
+        }
+        if stack.len() > MAX_DEPTH {
+            if end.is_empty() {
+                end.clone_from(stack);
+            }
             return false;
         }
         stack.push(i);
-        if i == target || ch[i].iter().any(|&c| find(c, target, ch, shown, stack)) {
+        if i == target || (ch[i].iter()).any(|&c| find(c, target, ch, above, stack, end)) {
             return true;
         }
         stack.pop();
         false
     }
-    let mut stack = Vec::new();
-    for r in roots(idx, obsolete) {
-        if find(r, target, ch, &shown, &mut stack) {
-            let ids: Vec<String> = stack.iter().map(|&i| idx.rows[i].id.clone()).collect();
-            return path_of_chain(&ids);
-        }
-    }
-    Vec::new()
+    let (mut stack, mut end) = (Vec::new(), Vec::new());
+    let found = (roots(idx, obsolete).into_iter())
+        .any(|r| find(r, target, ch, &above, &mut stack, &mut end));
+    let way = if found { stack } else { end };
+    let ids: Vec<String> = way.iter().map(|&i| idx.rows[i].id.clone()).collect();
+    path_of_chain(&ids)
 }
 
 /// The groups of a chain of rows from the top down, each with its row on the way:
@@ -385,7 +415,8 @@ pub enum Step {
     To(usize),
     /// Fold or unfold row `n`'s group.
     Toggle(usize),
-    /// Choose row `n`: focus its item, open its file, or show the rows "N more" hides.
+    /// Choose row `n`: focus its item, open its file, show the rows "N more" hides, or
+    /// the trace of the item the tree ends at.
     Choose(usize),
 }
 
@@ -402,7 +433,7 @@ pub fn key_step(rows: &[NavRow], at: Option<usize>, key: &str, page: usize) -> O
         NavKind::Item { has_children, open } => has_children.then_some(*open),
         NavKind::File { open, empty, .. } => (!empty).then_some(*open),
         NavKind::Dir { open, .. } => Some(*open),
-        NavKind::More { .. } => None,
+        NavKind::More { .. } | NavKind::Deeper { .. } => None,
     };
     let to = |n: usize| Some(Step::To(n));
     match (key, at) {
@@ -659,6 +690,15 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
             },
             dim: !(w.m)(r),
         });
+        if depth == MAX_DEPTH && !kids.is_empty() {
+            out.push(NavRow {
+                id: format!("deeper:{place}"),
+                place: format!("deeper:{place}"),
+                depth: depth + 1,
+                kind: NavKind::Deeper { item: r.id.clone() },
+                dim: true,
+            });
+        }
         if open {
             let (kids, n) = trimmed(w.folds, &place, kids, |&c| w.idx.rows[c].id.clone());
             path.push(i);
@@ -723,6 +763,7 @@ mod tests {
                 let pad = "  ".repeat(r.depth);
                 match &r.kind {
                     NavKind::More { n, .. } => format!("{pad}{n} more"),
+                    NavKind::Deeper { item } => format!("{pad}below {item}"),
                     _ => format!("{pad}{}", r.id),
                 }
             })
@@ -828,6 +869,68 @@ mod tests {
         assert!(note(true, 0).contains("in a circle"));
         assert!(note(false, 4).contains("in a circle"));
         assert_eq!(note(true, 2), "");
+    }
+
+    /// <tyr-item id="852b192d-2f07-423a-b470-cbaa64040eb9" type="unittest">
+    /// A chain of 14 items: the tree unfolds 13 levels, and a row below the last says that
+    /// there is more, also under a filter that only the 14th matches; a chain of 13 has no
+    /// such row. The path to the 14th leads to the row the tree ends at, and that to one
+    /// reached by a shorter way too leads there.
+    /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_chain_says_where_the_tree_ends() {
+        let id = |n: usize| format!("R-{n:02}");
+        let chain = |n: usize, short: bool| {
+            let row = |k: usize| {
+                let up = id(k.max(2) - 1);
+                let mut links = vec![("refines", up.as_str())];
+                if k == 1 {
+                    links.clear();
+                } else if short && k == 14 {
+                    links.push(("refines", "R-02"));
+                }
+                Row::test(&id(k), &id(k), "a.md", k, &links)
+            };
+            Index::new((1..=n).map(row).collect(), Default::default(), 1)
+        };
+        let mut open = Folds::default();
+        open.unfold_all();
+        let whole = rows(&chain(14, false), false, None, &open);
+        assert_eq!(whole.len(), 14);
+        assert_eq!(whole[12].trim(), "R-13");
+        assert_eq!(whole[13], format!("{}below R-13", "  ".repeat(13)));
+        let filtered = rows(&chain(14, false), false, Some("R-14"), &Folds::default());
+        assert_eq!(filtered, whole);
+        assert_eq!(rows(&chain(13, false), false, None, &open), whole[..13]);
+        let way = |idx: &Index, to: usize| {
+            let path = path_to(idx, false, true, &id(to));
+            (path.len(), path.last().unwrap().1.clone())
+        };
+        assert_eq!(way(&chain(14, false), 13), (13, id(13)));
+        assert_eq!(way(&chain(14, false), 14), (13, id(13)));
+        assert_eq!(way(&chain(14, true), 14), (3, id(14)));
+        // Revealed, the row that says so is there.
+        let mut f = Folds::default();
+        f.reveal(&path_to(&chain(14, false), false, true, "R-14"));
+        assert_eq!(rows(&chain(14, false), false, None, &f), whole);
+        // Enter and Space choose that row: it is no group.
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: false,
+            filtering: false,
+            matches: &all,
+            obsolete: true,
+        };
+        let built = nav_rows(&chain(14, false), &shown, &open);
+        for key in ["Enter", " "] {
+            assert_eq!(key_step(&built, Some(13), key, 9), Some(Step::Choose(13)));
+        }
+        assert_eq!(key_step(&built, Some(13), "ArrowRight", 9), None);
+        assert_eq!(
+            key_step(&built, Some(13), "ArrowLeft", 9),
+            Some(Step::To(12))
+        );
     }
 
     /// <tyr-item id="3b7e1c94-6d2a-4f58-8e03-a95c4d1b7f62" type="unittest">

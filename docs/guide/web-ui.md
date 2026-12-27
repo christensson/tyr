@@ -71,10 +71,15 @@ between by trace and by files keeps the focused item in view.
 By trace every item is in the tree, as in the terminal UI: the items without upstream links
 are its roots, and of items that link in a circle (two that refine each other) the first is
 one, since none of them is at the top; the tooltip of its key says so. While obsolete items
-are hidden, an item whose upstream items are all obsolete is a root too. The buttons beside **Show obsolete** unfold the whole tree, or fold it
-around the focused item: only the rows leading to it stay, each group's others behind a row
-**N more** that shows them again; by files the documents sit in their directories, as in the
-terminal UI, and every directory and document stays listed, folded.
+are hidden, an item whose upstream items are all obsolete is a root too.
+
+By trace the tree unfolds 13 levels. Where there is more, a row **More below: show its trace**
+shows the trace of the item above it in [Current](#current), which goes on to the end.
+
+The buttons beside **Show obsolete** unfold the whole tree, or fold it around the focused
+item: only the rows leading to it stay, each group's others behind a row **N more** that shows
+them again; by files the documents sit in their directories, as in the terminal UI, and every
+directory and document stays listed, folded.
 
 **Problems** (⚠) and **Changed** at the right end of the filter box filter the tree to the
 items with a problem or changed since you looked, each with how many it keeps; the box shows

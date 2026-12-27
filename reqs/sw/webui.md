@@ -390,7 +390,7 @@ The web UI's tree shall start folded, as the TUI's does, and unfold the path to 
 
 ### Every item is in the trace tree
 
-The web UI's tree by trace shall hold every item shown, by the terminal UI's rule: the items with nothing shown above them are its roots, then, for each circle of links that none of these reaches (two items that refine each other), its first item by the model's order of types and then in file order, the row's tooltip saying why it is a root. An item that only hangs below a circle shall not be a root, and a link from an item to itself shall not count. This shall hold with obsolete items shown and hidden, and the focused item shall be unfolded to through the same roots.
+The web UI's tree by trace shall hold every item shown, by the terminal UI's rule: the items with nothing shown above them are its roots, then, for each circle of links that none of these reaches (two items that refine each other), its first item by the model's order of types and then in file order, the row's tooltip saying why it is a root. An item that only hangs below a circle shall not be a root, and a link from an item to itself shall not count. This shall hold with obsolete items shown and hidden, and the focused item shall be unfolded to through the same roots. The tree shall unfold 13 levels; below an item of the last level with more below it, a row "More below: show its trace" shall say so and, chosen, focus that item and show its trace in Current (SW-WEB-38), and an item only further down, focused, shall be unfolded to that row.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-59</tyr-field>
