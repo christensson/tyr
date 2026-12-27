@@ -4,3 +4,6 @@
 # The validation cases hold CRLF, byte-order-mark and non-UTF-8 files as data: their bytes
 # stay as committed, on every platform.
 validation/cases/** -text
+# A line per result field the web app reads (crates/tyr-web/src/names.rs): a merge keeps both
+# sides', and a line too many does no harm.
+crates/tyr-web/src/names.txt merge=union

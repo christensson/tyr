@@ -266,8 +266,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 - The web app reads results by name (`v["links"]`), which no compiler checks: after a field
   of a result or of the model's JSON is added, renamed or removed, run the web tests
   (`verify --web`). `names.rs` fails with the lines that may read it, and with the command
-  that writes `names.txt`; never edit that file by hand, and take main's side of a conflict
-  in it, then write it again.
+  that writes `names.txt`. Never edit that file by hand; a merge keeps the lines of both
+  sides (`.gitattributes`), or a field renamed on one of them would go unseen.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item

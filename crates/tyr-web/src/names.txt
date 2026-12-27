@@ -21,6 +21,7 @@ CheckResult.errors
 CheckResult.items
 CheckResult.links
 CheckResult.notes
+CheckResult.obsolete
 CheckResult.ok
 CheckResult.refs
 CheckResult.summary
@@ -559,6 +560,7 @@ Version.label
 model.autolinks
 model.autolinks[].match
 model.autolinks[].name
+model.autolinks[].text
 model.autolinks[].url
 model.coverage_rules[].any_of
 model.coverage_rules[].direction

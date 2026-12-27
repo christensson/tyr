@@ -5,11 +5,13 @@
 //! the app's source, and the types that have them from the core's JSON Schemas (for the
 //! model, which has none, from the models of this repository). `names.txt` keeps the pairs,
 //! one `Type.field` a line: one that the core no longer has was renamed or removed under the
-//! app. Nobody writes that file: `TYR_BLESS=1` does.
+//! app. Nobody writes that file: `TYR_BLESS=1` does, and keeps what is gone, which goes only
+//! with `TYR_BLESS=gone`, once its reads are corrected.
 //!
 //! Which type a read is of isn't known: a name read somewhere is held in every type that has
 //! it. Not seen: a value's words (`"suspect"`), what a field means, names in the open parts
-//! of a result (an item's own `fields`), and a new read of a name that only another type has.
+//! of a result (an item's own `fields`), a new read of a name that only another type has, and
+//! one of a name in no result that the app itself writes somewhere.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -23,6 +25,8 @@ use tyr_core::model::Model;
 const OPEN: &str = "*";
 
 const BLESS: &str = "TYR_BLESS=1 cargo test --manifest-path crates/tyr-web/Cargo.toml names::";
+
+const ACCEPT: &str = "TYR_BLESS=gone cargo test --manifest-path crates/tyr-web/Cargo.toml names::";
 
 /// Objects of the model whose keys are names of the project's own.
 const MAPS: [&str; 2] = ["model.items", "model.labels"];
@@ -39,9 +43,11 @@ files:
   - {name: markdown, tags: hidden, line_width: 90, write_results: false, title: {regex: "(.*)"}}
   - {name: rust, comment: "//"}
 autolinks:
-  - {name: issue, match: "GH-(\\d+)", url: "https://example.com/$1"}
+  - {name: issue, match: "GH-(\\d+)", url: "https://example.com/$1", text: "issue $1"}
 field_types:
   - {name: level, type: enum, values: [low, high], display: title, labels: {low: Small}}
+layouts:
+  - {name: wide, paths: [a.md], items: {req: {left: [name], right: [level], before: [part], after: [why]}}}
 items:
   - name: req
     title: {field: name}
@@ -61,9 +67,29 @@ struct Results {
     types: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     /// Where a type is met first: "`review`: links[].item".
     at: BTreeMap<String, String>,
-    /// The schema a definition's name stands for (two of one name are told apart), and the
-    /// types it leads to.
-    defs: BTreeMap<String, (Value, BTreeSet<String>)>,
+    /// The definitions a definition's name stands for (two of one name are told apart), and
+    /// the types it leads to.
+    defs: BTreeMap<String, (BTreeMap<String, Value>, BTreeSet<String>)>,
+}
+
+/// The definition `def` of `root` and those it names, at any depth.
+fn with_all_it_names(root: &Value, def: &str, out: &mut BTreeMap<String, Value>) {
+    fn names(root: &Value, v: &Value, out: &mut BTreeMap<String, Value>) {
+        match v {
+            Value::Object(o) => {
+                if let Some(r) = o.get("$ref").and_then(Value::as_str) {
+                    with_all_it_names(root, r.trim_start_matches("#/$defs/"), out);
+                }
+                o.values().for_each(|v| names(root, v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| names(root, v, out)),
+            _ => {}
+        }
+    }
+    let schema = &root["$defs"][def];
+    if out.insert(def.into(), schema.clone()).is_none() {
+        names(root, schema, out);
+    }
 }
 
 impl Results {
@@ -85,16 +111,18 @@ impl Results {
         if let Some(r) = node["$ref"].as_str() {
             let def = r.trim_start_matches("#/$defs/");
             let schema = &root["$defs"][def];
+            let mut whole = BTreeMap::new();
+            with_all_it_names(root, def, &mut whole);
             let mut name = def.to_string();
-            if self.defs.get(&name).is_some_and(|(d, _)| d != schema) {
+            if self.defs.get(&name).is_some_and(|(d, _)| *d != whole) {
                 name = format!("{def}@{op}");
             }
             if !self.defs.contains_key(&name) {
                 // Itself until it is read: a type may hold more of its own.
                 let itself = BTreeSet::from([name.clone()]);
-                self.defs.insert(name.clone(), (schema.clone(), itself));
+                self.defs.insert(name.clone(), (whole.clone(), itself));
                 let to = self.leads(op, root, schema, name.clone(), at);
-                self.defs.insert(name.clone(), (schema.clone(), to));
+                self.defs.insert(name.clone(), (whole, to));
             }
             return self.defs[&name].1.clone();
         }
@@ -222,6 +250,9 @@ struct Source {
     reads: Vec<Read>,
     /// Every string in the code: a name passed to a function that reads it is one.
     strings: BTreeMap<String, Vec<(String, usize)>>,
+    /// The strings that are an argument of a function or a closure, `n("items")`: it may read
+    /// that name.
+    passed: Vec<(String, String, usize)>,
     /// The names in what the app writes itself: operations' arguments, drafts.
     writes: BTreeSet<String>,
 }
@@ -300,16 +331,9 @@ impl Source {
                 && i > 0
                 && indexes(t.get(i - 1))
             {
-                match &g[..] {
-                    [one] => match (text(one), one) {
-                        (Some(name), _) => {
-                            chain.push(name);
-                            on = true;
-                        }
-                        (None, TokenTree::Literal(_)) => on = true,
-                        _ => {}
-                    },
-                    _ => {}
+                if let [one @ TokenTree::Literal(_)] = &g[..] {
+                    chain.extend(text(one));
+                    on = true;
                 }
             } else if (word(t.get(i), "get") || word(t.get(i), "get_mut"))
                 && i > 0
@@ -344,6 +368,18 @@ impl Source {
             }
             if let Some(TokenTree::Group(g)) = t.get(i) {
                 let inserts = i > 0 && word(t.get(i - 1), "insert");
+                let called = g.delimiter() == Delimiter::Parenthesis
+                    && i > 0
+                    && matches!(&t[i - 1], TokenTree::Ident(f)
+                        if f.to_string().starts_with(|c: char| c.is_ascii_lowercase()))
+                    && !(i > 1 && is(t.get(i - 2), '.'));
+                if called {
+                    for a in g.stream() {
+                        let line = a.span().start().line;
+                        self.passed
+                            .extend(text(&a).map(|n| (n, file.to_string(), line)));
+                    }
+                }
                 self.within(file, g.stream(), inserts);
             }
             i += 1;
@@ -463,7 +499,7 @@ fn pairs(app: &Source, core: &Results) -> BTreeSet<String> {
 }
 
 /// Where the app may read `field` of the type `ty`: the files, those first that name most of
-/// its other fields, each with its lines.
+/// its other fields, each with its lines; a string anywhere when nothing reads it plainly.
 fn places(app: &Source, core: &Results, ty: &str, field: &str, others: &[&str]) -> Vec<String> {
     let mut at: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
     for r in app
@@ -473,7 +509,9 @@ fn places(app: &Source, core: &Results, ty: &str, field: &str, others: &[&str]) 
     {
         at.entry(&r.file).or_default().insert(r.line);
     }
-    // Passed on by name to what reads it.
+    for (_, file, line) in app.passed.iter().filter(|(n, ..)| n == field) {
+        at.entry(file).or_default().insert(*line);
+    }
     if at.is_empty() {
         for (file, line) in app.strings.get(field).into_iter().flatten() {
             at.entry(file).or_default().insert(*line);
@@ -495,13 +533,14 @@ fn places(app: &Source, core: &Results, ty: &str, field: &str, others: &[&str]) 
         .collect()
 }
 
-/// What the core has no more of the pairs `kept`, though the app may read it.
-fn gone(app: &Source, core: &Results, kept: &BTreeSet<String>) -> Vec<String> {
+/// The pairs of `kept` that the core has no more though the app may read them, and what to
+/// say of each.
+fn gone(app: &Source, core: &Results, kept: &BTreeSet<String>) -> BTreeMap<String, String> {
     let mut types: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (t, f) in kept.iter().filter_map(|p| p.rsplit_once('.')) {
         types.entry(t).or_default().push(f);
     }
-    let mut out = Vec::new();
+    let mut out = BTreeMap::new();
     for (t, fields) in &types {
         let now = core.types.get(*t);
         // Another name of the Rust type alone changes no result.
@@ -527,10 +566,11 @@ fn gone(app: &Source, core: &Results, kept: &BTreeSet<String>) -> Vec<String> {
                 }
                 None => "no longer in the results)".into(),
             };
-            out.push(format!(
+            let said = format!(
                 "`{f}` is gone from {t} ({has}. The app may read it in\n{}",
                 places.join("\n")
-            ));
+            );
+            out.insert(format!("{t}.{f}"), said);
         }
     }
     out
@@ -550,7 +590,8 @@ fn unknown(app: &Source, core: &Results) -> Vec<String> {
 /// <tyr-item id="88f0f802-500b-415f-84dd-5d291dcbfaf2" type="unittest">
 /// Every result field whose name the app reads is still in the core's results, and every name
 /// it reads is in one: renamed or removed in the core, a field fails here with the lines that
-/// may read it. `names.txt` holds the fields (`TYR_BLESS=1` writes it).
+/// may read it. `names.txt` holds the fields (`TYR_BLESS=1` writes it,
+/// `TYR_BLESS=gone` without those that are gone).
 /// <tyr-link type="verifies" target="a67cc003-1e54-4469-b4a4-9bfe0f117d20"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -562,17 +603,24 @@ fn names_read_are_in_the_results() {
         .map(str::to_string)
         .collect();
     let now = pairs(&app, &core);
-    let mut wrong = gone(&app, &core, &was);
+    let gone = gone(&app, &core, &was);
+    let mut wrong: Vec<String> = gone.values().cloned().collect();
     if wrong.is_empty() {
         wrong = unknown(&app, &core);
     } else {
-        wrong.push(format!("Correct the reads that are of it, then: {BLESS}"));
+        wrong.push(format!(
+            "Correct the reads that are of it. When those left are of other types: {ACCEPT}"
+        ));
     }
-    if std::env::var_os("TYR_BLESS").is_some() {
-        let lines: Vec<&str> = now.iter().map(String::as_str).collect();
-        std::fs::write(&kept, lines.join("\n") + "\n").unwrap();
-        if !wrong.is_empty() {
-            wrong.push("names.txt is written: this is said once, look at the lines above".into());
+    let bless = std::env::var("TYR_BLESS").ok();
+    if let Some(how) = bless {
+        // What is gone stays, and fails, until it is said to be looked at.
+        let stay = gone.keys().filter(|_| how != "gone");
+        let lines: BTreeSet<&String> = now.iter().chain(stay).collect();
+        let lines: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&kept, lines).unwrap();
+        if how == "gone" {
+            wrong = unknown(&app, &core);
         }
     } else {
         let new: Vec<&str> = now.difference(&was).map(String::as_str).collect();
@@ -597,6 +645,31 @@ fn the_models_read_have_every_key() {
     let mut code = Source::default();
     let describe = include_str!("../../tyr-core/src/model/describe.rs");
     code.scan("describe.rs", describe);
+    // The keys of the model's file, which its JSON has too, in the types they are in.
+    let file = tyr_core::model::file_schema();
+    let missing: Vec<String> = [
+        ("Autolink", "model.autolinks[]", &[][..]),
+        ("ItemType", "model.items[]", &["from"]),
+        ("Field", "model.fields[]", &["role"]),
+        ("FieldType", "model.fields[]", &["from"]),
+        ("FileType", "model.files[]", &["comments"]),
+        ("LinkType", "model.links[]", &[]),
+        ("EventType", "model.events[]", &["from"]),
+        ("EventSource", "model.event_sources[]", &["from"]),
+    ]
+    .iter()
+    .flat_map(|(def, ty, not)| {
+        let keys = file["$defs"][def]["properties"].as_object().unwrap().keys();
+        let known = &core.types[*ty];
+        keys.filter(|k| !known.contains_key(*k) && !not.contains(&k.as_str()))
+            .map(move |k| format!("{ty}.{k}"))
+    })
+    .collect();
+    assert!(
+        missing.is_empty(),
+        "no model read here has {missing:?}: give it to MODEL in names.rs, or, when the \
+         model's JSON leaves it out, name it in this test"
+    );
     let model = core.types.iter().filter(|(t, _)| t.starts_with("model"));
     let known: BTreeSet<&String> = model.flat_map(|(_, f)| f.keys()).collect();
     let rest: Vec<&String> = code.writes.iter().filter(|n| !known.contains(n)).collect();
@@ -608,7 +681,7 @@ fn the_models_read_have_every_key() {
 
 /// <tyr-item id="58dfdf0f-6695-4dc0-b641-54262a7aae31" type="unittest">
 /// A field renamed at any depth of a result, inside a list, a map or a type used twice, is
-/// said with the lines that read it, those first whose file reads the type's other fields; a
+/// said with the lines that read it, or pass its name on, those first whose file reads the type's other fields; a
 /// field that nobody reads, a new one and a Rust type's new name are no fault.
 /// <tyr-link type="verifies" target="a67cc003-1e54-4469-b4a4-9bfe0f117d20"></tyr-link>
 /// </tyr-item>
@@ -652,7 +725,7 @@ fn a_renamed_field_is_said_with_its_reads() {
     );
     app.scan(
         "b.rs",
-        r#"fn b(s: &Value) { s["state"].is_null(); s.get("state"); }"#,
+        r#"fn b(s: &Value) { s["state"].is_null(); s.get("state"); n("id"); e.class("id"); }"#,
     );
     let results = |from: &str, to: &str| {
         let text = schema.to_string().replace(from, to);
@@ -666,7 +739,11 @@ fn a_renamed_field_is_said_with_its_reads() {
     assert_eq!(kept.iter().cloned().collect::<Vec<_>>().join(" "), all);
     assert!(unknown(&app, &core).is_empty() && gone(&app, &core, &kept).is_empty());
 
-    let said = |from: &str, to: &str| gone(&app, &results(from, to), &kept);
+    let said = |from: &str, to: &str| -> Vec<String> {
+        gone(&app, &results(from, to), &kept)
+            .into_values()
+            .collect()
+    };
     assert_eq!(
         said("\"state\":", "\"standing\":"),
         [
@@ -676,7 +753,7 @@ fn a_renamed_field_is_said_with_its_reads() {
     );
     let id = said("\"id\":", "\"uuid\":");
     assert!(
-        id.len() == 1 && id[0].ends_with("read it in\n    a.rs:4"),
+        id.len() == 1 && id[0].ends_with("read it in\n    a.rs:4\n    b.rs:1"),
         "{id:?}"
     );
     // By a closure that takes the name.
