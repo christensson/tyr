@@ -528,6 +528,10 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr projects` (MCP `tyr_projects`) answers also where the project cannot be read since one it takes
+  definitions from is missing: each project with its place, and for the missing one what is taken
+  from it and what to run. `tyr projects add` records a project that needs a missing one itself, so
+  that two projects that take from each other can be recorded.
 - For scripts: the error of a missing project no longer starts with `invalid model`. Its kind, over
   MCP and HTTP, is `unavailable` instead of `model` (HTTP status 503 instead of 500).
 - In the browser **Cancel** asks once more before it drops what you typed, as `Escape` does, in

@@ -45,7 +45,8 @@ its versions identified.
   The error is of its own kind, `unavailable`, and does not call the model invalid: the
   missing project comes first, then the command, then why it is needed and where tyr looked.
   Faults of the model itself follow (the kind is then `model`); what only follows from the
-  missing project is left out.
+  missing project is left out. `tyr projects` answers all the same: where projects are needs
+  no definitions, no item is checked, and it is the command a newcomer needs then.
 - **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
   --base`, `report --version`), it reads a source at the same commit when the source is in
   the same repository; otherwise as it is now, and the output says so. `diff` and `report

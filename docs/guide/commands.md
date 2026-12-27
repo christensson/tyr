@@ -80,7 +80,7 @@ may come next. The terminal UI's status line shows the first of them.
 | Command | Does |
 |---|---|
 | `tyr info [--stamp] [PATH]…` | Show what the project holds, at a glance: its items, links and documents, the check's result, the coverage and the load time ([more](#tyr-info)). |
-| `tyr projects [--all]` | Show this project and the projects it links into, with where each was found, at which version (its tag or commit), or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](several-projects.md). |
+| `tyr projects [--all]` | Show this project and the projects it links into, with where each was found, at which version (its tag or commit), or why it is unavailable; also where this project cannot be read without one that is missing. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](several-projects.md). |
 
 **For tools**
 

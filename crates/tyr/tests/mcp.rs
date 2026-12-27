@@ -919,7 +919,8 @@ fn answers_that_do_not_mislead() {
 /// none: its standard error and its instructions give the reason and how to repair it, for a
 /// project it needs that is not found, to ask the user where that is. `tyr_init` refuses,
 /// names no `force` and leaves the model as it is; repaired as the instructions say, the
-/// tools work.
+/// tools work. With only a project missing, the instructions say to leave the model alone,
+/// `tyr_projects` answers, and the other tools fail with the kind `unavailable`.
 /// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -939,8 +940,8 @@ fn a_broken_model_is_repaired_not_replaced() {
             "There is a tyr-model.yaml here, but this project needs the project demo/lib, which \
              tyr can't find on this machine\nGet a copy of it, then say where it is: `tyr \
              projects add demo/lib PATH`\n",
-            "Ask the user where it is: the command is theirs to run. Until then the other tools \
-             answer with this error. Do not change the model for it, and do not start a new one.",
+            "Ask the user where it is: the command is theirs to run. Until then tyr_projects \
+             answers, and the other tools with this error. Do not change the model for it, and do not start a new one.",
         ),
         (
             good.replace("name: req", "{name: req, files: nope}") + lib,
@@ -994,6 +995,19 @@ fn a_broken_model_is_repaired_not_replaced() {
             );
         }
         assert_eq!(std::fs::read_to_string(&file).unwrap(), model);
+        let r = c.call("tyr_projects", json!({}));
+        let only_missing = says.contains("Do not change the model");
+        assert_eq!(r["isError"], !only_missing, "{r}");
+        if only_missing {
+            let lib = &r["structuredContent"]["projects"][1];
+            assert_eq!(lib["id"], "demo/lib", "{r}");
+            assert_eq!(lib["takes"], "field types level", "{r}");
+            let r = c.call("tyr_check", json!({}));
+            assert_eq!(
+                r["structuredContent"]["error"]["kind"], "unavailable",
+                "{r}"
+            );
+        }
         if model == typo {
             let r = c.call(
                 "tyr_edit_model",

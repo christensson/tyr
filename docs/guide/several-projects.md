@@ -4,6 +4,41 @@ Linking into another tyr project, such as a customer's requirements or a library
 regulations, in the same repository or another one, with git worktrees and several agents
 at once.
 
+## Your first minutes in a project that needs another
+
+You cloned a project, and its first command says:
+
+```
+$ tyr check
+error: this project needs the project demo/lib, which tyr can't find on this machine
+Get a copy of it, then say where it is: `tyr projects add demo/lib PATH`
+For one run: `--project-path demo/lib=PATH`. Needed because /home/me/app/tyr-model.yaml takes definitions from it: field types verdict
+Looked for it: not given for this run (--project-path, TYR_PROJECTS); no tyr-projects.yml in /home/me/app or above; the model gives no `path:`; not in /home/me/.config/tyr/tyr-projects.yml
+```
+
+Nothing is wrong with the model: part of it stands in the other project. Clone that one, and
+say where it is, once per machine:
+
+```sh
+git clone https://example.com/demo/lib.git ../lib
+tyr projects add demo/lib ../lib
+tyr check
+```
+
+`tyr projects` answers before that too. It lists each project the model names, where it was
+found, and what to run for one that is missing:
+
+```
+demo/app  ~/app      this project  not read until the projects it needs are found
+demo/lib  not found                needed for field types verdict; record it with: tyr projects add demo/lib PATH
+```
+
+Where the place is known but wrong, the first line says what is wrong with it, and the command
+is the one that comes before that place. A project that is only linked to is no error: `tyr
+check` warns, and everything else works ([below](#links-into-another-project)).
+
+## Projects and where they are
+
 A project can name other tyr projects, each with its own model, by id:
 
 ```yaml
@@ -169,8 +204,9 @@ events:
   naming each project on the way. Item types and links a taken event type names and you
   don't take are the defining project's, so list that project under `externals` too; take
   the event sources that make it as well (the error names what to add).
-- A project the model takes definitions from must be found: otherwise no command reads the
-  model, and the error names the project and where tyr looked.
+- A project the model takes definitions from must be found: otherwise no command but `tyr
+  projects` works, and the error names the project first, then what to do and where tyr looked
+  ([Your first minutes](#your-first-minutes-in-a-project-that-needs-another)).
   `tyr projects add --local ID PATH` works then: it comes before a `path:` in the model. An
   external the model takes nothing from is only a warning, as above.
 - `tyr model` lists what each external gives (`takes field types verdict; event sources

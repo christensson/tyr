@@ -54,6 +54,10 @@ pub struct ProjectInfo {
     /// Why it is not available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// The opened project cannot be read without it: what is taken from it, such as
+    /// `field types verdict`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takes: Option<String>,
     /// The opened project's model marks it `readonly: true`: tyr does not change it from
     /// there, only in its own directory.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -69,6 +73,23 @@ pub struct ProjectInfo {
 }
 
 impl ProjectInfo {
+    fn new(id: Option<String>, role: Role) -> ProjectInfo {
+        ProjectInfo {
+            id,
+            name: None,
+            role,
+            available: false,
+            path: None,
+            source: None,
+            items: None,
+            problem: None,
+            takes: None,
+            readonly: false,
+            vcs: None,
+            describe: None,
+        }
+    }
+
     /// Which version of the project the copy is: `at v1.0 (0427f7fd), uncommitted changes`.
     pub fn version(&self) -> Option<String> {
         let vcs = self.vcs.as_ref()?;
@@ -109,17 +130,11 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
     let model = &snap.project.model;
     let own = model.vcs.or(ws.home_vcs);
     let this = ProjectInfo {
-        id: model.id.clone(),
         name: model.name.clone(),
-        role: Role::This,
         available: true,
         path: Some(model.root.display().to_string()),
-        source: None,
         items: Some(snap.project.items.len()),
-        problem: None,
-        readonly: false,
-        vcs: None,
-        describe: None,
+        ..ProjectInfo::new(model.id.clone(), Role::This)
     };
     let mut projects = vec![this.at(ws.home_vcs, model)];
     for e in &snap.externals {
@@ -127,22 +142,19 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             ExternalState::Loaded(l) => (Some(l), None),
             ExternalState::Unavailable(why) => (None, Some(why.clone())),
         };
+        let role = match e.direct {
+            true => Role::External,
+            false => Role::Indirect,
+        };
         let info = ProjectInfo {
-            id: Some(e.id.clone()),
             name: loaded.and_then(|l| l.project.model.name.clone()),
-            role: if e.direct {
-                Role::External
-            } else {
-                Role::Indirect
-            },
             available: loaded.is_some(),
             path: e.location.as_ref().map(|l| l.path.display().to_string()),
             source: e.location.as_ref().map(|l| l.source.describe()),
             items: loaded.map(|l| l.project.items.len()),
             problem,
             readonly: model.readonly_external(&e.id),
-            vcs: None,
-            describe: None,
+            ..ProjectInfo::new(Some(e.id.clone()), role)
         };
         projects.push(match loaded {
             Some(l) => info.at(own, &l.project.model),
@@ -150,43 +162,163 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
         });
     }
     if args.all {
-        let mut files = resolver::local_files(&model.root);
-        if let Some(u) = &ws.locations().user_registry
-            && !files.contains(u)
-        {
-            files.push(u.clone());
-        }
-        for f in files {
-            let reg = Registry::load(&f)?;
-            for id in reg.projects.keys() {
-                if projects
-                    .iter()
-                    .any(|p| p.id.as_deref() == Some(id.as_str()))
-                {
-                    continue;
-                }
-                let path = reg.get(id).unwrap_or_default();
-                let found = resolver::model_at(&path, id);
-                let model = found.as_ref().ok().cloned();
-                let info = ProjectInfo {
-                    id: Some(id.clone()),
-                    name: found.as_ref().ok().and_then(|m| m.name.clone()),
-                    role: Role::Registered,
-                    available: found.is_ok(),
+        add_registered(&mut projects, &model.root, ws.locations(), own)?;
+    }
+    Ok(ProjectsResult { projects })
+}
+
+/// The projects the location files know that are not among `projects`, seen from the project
+/// in `root` that uses `own`.
+fn add_registered(
+    projects: &mut Vec<ProjectInfo>,
+    root: &Path,
+    locations: &Locations,
+    own: Option<VcsKind>,
+) -> Result<()> {
+    let mut files = resolver::local_files(root);
+    if let Some(u) = &locations.user_registry
+        && !files.contains(u)
+    {
+        files.push(u.clone());
+    }
+    for f in files {
+        let reg = Registry::load(&f)?;
+        for id in reg.projects.keys() {
+            if projects
+                .iter()
+                .any(|p| p.id.as_deref() == Some(id.as_str()))
+            {
+                continue;
+            }
+            let path = reg.get(id).unwrap_or_default();
+            let found = resolver::model_at(&path, id);
+            projects.push(read(
+                ProjectInfo {
                     path: Some(path.display().to_string()),
                     source: Some(f.display().to_string()),
-                    items: None,
-                    problem: found.err(),
-                    readonly: false,
-                    vcs: None,
-                    describe: None,
-                };
-                projects.push(match model {
-                    Some(m) => info.at(own, &m),
-                    None => info,
-                });
+                    ..ProjectInfo::new(Some(id.clone()), Role::Registered)
+                },
+                &found,
+                own,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `info` with what reading its model gave, its items not counted.
+fn read(
+    info: ProjectInfo,
+    found: &std::result::Result<Model, String>,
+    own: Option<VcsKind>,
+) -> ProjectInfo {
+    match found {
+        Ok(m) => ProjectInfo {
+            name: m.name.clone(),
+            available: true,
+            ..info
+        }
+        .at(own, m),
+        Err(why) => ProjectInfo {
+            problem: Some(why.clone()),
+            ..info
+        },
+    }
+}
+
+/// What is wrong with a project whose only fault is that others are missing.
+const NEEDS_OTHERS: &str = "not read until the projects it needs are found";
+
+/// [`run`] for the project at or above `dir`, which could not be opened since `why`: where
+/// the only fault is that projects it takes definitions from are missing, each project with
+/// its place all the same, since where they are needs no definitions; else `why`.
+pub fn without_the_needed(
+    dir: &Path,
+    locations: &Locations,
+    args: &ProjectsArgs,
+    why: crate::Error,
+) -> Result<ProjectsResult> {
+    if why.kind != crate::ErrorKind::Unavailable {
+        return Err(why);
+    }
+    let file = Model::find_plain(dir)?;
+    let text = crate::store::read_string(&file)?;
+    let Some(model) = crate::model::shared::as_written(&text) else {
+        return Err(why);
+    };
+    let root = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut projects = vec![ProjectInfo {
+        name: model.name,
+        path: Some(root.display().to_string()),
+        problem: Some(NEEDS_OTHERS.to_string()),
+        ..ProjectInfo::new(model.id.clone(), Role::This)
+    }];
+    let readonly: Vec<&str> = (model.externals.iter().filter(|e| e.readonly))
+        .map(|e| e.id.as_str())
+        .collect();
+    // As opening it goes: its externals, then theirs, each once.
+    let mut queue: std::collections::VecDeque<_> = (model.externals.iter())
+        .map(|d| (root.clone(), d.clone(), Role::External))
+        .collect();
+    while let Some((declaring, decl, role)) = queue.pop_front() {
+        let id = Some(decl.id.as_str());
+        if projects.iter().any(|p| p.id.as_deref() == id) {
+            continue;
+        }
+        let info = ProjectInfo {
+            readonly: readonly.contains(&decl.id.as_str()),
+            ..ProjectInfo::new(Some(decl.id.clone()), role)
+        };
+        // Its own model is taken from, so where it is was looked for with `--no-externals` too.
+        let missing = why.missing.iter().find(|m| m.id == decl.id);
+        if locations.skip && missing.is_none() {
+            projects.push(ProjectInfo {
+                problem: Some(super::NOT_LOADED.into()),
+                ..info
+            });
+            continue;
+        }
+        let located = match resolver::locate(&root, &declaring, &decl, locations) {
+            Ok(l) => l,
+            // What the error of a missing project says already.
+            Err(_) if missing.is_some() => None,
+            Err(e) => return Err(e),
+        };
+        let found = match &located {
+            None => Err(super::NOT_FOUND.to_string()),
+            Some(l) => resolver::model_at(&l.path, &decl.id),
+        };
+        let info = ProjectInfo {
+            path: located.as_ref().map(|l| l.path.display().to_string()),
+            source: located.as_ref().map(|l| l.source.describe()),
+            ..info
+        };
+        projects.push(match missing {
+            Some(m) => ProjectInfo {
+                problem: Some(m.problem()),
+                takes: Some(m.takes.clone()),
+                ..info
+            },
+            None => read(info, &found, model.vcs),
+        });
+        if let Ok(m) = found {
+            for d in m.externals {
+                queue.push_back((m.root.clone(), d, Role::Indirect));
             }
         }
+    }
+    // Those that one it takes from needs in turn, where that one could not be opened.
+    for m in &why.missing {
+        if !projects.iter().any(|p| p.id.as_ref() == Some(&m.id)) {
+            projects.push(ProjectInfo {
+                problem: Some(m.problem()),
+                takes: Some(m.takes.clone()),
+                ..ProjectInfo::new(Some(m.id.clone()), Role::Indirect)
+            });
+        }
+    }
+    if args.all {
+        add_registered(&mut projects, &root, locations, model.vcs)?;
     }
     Ok(ProjectsResult { projects })
 }
@@ -344,6 +476,23 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
     })
 }
 
+/// The id and directory of the project at or above `dir`: also of one that cannot be opened
+/// since a project it needs is missing, or two that take from each other could never be
+/// recorded.
+fn recorded(dir: &Path) -> Result<(PathBuf, Option<String>, PathBuf)> {
+    match Model::discover(dir) {
+        Ok(m) => Ok((m.model_path, m.id, m.root)),
+        Err(e) if e.kind == crate::ErrorKind::Unavailable => {
+            let file = Model::find_plain(dir)?;
+            let text = crate::store::read_string(&file)?;
+            let id = crate::model::shared::as_written(&text).and_then(|m| m.id);
+            let root = file.parent().map(Path::to_path_buf).unwrap_or_default();
+            Ok((file, id, root))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Which location file a change goes to.
 fn target_file(cwd: &Path, locations: &Locations, local: bool) -> Result<PathBuf> {
     if local {
@@ -384,28 +533,40 @@ pub fn add(
     local: bool,
     force: bool,
 ) -> Result<RegistryChange> {
-    let model = match dir {
+    let (model_path, found, root) = match dir {
         Some(d) => {
             let d = resolver::lexical(&cwd.join(d));
             match id {
                 Some(id) => {
-                    resolver::model_at(&d, id).map_err(|why| crate::err!(InvalidInput, "{why}"))?
+                    let wrong = |why: String| crate::err!(InvalidInput, "{why}");
+                    let file = resolver::model_file_at(&d).map_err(wrong)?;
+                    match recorded(&d) {
+                        // In the directory itself, and that project.
+                        Ok((f, Some(found), root)) if found == id && f == file => {
+                            (f, Some(found), root)
+                        }
+                        // Says what is wrong.
+                        _ => {
+                            let m = resolver::model_at(&d, id).map_err(wrong)?;
+                            (m.model_path, m.id, m.root)
+                        }
+                    }
                 }
-                None => Model::discover(&d)?,
+                None => recorded(&d)?,
             }
         }
-        None => Model::discover(cwd)?,
+        None => recorded(cwd)?,
     };
-    let Some(id) = model.id.clone() else {
+    let Some(id) = found else {
         bail!(
             InvalidInput,
             "the model {} has no id; add `id: …` to it first",
-            model.model_path.display()
+            model_path.display()
         );
     };
     let file = target_file(cwd, locations, local)?;
     let mut reg = Registry::load(&file)?;
-    let root = std::path::absolute(&model.root).unwrap_or(model.root.clone());
+    let root = std::path::absolute(&root).unwrap_or(root);
     let root = resolver::lexical(&root);
     if let Some(old) = reg.get(&id)
         && std::path::absolute(&old)

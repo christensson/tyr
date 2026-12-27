@@ -195,21 +195,9 @@ impl Sources for AtRevision<'_> {
     }
 }
 
-/// The model file in `dir`.
-fn model_file(dir: &Path) -> Option<PathBuf> {
-    (MODEL_NAMES.iter())
-        .map(|n| dir.join(n))
-        .find(|p| crate::store::is_file(p))
-}
-
 /// The name and text of the model file in `dir`.
 fn model_text(dir: &Path, texts: &Texts) -> Result<(String, String), String> {
-    if !crate::store::is_dir(dir) {
-        return Err(format!("{} does not exist", dir.display()));
-    }
-    let Some(file) = model_file(dir) else {
-        return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
-    };
+    let file = resolver::model_file_at(dir)?;
     let name = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -305,7 +293,7 @@ impl Missing {
             id: id.clone(),
             why,
             command,
-            by: model_file(by_dir).unwrap_or_else(|| by_dir.join(MODEL_NAMES[0])),
+            by: resolver::model_file_at(by_dir).unwrap_or_else(|_| by_dir.join(MODEL_NAMES[0])),
             takes,
         }
     }
@@ -313,6 +301,16 @@ impl Missing {
     /// As the error of one missing project, before the others are known.
     pub(super) fn error(self) -> Error {
         missing_error(vec![self])
+    }
+
+    /// What is wrong with it, with the command where only that tells what to do: for the list
+    /// of `tyr projects`.
+    pub fn problem(&self) -> String {
+        match &self.why {
+            Why::NotFound(_) => crate::api::NOT_FOUND.to_string(),
+            Why::Wrong(w) => format!("{w}; say where a copy of it is: `{}`", self.command),
+            why => why.words().to_string(),
+        }
     }
 
     /// What is wrong and what to do, one line each, the first naming the project.

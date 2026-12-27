@@ -236,6 +236,9 @@ impl Snapshot {
 /// Why an external that no source names is unavailable.
 pub const NOT_FOUND: &str = "not found";
 
+/// Why no external is loaded with `--no-externals`.
+const NOT_LOADED: &str = "not loaded (--no-externals)";
+
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is
 /// an error. Their parses are kept as `keep` says; `texts` holds the model files this load
@@ -266,7 +269,7 @@ fn load_externals(
                 id: decl.id,
                 direct,
                 location: None,
-                state: ExternalState::Unavailable("not loaded (--no-externals)".into()),
+                state: ExternalState::Unavailable(NOT_LOADED.into()),
             });
             continue;
         }

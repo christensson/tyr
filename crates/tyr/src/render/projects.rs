@@ -18,10 +18,18 @@ impl Text for ProjectsResult {
                     _ => p.source.as_deref().map(tilde).unwrap_or_default(),
                 };
                 let what = match (&p.problem, p.items, &p.id) {
-                    (Some(why), _, Some(id)) if why == tyr_core::api::NOT_FOUND => {
-                        format!("record it with: tyr projects add {id} PATH")
+                    (Some(why), _, id) => {
+                        let what = match id {
+                            Some(id) if why == tyr_core::api::NOT_FOUND => {
+                                format!("record it with: tyr projects add {id} PATH")
+                            }
+                            _ => why.clone(),
+                        };
+                        match &p.takes {
+                            Some(t) => format!("needed for {t}; {what}"),
+                            None => what,
+                        }
                     }
-                    (Some(why), _, _) => why.clone(),
                     (None, Some(n), _) => format!("{n} item{}", if n == 1 { "" } else { "s" }),
                     (None, None, _) => String::new(),
                 };

@@ -427,7 +427,8 @@ pub enum Command {
     /// Show this project and the projects it links into.
     ///
     /// With where each was found and, under version control, at which version: its tag or
-    /// commit, and whether files differ from it. Subcommands record where projects are on this machine.
+    /// commit, and whether files differ from it. Answers also where the project cannot be read
+    /// since one it needs is missing. Subcommands record where projects are on this machine.
     #[command(after_help = PROJECTS_HELP)]
     Projects(ProjectsCli),
 

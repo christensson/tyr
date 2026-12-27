@@ -307,19 +307,21 @@ pub fn model_at(dir: &Path, id: &str) -> std::result::Result<Model, String> {
     model_at_with(dir, id, &Texts::default())
 }
 
-/// [`model_at`], the model files through `texts`: those a load has read already are not
-/// read again.
-pub fn model_at_with(dir: &Path, id: &str, texts: &Texts) -> std::result::Result<Model, String> {
+/// The model file in `dir` (not in a directory above it), or what is wrong with `dir`.
+pub(crate) fn model_file_at(dir: &Path) -> std::result::Result<PathBuf, String> {
     if !crate::store::is_dir(dir) {
         return Err(format!("{} does not exist", dir.display()));
     }
-    let Some(file) = MODEL_NAMES
-        .iter()
+    (MODEL_NAMES.iter())
         .map(|n| dir.join(n))
         .find(|p| crate::store::is_file(p))
-    else {
-        return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
-    };
+        .ok_or_else(|| format!("no {} in {}", MODEL_NAMES[0], dir.display()))
+}
+
+/// [`model_at`], the model files through `texts`: those a load has read already are not
+/// read again.
+pub fn model_at_with(dir: &Path, id: &str, texts: &Texts) -> std::result::Result<Model, String> {
+    let file = model_file_at(dir)?;
     let model = Model::load_with(&file, &default_locations(), texts).map_err(|e| {
         match (e.kind, e.missing.is_empty()) {
             (crate::ErrorKind::Unavailable, _) => crate::model::shared::needs(&e.missing),

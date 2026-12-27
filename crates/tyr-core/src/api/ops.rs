@@ -302,7 +302,19 @@ impl Operation {
                 // A write keeps the parses for its edits.
                 let ws = match lock {
                     Some(_) => Workspace::open_for_write(dir, access, locations)?,
-                    None => Workspace::open_with(dir, access, locations)?,
+                    None => match Workspace::open_with(dir, access, locations.clone()) {
+                        // Where projects are needs no definitions of a missing one.
+                        Err(e) if self.name == "projects" => {
+                            let r = super::projects::without_the_needed(
+                                dir,
+                                &locations,
+                                &self::args(args)?,
+                                e,
+                            )?;
+                            return Ok(Output::Projects(r));
+                        }
+                        ws => ws?,
+                    },
                 };
                 let mut ws = ws.at_root().with_home(home);
                 drop(open);

@@ -832,6 +832,28 @@ pub fn takes(text: &str) -> Option<bool> {
         .map(|raw| takes_any(&raw))
 }
 
+/// What a model says of itself and of other projects, read without checking it: for a project
+/// that cannot be opened since one it needs is missing ([`crate::api::projects`]).
+#[derive(Debug, Clone)]
+pub struct AsWritten {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub vcs: Option<crate::vcs::VcsKind>,
+    pub externals: Vec<ExternalDecl>,
+}
+
+/// The model in `text` as written; `None` for one that does not parse.
+pub fn as_written(text: &str) -> Option<AsWritten> {
+    let opts = serde_saphyr::options! { strict_booleans: true };
+    let raw = serde_saphyr::from_str_with_options::<RawModel>(text, opts).ok()?;
+    Some(AsWritten {
+        id: raw.id.as_deref().map(|i| i.trim().to_string()),
+        name: raw.name.clone(),
+        vcs: (raw.vcs.as_deref()).and_then(|v| crate::vcs::VcsKind::parse(v.trim()).ok().flatten()),
+        externals: raw.externals.iter().map(|e| decl_of(e).0).collect(),
+    })
+}
+
 /// What [`take`] gives: the definitions taken and what the readers said about them.
 #[derive(Debug, Default, Clone)]
 pub struct Took {

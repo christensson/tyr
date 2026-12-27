@@ -44,7 +44,9 @@ Before you rely on one:
   The GitLab job below runs it as `nobody` for that reason.
 - **Submodules in private repositories** need access: on GitLab, allow this project in each
   input project's job token allowlist; on GitHub, give `actions/checkout` a token that can
-  read them.
+  read them. A job without one ends with exit status 2 and `this project needs the project ID`
+  when the model takes definitions from it, and `tyr projects` lists what is missing; a project
+  that is only linked to is a warning, an error with `--require-externals`.
 - **Pin third-party actions by commit**, not by tag, where your security rules ask for it.
 
 ## GitLab CI

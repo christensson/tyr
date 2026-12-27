@@ -1023,7 +1023,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let opening = lock.as_ref().map(|_| tyr_core::lock::span("open"));
             let mut ws = match lock {
                 Some(_) => open_for(Access::ReadWrite, true)?,
-                None => open(Access::ReadWrite)?,
+                None => match open(Access::ReadWrite) {
+                    // Where projects are needs no definitions of a missing one.
+                    Err(e) if matches!(cmd, Command::Projects(_)) => {
+                        let e = e.downcast::<tyr_core::Error>()?;
+                        let Command::Projects(ProjectsCli { all, .. }) = cmd else {
+                            unreachable!()
+                        };
+                        let r = api::projects::without_the_needed(
+                            &dir,
+                            &config::locations(),
+                            &api::projects::ProjectsArgs { all },
+                            e,
+                        )?;
+                        emit(f, &r, |s| r.text(s))?;
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    ws => ws?,
+                },
             };
             drop(opening);
             let _op = lock.as_ref().map(|_| tyr_core::lock::span("op"));

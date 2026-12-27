@@ -1332,3 +1332,190 @@ fn retiring_and_deleting_name_the_users_links() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stdout.contains(&may("T-1")), "{}", r.stdout);
 }
+
+/// <tyr-item id="5d540c34-2dbc-467e-bee5-699af4998476" type="integrationtest">
+/// A fresh clone of a project that takes definitions from one not there: `check`, `list` and
+/// `check --no-externals` say first which project is missing and the command that says where
+/// it is, while `projects` answers, with exit status 0: what is taken from the missing one and
+/// the command to record it, the others with their places, one that another external needs in
+/// turn, and with `--all` those not used. `projects add` as the message has it, then a clean
+/// check. A fault of the model itself is told after the missing project, and `projects` then
+/// fails too.
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_first_minutes_without_a_needed_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let cfg = top.join("cfg/tyr-config.yml");
+    let run = |args: &[&str]| {
+        tyr_env(
+            &top.join("app"),
+            args,
+            &[("TYR_CONFIG", cfg.to_str().unwrap())],
+        )
+    };
+    let items = "items:\n  - name: req\n";
+    let app = format!(
+        "id: demo/app\nname: The app\nexternals:\n  \
+         - {{id: demo/lib, uses: {{field_types: [verdict]}}}}\n  \
+         - {{id: demo/near, path: ../near}}\n  \
+         - {{id: demo/mid, path: ../mid}}\n{items}    fields: [{{name: v, type: verdict}}]\n"
+    );
+    write_file(&top, "app/tyr-model.yaml", &app);
+    write_file(
+        &top,
+        "near/tyr-model.yaml",
+        &format!("id: demo/near\n{items}"),
+    );
+    write_file(
+        &top,
+        "mid/tyr-model.yaml",
+        &format!(
+            "id: demo/mid\nexternals:\n  - {{id: demo/deep, uses: {{field_types: [d]}}}}\n{items}"
+        ),
+    );
+    for args in [
+        &["check"][..],
+        &["list"],
+        &["check", "--no-externals"],
+        &["--project", "demo/near", "list"],
+    ] {
+        let r = run(args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.starts_with(
+                "error: this project needs the project demo/lib, which tyr can't find on this \
+                 machine\nGet a copy of it, then say where it is: `tyr projects add demo/lib PATH`\n\
+                 For one run: `--project-path demo/lib=PATH`. Needed because "
+            ),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+
+    let r = run(&["projects"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let row = |id: &str| {
+        let l = r.stdout.lines().find(|l| l.starts_with(id));
+        l.unwrap_or_else(|| panic!("{id}: {}", r.stdout))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert!(
+        row("demo/app").ends_with("this project not read until the projects it needs are found"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(
+        row("demo/lib"),
+        "demo/lib not found needed for field types verdict; record it with: tyr projects add \
+         demo/lib PATH"
+    );
+    assert!(
+        row("demo/near").ends_with("near model path"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        row("demo/mid").ends_with(
+            "model path it needs demo/deep, which tyr can't find on this machine: `tyr projects \
+             add demo/deep PATH`"
+        ),
+        "{}",
+        r.stdout
+    );
+    let j = run(&["projects", "--format", "json"]).json();
+    let lib = &j["projects"][1];
+    assert_eq!(lib["available"], false);
+    assert_eq!(lib["takes"], "field types verdict");
+    assert_eq!(lib["problem"], "not found");
+    assert_eq!(j["projects"][0]["name"], "The app");
+    assert!(j["projects"][0].get("items").is_none(), "{j}");
+
+    // Not where the message found it, but where a checkout is.
+    write_file(
+        &top,
+        "lib/tyr-model.yaml",
+        &format!(
+            "id: demo/lib\nfield_types:\n  - {{name: verdict, type: enum, values: [ok]}}\n{items}"
+        ),
+    );
+    // A fault of the model's own: the list cannot be trusted.
+    write_file(
+        &top,
+        "app/tyr-model.yaml",
+        &app.replace("name: req", "name: req\n    files: no"),
+    );
+    for args in [&["check"][..], &["projects"]] {
+        let r = run(args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr
+                .starts_with("error: this project needs the project demo/lib, ")
+                && r.stderr
+                    .contains(" has a problem of its own:\n- items 'req'"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    write_file(&top, "app/tyr-model.yaml", &app);
+    let r = run(&["projects", "add", "demo/near", "../near"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = run(&["projects", "add", "demo/lib", "../lib"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = run(&["check"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// <tyr-item id="073f0fb5-65c0-4e31-8d72-fd1226b7a795" type="integrationtest">
+/// Two projects that take definitions from each other, neither recorded: `projects add`
+/// records one although it cannot be opened yet, by its directory, by its id and in place, so
+/// that both open once both are recorded; a directory that holds another project is refused
+/// as before.
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn projects_that_need_each_other_are_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let cfg = top.join("cfg/tyr-config.yml");
+    let run = |dir: &str, args: &[&str]| {
+        tyr_env(
+            &top.join(dir),
+            args,
+            &[("TYR_CONFIG", cfg.to_str().unwrap())],
+        )
+    };
+    for (own, other) in [("a", "b"), ("b", "a")] {
+        write_file(
+            &top,
+            &format!("{own}/tyr-model.yaml"),
+            &format!(
+                "id: demo/{own}\nexternals:\n  - {{id: demo/{other}, uses: {{field_types: \
+                 [f{other}]}}}}\nfield_types:\n  - {{name: f{own}, type: enum, values: [x]}}\nitems:\n  \
+                 - name: req\n"
+            ),
+        );
+    }
+    let r = run("a", &["projects", "add", "demo/c", "../b"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    for args in [&["demo/b", "../b"][..], &["../b"], &[]] {
+        let mut all = vec!["projects", "add"];
+        all.extend(args);
+        let dir = if args.is_empty() { "b" } else { "a" };
+        let r = run(dir, &all);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+    }
+    let r = run("a", &["check"]);
+    assert!(
+        r.stderr.is_empty() && r.code == 0,
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert_eq!(run("a", &["projects", "add"]).code, 0);
+    assert_eq!(run("b", &["check"]).code, 0);
+}

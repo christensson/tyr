@@ -107,7 +107,7 @@ fn broken(file: &Path, error: &tyr_core::Error) -> String {
     if error.kind == tyr_core::ErrorKind::Unavailable {
         // The model may be right: nothing to repair here.
         return format!(
-            "There is a {name} here, but {reason}\nAsk the user where it is: the command is theirs to run. Until then the other tools answer with this error. Do not change the model for it, and do not start a new one."
+            "There is a {name} here, but {reason}\nAsk the user where it is: the command is theirs to run. Until then tyr_projects answers, and the other tools with this error. Do not change the model for it, and do not start a new one."
         );
     }
     let what = if !error.missing.is_empty() {
