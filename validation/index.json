@@ -1638,6 +1638,16 @@
       ]
     },
     {
+      "case": "unknown-key",
+      "hash": "3bc907df58012dbf",
+      "id": "fb2335f7-6c71-4f1b-961c-6955d21ff65d",
+      "title": "A query for a key that no item has is a warning",
+      "verifies": [
+        "SW-TREF-12",
+        "SW-CHECK-5"
+      ]
+    },
+    {
       "case": "unknown-layout",
       "hash": "78b98aa8df843a15",
       "id": "61eb4de2-3573-4212-a0b6-589da372e273",
@@ -2065,6 +2075,23 @@
         "U4",
         "U5"
       ]
+    },
+    {
+      "affects": [
+        "SW-TREF-12"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "d4ba884bc61f0b6b",
+      "id": "c59b618b-6017-408c-9329-7afee58217d3",
+      "key": "KI-21",
+      "kind": "malfunction",
+      "text": "A `\u003ctyr-query>` such as `key in [\"N-7\", \"N-8\"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`\u003ctyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item.",
+      "title": "A list lost an item whose key changed",
+      "uses": [
+        "U2",
+        "U5"
+      ]
     }
   ],
   "requirements": [
@@ -2212,7 +2239,8 @@
         "invalid-query",
         "invalid-query-value",
         "long-tag",
-        "misplaced-ref"
+        "misplaced-ref",
+        "unknown-key"
       ],
       "hash": "b160eab9b1bddcfc",
       "id": "5fdfffaf-15fb-4009-a19d-654e1d2aed0f",
@@ -3296,6 +3324,18 @@
     },
     {
       "cases": [
+        "unknown-key"
+      ],
+      "hash": "e47ebc87a2c4fbf0",
+      "id": "e623cc2d-7e75-4e4a-a8fa-02f73210ff3a",
+      "key": "SW-TREF-12",
+      "title": "Queries in lists",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "adb9cf190cbc914c",
@@ -3434,7 +3474,8 @@
         "SW-PROJ-1",
         "SW-PROJ-2",
         "SW-PROJ-4",
-        "SW-TREF-3"
+        "SW-TREF-3",
+        "SW-TREF-12"
       ],
       "use": "U2"
     },

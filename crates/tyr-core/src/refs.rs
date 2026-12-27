@@ -10,7 +10,7 @@
 //! text (unless the model has `write_results: false`).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -871,6 +871,85 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
     out
 }
 
+/// The keys that query `spec` of the opened project names and no item of project `k` has,
+/// in words with what to do; `None` when each is there, be it an obsolete item's. `keys`
+/// holds the projects' keys, read once for all queries.
+fn gone_keys(
+    w: &World,
+    k: usize,
+    spec: &QuerySpec,
+    keys: &mut HashMap<usize, HashSet<String>>,
+    conflicts: &crate::check::Conflicts,
+) -> Option<String> {
+    let query = crate::query::Query::compile(&spec.q).ok()?;
+    let named = query.keys_named();
+    if named.is_empty() {
+        return None;
+    }
+    let mut lacks = |j: usize| -> Option<Vec<&str>> {
+        let p = w.member(j)?.project;
+        let all = keys.entry(j).or_insert_with(|| {
+            (p.items.iter())
+                .map(|it| crate::graph::key_or_short(p, it))
+                .collect()
+        });
+        Some(
+            named
+                .iter()
+                .copied()
+                .filter(|n| !all.contains(*n))
+                .collect(),
+        )
+    };
+    let gone = lacks(k)?;
+    let first = gone.first()?;
+    let pid = spec.project.as_deref().filter(|_| k != 0);
+    if let Some(hidden) = conflicts.hiding(k, pid) {
+        let more = match gone.len() - 1 {
+            0 => String::new(),
+            n => format!(" (and {n} more)"),
+        };
+        return Some(format!("it names {first}{more}, {hidden}"));
+    }
+    const SHOWN: usize = 5;
+    let mut words: Vec<String> = gone.iter().take(SHOWN).map(|g| g.to_string()).collect();
+    if gone.len() > SHOWN {
+        words.push(format!("{} more", gone.len() - SHOWN));
+    }
+    let last = words.pop().unwrap_or_default();
+    let which = match words.is_empty() {
+        true => last,
+        false => format!("{} or {last}", words.join(", ")),
+    };
+    let (present, them) = match gone.len() {
+        1 => ("key", "it"),
+        _ => ("keys", "them"),
+    };
+    if let Some(p) = pid {
+        return Some(format!(
+            "no item of project '{p}' as found here has the key {which}. Is that copy up to \
+             date (`tyr projects` shows where it is and its commit)? If it is, write the \
+             present {present}, or take {them} out of the query"
+        ));
+    }
+    // Written without the project that has them all.
+    for x in &w.own().project.model.externals {
+        if let Some(j) = w.index_of(&x.id)
+            && lacks(j).is_some_and(|l| l.is_empty())
+        {
+            return Some(format!(
+                "no item here has the key {which}, but project {0} does: add project=\"{0}\" \
+                 to the query's tag",
+                x.id
+            ));
+        }
+    }
+    Some(format!(
+        "no item has the key {which}: the key was changed, the item deleted, or it never was \
+         there. Write the present {present}, or take {them} out of the query"
+    ))
+}
+
 /// The diagnostics about the queries of the opened project. Adds to `unchecked` the queries
 /// over each external project that is not loaded.
 pub fn check_queries(
@@ -879,6 +958,8 @@ pub fn check_queries(
     unchecked: &mut BTreeMap<String, usize>,
 ) {
     let own = w.own().project;
+    let conflicts = crate::check::Conflicts::of(w);
+    let mut keys = HashMap::new();
     for q in own.queries.iter().filter(|q| q.valid) {
         let d = |sev, code, message| Diagnostic {
             item: None,
@@ -920,6 +1001,15 @@ pub fn check_queries(
             out.push(d(
                 Severity::Error,
                 Code::InvalidQuery,
+                format!("<tyr-query q='{}'>: {m}", q.spec.q),
+            ));
+        }
+        if let Ok(k) = query_project(w, 0, q.spec.project.as_deref())
+            && let Some(m) = gone_keys(w, k, &q.spec, &mut keys, &conflicts)
+        {
+            out.push(d(
+                Severity::Warning,
+                Code::UnknownKey,
                 format!("<tyr-query q='{}'>: {m}", q.spec.q),
             ));
         }

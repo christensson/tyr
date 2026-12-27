@@ -99,6 +99,10 @@ written apart from the text.
   - A key derived of a field (ADR 0026) counts when `set` changes that field of the item; not
     when it is made of the title or of a document's field, whose references wait for
     `tyr check --fix`.
+- A query that needs a key no item has is a warning (`unknown-key`, amended 2026-12): its list
+  silently lacks an item whose key changed. Only `==` and `in` that have to hold count; a key
+  left out (`!=`), a prefix or a pattern asks for no certain item. `tyr list -q` says nothing:
+  whether a key exists is a fair question.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 

@@ -169,12 +169,12 @@ The terminal UI's actions menu shall offer, for an item of this project, to refe
 ```
 
 ```xml tyr
-<tyr-item id="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a" type="sw-req" status="implemented">
+<tyr-item id="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Queries in lists
 
-A `<tyr-query q="CEL"/>` inside a `<tyr-list>` shall add to the list the items its query finds, as `tyr list -q` finds them (obsolete ones only when the query uses `obsolete`), after and among the list's references in file order; `project="ID"` shall query an external project, `sort="key"` order the items by key with numbers compared as numbers (else file order), `limit="N"` cut them, and `show` say how they read (`key-title` by default). A query outside a list, or with a missing `q` or an unknown attribute or value, shall be reported with what it takes. A query shall run once per scan.
+A `<tyr-query q="CEL"/>` inside a `<tyr-list>` shall add to the list the items its query finds, as `tyr list -q` finds them (obsolete ones only when the query uses `obsolete`), after and among the list's references in file order; `project="ID"` shall query an external project, `sort="key"` order the items by key with numbers compared as numbers (else file order), `limit="N"` cut them, and `show` say how they read (`key-title` by default). A query outside a list, or with a missing `q` or an unknown attribute or value, shall be reported with what it takes. A query shall run once per scan. `tyr check` shall warn (`unknown-key`) of a query that needs an item to have a key (`key ==`, `key in`, joined by `&&` and `||`) that no item of the queried project has, naming the keys, an obsolete item's counting as there, and what to do: resolve an open merge conflict of that project first; give the query the project that has the keys; for another project see whether its copy is up to date; else write the present key or take it out. It shall not warn of a key the query only leaves out (`!=`, `!( )`), of a prefix or pattern, of a comparison with anything but text, or of a project that is not available. `tyr list` shall not warn: whether a key exists is a fair question.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-12</tyr-field>

@@ -560,3 +560,146 @@ fn advice_works_as_given() {
         r.stderr
     );
 }
+
+/// The messages of `check` in `dir` with the code `unknown-key`.
+fn unknown_keys(dir: &std::path::Path) -> Vec<String> {
+    (tyr(dir, &["check"]).stdout.lines())
+        .filter(|l| l.contains("[unknown-key]"))
+        .map(String::from)
+        .collect()
+}
+
+/// <tyr-item id="c502574d-dd92-4f34-978e-fab5404ebd44" type="integrationtest">
+/// A list whose query names an item by a key that no item has is a warning, which `--strict`
+/// fails for: after a change of the key, which says before and after which lists lose the
+/// item, and after its deletion. With the present key written, or the key taken out, as
+/// asked, the check is clean and the list holds the item again. An open merge conflict is
+/// named first, without a word of taking the key out. `tyr list` says nothing of it.
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_naming_a_key_nobody_has() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let types = "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n";
+    write_file(p, "tyr-model.yaml", types);
+    let r1 = item(1, "req", "N-7", "Heat.", "");
+    write_file(p, "a.md", &(r1 + &item(2, "req", "N-8", "Cool.", "")));
+    let cr = "<tyr-list>\n\n<tyr-query q='key in [\"N-7\", \"N-8\"]'/>\n\n</tyr-list>\n\nAll others: \n\n<tyr-list>\n\n<tyr-query q='key != \"N-8\"'/>\n\n</tyr-list>\n";
+    write_file(p, "cr.md", cr);
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+
+    // Told before and after; the query that leaves the key out only holds the word.
+    let looked = tyr(p, &["set", "N-8", "key=N-9", "--check"]).stdout;
+    let would = "  lists that would lose the item, whose queries name the old key (write the new one there): cr.md:3\n";
+    assert!(looked.contains(would), "{looked}");
+    assert!(
+        looked.contains("  the old key stays in queries: cr.md:16\n"),
+        "{looked}"
+    );
+    let did = tyr(p, &["set", "N-8", "key=N-9"]).stdout;
+    let lost = "  lists that lost the item, whose queries name the old key (write the new one there): cr.md:3\n";
+    assert!(did.contains(lost), "{did}");
+
+    let said = unknown_keys(p);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("cr.md:3:1: warning"), "{said:?}");
+    assert!(
+        said[0].ends_with(
+            "no item has the key N-8: the key was changed, the item deleted, or it never was \
+             there. Write the present key, or take it out of the query"
+        ),
+        "{said:?}"
+    );
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
+    assert_eq!(tyr(p, &["list", "-q", "key == \"N-8\""]).code, 0);
+
+    // The present key, as asked.
+    let asked = read(p, "cr.md").replace("\"N-7\", \"N-8\"", "\"N-7\", \"N-9\"");
+    write_file(p, "cr.md", &asked);
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    assert!(read(p, "cr.md").contains("- [N-9: Cool.](a.md)"));
+
+    // An obsolete item is there; a deleted one is not, and its key is taken out.
+    assert_eq!(tyr(p, &["obsolete", "N-9"]).code, 0);
+    assert!(unknown_keys(p).is_empty());
+    assert_eq!(tyr(p, &["delete", "N-9"]).code, 0);
+    assert_eq!(unknown_keys(p).len(), 1);
+    write_file(p, "cr.md", &read(p, "cr.md").replace(", \"N-9\"", ""));
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+
+    // A conflict that may hide the item comes first.
+    let n9 = item(2, "req", "N-9", "Cool.", "");
+    let open = format!("<<<<<<< HEAD\n{n9}=======\n>>>>>>> other\n");
+    write_file(p, "a.md", &(read(p, "a.md") + &open));
+    write_file(
+        p,
+        "cr.md",
+        &read(p, "cr.md").replace("\"N-7\"]", "\"N-7\", \"N-5\"]"),
+    );
+    let said = unknown_keys(p);
+    assert!(
+        said.len() == 1 && said[0].contains("it names N-5, which is not read: a.md holds"),
+        "{said:?}"
+    );
+    assert!(!said[0].contains("take it out"), "{said:?}");
+}
+
+/// <tyr-item id="7d8984fd-8551-448b-ae17-1e96facdbd6b" type="integrationtest">
+/// A query's keys are looked for in the project it queries: one missing in another project
+/// asks first whether its copy is up to date, and checking out the right one ends it; keys
+/// that only another project has ask for `project="…"`, which ends it too; of a project that
+/// is not available nothing is said.
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_naming_a_key_of_another_project() {
+    let Some(d) = library_and_app() else { return };
+    let (lib, app) = (d.path().join("lib"), d.path().join("app"));
+    let list = |q: &str| write_file(&app, "q.md", &format!("<tyr-list>\n\n{q}\n\n</tyr-list>\n"));
+    let query = "<tyr-query project=\"demo/lib\" q='key in [\"L-1\", \"L-2\"]'/>";
+    list(query);
+    assert!(unknown_keys(&app).is_empty());
+
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    let said = unknown_keys(&app);
+    assert!(
+        said.len() == 1
+            && said[0].contains(
+                "no item of project 'demo/lib' as found here has the key L-2. Is that copy up to \
+                 date (`tyr projects` shows"
+            ),
+        "{said:?}"
+    );
+    assert!(git(&lib, &["checkout", "-q", "v2.0"]));
+    assert!(unknown_keys(&app).is_empty());
+
+    list("<tyr-query q='key in [\"L-1\", \"L-2\"]'/>");
+    let said = unknown_keys(&app);
+    assert!(
+        said.len() == 1
+            && said[0].ends_with(
+                "no item here has the key L-1 or L-2, but project demo/lib does: add \
+                 project=\"demo/lib\" to the query's tag"
+            ),
+        "{said:?}"
+    );
+    list(query);
+    assert!(unknown_keys(&app).is_empty());
+
+    // Of both projects: neither has them all.
+    list("<tyr-query q='key in [\"A-1\", \"L-2\"]'/>");
+    let said = unknown_keys(&app);
+    assert!(
+        said.len() == 1 && said[0].contains("no item has the key L-2: the key was changed"),
+        "{said:?}"
+    );
+
+    std::fs::rename(&lib, d.path().join("away")).unwrap();
+    list("<tyr-query project=\"demo/lib\" q='key == \"L-9\"'/>");
+    assert!(unknown_keys(&app).is_empty());
+}

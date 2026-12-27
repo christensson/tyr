@@ -314,6 +314,15 @@ impl Query {
         out
     }
 
+    /// The keys it needs an item to have, `key == "…"` and `key in […]` (`fields.key` too),
+    /// also joined by `&&` and `||`. A key it only leaves out (`!=`, `!( )`) is none, nor is
+    /// a part of one (`key.startsWith("SW-")`) or a comparison within anything else.
+    pub fn keys_named(&self) -> BTreeSet<&str> {
+        let mut out = BTreeSet::new();
+        keys_named(self.program.expression(), true, &mut out);
+        out
+    }
+
     /// What is wrong with what it reads, for a rule: [`Query::check_multiple`], then
     /// [`Query::mistake`], then [`Query::unknown_type`] of `known`.
     pub fn misread(
@@ -637,6 +646,32 @@ fn texts(e: &IdedExpr) -> Vec<&str> {
     }
 }
 
+/// [`Query::keys_named`] in `e`, which has to hold, or not to (`holds`).
+fn keys_named<'a>(e: &'a IdedExpr, holds: bool, out: &mut BTreeSet<&'a str>) {
+    let Expr::Call(c) = &e.expr else { return };
+    let is_key = |e: &IdedExpr| match &e.expr {
+        Expr::Ident(n) => n == "key",
+        _ => place(e, &Vec::new()) == Some(Place::Item("key".into())),
+    };
+    match (c.func_name.as_str(), c.args.as_slice()) {
+        (operators::LOGICAL_AND | operators::LOGICAL_OR, args) => {
+            args.iter().for_each(|x| keys_named(x, holds, out));
+        }
+        (operators::LOGICAL_NOT, [x]) => keys_named(x, !holds, out),
+        (f @ (operators::EQUALS | operators::NOT_EQUALS), [a, b])
+            if holds == (f == operators::EQUALS) =>
+        {
+            for (field, value) in [(a, b), (b, a)] {
+                out.extend(text(value).filter(|v| is_key(field) && !v.trim().is_empty()));
+            }
+        }
+        (operators::IN, [a, list]) if holds && is_key(a) => {
+            out.extend(texts(list).into_iter().filter(|v| !v.trim().is_empty()));
+        }
+        _ => {}
+    }
+}
+
 fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
     // `fields.NAME`, `doc.NAME`, also by index.
     if !matches!(&e.expr, Expr::Ident(_)) {
@@ -803,6 +838,45 @@ mod tests {
             "doc.state == \"draft\"",
         ] {
             assert_eq!(mistake(q), None, "{q}");
+        }
+    }
+
+    /// <tyr-item id="81ce0a5a-15e6-443f-8f39-04e97c4fd1f1" type="unittest">
+    /// The keys a query needs are those it compares `key` with, alone, in a list, or joined
+    /// by `&&` and `||`; one it leaves out, a prefix, a pattern, another field, a document's
+    /// key and a comparison within a macro are none.
+    /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn keys_a_query_needs() {
+        for (q, want) in [
+            ("key == \"A-1\"", "A-1"),
+            ("\"A-1\" == key", "A-1"),
+            ("fields.key == \"A-1\"", "A-1"),
+            ("key in [\"A-2\", \"A-1\", \"\"]", "A-1 A-2"),
+            (
+                "type == \"req\" && (key == \"A-1\" || key in [\"A-2\"])",
+                "A-1 A-2",
+            ),
+            ("!(key != \"A-1\" && !(key == \"A-2\"))", "A-1 A-2"),
+            ("key != \"A-1\"", ""),
+            ("!(key == \"A-1\")", ""),
+            ("!(key in [\"A-1\", \"A-2\"])", ""),
+            ("!(type == \"req\" && key == \"A-1\")", ""),
+            ("(key == \"A-1\") == false", ""),
+            ("key.startsWith(\"A-\")", ""),
+            ("key.matches(\"A-[12]\")", ""),
+            ("key.contains(\"A-1\") || key == note", ""),
+            ("key == \"\"", ""),
+            ("key + \"x\" == \"A-1x\"", ""),
+            ("note == \"A-1\" || id == \"A-1\" || title == \"A-1\"", ""),
+            ("doc.key == \"a.md\"", ""),
+            ("[\"A-1\"].exists(key, key == \"A-1\")", ""),
+            ("linked_from(\"verifies\").exists(l, l.key == \"A-1\")", ""),
+        ] {
+            let query = Query::compile(q).unwrap();
+            let got: Vec<&str> = query.keys_named().into_iter().collect();
+            assert_eq!(got.join(" "), want, "{q}");
         }
     }
 

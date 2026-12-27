@@ -20,8 +20,14 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-20, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18 and KI-19 are fixed in this
-  version.
+  KI-1 to KI-21, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19 and KI-21 are fixed in
+  this version.
+- U2, U5: `check` warns `unknown-key` when a `<tyr-query>` names an item by a key that no item
+  of its project has (`key == "N-8"`, `key in ["N-7", "N-8"]`): the list silently lacked an item
+  whose key changed or that was deleted, and `check --strict` passed (KI-21, found and fixed in
+  0.2.0). `check --strict` can fail now for a project it passed. An obsolete item's key counts
+  as there; a key only left out (`!=`), a prefix and a project that is not available are not
+  reported. New case `unknown-key`; no other case changed.
 - U4: `tyr review --list` names a commit that changed the target as the version a suspect link
   was reviewed against; it could be one that only moved a chapter around it, or none after the
   target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as

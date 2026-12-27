@@ -1,0 +1,171 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "unknown-key",
+        "col": 1,
+        "file": "r.md",
+        "line": 3,
+        "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out of the query",
+        "severity": "warning"
+      },
+      {
+        "code": "unknown-key",
+        "col": 1,
+        "file": "r.md",
+        "line": 13,
+        "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out of the query",
+        "severity": "warning"
+      },
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'up' is not available (<case>/missing does not exist); 0 links and 1 query into it was not checked (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "obsolete": 1,
+    "ok": true,
+    "warnings": 3
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 3
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": false,
+        "id": "up",
+        "links": 0,
+        "problem": "<case>/missing does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 1,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 3,
+      "outside_items": 0,
+      "queries": 8,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 0
+    }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "5565d877284e971c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 35,
+          "title": "Found.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "22c1afc66bbe9810",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 39,
+          "obsolete": true,
+          "title": "Retired.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "problem": "<case>/missing does not exist"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "cbde22b2d604bf9320f70b527154f45df70288aa1a72256c031a9ff61b740856"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "unknown-key",
+            "col": 1,
+            "file": "r.md",
+            "line": 3,
+            "message": "<tyr-query q='key in [\"R-1\", \"R-8\"]'>: no item has the key R-8: the key was changed, the item deleted, or it never was there. Write the present key, or take it out of the query",
+            "severity": "warning"
+          },
+          {
+            "code": "unknown-key",
+            "col": 1,
+            "file": "r.md",
+            "line": 13,
+            "message": "<tyr-query q='type == \"req\" && (key == \"R-7\" || \"R-9\" == key)'>: no item has the key R-7 or R-9: the key was changed, the item deleted, or it never was there. Write the present keys, or take them out of the query",
+            "severity": "warning"
+          },
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'up' is not available (<case>/missing does not exist); 0 links and 1 query into it was not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 3
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

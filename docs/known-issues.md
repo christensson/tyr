@@ -357,3 +357,21 @@ A link into another project is checked against the copy of that project that tyr
 <tyr-link type="affects" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c59b618b-6017-408c-9329-7afee58217d3" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U2, U5">
+```
+
+### A list lost an item whose key changed
+
+A `<tyr-query>` such as `key in ["N-7", "N-8"]` names items by key. When the key of one changed (`tyr set`, an editor, a merge) or the item was deleted, the list lost it: `tyr check --fix` took its row out, and `tyr check --strict` passed. What listed such items, a chapter of a document or a selection, was short without a word. Notice it by comparing the keys in a query with the rows below it. Workaround: list the items by reference (`<tyr-ref>`), which follows the id, or search the documents for the old key after a change. Fixed: `check` warns `unknown-key`, and `tyr set` names the lists that lose the item.
+
+```xml tyr
+<tyr-field name="key">KI-21</tyr-field>
+<tyr-link type="affects" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
+</tyr-item>
+```

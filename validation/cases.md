@@ -3616,3 +3616,24 @@ Malfunction it reveals: A link to an item that a merge hides answered with the c
 <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fb2335f7-6c71-4f1b-961c-6955d21ff65d" type="case">
+```
+
+### A query for a key that no item has is a warning
+
+Fault: A list's query asks for the keys `R-1` and `R-8`, of which no item has `R-8`; another asks for `R-7` or, written the other way round, `R-9`, behind an `&&`: no item has either.
+
+Near miss: Queries for the key of an obsolete item, for all but keys that no item has (`!=`, `!( )`), for a prefix, for a pattern, for another field with such a text and for the key compared with a field, and one for a key of a project that is not available.
+
+Expected: `unknown-key` warnings at `r.md:3` and `:13`, naming `R-8`, and `R-7 or R-9`, and what to do; nothing on the near misses; the check passes (`ok` true).
+
+Malfunction it reveals: A list that silently lost an item whose key changed, or a warning for a query that lacks nothing.
+
+```xml tyr
+<tyr-field name="case">unknown-key</tyr-field>
+<tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
