@@ -183,6 +183,51 @@ pub(super) fn coverage_lines(
     out
 }
 
+/// With `--strict`, why it fails though no item lacks its link: a verdict that starts with
+/// `covered` or `no items yet` would leave the exit status unexplained. `None` when it
+/// passes, and when links are missing, which the counts say.
+fn strict_failure(s: &Styles, r: &CoverageResult) -> Option<String> {
+    if !r.strict || r.complete() || r.rules.iter().any(|r| r.covered < r.total) {
+        return None;
+    }
+    let n = |is: fn(&RuleCoverage) -> bool| r.rules.iter().filter(|r| is(r)).count();
+    let verb = |n: usize, one: &str, more: &str| if n == 1 { one } else { more }.to_string();
+    let mut why = Vec::new();
+    match (r.rules.is_empty(), r.narrowed) {
+        (true, true) => why.push("no coverage rule of those link names or item types".to_string()),
+        (true, false) => why.push(
+            "no coverage rule in the model (require_incoming / require_outgoing)".to_string(),
+        ),
+        _ => {}
+    }
+    let empty = n(RuleCoverage::no_items);
+    if empty > 0 {
+        why.push(format!(
+            "{} {} for no item {}",
+            count_of(empty, "rule"),
+            verb(empty, "holds", "hold"),
+            if r.scope.is_some() { "in scope" } else { "yet" }
+        ));
+    }
+    let unneeded = n(RuleCoverage::none_needed);
+    if unneeded > 0 {
+        why.push(format!(
+            "no item needs the link of {}",
+            count_of(unneeded, "rule")
+        ));
+    }
+    let asks = (!why.is_empty()).then(|| {
+        let of = match r.rules.is_empty() {
+            true => "a rule that is met",
+            false => "at least one",
+        };
+        format!("{}, and --strict asks for {of}", why.join("; "))
+    });
+    let not_checked = not_checked_into(&r.rules).map(|into| format!("not checked: {into}"));
+    let all: Vec<String> = asks.into_iter().chain(not_checked).collect();
+    Some(format!("{}: {}\n", s.err("failed"), all.join("; ")))
+}
+
 impl Text for CoverageResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -199,7 +244,10 @@ impl Text for CoverageResult {
         if !self.rules.is_empty() {
             out.push_str(&coverage_lines(s, &self.rules, true, self.scope.is_some()));
         }
-        out.push_str(&coverage_verdict(s, &self.rules, self.narrowed));
+        match strict_failure(s, self) {
+            Some(line) => out.push_str(&line),
+            None => out.push_str(&coverage_verdict(s, &self.rules, self.narrowed)),
+        }
         out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out
     }

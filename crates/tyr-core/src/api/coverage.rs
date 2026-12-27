@@ -261,6 +261,10 @@ pub struct CoverageResult {
     /// True when `rules` or `types` left rules out.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub narrowed: bool,
+    /// Whether the command line judges it (`--strict`), so that the text output says why it
+    /// fails.
+    #[serde(skip)]
+    pub strict: bool,
     /// With `stamp`: which tyr, model and commit made the result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<super::stamp::Stamp>,
@@ -309,6 +313,7 @@ pub fn run(ws: &Workspace, args: &CoverageArgs) -> Result<CoverageResult> {
     Ok(CoverageResult {
         rules,
         narrowed: !args.rules.is_empty() || !args.types.is_empty(),
+        strict: false,
         scope: (!scope.is_all()).then(|| super::info::ScopeInfo {
             paths: scope.labels().to_vec(),
             items: p.items.iter().filter(|it| in_scope(it)).count(),

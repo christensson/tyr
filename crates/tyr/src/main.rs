@@ -1842,7 +1842,7 @@ fn run_project(
         }
         Command::Coverage(a) => {
             query_hint(ws, &a.paths)?;
-            let r = coverage::run(
+            let mut r = coverage::run(
                 ws,
                 &coverage::CoverageArgs {
                     paths: a.paths,
@@ -1852,6 +1852,7 @@ fn run_project(
                     stamp: a.stamp,
                 },
             )?;
+            r.strict = a.strict;
             emit(f, &r, |s| r.text(s))?;
             if a.strict && !r.complete() {
                 return Ok(ExitCode::from(1));

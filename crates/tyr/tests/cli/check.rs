@@ -1272,8 +1272,10 @@ fn validation_cases_through_the_binary() {
 /// <tyr-item id="0715c0e1-d100-4f48-ade5-257318d4cf86" type="integrationtest">
 /// A check over no items warns `no-items`, which `--strict` fails on; coverage counts a
 /// rule over no items apart from those met, and says there is nothing to cover when no
-/// rule has an item.
+/// rule has an item. `coverage --strict` that fails with no link missing says why in its last
+/// line: a rule without items, without one that needs the link or not checked, or no rule.
 /// <tyr-link type="verifies" target="28009434-ea4b-4c9c-891f-dc8ee79e9fb0"></tyr-link>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_check_over_nothing_does_not_pass() {
@@ -1317,6 +1319,64 @@ fn a_check_over_nothing_does_not_pass() {
         "{}",
         r.stdout
     );
+    // The gate says why it fails, though nothing is missing.
+    let strict = |model: &str, args: &[&str]| {
+        let model = format!(
+            "files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n  - name: test\n{model}"
+        );
+        std::fs::write(root.join("tyr-model.yaml"), model).unwrap();
+        let mut all = vec!["coverage", "--strict"];
+        all.extend(args);
+        let r = tyr(&root, &all);
+        (r.code, last(&r))
+    };
+    let refines = "links:\n  - {name: refines, from: req, to: req, require_outgoing: true}\n";
+    let verifies = "  - {name: verifies, from: test, to: req, require_outgoing: true}\n";
+    let excused = "  - {name: verifies, from: req, to: req, require_outgoing: {except: [{items: 'true', reason: Why.}]}}\n";
+    let away = "  - {name: verifies, from: req, to: 'demo/up:need', require_incoming: true}\nexternals:\n  - {id: demo/up, path: ../nowhere}\nid: demo/down\n";
+    let met = "covered: 1 rule, every item has its links";
+    for (model, args, code, want) in [
+        (
+            format!("{refines}{verifies}"),
+            &[] as &[&str],
+            1,
+            "failed: 1 rule holds for no item yet, and --strict asks for at least one",
+        ),
+        (
+            format!("{refines}{verifies}"),
+            &["r.md"],
+            1,
+            "failed: 1 rule holds for no item in scope, and --strict asks for at least one",
+        ),
+        (
+            format!("{refines}{excused}"),
+            &[],
+            1,
+            "failed: no item needs the link of 1 rule, and --strict asks for at least one",
+        ),
+        (
+            format!("{refines}{away}"),
+            &[],
+            1,
+            "failed: not checked: links into demo/up (not available)",
+        ),
+        (
+            String::new(),
+            &[],
+            1,
+            "failed: no coverage rule in the model (require_incoming / require_outgoing), and --strict asks for a rule that is met",
+        ),
+        (refines.to_string(), &[], 0, met),
+        (
+            format!("{refines}{verifies}"),
+            &["--rule", "refines"],
+            0,
+            met,
+        ),
+    ] {
+        let got = strict(&model, args);
+        assert_eq!(got, (code, want.to_string()), "{model}");
+    }
 }
 
 /// <tyr-item id="c50847fa-01ec-48ec-aa7c-7c4993c9c56f" type="integrationtest">

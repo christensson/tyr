@@ -173,7 +173,7 @@ fn coverage_strict_is_a_gate() {
         (r.code, r.stdout.as_str()),
         (
             1,
-            "No coverage rule of those link names or item types applies.\n"
+            "failed: no coverage rule of those link names or item types, and --strict asks for a rule that is met\n"
         )
     );
 

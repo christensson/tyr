@@ -283,7 +283,9 @@ with its covered and total items. In place of a count it can say:
 Below the sentence stand what the rule's `except` excuses, with each reason and the excepted
 items that have the link all the same ([Coverage](model.md#coverage)), and the items without
 the link. A last line gives the rules met and the items without their link; rules over no
-items are counted apart (`no items yet`), never as met. Links written in [the projects that
+items are counted apart (`no items yet`), never as met. When `--strict` fails and no item
+lacks its link, the last line says why (`failed: 1 rule holds for no item yet, and --strict
+asks for at least one`). Links written in [the projects that
 use this one](several-projects.md#coverage-in-the-project-that-others-use) count, each
 project named with the items it covers, and those not available as where a missing link may
 be.

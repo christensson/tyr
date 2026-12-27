@@ -56,6 +56,10 @@ pre-release and builds from source.
   `coverage-obsolete-ends`, `coverage-obsolete-target`, `event-target-obsolete`,
   `invalid-obsolete`, `link-to-obsolete`, `ref-to-obsolete` (`obsolete`) and
   `report-change-findings` (`only_reviewed`) changed accordingly, by a number added.
+- U3: `tyr coverage --strict` that fails with no link missing (a rule without items or without
+  one that needs the link, a project not available, no rule) says so in its last line
+  (`failed: 1 rule holds for no item yet, and --strict asks for at least one`), which read
+  `covered: …`. Words only: the exit status and JSON are as before. No case changed.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
