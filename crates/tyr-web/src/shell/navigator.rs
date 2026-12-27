@@ -553,7 +553,8 @@ pub(super) fn Navigator() -> impl IntoView {
                     // items it keeps; × or Esc removes it, typing replaces it.
                     {move || s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))).map(|(name, n)| view! {
                         <span class="filter-chip" node_ref=chip title=format!("The tree shows the {n} items of the filter {name}")>
-                            {format!("{name} · {n}")}
+                            <span class="name">{name}</span>
+                            {format!(" · {n}")}
                             <button class="x" title="Remove the filter (Esc)" aria-label=format!("Remove the filter {name}")
                                 on:click=move |ev| { ev.prevent_default(); ev.stop_propagation(); s.tree_set.set(None); }>{icon(Icon::X)}</button>
                         </span>
@@ -565,7 +566,7 @@ pub(super) fn Navigator() -> impl IntoView {
                             Some((name, n)) => format!("Filter the tree: {name}, {n} items; type to filter by text or a query instead"),
                             None => "Filter the tree: text, or a query as in tyr list".to_string(),
                         }
-                        style=move || chip_w.get().map(|w| format!("padding-left: {}px", w + 36)).unwrap_or_default()
+                        style=move || chip_w.get().map(|w| format!("padding-left: min({}px, calc(100% - var(--quick-w, 0px) - 30px))", w + 13)).unwrap_or_default()
                         prop:value=move || s.filter.get()
                         on:keydown=move |ev| {
                             let k = ev.key();
