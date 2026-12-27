@@ -66,6 +66,44 @@ struct Doc {
     /// Which item an edit by id is of, where several of the file have the id
     /// ([`Which::nth`]).
     nth: Option<usize>,
+    /// What its file held when it was read, which the write compares with; `None` for a text
+    /// that was not read from a file.
+    disk: Option<OnDisk>,
+}
+
+/// What a file held when an edit read it, kept until the edit writes ([`Was`]).
+#[derive(Clone)]
+enum OnDisk {
+    Absent,
+    Text(Arc<str>),
+}
+
+impl OnDisk {
+    /// What the file at `path` holds now.
+    fn read(path: &Path) -> Result<OnDisk> {
+        if !crate::store::exists(path) {
+            return Ok(OnDisk::Absent);
+        }
+        let text = read_text(path)
+            .with_context(|| format!("cannot read {}", path.display()))?
+            .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", path.display()))?;
+        Ok(OnDisk::Text(text.into()))
+    }
+
+    /// The text; empty for a file that is not there.
+    fn text(&self) -> &str {
+        match self {
+            OnDisk::Absent => "",
+            OnDisk::Text(t) => t,
+        }
+    }
+
+    fn was(&self) -> Was<'_> {
+        match self {
+            OnDisk::Absent => Was::Absent,
+            OnDisk::Text(t) => Was::Text(t.as_bytes()),
+        }
+    }
 }
 
 /// The item an edit is of: by its id, and where another item has the id too, by its place.
@@ -382,7 +420,38 @@ impl Doc {
         let text = read_text(path)
             .with_context(|| format!("cannot read {}", path.display()))?
             .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", path.display()))?;
-        Doc::from_text(model, path, text)
+        let mut doc = Doc::from_text(model, path, text)?;
+        doc.disk = Some(OnDisk::Text(doc.text.as_str().into()));
+        Ok(doc)
+    }
+
+    /// The file at `path`, or an empty text for one that is not there yet.
+    fn load_or_new(model: &Model, path: &Path) -> Result<Doc> {
+        let disk = OnDisk::read(path)?;
+        let mut doc = Doc::from_text(model, path, disk.text().to_string())?;
+        doc.disk = Some(disk);
+        Ok(doc)
+    }
+
+    /// The bytes of its file when it was read, to remove it ([`remove_file`]).
+    fn text_read(&self) -> Result<&[u8]> {
+        Ok(match self.was()? {
+            Was::Text(t) => t,
+            Was::Absent => &[],
+        })
+    }
+
+    /// What its file held when it was read. A text made in memory has none: writing it would
+    /// be writing over whatever stands there.
+    fn was(&self) -> Result<Was<'_>> {
+        let none = || {
+            err!(
+                Internal,
+                "internal error: {} was not read before it is written",
+                self.path.display()
+            )
+        };
+        self.disk.as_ref().map(OnDisk::was).ok_or_else(none)
     }
 
     /// [`Doc::load`] for an edit of `which`.
@@ -431,6 +500,7 @@ impl Doc {
             format: ft.format.clone(),
             blocks: std::cell::OnceCell::new(),
             nth: None,
+            disk: None,
         })
     }
 
@@ -602,7 +672,7 @@ impl Doc {
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
         self.resolves(&out, model)?;
-        write_atomic(&self.path, &out)
+        write_atomic(model, &self.path, self.was()?, out.as_bytes())
     }
 
     /// Refuse to write `new_text` around a merge conflict ([`crate::scan::conflicts`]): a
@@ -628,15 +698,15 @@ impl Doc {
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
         self.resolves(&out, model)?;
-        write_checked(model, &self.path, &out, check)
+        write_checked(model, &self.path, self.was()?, &out, check)
     }
 }
 
-/// Write `text` to `path` ([`write_atomic`]); when `check`, read with `model`, is that
-/// text of that path, hand its parse to the read after the write ([`take_handed`]),
-/// which then does not parse the file again.
-fn write_checked(model: &Model, path: &Path, text: &str, check: Doc) -> Result<()> {
-    write_atomic(path, text)?;
+/// Write `text` to `path`, where `was` stood ([`write_atomic`]); when `check`, read with
+/// `model`, is that text of that path, hand its parse to the read after the write
+/// ([`take_handed`]), which then does not parse the file again.
+fn write_checked(model: &Model, path: &Path, was: Was, text: &str, check: Doc) -> Result<()> {
+    write_atomic(model, path, was, text.as_bytes())?;
     if check.path == path && check.text == text {
         hand_over(model, check);
     }
@@ -764,6 +834,7 @@ thread_local! {
 #[must_use]
 pub struct Offered {
     was: Option<Offer>,
+    _started: Started,
 }
 
 impl Drop for Offered {
@@ -779,6 +850,7 @@ impl Drop for Offered {
 pub(crate) fn offer(parses: Offer) -> Offered {
     Offered {
         was: OFFERED.with(|o| o.borrow_mut().replace(parses)),
+        _started: start_write(),
     }
 }
 
@@ -968,7 +1040,7 @@ pub fn pair_tags(model: &Model, path: &Path) -> Result<usize> {
         .ok_or_else(|| unpaired(path))?;
     if n > 0 {
         doc.resolves(&out, model)?;
-        write_atomic(path, &out)?;
+        write_atomic(model, path, doc.was()?, out.as_bytes())?;
     }
     Ok(n)
 }

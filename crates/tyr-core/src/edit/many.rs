@@ -123,20 +123,14 @@ impl FilesPlan {
         if !self.refused.is_empty() {
             return Err(put_back(nothing, "", self.refused.swap_remove(0).1));
         }
+        let _started = start_write();
         let mut saved: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(self.files.len());
         for (path, was, now) in self.files {
-            // Not over what another program wrote since it was read.
-            match crate::store::read(&path) {
-                Ok(before) if before == was.as_bytes() => saved.push((path.clone(), before)),
-                Ok(_) => {
-                    let e = err!(Conflict, "{} changed meanwhile", model.rel_path(&path));
-                    return Err(put_back(&saved, "", e));
-                }
-                Err(e) => return Err(put_back(&saved, "", e.into())),
-            }
             let text = now.text.clone();
-            if let Err(e) = write_checked(model, &path, &text, now) {
-                // This one too: its write may have failed after it was made.
+            let done = write_checked(model, &path, Was::Text(was.as_bytes()), &text, now);
+            // This one too: its write may have failed after it was made.
+            saved.push((path, was.into_bytes()));
+            if let Err(e) = done {
                 return Err(put_back(&saved, "", e));
             }
         }
@@ -167,7 +161,7 @@ pub fn change_items(model: &Model, path: &Path, items: &[ItemChanges]) -> Result
     if let Some(now) = made.now {
         let text = now.text.clone();
         first.resolves(&text, model)?;
-        write_checked(model, path, &text, now)?;
+        write_checked(model, path, first.was()?, &text, now)?;
     }
     Ok(made.done)
 }

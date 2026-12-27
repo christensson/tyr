@@ -228,6 +228,7 @@ impl ChapterPlan {
         if self.unchanged() {
             return Ok(());
         }
+        let _started = start_write();
         // The folders made for a new file, the innermost first.
         let folders: Vec<PathBuf> = (self.to.ancestors().skip(1))
             .take_while(|d| !d.as_os_str().is_empty() && !crate::store::exists(d))
@@ -247,22 +248,26 @@ impl ChapterPlan {
                 put_back(&[(&self.from, self.was_from.as_bytes())], "", e)
             }
         };
-        crate::store::create_parent(&self.to)
-            .and_then(|()| self.save(model, &self.to, &self.now_to))
+        let was_to = Was::of(self.was_to.as_deref());
+        self.save(model, &self.to, was_to, &self.now_to)
             .map_err(undo)?;
         if self.from != self.to {
+            let was_from = self.was_from.as_bytes();
             match &self.now_from {
-                Some(text) => self.save(model, &self.from, text).map_err(undo)?,
-                None => remove_file(&self.from).map_err(|e| undo(e.into()))?,
+                Some(text) => self
+                    .save(model, &self.from, Was::Text(was_from), text)
+                    .map_err(undo)?,
+                None => remove_file(model, &self.from, was_from).map_err(undo)?,
             }
         }
         Ok(())
     }
 
-    fn save(&self, model: &Model, path: &Path, text: &str) -> Result<()> {
+    fn save(&self, model: &Model, path: &Path, was: Was, text: &str) -> Result<()> {
         write_checked(
             model,
             path,
+            was,
             text,
             Doc::from_text(model, path, text.to_string())?,
         )
@@ -370,14 +375,12 @@ pub fn plan_chapter(
         )
     };
 
-    let was_to = match (same_file, crate::store::exists(to)) {
-        (true, _) => Some(was_from.clone()),
-        (false, true) => Some(
-            read_text(to)
-                .with_context(|| format!("cannot read {}", to.display()))?
-                .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?,
-        ),
-        (false, false) => None,
+    let was_to = match same_file {
+        true => Some(was_from.clone()),
+        false => match OnDisk::read(to)? {
+            OnDisk::Text(t) => Some(t.to_string()),
+            OnDisk::Absent => None,
+        },
     };
     let mut other = match same_file {
         true => None,

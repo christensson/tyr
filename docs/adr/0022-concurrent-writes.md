@@ -22,8 +22,8 @@ web UI would overwrite an assistant's edit with a stale draft.
   duplicate checks and multi-file rollbacks (`move`, `delete`) are covered as a whole.
 - **The lock** is a mutex in the process and an advisory lock file across processes, in
   the user's runtime directory (never in the project: on Windows a lock there would block
-  editors and git), keyed by a hash of the project root. Editors ignore it; `expected`
-  and the atomic rename are what protect their files.
+  editors and git), keyed by a hash of the project root. Editors ignore it: what protects
+  a text they save is said below (Saves by programs without the lock).
 - **`hash`**: `show`, `list` with `full`, and `doc` return a hash of each item's source
   slice (and of each text part of a document); `model` with `raw` returns the model
   file's hash.
@@ -41,6 +41,26 @@ web UI would overwrite an assistant's edit with a stale draft.
 - **Changes** between two snapshots are computed by item id and hash
   (`Delta::between`): added, changed (also moved to another file), removed, and the files
   that changed, whoever refreshed them.
+
+## Saves by programs without the lock
+
+Added 2026-12-27. This record said that `expected` and the atomic rename protect the files of
+editors. The rename protects a reader from half a file, not a text saved meanwhile: between
+tyr's read of a file and its rename (1.5 to 3 ms in a small file, 20 to 50 ms in one of 1,250
+items) another program's save was lost, without a word and with exit status 0.
+
+- **Each protects its own part.** `expected` protects the item or the text the caller read
+  earlier. The one function that replaces a file (`edit::write_atomic`; `edit::remove_file`
+  removes one) is told what the edit read, compares the file with it just before the rename,
+  and refuses with `FILE changed meanwhile` (kind `conflict`). An edit that was not told is an
+  internal error, never a write without the comparison.
+- **What was not written is not undone.** An operation of several writes that is refused puts
+  back only the files it wrote itself, so the save it met stays.
+- **What is left.** The time between the comparison and the rename, well under 1 ms, cannot be
+  closed with files alone. A file held open in an editor is not protected from the editor,
+  which writes its own text over the change when it saves.
+- **No second try.** tyr could read the file again and make the change anew. That waits until
+  someone has met the refusal: running the command again does the same.
 
 ## Waiting for the lock
 

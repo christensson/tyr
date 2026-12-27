@@ -28,8 +28,9 @@ silently not be read back.
   added or dropped (but for `init`'s, below): a walk entry's stamp is taken from the
   entry, an open file's from the file.
 - **The journal stays in `edit::io`.** A project file is written with
-  `edit::write_atomic` and removed with `edit::remove_file`, which record it and call
-  the store. `store::replace_atomic` and `store::remove` write unrecorded, and only
+  `edit::write_atomic(model, path, was, now)` and removed with
+  `edit::remove_file(model, path, was)`, which compare the file with `was`, what the writer
+  read (amended 2026-12-27, ADR 0022), record the write and call the store. `store::replace_atomic` and `store::remove` write unrecorded, and only
   `edit::io`, `pins.rs` (the user's pins, outside every project) and `api/init.rs` (the
   project is read whole after `init`) call them. `init` writes atomically too: a
   `--force` overwrite is never left half written, a model or index that is a symbolic
@@ -54,9 +55,10 @@ silently not be read back.
   names the lines that call `is_file`/`is_dir` on a walk entry's file type or a
   `disk::Entry`, each with why; an entry no line matches fails, so the list stays
   current. It names each file and line it finds.
-- The projects file (`tyr-projects.yml`) is written through `edit::write_atomic`, recorded
-  though it lies outside the project: a write recorded outside the project only makes the
-  read after it fall back to a walk, and it is written by the CLI alone.
+- The projects file (`tyr-projects.yml`) is written through `edit::write_own`, compared and
+  recorded as a project file is, though it lies outside the project: a write recorded
+  outside the project only makes the read after it fall back to a walk, and it is written by
+  the CLI alone.
 - Front ends are out of scope: they read project files through the core's operations,
   except `tyr edit` and the TUI's `e`, which hand a file to `$EDITOR`. Their own files
   (the configuration, the server's registry and assets) are not the project's.

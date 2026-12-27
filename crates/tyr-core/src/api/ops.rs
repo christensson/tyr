@@ -1680,6 +1680,115 @@ mod tests {
         ]
     }
 
+    /// Every file under `dir` with its bytes.
+    fn files_under(
+        dir: &std::path::Path,
+    ) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut out = std::collections::BTreeMap::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            match p.is_dir() {
+                true => out.extend(files_under(&p)),
+                false => drop(out.insert(p.clone(), std::fs::read(&p).unwrap())),
+            }
+        }
+        out
+    }
+
+    /// <tyr-item id="a0f56081-ae38-4618-a3fe-2340e353df56" type="unittest">
+    /// Every write operation of the registry refuses, as a conflict naming the file, to write
+    /// over what another program saved between tyr's read of a file and its replacement, or to
+    /// remove it: the save stays, a file made meanwhile too, and no other file changes. Several
+    /// items at once, a chapter's move and a new document among them. Run again, each works.
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nothing_is_written_over_a_save() {
+        use crate::store::BEFORE_REPLACE;
+        let (_d, root) = crate::disk::tests::brake();
+        let bare = "# Bare\n\n<tyr-item type=\"sw_req\" key=\"SW-BRK-0\" asil=\"B\" status=\"draft\">\n\n\
+                    Text.\n\n</tyr-item>\n";
+        std::fs::write(root.join("requirements/software/bare.md"), bare).unwrap();
+        let mut all = writes();
+        // Before the document's other changes: each needs the text as it is.
+        let more = [
+            (
+                "set",
+                json!({"query": "key != 'SW-BRK-0' && (type == 'sw_req' || type == 'sys_req')", "fields": ["status=draft"]}),
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "file": "requirements/software/new.md",
+                "doc_title": "New", "title": "First", "fields": {"key": "SW-BRK-#", "asil": "B"}}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "requirements/software/new.md", "add": "## Chapter\n\nText."}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "requirements/software/new.md", "move": "Chapter",
+                "to": "requirements/software/chapter.md"}),
+            ),
+            (
+                "edit_doc",
+                json!({"file": "requirements/software/chapter.md", "move": "Chapter",
+                "to": "requirements/software/new.md", "under": "New"}),
+            ),
+            ("delete", json!({"items": ["SW-BRK-3"], "keep_text": true})),
+        ];
+        all.splice(0..0, more.map(|(name, args)| (name, args, true)));
+        let mut met = std::collections::BTreeSet::new();
+        for (name, args, ok) in all {
+            let op = find(name).unwrap();
+            let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().at_root();
+            if ok {
+                let before = files_under(&root);
+                let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let save = saved.clone();
+                BEFORE_REPLACE.set(Some(Box::new(move |p| {
+                    if save.borrow().is_none() {
+                        let mut text = std::fs::read(p).unwrap_or_default();
+                        text.extend(b"\nSaved meanwhile.\n");
+                        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                        std::fs::write(p, &text).unwrap();
+                        *save.borrow_mut() = Some((p.to_path_buf(), text));
+                    }
+                })));
+                let r = op.run(&mut ws, args.clone());
+                BEFORE_REPLACE.set(None);
+                if let Some((path, text)) = saved.take() {
+                    met.insert(name);
+                    let e = r.err().unwrap_or_else(|| panic!("{name} {args}: written"));
+                    assert_eq!(e.kind, ErrorKind::Conflict, "{name} {args}: {e}");
+                    let rel = ws.project().model.rel_path(&path);
+                    assert!(
+                        e.message.contains(&format!("{rel} changed meanwhile")),
+                        "{e}"
+                    );
+                    let mut want = before.clone();
+                    want.insert(path.clone(), text);
+                    assert!(files_under(&root) == want, "{name} {args}");
+                    match before.get(&path) {
+                        Some(was) => std::fs::write(&path, was).unwrap(),
+                        None => std::fs::remove_file(&path).unwrap(),
+                    }
+                }
+                let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().at_root();
+                let r = op.run(&mut ws, args.clone());
+                assert!(r.is_ok(), "{name} {args}: {:?}", r.err());
+            }
+        }
+        // `init` replaces no file of a project it finds.
+        let every: Vec<_> = (operations().into_iter())
+            .filter(|o| o.kind != Kind::Read && !o.personal() && o.name != "init")
+            .map(|o| o.name)
+            .collect();
+        for name in every {
+            assert!(met.contains(name), "{name} wrote nothing");
+        }
+    }
+
     /// <tyr-item id="91740443-3632-4fc5-9ef9-6b0cf8836515" type="unittest">
     /// Every write operation of the registry, run in a kept workspace that reads again only
     /// the files it wrote with the known ones, leaves the snapshot a full scan gives: items,

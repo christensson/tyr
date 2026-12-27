@@ -35,7 +35,7 @@ pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) 
         );
     }
     if out.trim_start_matches('\u{feff}').trim().is_empty() {
-        remove_file(path)?;
+        remove_file(model, path, doc.text_read()?)?;
         return Ok(true);
     }
     doc.save_checked(&out, model, check)?;
@@ -480,7 +480,7 @@ pub(super) fn in_own_blocks(
         out.replace_range(blank, &fences);
     }
     let mut apart = Doc::from_text(model, &doc.path, out)?;
-    (apart.nl, apart.nth) = (nl, doc.nth);
+    (apart.nl, apart.nth, apart.disk) = (nl, doc.nth, doc.disk.clone());
     if contents(&apart, None) != contents(doc, None) || parse_problems(&apart) > parse_problems(doc)
     {
         return Err(shares_lines(model, doc, id));
@@ -647,7 +647,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     // The source without the item: nothing else changes.
     let mut left = Doc::from_text(model, from, rest.clone())?;
     // The file's line ends, though what is left may hold none.
-    left.nl = src.nl;
+    (left.nl, left.disk) = (src.nl, src.disk.clone());
     if others(&left) != others(&src)
         || left.parsed.items.len() + 1 != src.parsed.items.len()
         || parse_problems(&left) > parse_problems(&src)
@@ -670,14 +670,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let (dest, base, left) = if from == to {
             (left, None, None)
         } else {
-            let text = if crate::store::exists(to) {
-                read_text(to)
-                    .with_context(|| format!("cannot read {}", to.display()))?
-                    .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?
-            } else {
-                String::new()
-            };
-            let d = Doc::from_text(model, to, text)?;
+            let d = Doc::load_or_new(model, to)?;
             let others = others(&d);
             (d, Some(others), Some(left))
         };
@@ -714,8 +707,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         if from != to {
             dest.resolves(&out, model)?;
             write_source(&src, &rest, model, left)?;
-            crate::store::create_parent(to)?;
-            write_checked(model, to, &out, check)?;
+            write_checked(model, to, dest.was()?, &out, check)?;
         } else {
             src.save_checked(&out, model, check)?;
         }
@@ -763,7 +755,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
 /// Write what is left of a source file after an item left it; an emptied file is removed.
 fn write_source(src: &Doc, rest: &str, model: &Model, left: Option<Doc>) -> Result<()> {
     if rest.trim_start_matches('\u{feff}').trim().is_empty() {
-        remove_file(&src.path)?;
+        remove_file(model, &src.path, src.text_read()?)?;
         return Ok(());
     }
     match left {

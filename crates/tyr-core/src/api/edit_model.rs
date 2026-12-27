@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::edit::Was;
 use crate::model::Model;
 use crate::resolver::Locations;
 use crate::{Context, Result, bail};
@@ -158,7 +159,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
     let changed = new != old;
     let written = !args.check && changed;
     if written {
-        crate::edit::write_atomic(&path, &new)?;
+        crate::edit::write_atomic(&model, &path, Was::Text(old.as_bytes()), new.as_bytes())?;
     }
     Ok(EditModelResult {
         path: model.rel_path(&path),

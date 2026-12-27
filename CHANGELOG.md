@@ -438,6 +438,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- What another program saved in a file while tyr was changing it (between tyr's read and its
+  replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
+  with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was
+  already; run it again.
 - `tyr log`, `tyr diff` and `tyr impact`, and with them `tyr report --base`, went through a file
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file

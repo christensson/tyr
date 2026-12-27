@@ -1739,8 +1739,9 @@ mod tests {
         for f in ["ours.md", "theirs.md", "made.md", "new.md"] {
             were.keep(&model, &at(f)).unwrap();
         }
-        crate::edit::write_atomic(&at("ours.md"), "now").unwrap();
-        crate::edit::write_atomic(&at("made.md"), "now").unwrap();
+        let write = |f, was| crate::edit::write_atomic(&model, &at(f), was, b"now").unwrap();
+        write("ours.md", crate::edit::Was::Text(b"was"));
+        write("made.md", crate::edit::Was::Absent);
         std::fs::write(at("theirs.md"), "saved").unwrap();
         std::fs::write(at("new.md"), "saved").unwrap();
         let e = were.restore("edit 2 of 3", crate::err!(NotFound, "no"));

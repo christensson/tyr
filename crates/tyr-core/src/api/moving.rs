@@ -358,7 +358,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         for (p, text) in saved {
             match text {
                 Some(t) => {
-                    let _ = crate::edit::write_atomic(p, t);
+                    let _ = crate::edit::write_back(&[(p, t)]);
                 }
                 None => crate::edit::take_back(p, &[]),
             }

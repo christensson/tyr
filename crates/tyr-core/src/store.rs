@@ -336,6 +336,24 @@ thread_local! {
     /// The threads of the walks this thread starts (0: as many as the system has), so
     /// that a test can compare walks on one thread and on several.
     pub(crate) static WALK_THREADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+
+    /// What to do just before a file is compared and replaced or removed on this thread: a
+    /// test saves the file then, as another program would.
+    pub(crate) static BEFORE_REPLACE: std::cell::RefCell<Option<BeforeReplace>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) type BeforeReplace = Box<dyn FnMut(&Path)>;
+
+/// Run the test's [`BEFORE_REPLACE`] for `path`.
+#[cfg(test)]
+pub(crate) fn before_replace(path: &Path) {
+    // Taken out meanwhile: what it does may write itself.
+    if let Some(mut f) = BEFORE_REPLACE.take() {
+        f(path);
+        BEFORE_REPLACE.set(Some(f));
+    }
 }
 
 /// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and

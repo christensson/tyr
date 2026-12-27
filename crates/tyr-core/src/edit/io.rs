@@ -51,6 +51,26 @@ thread_local! {
     static JOURNAL: std::cell::RefCell<Journal> = std::cell::RefCell::new(Journal::default());
 }
 
+thread_local! {
+    static STARTED: std::cell::Cell<Option<Mark>> = const { std::cell::Cell::new(None) };
+}
+
+/// While it lives, a write is under way on this thread: undoing it touches only the files it
+/// wrote ([`ours`]). An operation's ([`offer`]), and within it that of a part that undoes its
+/// own writes.
+pub(super) struct Started(Option<Mark>);
+
+/// A write starts here.
+pub(super) fn start_write() -> Started {
+    Started(STARTED.replace(Some(mark())))
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        STARTED.set(self.0);
+    }
+}
+
 /// A point in the files tyr wrote or removed on a thread ([`written_since`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
@@ -105,21 +125,14 @@ pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<crate::store::Chang
 /// Write `files`, all or nothing: where one cannot be written, or was changed by another
 /// program since it was read, those before it are put back.
 pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Result<()> {
+    let _started = start_write();
     let back = |n: usize, e| {
         let files: Vec<_> = files[..n].iter().map(|(p, was, _)| (p, was)).collect();
         put_back(&files, "", e)
     };
     for (n, (path, was, now)) in files.iter().enumerate() {
-        match crate::store::read(path) {
-            Ok(b) if b == *was => {}
-            Ok(_) => {
-                let e = err!(Conflict, "{} changed meanwhile", model.rel_path(path));
-                return Err(back(n, e));
-            }
-            Err(e) => return Err(back(n, e.into())),
-        }
         // This one too: its write may have failed after it was made.
-        write_atomic(path, now).map_err(|e| back(n + 1, e))?;
+        write_atomic(model, path, Was::Text(was), now).map_err(|e| back(n + 1, e))?;
     }
     Ok(())
 }
@@ -155,16 +168,18 @@ pub(crate) fn nothing_changed(what: &str, e: crate::Error) -> crate::Error {
     put_back::<PathBuf, Vec<u8>>(&[], what, e)
 }
 
-/// Write each of `files` back with its bytes, where it differs now: for each that fails, why,
-/// to end an error with; empty when all are back.
+/// Write each of `files` back with its bytes, where this write changed it and it differs now:
+/// for each that fails, why, to end an error with; empty when all are back.
 pub(crate) fn write_back<P: AsRef<Path>, B: AsRef<[u8]>>(files: &[(P, B)]) -> String {
+    let ours = ours();
     (files.iter())
         .filter_map(|(path, before)| {
             let (path, before) = (path.as_ref(), before.as_ref());
-            if crate::store::read(path).is_ok_and(|now| now == before) {
+            if !ours(path) || crate::store::read(path).is_ok_and(|now| now == before) {
                 return None;
             }
-            let w = write_atomic(path, before).err()?;
+            record(path);
+            let w = replace_atomic(path, before).err()?;
             Some(format!(
                 "; {} could not be put back as it was: {}",
                 path.display(),
@@ -174,31 +189,92 @@ pub(crate) fn write_back<P: AsRef<Path>, B: AsRef<[u8]>>(files: &[(P, B)]) -> St
         .collect()
 }
 
-/// Remove a file of the project, recorded as [`write_atomic`] records what it writes:
-/// every write of a project file goes through one of the two.
-pub fn remove_file(path: &Path) -> std::io::Result<()> {
+/// What stood at a path when the writer read it.
+#[derive(Debug, Clone, Copy)]
+pub enum Was<'a> {
+    /// Nothing: the file is new.
+    Absent,
+    Text(&'a [u8]),
+}
+
+impl Was<'_> {
+    /// The text read, or `None` for a file that was not there.
+    pub fn of(text: Option<&str>) -> Was<'_> {
+        text.map_or(Was::Absent, |t| Was::Text(t.as_bytes()))
+    }
+}
+
+/// Refuse to go on when `path`, named `shown`, no longer holds what the writer read, `was`:
+/// another program saved it since. In an operation in memory it is compared with the text held
+/// there; the disk is compared when its files are written ([`write_changes`]).
+fn unchanged(shown: &str, path: &Path, was: Was) -> Result<()> {
+    #[cfg(test)]
+    crate::store::before_replace(path);
+    let same = match was {
+        Was::Absent => !crate::store::present(path),
+        Was::Text(was) => match crate::store::read(path) {
+            Ok(now) => now == was,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => bail!(Io, "cannot read {}: {e}", path.display()),
+        },
+    };
+    if !same {
+        bail!(Conflict, "{shown} changed meanwhile");
+    }
+    Ok(())
+}
+
+/// Write `now` to `path`, where `was` stood when it was read: the one way a project file is
+/// written ([`remove_file`] removes one). Refused, and nothing written, when something else
+/// stands there now. The folders of a new file are made; then a temporary file in the same
+/// folder is renamed over the target, on Windows as well as on Unix. Recorded for the read
+/// after the write ([`recording_writes`]).
+pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<()> {
+    unchanged(&model.rel_path(path), path, was)?;
     record(path);
-    crate::store::remove(path)
+    if let Was::Absent = was {
+        crate::store::create_parent(path)?;
+    }
+    replace_atomic(path, now)
+}
+
+/// [`write_atomic`] for a file of the user's, outside every project: the list of where
+/// projects are ([`crate::resolver::Registry`]).
+pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
+    unchanged(&path.display().to_string(), path, was)?;
+    record(path);
+    if let Was::Absent = was {
+        crate::store::create_parent(path)?;
+    }
+    replace_atomic(path, now)
+}
+
+/// Remove a file of the project that held `was` when it was read, refused and recorded as
+/// [`write_atomic`] does.
+pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
+    unchanged(&model.rel_path(path), path, Was::Text(was))?;
+    record(path);
+    crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))
+}
+
+/// Whether the write under way on this thread wrote or removed a path, as far as is known:
+/// undoing it leaves every other file alone, which another program may have saved.
+fn ours() -> impl Fn(&Path) -> bool {
+    let written = STARTED.get().and_then(written_since);
+    move |path| (written.as_ref()).is_none_or(|w| w.iter().any(|p| p == path))
 }
 
 /// Take back a file just made, recorded as [`remove_file`] does, and the folders made for it,
 /// from the innermost, while they are empty: a folder holds nothing the project reads. A link
 /// there is not that file, which was then not made: one that leads nowhere reads as absent.
 pub(crate) fn take_back(file: &Path, folders: &[PathBuf]) {
-    if !crate::store::is_link(file) {
-        let _ = remove_file(file);
+    if ours()(file) && !crate::store::is_link(file) {
+        record(file);
+        let _ = crate::store::remove(file);
     }
     for dir in folders {
         let _ = crate::store::remove_empty_dir(dir);
     }
-}
-
-/// Write via a temporary file in the same directory and a rename, which replaces the target
-/// on Windows as well as on Unix. Every write of a project file goes through here or
-/// [`remove_file`], which record it ([`recording_writes`]).
-pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
-    record(path);
-    replace_atomic(path, text.as_ref())
 }
 
 pub(crate) use crate::store::replace_atomic;
@@ -269,20 +345,29 @@ mod tests {
     #[test]
     fn files_written_since_a_mark() {
         let d = tempfile::tempdir().unwrap();
+        let model = d.path().join("tyr-model.yaml");
+        std::fs::write(&model, "items:\n  - name: req\n").unwrap();
+        let m = Model::load(&model).unwrap();
         let (a, b) = (d.path().join("a.md"), d.path().join("b.md"));
+        let write = |p: &Path, was: Was, now: &str| write_atomic(&m, p, was, now.as_bytes());
         let before = mark();
-        write_atomic(&a, "A").unwrap();
+        write(&a, Was::Absent, "A").unwrap();
         let between = mark();
-        write_atomic(&b, "B").unwrap();
-        write_atomic(&a, "AA").unwrap();
-        remove_file(&b).unwrap();
+        write(&b, Was::Absent, "B").unwrap();
+        write(&a, Was::Text(b"A"), "AA").unwrap();
+        remove_file(&m, &b, b"B").unwrap();
+        // One that is refused is not written.
+        assert_eq!(
+            write(&b, Was::Text(b"B"), "BB").unwrap_err().kind,
+            crate::ErrorKind::Conflict
+        );
         assert_eq!(written_since(before), Some(vec![a.clone(), b.clone()]));
         assert_eq!(written_since(between), Some(vec![b.clone(), a.clone()]));
         assert_eq!(written_since(mark()), Some(vec![]));
         let other = std::thread::spawn(mark).join().unwrap();
         assert_eq!(written_since(other), None);
         for _ in 0..JOURNAL_LEN {
-            write_atomic(&a, "A").unwrap();
+            write(&a, Was::Text(b"AA"), "AA").unwrap();
         }
         assert_eq!(written_since(before), None);
         assert_eq!(written_since(between), None);

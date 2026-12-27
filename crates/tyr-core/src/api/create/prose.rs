@@ -231,7 +231,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 .and_then(|d| d.field(name))
                 .is_some_and(|f| matches!(f.kind, FieldKind::Markdown));
             if let Err(e) = edit::set_long_field(&model, &path, &ids[k], name, Some(v), markdown) {
-                let _ = edit::write_atomic(&path, &read.text);
+                let _ = edit::write_back(&[(&path, &read.text)]);
                 let _ = ws.refresh_written();
                 return Err(numbered(k, e));
             }

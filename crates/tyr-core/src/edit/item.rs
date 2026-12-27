@@ -311,18 +311,8 @@ pub fn insert_item(
 ) -> Result<(PathBuf, usize)> {
     match placement {
         Placement::Append(path) => {
-            let existing = if crate::store::exists(path) {
-                Some(
-                    read_text(path)
-                        .with_context(|| format!("cannot read {}", path.display()))?
-                        .ok_or_else(|| {
-                            err!(InvalidInput, "{} is not valid UTF-8", path.display())
-                        })?,
-                )
-            } else {
-                None
-            };
-            let text = existing.unwrap_or_default();
+            let disk = OnDisk::read(path)?;
+            let text = disk.text().to_string();
             let ft = model.file_type_for(path).ok_or_else(|| {
                 err!(
                     NotAllowed,
@@ -367,8 +357,7 @@ pub fn insert_item(
             let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
                 .ok_or_else(|| unpaired(path))?;
             was.as_ref().unwrap_or(&check).resolves(&out, model)?;
-            crate::store::create_parent(path)?;
-            write_checked(model, path, &out, check)?;
+            write_checked(model, path, disk.was(), &out, check)?;
             Ok((path.clone(), line))
         }
         Placement::Before { path, id } => insert_before(model, path, id, item),

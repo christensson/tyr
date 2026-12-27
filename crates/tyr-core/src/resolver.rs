@@ -19,6 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::edit::Was;
 use crate::model::shared::Texts;
 use crate::model::{ExternalDecl, MODEL_NAMES, Model, is_project_id};
 use crate::{Context, Result, bail, err};
@@ -115,23 +116,23 @@ struct RawRegistry {
 pub struct Registry {
     pub file: PathBuf,
     pub projects: BTreeMap<String, String>,
+    /// The file as read, which [`Registry::save`] compares with; `None`: it was not there.
+    was: Option<String>,
 }
 
 impl Registry {
     /// Read `file`; a missing file is an empty registry.
     pub fn load(file: &Path) -> Result<Registry> {
-        let text = match crate::store::read_string(file) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => bail!(Io, "cannot read {}: {e}", file.display()),
-        };
+        let was = crate::store::read_if_present(file)
+            .map_err(|e| err!(Io, "cannot read {}: {e}", file.display()))?;
+        let text = was.as_deref().unwrap_or_default();
         let blank = text
             .lines()
             .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'));
         let raw: RawRegistry = if blank {
             RawRegistry::default()
         } else {
-            serde_saphyr::from_str(&text)
+            serde_saphyr::from_str(text)
                 .map_err(|e| err!(InvalidInput, "invalid {}: {e}", file.display()))?
         };
         let projects = raw.projects.unwrap_or_default();
@@ -145,6 +146,7 @@ impl Registry {
         Ok(Registry {
             file: file.to_path_buf(),
             projects,
+            was,
         })
     }
 
@@ -173,8 +175,9 @@ impl Registry {
         Ok(())
     }
 
-    /// Write the file, creating its directory.
-    pub fn save(&self) -> Result<()> {
+    /// Write the file, creating its directory; refused when another program changed it since
+    /// it was read.
+    pub fn save(&mut self) -> Result<()> {
         let mut text = String::from(
             "# Where tyr projects are on this machine, by project id. Written by\n\
              # `tyr projects add`; paths are relative to this file or absolute.\n\
@@ -188,8 +191,10 @@ impl Registry {
             let quoted = serde_json::to_string(path).unwrap_or_else(|_| format!("{path:?}"));
             text.push_str(&format!("  {id}: {quoted}\n"));
         }
-        crate::store::create_parent(&self.file)?;
-        crate::edit::write_atomic(&self.file, &text)
+        let was = Was::of(self.was.as_deref());
+        crate::edit::write_own(&self.file, was, text.as_bytes())?;
+        self.was = Some(text);
+        Ok(())
     }
 }
 
@@ -444,6 +449,42 @@ mod tests {
             model_at(&top.join("by-far"), "org/b")
                 .unwrap_err()
                 .contains("has no id")
+        );
+    }
+
+    /// <tyr-item id="a167032f-8bac-49e4-91d6-33e462ec5631" type="unittest">
+    /// The list of where projects are is not written over what another program saved in it since
+    /// it was read, nor over one made meanwhile; read again, it is written.
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_projects_file_saved_meanwhile_stays() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("cfg").join(PROJECTS_FILE);
+        let theirs = "projects:\n  org/a: \"a\"\n";
+        std::fs::create_dir(d.path().join("cfg")).unwrap();
+        for before in [None, Some("projects: {}\n")] {
+            let _ = std::fs::remove_file(&file);
+            if let Some(t) = before {
+                std::fs::write(&file, t).unwrap();
+            }
+            let mut reg = Registry::load(&file).unwrap();
+            reg.set("org/b", &d.path().join("b"), true).unwrap();
+            std::fs::write(&file, theirs).unwrap();
+            let e = reg.save().unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+        }
+        let mut reg = Registry::load(&file).unwrap();
+        reg.set("org/b", &d.path().join("b"), true).unwrap();
+        reg.save().unwrap();
+        // Its own write is not another program's.
+        reg.set("org/c", &d.path().join("c"), true).unwrap();
+        reg.save().unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            ["org/a", "org/b", "org/c"].iter().all(|k| text.contains(k)),
+            "{text}"
         );
     }
 }

@@ -286,9 +286,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             Ok(false) => {}
             Err(e) => {
                 // Put every file back, whatever fails, and report the first error.
-                for (p, text) in &saved {
-                    let _ = crate::edit::write_atomic(p, text);
-                }
+                let _ = crate::edit::write_back(&saved);
                 let _ = ws.refresh_written();
                 return Err(e);
             }

@@ -71,8 +71,7 @@ pub(crate) fn prose_edited(
             out = format!("{}\n", text.trim_end());
             Doc::from_text(model, path, out.clone())?.resolves(&out, model)?;
             if write {
-                crate::store::create_parent(path)?;
-                write_atomic(path, &out)?;
+                write_atomic(model, path, Was::Absent, out.as_bytes())?;
             }
             return Ok(Some((out, 1)));
         }

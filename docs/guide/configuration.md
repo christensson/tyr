@@ -111,6 +111,12 @@ the write is refused with a conflict, and nothing written, when the item changed
 was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
 --format json` each prose part's for `doc FILE --replace … --expected`.
 
+Without `--expected` too, a file that another program saves while tyr changes it, between
+tyr's read and its replacing the file (a few milliseconds), is not written over: the command
+is refused with `requirements/a.md changed meanwhile` and what was saved stays. Run it again.
+A file that is open in your editor is another matter: the editor knows nothing of tyr's
+change, and writes its own text over it when you save, unless it warns you first.
+
 A write holds the lock only while it writes: standard input (`--text -`, `--from -`,
 `NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit`
 releases it before your editor opens. A writer that finds the lock held waits for its turn
