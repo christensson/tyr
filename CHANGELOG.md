@@ -673,6 +673,9 @@ pre-release and builds from source.
 - A new item downstream (`c`, the web UI's **New downstream**) offers the likeliest type first, the
   same in both UIs: one whose link the item lacks, then the one most such items have below them.
   It was the model's order, so that a type just added to the model came first for everyone.
+- `c` in the terminal UI starts on the file that holds the type, as the web UI does, where it
+  started on the item's own file until a first item of the type stood below it; the files with
+  most items of the type are listed first, in the web UI too.
 
 ### Fixed
 

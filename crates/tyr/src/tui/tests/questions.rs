@@ -506,3 +506,52 @@ fn the_type_an_item_lacks_is_offered_first() {
     press(&mut app, KeyCode::Char('c'));
     assert_eq!(labels(&app), ["sw_req refines", "test verifies"]);
 }
+
+/// <tyr-item id="8947d891-45be-4b97-831d-0920ea356490" type="unittest">
+/// The file for a new child opens on the one that holds its type, listed first, then the
+/// others that hold it, most items first, though the focused item's own file, or one before
+/// it by name, may hold the type too; without any the focused item's own is chosen.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_childs_file_starts_where_its_type_is() {
+    let (d, _app) = example();
+    let root = d.path().join("needs");
+    let model = "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: need}\n  - {name: sys}\n  - {name: note}\nlinks:\n  - {name: satisfies, from: sys, to: need}\n  - {name: about, from: note, to: need}\n";
+    let item = |id: &str, ty: &str, link: &str| {
+        format!(
+            "<tyr-item id=\"{id}-0000-4000-8000-000000000001\" type=\"{ty}\">\nItem {id}\n{link}</tyr-item>\n\n"
+        )
+    };
+    std::fs::create_dir_all(root.join("reqs")).unwrap();
+    std::fs::write(root.join("tyr-model.yaml"), model).unwrap();
+    std::fs::write(root.join("reqs/a.md"), "# A\n").unwrap();
+    let needs = item("aaaaaaa1", "need", "") + &item("aaaaaaa2", "need", "");
+    std::fs::write(root.join("reqs/needs.md"), needs).unwrap();
+    std::fs::write(root.join("reqs/other.md"), item("bbbbbbb1", "sys", "")).unwrap();
+    let two = item("bbbbbbb2", "sys", "") + &item("bbbbbbb3", "sys", "");
+    std::fs::write(root.join("reqs/system.md"), two).unwrap();
+    let ws = Workspace::open(&root, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.focus_key_for_test("aaaaaaa2");
+    press(&mut app, KeyCode::Char('c'));
+    answer(&mut app, "sys satisfies");
+    let files: Vec<String> = (picker(&app).options.iter())
+        .map(|o| o.label.clone())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "reqs/system.md",
+            "reqs/other.md",
+            "reqs/a.md",
+            "reqs/needs.md",
+            "another file…"
+        ]
+    );
+    assert_eq!(question(&app).1, "reqs/system.md");
+    press(&mut app, KeyCode::Backspace);
+    answer(&mut app, "note about");
+    assert_eq!(question(&app).1, "reqs/needs.md");
+}

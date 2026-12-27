@@ -345,8 +345,10 @@ the write at the last one, where `Enter` tries again. An empty title is written 
 question before. `Esc` cancels everything: nothing is written.
 
 `c` lists the types with the likeliest first: one whose link the item lacks (`! missing:`),
-then the one that most such items have below them. It asks for the file too: it lists those the
-type may be in, the likely one chosen, and last **another file…**, whose path you type; a path the model does not allow is refused with
+then the one that most such items have below them. It asks for the file too: first the one
+that holds the item's last item of the type, or its neighbour's, then those with most items of
+the type, then the others it may be in; the first is chosen where a file holds the type, and
+last stands **another file…**, whose path you type; a path the model does not allow is refused with
 the ones it does. When the item that `n` was pressed on is deleted while you answer, the
 question says so and where the new item goes instead: the end of that item's chapter.
 

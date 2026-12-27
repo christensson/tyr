@@ -790,9 +790,9 @@ impl App {
                             ))));
                         }
                         let ty = a[0].split('\t').next().unwrap_or("").to_string();
-                        let suggested = || self.suggest_file(w, &ty);
                         if a.len() == 1
-                            && let Some(p) = self.new_item_file_picker(&ty, &suggested())
+                            && let Some(p) =
+                                self.new_item_file_picker(&ty, &self.likely_files(w, &ty))
                         {
                             return Ok(Some(Prompt::Pick(p)));
                         }
@@ -979,28 +979,20 @@ impl App {
             .collect()
     }
 
-    /// File for a new child: next to the last existing child of that type, else the focused
-    /// item's file if that type may live there.
-    fn suggest_file(&self, w: &Wizard, ty: &str) -> String {
-        let model = &self.ws.project().model;
-        if let Some(c) = self
-            .down
-            .iter()
-            .rev()
-            .find(|e| e.item.is_local() && self.ws.item_ref(e.item).item_type == ty)
-        {
-            return self.ws.item_ref(c.item).file.clone();
-        }
-        if let Some(o) = self.origin(w) {
-            let it = self.ws.item(o);
-            if model
-                .item_type(ty)
-                .is_some_and(|d| d.allows_file_type(&it.file_type) && d.allows_path(&it.file))
-            {
-                return it.file.clone();
-            }
-        }
-        String::new()
+    /// The files for a new child of type `ty`, the likeliest first ([`downstream::files`]);
+    /// where none holds the type yet, the focused item's own if the type may be there.
+    fn likely_files(&self, w: &Wizard, ty: &str) -> Vec<String> {
+        let o = self.origin(w);
+        let files = downstream::files(&self.ws, ty, o);
+        let Some(o) = o.filter(|_| files.is_empty()) else {
+            return files;
+        };
+        let it = self.ws.item(o);
+        let def = self.ws.project().model.item_type(ty);
+        def.filter(|d| d.allows_file_type(&it.file_type) && d.allows_path(&it.file))
+            .map(|_| it.file.clone())
+            .into_iter()
+            .collect()
     }
 
     /// Make the change `w` asked for, what it showed still being so; `read`: the hashes of

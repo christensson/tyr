@@ -961,10 +961,14 @@ impl App {
         p
     }
 
-    /// The file for a new item of type `ty`: those it may be in, `suggested` chosen, and last
-    /// one that is not listed. None when there is only that.
-    pub(super) fn new_item_file_picker(&self, ty: &str, suggested: &str) -> Option<Picker> {
-        let mut options = self.file_opts(self.files_for(&[ty], ""));
+    /// The file for a new item of type `ty`: those it may be in, the `likely` ones first and
+    /// the first of them chosen, and last one that is not listed. None when there is only
+    /// that.
+    pub(super) fn new_item_file_picker(&self, ty: &str, likely: &[String]) -> Option<Picker> {
+        let mut files = self.files_for(&[ty], "");
+        let place: HashMap<&String, usize> = likely.iter().zip(0..).collect();
+        files.sort_by_key(|f| place.get(f).copied().unwrap_or(usize::MAX));
+        let mut options = self.file_opts(files);
         if options.is_empty() {
             return None;
         }
@@ -972,7 +976,9 @@ impl App {
         let mut p = Picker::new(format!("New {ty}: file"), options);
         p.typed.as_typed = true;
         (p.keep_last, p.unchosen) = (true, true);
-        p.choose(suggested);
+        if let Some(first) = likely.first() {
+            p.choose(first);
+        }
         Some(p)
     }
 
