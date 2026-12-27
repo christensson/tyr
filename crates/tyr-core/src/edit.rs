@@ -1347,6 +1347,52 @@ mod tests {
         assert!(written.contains(&p) && written.contains(&q), "{written:?}");
     }
 
+    /// <tyr-item id="614d81af-18fd-4021-96a6-cdfd132a7912" type="unittest">
+    /// A move to another file cut off between its two writes leaves the item in both files, never
+    /// in neither: from a document to another, into a source file and out of one, and a chapter.
+    /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn move_cut_off_leaves_the_item_in_both() {
+        use crate::store::BEFORE_REPLACE;
+        for (from, to, chapter) in [
+            ("a.md", "b.md", false),
+            ("a.md", "new.md", false),
+            ("a.md", "b.rs", false),
+            ("a.rs", "b.md", false),
+            ("a.md", "b.md", true),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let m = model(d.path());
+            let at = |f: &str| d.path().join(f);
+            std::fs::write(at("a.md"), "# A\n\n## Chapter\n").unwrap();
+            std::fs::write(at("a.rs"), "fn a() {}\n").unwrap();
+            std::fs::write(at("b.md"), "# B\n").unwrap();
+            std::fs::write(at("b.rs"), "fn b() {}\n").unwrap();
+            let new = item(A, "note", vec![]);
+            insert_item(&m, &Placement::Append(at(from)), &new).unwrap();
+            // Which files hold the item just before each write.
+            let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let (see, files) = (seen.clone(), [at(from), at(to)]);
+            BEFORE_REPLACE.set(Some(Box::new(move |_| {
+                let holds = |f: &PathBuf| std::fs::read_to_string(f).is_ok_and(|t| t.contains(A));
+                see.borrow_mut().push([holds(&files[0]), holds(&files[1])]);
+            })));
+            let done = match chapter {
+                false => move_item(&m, &at(from), A, &at(to), &MoveTo::End),
+                true => plan_chapter(&m, &at(from), "Chapter", None, &at(to), &SectionTo::End)
+                    .and_then(|plan| plan.write(&m)),
+            };
+            BEFORE_REPLACE.set(None);
+            done.unwrap();
+            assert_eq!(
+                seen.take(),
+                [[true, false], [true, true]],
+                "{from} to {to}, {chapter}"
+            );
+        }
+    }
+
     /// <tyr-item id="c14474c9-79ce-4964-a98c-bea5f3de35a6" type="unittest">
     /// Append a Markdown item, then add and remove a link.
     /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>

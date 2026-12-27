@@ -469,6 +469,9 @@ pre-release and builds from source.
   mode 600 became readable by others.
 - `tyr ref --list`, `--query` and `--table` whose second write was refused left the first; a
   refused `tyr move` left the folders it had made. Now nothing stays of either.
+- `tyr move` to another file, killed between its two writes, lost the item: it was in neither
+  file. The file it goes to is written first now, so that it is in both at worst, which
+  `tyr check` reports as `duplicate-id`.
 - A write that failed half-way (a full disk) left a temporary file beside the file, and the
   error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or

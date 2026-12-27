@@ -706,8 +706,9 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         }
         if from != to {
             dest.resolves(&out, model)?;
-            write_source(&src, &rest, model, left)?;
+            // Cut off between the two, the item is in both files, never in neither.
             write_checked(model, to, dest.was()?, &out, check)?;
+            write_source(&src, &rest, model, left)?;
         } else {
             src.save_checked(&out, model, check)?;
         }
@@ -747,9 +748,13 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let dest = Doc::load(model, to)?;
         dest.resolves(&dest.text, model)?;
     }
-    write_source(&src, &rest, model, Some(left))?;
+    if from == to {
+        write_source(&src, &rest, model, Some(left))?;
+        insert_item(model, &placement, &item)?;
+        return Ok(());
+    }
     insert_item(model, &placement, &item)?;
-    Ok(())
+    write_source(&src, &rest, model, Some(left))
 }
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.
