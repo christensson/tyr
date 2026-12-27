@@ -1091,6 +1091,11 @@ fn doc_body(
                     <button class="sm new-item" title="New item at the end of the document (tyr create TYPE FILE)"
                         on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
                 })}
+                {editable.then(|| view! {
+                    <span class="doc-more" inner_html=crate::chapters::dots(0, "More for the document")
+                        on:click=|_| crate::chapters::press(0)></span>
+                    {crate::chapters::menu()}
+                })}
                 {(editable).then(|| view! {
                     <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
@@ -1156,12 +1161,16 @@ fn doc_body(
                                 <button class="sm" title="New item in this document (tyr create TYPE FILE)"
                                     on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
                             })}
+                            {editable.then(|| view! {
+                                <button class="sm" title="A first heading in this document (tyr doc FILE --add)"
+                                    on:click=move |_| crate::chapters::open(crate::chapters::Kind::New, 0, false)>{icon(Icon::Plus)}"New chapter"</button>
+                            })}
                         </p>
                         {parts.is_empty().then(|| crate::itemize::slot(0))}
                     })}
                     {parts.into_iter().enumerate().map(|(k, p)| {
                         // Below each part, where a new item's form may stand.
-                        let slot = can_new.then(|| crate::itemize::slot(k));
+                        let slot = editable.then(|| crate::itemize::slot(k));
                         let drawn = (|| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {

@@ -146,9 +146,12 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     // Several items: how many.
     let many = v["items"].as_u64().filter(|_| v["changed"].is_array());
     let many = many.map(|n| crate::shell::counted(n as usize, "item", "items"));
-    // `review`: the link marked, as `tyr review` names it. A chapter's are those it breaks.
+    // `review`: the link marked, as `tyr review` names it. A document's are those that lose
+    // their heading.
     let chapter = v["moved"]["heading"].as_str();
-    let links = v["links"].as_array().filter(|_| chapter.is_none());
+    let links = v["links"]
+        .as_array()
+        .filter(|l| l.iter().all(|l| l["link"].is_null()));
     let link = links.filter(|l| l.len() == 1).map(|l| {
         let n = |x: &Value| {
             x["key"]
@@ -218,7 +221,12 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
                 let place = v["place"]["text"].as_str().unwrap_or("");
                 let note = v["place"]["note"].as_str();
                 let note = note.map_or_else(String::new, |n| format!("; {n}"));
-                format!("{done} {name} {place}, {f}:{l}{note}")
+                let name = if name.is_empty() {
+                    ""
+                } else {
+                    &format!(" {name}")
+                };
+                format!("{done}{name} {place}, {f}:{l}{note}")
             }
             (Some(f), Some(l)) => match v["key"].as_str() {
                 Some(k) => format!("{done} {k} at {f}:{l}"),

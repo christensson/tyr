@@ -1,6 +1,6 @@
-//! A document's chapters (ADR 0053): the ⋯ beside a heading with its menu, and **Move…**, the
-//! form that asks for the file and the place, says what the move does and shows it before it
-//! is made with `edit_doc`. The chapters, their places and the words of both come from the
+//! A document's chapters (ADR 0053): the ⋯ beside a heading and in the document's bar with
+//! its menu, and the one form of **Move…**, which asks for the file and the place, says what
+//! the move does and shows it before it is made with `edit_doc`, and of **New chapter…**. The chapters, their places and the words of both come from the
 //! core ([`Outline`], `ops/chapter`); File and its new path are the ones of an item's Move…
 //! (`moving.rs`). What is chosen is kept as a draft, as in the form of a new item.
 
@@ -26,15 +26,16 @@ mod menu;
 
 pub use after::{bar, settle};
 use after::{land, moved_of};
-use asking::{Moving, command};
+pub use asking::Kind;
+use asking::{Asking, command};
 pub use form::form;
 use form::link_list;
-use menu::close_menu;
 use menu::more;
-pub use menu::{button, menu, press};
+use menu::{TITLE_STAYS, close_menu};
+pub use menu::{button, dots, menu, press};
 
-/// Where the form stands in the document drawn: below a block of a part.
-type Stand = (usize, usize);
+/// Where the form stands in the document drawn: below a block of a part, or below the part.
+type Stand = new_item::Stand;
 
 /// What a move would do, in the core's words, as `ops/chapter` answers.
 #[derive(Clone, Default, PartialEq)]
@@ -48,12 +49,12 @@ struct Look {
 /// What was looked at, and what it would do; or why it is refused.
 #[derive(Clone, PartialEq)]
 struct Looked {
-    args: ChapterArgs,
+    args: Value,
     rev: u64,
     result: Result<Look, String>,
 }
 
-/// A move just made, said until it is closed.
+/// What was just made, said until it is closed.
 #[derive(Clone, PartialEq)]
 struct Moved {
     project: String,
@@ -65,7 +66,7 @@ struct Moved {
 /// Reference counted, not owned by a view: the document drawn again takes nothing away.
 #[derive(Clone)]
 struct State {
-    moving: ArcRwSignal<Option<Moving>>,
+    asking: ArcRwSignal<Option<Asking>>,
     stand: ArcRwSignal<Option<Stand>>,
     /// The name of its draft.
     draft: ArcRwSignal<String>,
@@ -73,7 +74,7 @@ struct State {
     said: ArcRwSignal<String>,
     looked: ArcRwSignal<Option<Looked>>,
     moved: ArcRwSignal<Option<Moved>>,
-    /// The move is being made: its draft goes with it.
+    /// It is being made: its draft goes with it.
     busy: ArcRwSignal<bool>,
 }
 
@@ -95,7 +96,7 @@ thread_local! {
 fn st() -> State {
     STATE.with(|s| {
         s.get_or_init(|| State {
-            moving: ArcRwSignal::new(None),
+            asking: ArcRwSignal::new(None),
             stand: ArcRwSignal::new(None),
             draft: ArcRwSignal::new(String::new()),
             said: ArcRwSignal::new(String::new()),
@@ -127,7 +128,7 @@ fn focus(sel: String) {
 }
 
 /// The files of `all` the items of the chapter `m` moves may be in: Markdown documents.
-fn fitting<'a>(m: &Moving, all: impl Iterator<Item = &'a str>) -> Vec<String> {
+fn fitting<'a>(m: &Asking, all: impl Iterator<Item = &'a str>) -> Vec<String> {
     let types: Vec<String> = m.chapter().map_or_else(Vec::new, |c| {
         let ids: Vec<String> = c.items.into_iter().map(|(id, _)| id).collect();
         crate::moving::types_of(&ids)
@@ -137,11 +138,11 @@ fn fitting<'a>(m: &Moving, all: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 /// Whether they may be in `file`.
-fn fits(m: &Moving, file: &str) -> bool {
+fn fits(m: &Asking, file: &str) -> bool {
     !fitting(m, std::iter::once(file)).is_empty()
 }
 
-fn args_of(m: &Moving) -> Option<ChapterArgs> {
+fn args_of(m: &Asking) -> Option<Value> {
     m.args(&|f| fits(m, f))
 }
 
@@ -150,7 +151,7 @@ pub fn is_open() -> bool {
     let s = st();
     let route = store().route;
     s.stand.with(Option::is_some)
-        && s.moving.with(|m| {
+        && s.asking.with(|m| {
             m.as_ref().is_some_and(|m| {
                 route.with(|r| r.project == m.project && r.file.as_deref() == Some(&m.from.file))
             })
@@ -159,14 +160,19 @@ pub fn is_open() -> bool {
 
 /// The block of part `k` the form stands below, if it is in that part (followed).
 pub fn stands_in(k: usize) -> Option<usize> {
-    st().stand.get().filter(|(at, _)| *at == k).map(|(_, b)| b)
+    st().stand.get().filter(|(at, _)| *at == k)?.1
+}
+
+/// Whether it stands below part `k` (followed).
+pub fn stands_below(k: usize) -> bool {
+    st().stand.get() == Some((k, None))
 }
 
 /// Whether the form is open with something chosen: it says so and is shown again, so that
 /// another one does not take its place. An untouched one is closed.
 pub fn in_the_way() -> bool {
     let s = st();
-    match s.moving.with_untracked(|m| m.as_ref().map(|m| m.touched)) {
+    match s.asking.with_untracked(|m| m.as_ref().map(|m| m.touched)) {
         None => false,
         Some(false) => {
             leave(false);
@@ -185,19 +191,19 @@ pub fn in_the_way() -> bool {
 fn leave(drop: bool) {
     let s = st();
     turn();
-    if let Some(m) = s.moving.get_untracked().filter(|_| drop) {
+    if let Some(m) = s.asking.get_untracked().filter(|_| drop) {
         drafts::drop(&m.project, &Of::Chapter(s.draft.get_untracked()));
     }
     s.stand.set(None);
-    s.moving.set(None);
+    s.asking.set(None);
     s.looked.set(None);
     s.said.set(String::new());
 }
 
 /// The form in view again, in its document.
 fn reveal() {
-    let at = |m: &Moving| (m.project.clone(), m.from.file.clone());
-    let Some((project, file)) = st().moving.with_untracked(|m| m.as_ref().map(at)) else {
+    let at = |m: &Asking| (m.project.clone(), m.from.file.clone());
+    let Some((project, file)) = st().asking.with_untracked(|m| m.as_ref().map(at)) else {
         return;
     };
     to_document(&project, &file);
@@ -227,7 +233,9 @@ fn to_document(project: &str, file: &str) {
 /// The form scrolled into view, the keyboard in what needs an answer, once it is drawn.
 fn show(tries: u32) {
     request_animation_frame(move || {
-        let first = ASKED.get().unwrap_or(".move-chapter [data-place]");
+        let first = ASKED
+            .get()
+            .unwrap_or(".move-chapter :is([data-heading], [data-heading] ~ *, [data-place])");
         let Some(form) = find(".move-chapter") else {
             if tries > 0 {
                 show(tries - 1);
@@ -248,15 +256,15 @@ fn whole(form: &web_sys::HtmlElement) {
     form.scroll_into_view_with_scroll_into_view_options(&o);
 }
 
-/// Move… of Go to: the form for the chapter chosen in the document, else for the one being
-/// read, with a list of them all.
-pub fn ask() {
+/// The commands of Go to: the form for the chapter chosen in the document, else for the one
+/// being read; to move one with a list of them all.
+pub fn ask(kind: Kind) {
     let s = store();
     if s.route
         .with_untracked(|r| r.persp != Persp::Document || r.file.is_none())
     {
         let why = crate::edit::read_only_why(None);
-        let why = why.unwrap_or_else(|| "Open the document the chapter is in first".into());
+        let why = why.unwrap_or_else(|| "Open the document first".into());
         return s.toast(why, true);
     }
     if let Some(why) = crate::itemize::blocked() {
@@ -269,20 +277,21 @@ pub fn ask() {
         crate::itemize::heading_drawn(line)
             .is_some_and(|e| e.get_bounding_client_rect().bottom() > bar)
     };
-    let mut can = heads.iter().filter(|h| !h.title);
+    let mut can = heads.iter().filter(|h| kind != Kind::Move || !h.title);
     let at = (can.clone())
         .find(|h| Some(h.line) == chosen)
         .or_else(|| can.clone().find(|h| below(h.line)))
         .or_else(|| can.next_back());
     match at {
-        Some(h) => open(h.line, true),
+        Some(h) => open(kind, h.line, kind == Kind::Move),
+        None if kind != Kind::Move => open(kind, 0, false),
         None => s.toast("This document has no chapter to move", true),
     }
 }
 
-/// Open the form for the chapter of the heading on `line` of the document drawn, once its
-/// places are read.
-pub fn open(line: usize, pick: bool) {
+/// Open the form for the chapter of the heading on `line` of the document drawn, 0 for its
+/// end, once its places are read.
+pub fn open(kind: Kind, line: usize, pick: bool) {
     let s = store();
     if let Some(why) = crate::itemize::blocked() {
         return s.toast(why, true);
@@ -296,11 +305,12 @@ pub fn open(line: usize, pick: bool) {
     }
     let (project, file) = crate::itemize::document_drawn();
     let heads = crate::itemize::heads_drawn();
-    let Some(head) = heads.into_iter().find(|h| h.line == line) else {
+    let head = heads.into_iter().find(|h| h.line == line);
+    if head.is_none() && line > 0 {
         return;
-    };
-    if head.title {
-        return s.toast("The document's title stays where it is", true);
+    }
+    if kind == Kind::Move && head.as_ref().is_some_and(|h| h.title) {
+        return s.toast(TITLE_STAYS, true);
     }
     let mine = turn();
     leptos::task::spawn_local(async move {
@@ -314,6 +324,9 @@ pub fn open(line: usize, pick: bool) {
         };
         // Moved by a change not drawn yet.
         let now = read.outline.and_then(|o| {
+            let Some(head) = &head else {
+                return Some((o, 0));
+            };
             let at = (o
                 .headings()
                 .find(|h| h.line == head.line && h.text == head.text))
@@ -325,10 +338,9 @@ pub fn open(line: usize, pick: bool) {
             let why = "The document changed just now: choose the chapter again";
             return s.toast(why, true);
         };
-        let m = Moving::open(&project, outline, line, pick);
+        let m = Asking::open(&project, kind, outline, line, pick);
         // Gone on with, where it was asked for before.
-        let same = |k: &Moving| k.from.file == m.from.file && k.name() == m.name();
-        if let Some((name, _)) = kept().into_iter().find(|(_, k)| same(k)) {
+        if let Some((name, _)) = kept().into_iter().find(|(_, k)| k.same(&m)) {
             return go_on(name);
         }
         put(m, drafts::name());
@@ -338,7 +350,7 @@ pub fn open(line: usize, pick: bool) {
 }
 
 /// `m` is what the form asks about, its draft `name`d.
-fn put(m: Moving, name: String) {
+fn put(m: Asking, name: String) {
     let s = st();
     turn();
     LAND.set(None);
@@ -347,11 +359,11 @@ fn put(m: Moving, name: String) {
     s.said.set(String::new());
     s.looked.set(None);
     s.draft.set(name);
-    s.moving.set(Some(m));
+    s.asking.set(Some(m));
 }
 
 /// Whether the document drawn is the one of the chapter being moved.
-fn at_home(m: &Moving) -> bool {
+fn at_home(m: &Asking) -> bool {
     crate::itemize::document_drawn() == (m.project.clone(), m.from.file.clone())
 }
 
@@ -363,15 +375,15 @@ fn draw() {
     if stand() {
         return;
     }
-    let Some(was) = st().moving.get_untracked().filter(at_home) else {
+    let Some(was) = st().asking.get_untracked().filter(at_home) else {
         return;
     };
     let mine = turn();
     leptos::task::spawn_local(async move {
         let from = new_item::places(&was.from.file).await;
         let to = new_item::places(&was.to.file).await.ok();
-        let moving = st().moving;
-        let Some(m) = moving.get_untracked().filter(at_home) else {
+        let asking = st().asking;
+        let Some(m) = asking.get_untracked().filter(at_home) else {
             return;
         };
         if TURN.get() != mine {
@@ -386,7 +398,7 @@ fn draw() {
             let what = format!("The chapter {} is no longer there", m.name());
             return store().toast_warn(what);
         }
-        moving.set(Some(now));
+        asking.set(Some(now));
         // Not drawn yet: with the next drawing, or where the form stands already.
         stand();
     });
@@ -395,19 +407,24 @@ fn draw() {
 /// Below the heading, as the document is drawn; whether it is there.
 fn stand() -> bool {
     let s = st();
-    let Some(m) = s.moving.get_untracked().filter(at_home) else {
+    let Some(m) = s.asking.get_untracked().filter(at_home) else {
         return false;
     };
+    let place = |at: Stand| {
+        if s.stand.get_untracked() != Some(at) {
+            s.stand.set(Some(at));
+        }
+        true
+    };
+    if m.line == 0 {
+        return place(crate::itemize::end_drawn());
+    }
     let heads = crate::itemize::heads_drawn();
     let (name, text) = (m.name(), m.chapter().map(|c| c.heading.text));
     let own = |h: &&new_item::DrawnHead| h.line == m.line && Some(&h.text) == text.as_ref();
     let at = heads.iter().find(own);
     let at = at.or_else(|| heads.iter().find(|h| h.label == name));
-    let Some(h) = at else { return false };
-    if s.stand.get_untracked() != Some((h.part, h.block)) {
-        s.stand.set(Some((h.part, h.block)));
-    }
-    true
+    at.is_some_and(|h| place((h.part, Some(h.block))))
 }
 
 /// A document is drawn: the form in it, or, of another one, put aside. What was chosen stays
@@ -424,7 +441,7 @@ pub fn drawn() {
         return;
     }
     let other = |p: &str, f: &str| p != project || f != file;
-    let gone = s.moving.with_untracked(|m| {
+    let gone = s.asking.with_untracked(|m| {
         m.as_ref()
             .filter(|m| other(&m.project, &m.from.file))
             .map(|m| m.touched)
@@ -445,8 +462,8 @@ fn close() {
         let heads = crate::itemize::heads_drawn();
         let h = heads
             .into_iter()
-            .find(|h| (h.part, h.block) == (part, block));
-        h.map(|h| h.line)
+            .find(|h| (h.part, Some(h.block)) == (part, block));
+        Some(h.map_or(0, |h| h.line))
     });
     leave(true);
     if let Some(l) = line {
@@ -454,22 +471,29 @@ fn close() {
     }
 }
 
-/// The chapters chosen to be moved in the project shown and not moved: their drafts' names.
-fn kept() -> Vec<(String, Moving)> {
+/// What is not finished in the project shown: the drafts' names and the forms.
+fn kept() -> Vec<(String, Asking)> {
     (drafts::all(&store().project(), drafts::CHAPTER).into_iter())
         .filter_map(|(n, d)| Some((n, serde_json::from_str(&d.text).ok()?)))
         .collect()
 }
 
 /// What is not finished in the project shown (followed), but not the form that is shown: the
-/// draft's name, and what it is.
-pub fn unfinished() -> Vec<(String, String)> {
+/// draft's name, and what it is and has.
+pub fn unfinished() -> Vec<(String, String, &'static str)> {
     drafts::follow();
     let doc = store().route.with(|r| r.persp == Persp::Document);
     let shown = (doc && is_open()).then(|| st().draft.get());
     (untrack(kept).into_iter())
         .filter(|(n, _)| Some(n) != shown.as_ref())
-        .map(|(n, m)| (n, format!("Move the chapter {}", m.name())))
+        .map(|(n, m)| {
+            let did = if m.kind == Kind::Move {
+                "chose"
+            } else {
+                "typed"
+            };
+            (n, m.title(), did)
+        })
         .collect()
 }
 
@@ -496,7 +520,7 @@ pub fn go_on(name: String) {
     let mine = turn();
     leptos::task::spawn_local(async move {
         let Some(m) = (kept().into_iter().find(|(n, _)| *n == name)).map(|(_, m)| m) else {
-            return s.toast("That move was made or dropped in another window", false);
+            return s.toast("That was finished or dropped in another window", false);
         };
         let from = new_item::places(&m.from.file).await;
         let to = new_item::places(&m.to.file).await;
@@ -524,6 +548,7 @@ pub fn go_on(name: String) {
 #[cfg(test)]
 mod tests {
     use super::form::{Shown, chapters_of, look_of, shown};
+    use super::menu::entries;
     use super::*;
     use tyr_core::api::place::{Chapter, Heading, Part, told_apart};
 
@@ -580,7 +605,7 @@ mod tests {
         }
     }
 
-    fn words(m: &Moving) -> Vec<String> {
+    fn words(m: &Asking) -> Vec<String> {
         m.places().places.into_iter().map(|p| p.text).collect()
     }
 
@@ -594,7 +619,7 @@ mod tests {
     #[test]
     fn a_chapter_is_asked_where_to() {
         let may = |f: &str| f.ends_with(".md");
-        let mut m = Moving::open("p", kettle(), 3, false);
+        let mut m = Asking::open("p", Kind::Move, kettle(), 3, false);
         assert!(m.here() && !m.touched);
         assert_eq!(m.at, Some(ChapterAt::Before { line: 12 }));
         assert_eq!(words(&m), ["before Safety", "after Safety"]);
@@ -606,7 +631,7 @@ mod tests {
             "tyr doc a.md --move Heating --after '## Safety'"
         );
         // One of two headings that read the same.
-        let mut t = Moving::open("p", kettle(), 14, false);
+        let mut t = Asking::open("p", Kind::Move, kettle(), 14, false);
         assert_eq!(t.name(), "Tests (in Safety)");
         t.at = Some(ChapterAt::After { line: 9 });
         assert_eq!(
@@ -640,7 +665,7 @@ mod tests {
     #[test]
     fn a_chapters_move_follows_the_file() {
         let may = |_: &str| true;
-        let mut m = Moving::open("p", kettle(), 3, false);
+        let mut m = Asking::open("p", Kind::Move, kettle(), 3, false);
         (m.at, m.touched) = (Some(ChapterAt::After { line: 12 }), true);
         let later = |skip: &str| {
             let mut o = kettle();
@@ -651,7 +676,7 @@ mod tests {
             }
             o
         };
-        let kept: Moving =
+        let kept: Asking =
             serde_json::from_str(&serde_json::to_string(&m.to_keep()).unwrap()).unwrap();
         assert!(kept.from.chapters.iter().all(|c| c.parts.is_empty()));
         for at in [
@@ -659,9 +684,9 @@ mod tests {
             Some(ChapterAt::End),
             Some(ChapterAt::Under { line: 9 }),
         ] {
-            let was = Moving { at, ..m.clone() };
+            let was = Asking { at, ..m.clone() };
             let text = serde_json::to_string(&was).unwrap();
-            assert_eq!(serde_json::from_str::<Moving>(&text).unwrap(), was);
+            assert_eq!(serde_json::from_str::<Asking>(&text).unwrap(), was);
         }
         for m in [&m, &kept] {
             let now = m.follow(Some(later("")), None);
@@ -687,7 +712,7 @@ mod tests {
         assert_eq!(back.at, Some(ChapterAt::After { line: 22 }));
         assert_eq!(m.follow(None, None), m);
         // Untouched it stays on the chapter's own place.
-        let own = Moving::open("p", kettle(), 3, false).follow(Some(later("")), None);
+        let own = Asking::open("p", Kind::Move, kettle(), 3, false).follow(Some(later("")), None);
         assert!(own.here());
         // To another file, that one's headings.
         let other = outline("b.md", &[(1, "Other", 1, &[]), (2, "Power", 3, &[])]);
@@ -712,8 +737,8 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn another_chapter_keeps_what_was_chosen() {
-        let may = |_: &Moving, f: &str| f != "b.md";
-        let mut m = Moving::open("p", kettle(), 9, true);
+        let may = |_: &Asking, f: &str| f != "b.md";
+        let mut m = Asking::open("p", Kind::Move, kettle(), 9, true);
         (m.at, m.touched) = (Some(ChapterAt::After { line: 12 }), true);
         let now = m.of_chapter(3, &may);
         assert_eq!((now.line, now.at, now.touched), (3, m.at, true));
@@ -737,8 +762,8 @@ mod tests {
     }
 
     /// <tyr-item id="2f5562bb-2e17-49a0-860a-6efe5ecab94e" type="unittest">
-    /// Every heading but the document's title has a ⋯ named after its chapter, equal
-    /// headings told apart, the words escaped; only chapters that can be moved are listed,
+    /// Every heading has a ⋯ named after its chapter, equal headings told apart, the words
+    /// escaped, and the document one without Move; only chapters that can be moved are listed,
     /// stepped in by their level.
     /// <tyr-link type="verifies" target="75fa8140-a639-4ff0-b881-65e784e99631"></tyr-link>
     /// </tyr-item>
@@ -746,13 +771,18 @@ mod tests {
     fn headings_have_a_menu() {
         let parts = [json!({"line": 1, "text": "# T\n\n## A <b>\n\n### X\n\n## C\n\n### X\n"})];
         let heads = new_item::drawn_heads(&parts);
-        let buttons: Vec<Option<String>> = heads.iter().map(button).collect();
-        assert!(buttons[0].is_none());
-        let all: Vec<&String> = buttons.iter().flatten().collect();
-        assert_eq!(all.len(), 4);
+        let all: Vec<String> = heads.iter().map(button).collect();
+        assert_eq!(all.len(), 5);
+        assert!(all[0].contains("More for the title T"));
+        let all = &all[1..];
         assert!(all[0].contains("aria-label=\"More for the chapter A &lt;b&gt;\""));
         assert!(all[0].contains("data-chapter-menu=\"3\"") && all[0].contains("aria-haspopup"));
         assert!(all[3].contains("More for the chapter X (in C)"));
+        assert!(entries(3, false).contains("Move…") && !entries(0, false).contains("Move…"));
+        assert!(
+            !entries(3, false).contains("aria-disabled") && entries(1, true).contains(TITLE_STAYS)
+        );
+        assert!(entries(0, false).contains("New chapter…"));
         let list = chapters_of(&kettle());
         let lines: Vec<usize> = list.iter().map(|(l, _)| *l).collect();
         assert_eq!(lines, [3, 9, 12, 14]);
@@ -772,7 +802,7 @@ mod tests {
             "moved": {"heading": "Heating", "was": {"text": "under Kettle"}, "was_line": 3},
             "links": [{"file": "c.md", "line": 4, "link": "a.md#heating"}],
         });
-        let m = moved_of("p", &v).unwrap();
+        let m = moved_of("p", &v, &Asking::default()).unwrap();
         assert_eq!(
             m.words,
             "Moved Heating after Power, b.md:9. It was under Kettle, a.md:3. a.md held nothing else and is removed."
@@ -797,7 +827,7 @@ mod tests {
             let p = s.parts.iter().find(|(n, ..)| *n == name).unwrap();
             p.2.clone()
         };
-        let mut m = Moving::open("p", kettle(), 3, false);
+        let mut m = Asking::open("p", Kind::Move, kettle(), 3, false);
         let own = m.args(&|_| true);
         let now = shown(&m, &files, false, own.as_ref(), None, "", 7);
         assert!(!now.ready && part(&now, "status") == "It is there already");
@@ -830,12 +860,87 @@ mod tests {
         assert_eq!(part(&now, "said"), "Said <code>x</code>");
         // The project changed since, or something else is chosen now.
         assert!(!shown(&m, &files, false, Some(&args), Some(&looked), "", 8).ready);
-        looked.args.after = None;
+        looked.args["after"] = json!(null);
         assert!(!shown(&m, &files, false, Some(&args), Some(&looked), "", 7).ready);
         // Refused, for the reason given.
         looked.args = args.clone();
         looked.result = Err("no such heading".into());
         let now = shown(&m, &files, false, Some(&args), Some(&looked), "", 7);
         assert!(!now.ready && part(&now, "does").contains("no such heading"));
+    }
+
+    /// <tyr-item id="b59a7d52-b8ad-4738-b196-1e16a3fb77cc" type="unittest">
+    /// New chapter… opens on the place after the chapter it was asked for from, at the end for
+    /// a document without headings, gives the heading typed the level of its place, refuses a
+    /// title of several lines or with a tag, names an equal heading by its line, keeps what is
+    /// typed when the headings change, and shows the command that does it.
+    /// <tyr-link type="verifies" target="4f5e0626-182c-4d36-b1a0-c6310eca36e8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_chapter_is_asked_for() {
+        let none = |_: &str| false;
+        let new = |o: Outline, line: usize| Asking::open("p", Kind::New, o, line, false);
+        let mut m = new(kettle(), 3);
+        assert_eq!(m.at, Some(ChapterAt::After { line: 3 }));
+        assert!(!m.here() && !m.typed() && m.args(&none).is_none() && m.heading().is_none());
+        let now = shown(&m, &[], false, None, None, "", 7);
+        let part = |s: &Shown, name: &str| {
+            let p = s.parts.iter().find(|(n, ..)| *n == name).unwrap();
+            p.2.clone()
+        };
+        assert!(!now.ready && part(&now, "status") == "Type its heading, without #");
+        assert!(part(&now, "file").is_empty() && part(&now, "heading").contains("data-heading"));
+        m.text = " Cooling ".into();
+        let args = m.args(&none).unwrap();
+        assert_eq!(args["add"], "## Cooling");
+        assert_eq!(
+            command(&args),
+            "tyr doc a.md --add '## Cooling' --after '## Heating'"
+        );
+        assert!(shown(&m, &[], false, Some(&args), None, "", 7).ready);
+        // Under one of two equal headings: a level deeper, by its line.
+        m.at = Some(ChapterAt::Under { line: 14 });
+        assert_eq!(
+            command(&m.args(&none).unwrap()),
+            "tyr doc a.md --add '#### Cooling' --under '### Tests:14'"
+        );
+        // Refused, with the reason, and what was typed stays.
+        for text in ["two\nlines", "a <tyr-item>"] {
+            m.text = text.into();
+            assert!(m.args(&none).is_none() && m.typed());
+            let now = shown(&m, &[], false, None, None, "", 7);
+            assert!(!now.ready && part(&now, "does").contains("error-text"));
+        }
+        // The heading it was asked for from is gone: it goes on at the document's end.
+        (m.text, m.touched) = ("Cooling".into(), true);
+        m.at = Some(ChapterAt::After { line: 12 });
+        let mut o = kettle();
+        o.chapters.remove(4);
+        let mut from = new(kettle(), 14);
+        (from.text, from.touched, from.at) = (m.text.clone(), true, m.at);
+        let now = from.follow(Some(o), None);
+        assert_eq!((now.gone, now.line, now.at), (false, 0, m.at));
+        // Another document, without headings, and one with nothing.
+        for o in [
+            outline("b.md", &[]),
+            Outline {
+                file: "b.md".into(),
+                ..Default::default()
+            },
+        ] {
+            let mut m = new(o, 0);
+            m.text = "Pump".into();
+            assert_eq!(
+                command(&m.args(&none).unwrap()),
+                "tyr doc b.md --add '# Pump'"
+            );
+        }
+        let v = json!({"file": "a.md", "line": 9, "place": {"text": "after Heating"}, "links": []});
+        let told = moved_of("p", &v, &from).unwrap();
+        assert_eq!(told.words, "New chapter Cooling after Heating, a.md:9.");
+        assert_eq!(
+            crate::edit::told(&v, Kind::New.done(), None).0,
+            "New chapter after Heating, a.md:9"
+        );
     }
 }

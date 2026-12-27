@@ -1,5 +1,5 @@
-//! A chapter being moved: where from and to, and what is chosen, as its form asks and its
-//! draft keeps it.
+//! What the form of a document's chapters asks: a chapter being moved, or a new one, where
+//! from and to, and what is chosen and typed, as its draft keeps it.
 
 use super::*;
 
@@ -34,11 +34,41 @@ mod at_words {
     }
 }
 
-/// A chapter being moved: where from and to, as last read, and what is chosen.
+/// What the form is of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Move,
+    New,
+}
+
+impl Kind {
+    /// The button that does it.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Kind::Move => "Move",
+            Kind::New => "Create",
+        }
+    }
+
+    /// What was done, as the notice begins.
+    pub(super) fn done(self) -> &'static str {
+        match self {
+            Kind::Move => "Moved",
+            Kind::New => "New chapter",
+        }
+    }
+}
+
+/// What the form asks about: the document and its chapter, and where it goes, as last read,
+/// and what is chosen and typed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct Moving {
+pub(super) struct Asking {
+    #[serde(default)]
+    pub(super) kind: Kind,
     pub(super) project: String,
-    /// The document it is in, and the line of its heading there.
+    /// The document it is in, and the line of its heading there, or of the one a new chapter
+    /// was asked for from; 0 for the document's end.
     pub(super) from: Outline,
     pub(super) line: usize,
     /// The document it goes to, as it is now.
@@ -47,7 +77,10 @@ pub(super) struct Moving {
     pub(super) at: Option<ChapterAt>,
     /// What is typed as the path of a new file, while that is chosen.
     pub(super) making: Option<String>,
-    /// Something was chosen.
+    /// The heading typed for a new chapter.
+    #[serde(default)]
+    pub(super) text: String,
+    /// Something was chosen or typed.
     pub(super) touched: bool,
     /// The form asks for the chapter too: opened from Go to.
     pub(super) pick: bool,
@@ -60,14 +93,21 @@ pub(super) struct Moving {
     pub(super) reading: bool,
 }
 
-impl Moving {
+impl Asking {
     /// The chapter of the heading on `line` of `from`, where it is now.
-    pub(super) fn open(project: &str, from: Outline, line: usize, pick: bool) -> Moving {
-        let mut m = Moving {
+    pub(super) fn open(
+        project: &str,
+        kind: Kind,
+        from: Outline,
+        line: usize,
+        pick: bool,
+    ) -> Asking {
+        let mut m = Asking {
+            kind,
             project: project.to_string(),
             line,
             pick,
-            ..Moving::default()
+            ..Asking::default()
         };
         m.go_into(Places {
             file: from.file.clone(),
@@ -83,6 +123,29 @@ impl Moving {
         self.from.chapter(self.line).filter(|_| !self.gone)
     }
 
+    /// What the form is headed with.
+    pub(super) fn title(&self) -> String {
+        match self.kind {
+            Kind::Move => format!("Move the chapter {}", self.name()),
+            Kind::New => format!("New chapter in {}", self.from.file),
+        }
+    }
+
+    /// Whether what it does is looked at first.
+    pub(super) fn looks(&self) -> bool {
+        self.kind == Kind::Move
+    }
+
+    /// Whether something is typed that would be lost with it.
+    pub(super) fn typed(&self) -> bool {
+        self.kind == Kind::New && !self.text.trim().is_empty()
+    }
+
+    /// Whether `o` asks for the same: the draft of one is gone on with by the other.
+    pub(super) fn same(&self, o: &Asking) -> bool {
+        (self.kind, &self.from.file, self.name()) == (o.kind, &o.from.file, o.name())
+    }
+
     /// Its heading, with what tells it from its equals.
     pub(super) fn name(&self) -> String {
         (self.from.headings().find(|h| h.line == self.line)).map_or_else(String::new, |h| h.label())
@@ -96,6 +159,7 @@ impl Moving {
     /// The places of the file chosen, in the core's words.
     pub(super) fn places(&self) -> ChapterPlaces {
         match &self.to.outline {
+            _ if self.kind == Kind::New => self.from.new_chapter_places(),
             Some(to) if !self.gone && self.making.is_none() => {
                 self.from.chapter_places(self.line, to)
             }
@@ -103,9 +167,16 @@ impl Moving {
         }
     }
 
-    /// The place a file starts on: the chapter's own, or the only one.
+    /// The place a file starts on: the chapter's own, or the only one; of a new chapter after
+    /// the one it was asked for from, else the last.
     pub(super) fn start(&self) -> Option<ChapterAt> {
         let places = self.places().places;
+        if self.kind == Kind::New {
+            let line = self.line;
+            let there = |at: &ChapterAt| places.iter().any(|p| p.at == *at);
+            let near = [ChapterAt::After { line }, ChapterAt::Under { line }];
+            return (near.into_iter().find(there)).or(places.last().map(|p| p.at));
+        }
         let own = places.iter().find(|p| p.here);
         let one = places.first().filter(|_| places.len() == 1);
         own.or(one).map(|p| p.at)
@@ -113,28 +184,56 @@ impl Moving {
 
     /// Whether the place chosen is the one it has.
     pub(super) fn here(&self) -> bool {
-        (self.places().places.iter()).any(|p| p.here && Some(p.at) == self.at)
+        self.kind == Kind::Move
+            && (self.places().places.iter()).any(|p| p.here && Some(p.at) == self.at)
     }
 
-    /// `edit_doc`'s arguments; `None` while something is to be chosen. `may`: whether its
-    /// items may be in a file.
-    pub(super) fn args(&self, may: &dyn Fn(&str) -> bool) -> Option<ChapterArgs> {
-        let chapter = self.chapter()?;
-        if let Some(path) = &self.making {
-            let path = path.trim();
-            return may(path).then(|| ChapterArgs {
-                file: self.from.file.clone(),
-                heading: chapter.heading.named(),
-                to: Some(path.to_string()),
-                ..ChapterArgs::default()
-            });
+    /// The heading as it will be written, or why it is refused; `None` for one that is none
+    /// or without a place yet.
+    pub(super) fn heading(&self) -> Option<Result<String, String>> {
+        if self.kind == Kind::Move || self.text.trim().is_empty() {
+            return None;
         }
-        (self.from).chapter_args(self.line, self.to.outline.as_ref()?, self.at.as_ref()?)
+        let places = self.places().places;
+        let level = places.iter().find(|p| Some(p.at) == self.at)?.level;
+        Some(tyr_core::markdown::new_heading(level, &self.text).map_err(|e| e.to_string()))
+    }
+
+    /// `edit_doc`'s arguments; `None` while something is to be chosen or typed. `may`:
+    /// whether its items may be in a file.
+    pub(super) fn args(&self, may: &dyn Fn(&str) -> bool) -> Option<Value> {
+        if self.kind == Kind::New {
+            let mut a = json!({"file": self.from.file, "add": self.heading()?.ok()?});
+            let (how, line) = match self.at? {
+                ChapterAt::Before { line } => ("before", line),
+                ChapterAt::After { line } => ("after", line),
+                ChapterAt::Under { line } => ("under", line),
+                ChapterAt::End => return Some(a),
+            };
+            a[how] = json!(self.from.headings().find(|h| h.line == line)?.written());
+            return Some(a);
+        }
+        let chapter = self.chapter()?;
+        let args = match &self.making {
+            Some(path) => {
+                let path = path.trim();
+                may(path).then(|| ChapterArgs {
+                    file: self.from.file.clone(),
+                    heading: chapter.heading.named(),
+                    to: Some(path.to_string()),
+                    ..ChapterArgs::default()
+                })?
+            }
+            None => {
+                (self.from).chapter_args(self.line, self.to.outline.as_ref()?, self.at.as_ref()?)?
+            }
+        };
+        serde_json::to_value(args).ok()
     }
 
     /// The same in both files as they are `now`: the chapter found by its heading, the place
     /// by the one it names. A file that is missing for now changes nothing.
-    pub(super) fn follow(&self, from: Option<Outline>, to: Option<Places>) -> Moving {
+    pub(super) fn follow(&self, from: Option<Outline>, to: Option<Places>) -> Asking {
         let mut m = self.clone();
         // A file that is not there for now, as while a branch is switched, says nothing.
         let from = from.filter(|o| !o.chapters.is_empty() || self.from.chapters.is_empty());
@@ -152,7 +251,9 @@ impl Moving {
             false => to,
         };
         if let Some(now) = from {
-            let line = find(&self.from, self.line, &now);
+            // A new chapter needs no heading: the document's end is there still.
+            let end = (self.kind == Kind::New).then_some(0);
+            let line = find(&self.from, self.line, &now).or(end);
             m.gone = line.is_none();
             // As it was is what finds it, and its place, again, should it come back.
             let Some(line) = line else { return m };
@@ -183,8 +284,8 @@ impl Moving {
 
     /// Another chapter of the same document, the one on `line`: the file and the place stay
     /// where they work for it too.
-    pub(super) fn of_chapter(&self, line: usize, may: &dyn Fn(&Moving, &str) -> bool) -> Moving {
-        let mut m = Moving::open(&self.project, self.from.clone(), line, self.pick);
+    pub(super) fn of_chapter(&self, line: usize, may: &dyn Fn(&Asking, &str) -> bool) -> Asking {
+        let mut m = Asking::open(&self.project, self.kind, self.from.clone(), line, self.pick);
         let other = self.to.file != self.from.file;
         if let Some(path) = &self.making {
             m.go_into(Places::default());
@@ -202,7 +303,7 @@ impl Moving {
     }
 
     /// As it is kept in a draft: the headings find the chapter and the place again.
-    pub(super) fn to_keep(&self) -> Moving {
+    pub(super) fn to_keep(&self) -> Asking {
         let mut m = self.clone();
         for o in [Some(&mut m.from), m.to.outline.as_mut()]
             .into_iter()
@@ -214,22 +315,13 @@ impl Moving {
     }
 }
 
-/// The command that does what `a` asks for.
-pub(super) fn command(a: &ChapterArgs) -> String {
-    let mut cmd = format!(
-        "tyr doc {} --move {}",
-        shell_word(&a.file),
-        shell_word(&a.heading)
-    );
-    let rest = [
-        ("before", &a.before),
-        ("after", &a.after),
-        ("under", &a.under),
-        ("to", &a.to),
-    ];
-    for (flag, v) in rest {
-        if let Some(v) = v {
-            cmd.push_str(&format!(" --{flag} {}", shell_word(v)));
+/// The command that does what `a`, arguments of `edit_doc`, asks for.
+pub(super) fn command(a: &Value) -> String {
+    let word = |k: &str| a[k].as_str().map(shell_word);
+    let mut cmd = format!("tyr doc {}", word("file").unwrap_or_default());
+    for k in ["move", "add", "before", "after", "under", "to"] {
+        if let Some(v) = word(k) {
+            cmd.push_str(&format!(" --{k} {v}"));
         }
     }
     cmd

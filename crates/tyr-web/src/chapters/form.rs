@@ -1,4 +1,4 @@
-//! The form of **Move…**: what it shows, follows and asks, and the write.
+//! The form of **Move…** and **New chapter…**: what it shows, follows and asks, and the write.
 
 use super::*;
 
@@ -37,7 +37,7 @@ pub(super) fn follow_project() {
     {
         let state = state.clone();
         crate::effects::effect(move || {
-            let Some(m) = state.moving.get().filter(|m| m.touched && !m.reading) else {
+            let Some(m) = state.asking.get().filter(|m| m.touched && !m.reading) else {
                 return;
             };
             let of = Of::Chapter(state.draft.get_untracked());
@@ -58,15 +58,13 @@ pub(super) fn follow_project() {
             // Once this window's own Move or Cancel has let the form go.
             request_animation_frame(move || {
                 let of = Of::Chapter(state.draft.get_untracked());
-                let left = state.moving.with_untracked(|m| {
+                let left = state.asking.with_untracked(|m| {
                     (m.as_ref())
                         .is_some_and(|m| m.touched && drafts::load(&m.project, &of).is_none())
                 });
                 if left && !state.busy.get_untracked() && had.try_get_value() == Some(true) {
                     had.set_value(false);
-                    (state.said).set(
-                        "This chapter was moved, or the choice dropped, in another window".into(),
-                    );
+                    (state.said).set("This was finished or dropped in another window".into());
                 }
             });
         });
@@ -75,10 +73,10 @@ pub(super) fn follow_project() {
     // At once too: they may have changed while the form was not shown.
     crate::effects::effect(move || {
         let _ = (s.rev.get(), s.live.get());
-        let Some(was) = state.moving.get_untracked() else {
+        let Some(was) = state.asking.get_untracked() else {
             return;
         };
-        let moving = state.moving.clone();
+        let asking = state.asking.clone();
         leptos::task::spawn_local(async move {
             let Ok(from) = new_item::places(&was.from.file).await else {
                 return;
@@ -87,28 +85,32 @@ pub(super) fn follow_project() {
                 true => None,
                 false => new_item::places(&was.to.file).await.ok(),
             };
-            let same = |m: &Moving| {
+            let same = |m: &Asking| {
                 (&m.from.file, &m.to.file) == (&was.from.file, &was.to.file) && !m.reading
             };
-            let now = moving.get_untracked().filter(same);
+            let now = asking.get_untracked().filter(same);
             if let Some(m) = now {
                 let next = m.follow(from.outline, to);
                 if next != m {
-                    moving.set(Some(next));
+                    asking.set(Some(next));
                 }
             }
         });
     });
 }
 
-/// Ask what the move as chosen does, whenever that or the project changes.
+/// Ask what a move as chosen does, whenever that or the project changes.
 pub(super) fn look_ahead() {
     let s = store();
-    let asked = StoredValue::new(None::<(ChapterArgs, u64, bool)>);
+    let asked = StoredValue::new(None::<(Value, u64, bool)>);
     crate::effects::effect(move || {
         let (rev, live) = (s.rev.get(), s.live.get());
         let state = st();
-        let a = (state.moving).with(|m| m.as_ref().filter(|m| !m.here()).and_then(args_of));
+        let a = (state.asking).with(|m| {
+            m.as_ref()
+                .filter(|m| m.looks() && !m.here())
+                .and_then(args_of)
+        });
         let Some(a) = a else {
             asked.set_value(None);
             return state.looked.set(None);
@@ -129,14 +131,14 @@ pub(super) fn look_ahead() {
             let result = r.map(|v| look_of(&v)).map_err(|e| e.message);
             if let Ok(l) = &result {
                 let was =
-                    (state.moving).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
+                    (state.asking).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
                 if was.is_some() && was != l.expected {
                     state.said.set(
                         "The chapter changed meanwhile: below is what moving it does now".into(),
                     );
                 }
                 if was != l.expected {
-                    state.moving.update(|m| {
+                    state.asking.update(|m| {
                         if let Some(m) = m {
                             m.seen = l.expected.clone();
                         }
@@ -179,17 +181,17 @@ pub(super) struct Shown {
     pub(super) ready: bool,
 }
 
-/// The form of **Move…**: HTML with a slot for each part, so that the browser app needs no
+/// The form: HTML with a slot for each part, so that the browser app needs no
 /// code of its own for each.
-pub(super) const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><p class=\"muted\" data-part=\"left\"></p><div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Move it (Ctrl+Enter)\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
+pub(super) const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p><div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
 
 /// What the form shows of `m`: `files` those it may go to, `there` whether the new path named
 /// is a file that is there, `args` those of what is chosen.
 pub(super) fn shown(
-    m: &Moving,
+    m: &Asking,
     files: &[String],
     there: bool,
-    args: Option<&ChapterArgs>,
+    args: Option<&Value>,
     looked: Option<&Looked>,
     said: &str,
     rev: u64,
@@ -221,6 +223,9 @@ pub(super) fn shown(
     };
     let mut words = files.to_vec();
     words.push(NEW_FILE.into());
+    if m.kind != Kind::Move {
+        words.clear();
+    }
     list("file", "File", words, now);
     let offered = m.places();
     let top = offered.places.iter().map(|p| p.level).min().unwrap_or(1);
@@ -234,8 +239,9 @@ pub(super) fn shown(
     list("place", "Place", words, now);
     let looked = looked.filter(|_| args.is_some() && !m.here());
     let look = looked.and_then(|l| l.result.as_ref().ok());
-    out.ready = looked.is_some_and(|l| Some(&l.args) == args && l.rev == rev)
-        && look.is_some_and(|l| !l.unchanged);
+    out.ready = args.is_some() && !m.looks()
+        || looked.is_some_and(|l| Some(&l.args) == args && l.rev == rev)
+            && look.is_some_and(|l| !l.unchanged);
     let status = match &m.making {
         _ if m.reading => "Reading the file…",
         _ if m.gone => "It is no longer in its document",
@@ -243,13 +249,15 @@ pub(super) fn shown(
         Some(_) if args.is_none() => "Name a Markdown file the model lets its items be in",
         Some(_) if there => "This file is there: it goes to its end",
         Some(_) => "",
+        None if m.text.trim().is_empty() && m.kind != Kind::Move => "Type its heading, without #",
         None if offered.places.is_empty() => "No place in this file works for it",
         None if m.at.is_none() => "Choose the place first",
         None => "",
     };
+    let refused = |e: &str| format!("<p class=\"error-text\">{}</p>", code_spans(e));
     let does = match looked.map(|l| &l.result) {
-        None => String::new(),
-        Some(Err(e)) => format!("<p class=\"error-text\">{}</p>", code_spans(e)),
+        None => (m.heading().and_then(Result::err)).map_or_else(String::new, |e| refused(&e)),
+        Some(Err(e)) => refused(e),
         Some(Ok(l)) => {
             let says: String = (l.says.iter())
                 .map(|t| format!("<li>{}</li>", escape(t)))
@@ -263,7 +271,7 @@ pub(super) fn shown(
     };
     let cmd = args.filter(|_| !m.here()).map(command).unwrap_or_default();
     let mut text = |part, html: String| out.parts.push((part, html.clone(), html));
-    text("head", format!("Move the chapter {}", escape(&m.name())));
+    text("head", escape(&m.title()));
     text(
         "left",
         escape(&offered.left_out_words().unwrap_or_default()),
@@ -272,7 +280,13 @@ pub(super) fn shown(
     text("cmd", escape(&cmd));
     text("said", code_spans(said));
     text("status", status.into());
-    // Its value is the user's: set once.
+    // Their values are the user's: set once.
+    let heading = match m.kind {
+        Kind::Move => String::new(),
+        Kind::New => heading_html(&m.text),
+    };
+    out.parts
+        .push(("heading", heading.is_empty().to_string(), heading));
     let path = m.making.as_ref().map(|p| crate::moving::path_html(p));
     out.parts
         .push(("path", path.is_some().to_string(), path.unwrap_or_default()));
@@ -280,24 +294,24 @@ pub(super) fn shown(
 }
 
 /// Something is chosen in the form.
-pub(super) fn give(f: impl FnOnce(&mut Moving)) {
+pub(super) fn give(f: impl FnOnce(&mut Asking)) {
     let state = st();
     state.said.set(String::new());
     GIVEN.set(true);
-    let Some(mut m) = state.moving.get_untracked() else {
+    let Some(mut m) = state.asking.get_untracked() else {
         return;
     };
     m.touched = true;
     f(&mut m);
-    state.moving.set(Some(m));
+    state.asking.set(Some(m));
 }
 
 /// The file `value` is chosen: its places are read.
 pub(super) fn choose_file(value: String) {
     let mine = turn();
     // Back to the file before, whose places are known, else to its own.
-    let before = st().moving.get_untracked().map(|m| match m.reading {
-        true => Moving::open(&m.project, m.from, m.line, m.pick),
+    let before = st().asking.get_untracked().map(|m| match m.reading {
+        true => Asking::open(&m.project, m.kind, m.from, m.line, m.pick),
         false => m,
     });
     give(|m| {
@@ -314,41 +328,58 @@ pub(super) fn choose_file(value: String) {
         }
         let state = st();
         match read {
-            Ok(to) => state.moving.update(|m| {
+            Ok(to) => state.asking.update(|m| {
                 if let Some(m) = m {
                     m.go_into(to);
                     m.at = m.start();
                 }
             }),
             Err(e) => {
-                state.moving.set(before);
+                state.asking.set(before);
                 state.said.set(e.message);
             }
         }
     });
 }
 
-/// Make the move shown.
+/// The box for a heading, `text` typed so far.
+fn heading_html(text: &str) -> String {
+    format!(
+        "<label class=\"row\"><span class=\"label\">Heading</span><input type=\"text\" data-heading value=\"{}\"></label>",
+        escape(text)
+    )
+}
+
+/// Do what the form shows.
 pub(super) fn go(ready: bool) {
     let (s, state) = (store(), st());
     if !ready || state.busy.get_untracked() {
         return;
     }
-    let Some(Looked {
-        mut args,
-        result: Ok(look),
-        ..
-    }) = state.looked.get_untracked()
-    else {
+    let Some(m) = state.asking.get_untracked() else {
         return;
     };
-    args.expected = look.expected;
+    let args = match state.looked.get_untracked() {
+        Some(Looked {
+            mut args,
+            result: Ok(look),
+            ..
+        }) => {
+            args["expected"] = json!(look.expected);
+            args
+        }
+        _ if m.looks() => return,
+        _ => match args_of(&m) {
+            Some(args) => args,
+            None => return,
+        },
+    };
     state.busy.set(true);
     state.said.set(String::new());
     let project = s.project();
     let of = Of::Chapter(state.draft.get_untracked());
     let mine = turn();
-    crate::edit::write_in_form("edit_doc", json!(args), "Moved", move |r| {
+    crate::edit::write_in_form("edit_doc", args, m.kind.done(), move |r| {
         state.busy.set(false);
         let ours = TURN.get() == mine;
         // Left meanwhile, for another page or project: nobody is taken back.
@@ -360,9 +391,9 @@ pub(super) fn go(ready: bool) {
                     leave(true);
                 }
                 if here {
-                    land(&project, &v);
+                    land(&project, &v, &m);
                 }
-                state.moved.set(moved_of(&project, &v));
+                state.moved.set(moved_of(&project, &v, &m));
             }
             Err(e) => {
                 if ours {
@@ -376,7 +407,9 @@ pub(super) fn go(ready: bool) {
     });
 }
 
-/// The form of **Move…**, below the chapter's heading.
+const AGAIN: &str = "Press Escape again to drop what you typed";
+
+/// The form, below the chapter's heading.
 pub fn form() -> AnyView {
     let s = store();
     follow_project();
@@ -389,7 +422,7 @@ pub fn form() -> AnyView {
     let ready = StoredValue::new(false);
     crate::effects::effect(move || {
         let state = st();
-        let (Some(node), Some(m)) = (node.get(), state.moving.get()) else {
+        let (Some(node), Some(m)) = (node.get(), state.asking.get()) else {
             return;
         };
         let root: &web_sys::Element = &node;
@@ -417,7 +450,7 @@ pub fn form() -> AnyView {
             s.rev.get(),
         );
         files.set_value(list);
-        let _ = root.set_attribute("aria-label", &format!("Move the chapter {}", m.name()));
+        let _ = root.set_attribute("aria-label", &m.title());
         for (name, key, html) in now.parts {
             let had = |d: &Vec<(&str, String)>| d.iter().any(|(n, k)| *n == name && *k == key);
             if drawn.with_value(had) {
@@ -447,9 +480,10 @@ pub fn form() -> AnyView {
             // Not `disabled`: a look at a change would take the keyboard from it.
             let _ = e.set_attribute("aria-disabled", if can { "false" } else { "true" });
             let _ = e.set_attribute("aria-busy", if busy { "true" } else { "false" });
+            let word = m.kind.word();
             e.set_inner_html(&match busy {
-                true => crate::icons::spinner_html() + "Move",
-                false => "Move".into(),
+                true => crate::icons::spinner_html() + word,
+                false => word.into(),
             });
         }
     });
@@ -457,7 +491,7 @@ pub fn form() -> AnyView {
         let Ok(k) = e.value().parse::<usize>() else {
             return;
         };
-        let Some(m) = st().moving.get_untracked() else {
+        let Some(m) = st().asking.get_untracked() else {
             return;
         };
         if e.has_attribute("data-file") {
@@ -498,7 +532,10 @@ pub fn form() -> AnyView {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
                 if let Some(e) = e {
                     turn();
-                    give(|m| m.making = Some(e.value()));
+                    give(|m| match m.kind {
+                        Kind::Move => m.making = Some(e.value()),
+                        Kind::New => m.text = e.value(),
+                    });
                 }
             }
             on:click=move |ev| {
@@ -512,9 +549,17 @@ pub fn form() -> AnyView {
                 if ev.key() == "Escape" {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    close();
+                    let said = st().said;
+                    // What is typed is dropped by a second one only.
+                    let typed = (st().asking).with_untracked(|m| m.as_ref().is_some_and(Asking::typed));
+                    match typed && said.with_untracked(|s| s != AGAIN) {
+                        true => said.set(AGAIN.into()),
+                        false => close(),
+                    }
                 }
-                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
+                // Enter in the box of the heading, which is one line, says it is done.
+                let done = || crate::itemize::target_with(&ev, "data-heading").is_some();
+                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key() || done()) {
                     ev.prevent_default();
                     go(ready.get_value());
                 }

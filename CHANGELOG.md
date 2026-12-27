@@ -210,6 +210,8 @@ pre-release and builds from source.
   chosen heading and in Go to: to another place of the document, another file or a new one.
   The form offers only places that work and says why others do not, what the move changes and
   which links it breaks, before it is made.
+- **New chapter…** in the web UI, in the ⋯ menu of a heading and of the document's bar and in Go
+  to: a heading at the place you choose, at the level of that place.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where.
   `e` on a heading opens its line.

@@ -1,20 +1,23 @@
-//! After the move: the chapter shown where it is now, and the bar that says what was done.
+//! After the write: the chapter shown where it is now, and the bar that says what was done.
 
 use super::*;
 
-/// What `edit_doc`'s answer `v` says of the move made.
-pub(super) fn moved_of(project: &str, v: &Value) -> Option<Moved> {
+/// What `edit_doc`'s answer `v` says of what `asked` for was made.
+pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved> {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let m = &v["moved"];
-    let file = s(v["files"].as_array()?.last()?);
-    let place = s(&v["place"]["text"]);
-    let mut words = format!("Moved {} {place}, {file}:{}", s(&m["heading"]), v["line"]);
-    words.push_str(&format!(
-        ". It was {}, {}:{}",
-        s(&m["was"]["text"]),
-        s(&v["file"]),
-        m["was_line"]
-    ));
+    let file = file_of(v)?.to_string();
+    let place = format!("{}, {file}:{}", s(&v["place"]["text"]), v["line"]);
+    let mut words = match asked.kind {
+        Kind::New => format!("New chapter {} {place}", asked.text.trim()),
+        Kind::Move => format!(
+            "Moved {} {place}. It was {}, {}:{}",
+            s(&m["heading"]),
+            s(&m["was"]["text"]),
+            s(&v["file"]),
+            m["was_line"]
+        ),
+    };
     if let Some(f) = v["files_removed"][0].as_str() {
         words.push_str(&format!(". {f} held nothing else and is removed"));
     }
@@ -34,13 +37,19 @@ pub(super) fn moved_of(project: &str, v: &Value) -> Option<Moved> {
     })
 }
 
-/// The chapter moved is shown where it is now, with the keyboard on its ⋯.
-pub(super) fn land(project: &str, v: &Value) {
-    let file = (v["files"].as_array().and_then(|f| f.last())).and_then(Value::as_str);
-    let (Some(file), Some(line)) = (file, v["line"].as_u64()) else {
+/// The file the chapter is in now: the last of those written, or the one.
+fn file_of(v: &Value) -> Option<&str> {
+    let files = v["files"].as_array().and_then(|f| f.last());
+    files.unwrap_or(&v["file"]).as_str()
+}
+
+/// The chapter is shown where it is now, with the keyboard on its ⋯.
+pub(super) fn land(project: &str, v: &Value, asked: &Asking) {
+    let (Some(file), Some(line)) = (file_of(v), v["line"].as_u64()) else {
         return;
     };
-    let text = v["moved"]["heading"].as_str().unwrap_or_default();
+    let text = v["moved"]["heading"].as_str();
+    let text = text.unwrap_or(asked.text.trim());
     let land = Some((file.to_string(), line as usize, text.to_string()));
     LAND.set(land.clone());
     to_document(project, file);
@@ -54,7 +63,7 @@ pub(super) fn land(project: &str, v: &Value) {
     set_timeout(over, std::time::Duration::from_secs(5));
 }
 
-/// The chapter just moved takes the keyboard once the document is drawn with it there.
+/// The chapter just moved or made takes the keyboard once the document is drawn with it there.
 pub fn settle() {
     let Some((file, line, text)) = LAND.with(|l| l.borrow().clone()) else {
         return;
@@ -72,11 +81,7 @@ pub fn settle() {
     // keyboard from it: kept for that, unless the user went on.
     let has = web_sys::window().and_then(|w| w.document()?.active_element());
     let has = has.filter(|e| e.tag_name() != "BODY");
-    // The title of a new document has no menu.
-    let e = find(&more(line)).or_else(|| {
-        let _ = head.set_attribute("tabindex", "-1");
-        head.clone().dyn_into().ok()
-    });
+    let e = find(&more(line));
     match (has, e) {
         (Some(has), Some(e)) if e.is_same_node(Some(&has)) => return,
         (Some(_), _) => return LAND.set(None),
@@ -91,8 +96,8 @@ pub fn settle() {
     request_animation_frame(move || head.scroll_into_view_with_scroll_into_view_options(&o));
 }
 
-/// The bar under Document's bar after a move: what moved, where it was, and the links it
-/// broke.
+/// The bar under Document's bar after a write: what moved and where it was, or is new, and
+/// the links it broke.
 pub fn bar() -> AnyView {
     let moved = RwSignal::from(st().moved);
     let words = move || {

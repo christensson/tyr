@@ -384,7 +384,7 @@ runs the `tyr move` shown; the item stays selected, in Document where it is now.
 **⋯** beside a heading, after its **New item**, has **Move…**: it moves the chapter, which is
 the heading with everything below it up to the next heading of its level or a higher one. So do `m` on a heading
 chosen with `V`, and Go to (`Ctrl+K`, "move a chapter"), which also asks for the
-**Chapter**. The document's title has no such menu.
+**Chapter**. The document's title stays where it is.
 
 The form asks for the **File**, one that the model lets the chapter's items be in or **a new
 file…**, and for the **Place**: before or after another chapter, or under one. The chapter
@@ -402,6 +402,17 @@ In a new file the chapter's heading becomes the title. A chapter that somebody c
 the form looked at it is not moved: the form looks again and says so. What you chose
 stays, as in the form of a new item, also after a reload: "Move the chapter Limits: not
 finished, what you chose is kept."
+
+### Add a chapter
+
+**New chapter…** is in the same menu, in the **⋯** of the document's bar and in Go to; an empty
+document has the button **New chapter**. Choose the **Place**, which starts after the heading
+you opened it at, and type the **Heading** without `#`: it takes the level of the place. In a
+document without headings it becomes the title. `Enter` or **Create** writes it with the
+`tyr doc --add` shown.
+
+What you typed stays when the write is refused and over a reload; `Esc` drops it when pressed
+twice.
 
 ### Change a key
 

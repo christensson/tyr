@@ -440,7 +440,7 @@ fn prose_blocks(
 
 /// The `k`-th part, prose that text may be chosen in: its blocks, and the form right after
 /// the last block chosen, or where a new item goes, while it is open there, the blocks after
-/// that one below the form. `can_new`: its headings get New item; all but the title the menu of their chapter.
+/// that one below the form. `can_new`: its headings get New item, and each the menu of its chapter.
 pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
     let button = |at: usize| {
         DRAWN.with(|d| {
@@ -450,7 +450,7 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
                 true => new_item::button(h),
                 false => String::new(),
             };
-            Some(new + &crate::chapters::button(h).unwrap_or_default()).filter(|b| !b.is_empty())
+            Some(new + &crate::chapters::button(h))
         })
     };
     let read = |t: &str| markdown_read(t, false, Read::Prose);
@@ -779,7 +779,7 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
             None => open_form(),
         },
         "m" => match untrack(chapter_chosen) {
-            Some(line) => crate::chapters::open(line, false),
+            Some(line) => crate::chapters::open(crate::chapters::Kind::Move, line, false),
             None => store().toast_warn("Choose a heading alone to move its chapter"),
         },
         "ArrowDown" | "ArrowUp" | "j" | "k" | "J" | "K" => {
@@ -855,6 +855,11 @@ pub(crate) fn heads_drawn() -> Vec<new_item::DrawnHead> {
     DRAWN.with(|d| d.borrow().heads.clone())
 }
 
+/// Where a form at its end stands: below its last part.
+pub(crate) fn end_drawn() -> new_item::Stand {
+    (DRAWN.with(|d| d.borrow().count.saturating_sub(1)), None)
+}
+
 /// The element of its heading on `line`.
 pub(crate) fn heading_drawn(line: usize) -> Option<web_sys::Element> {
     let (part, block) = DRAWN.with(|d| {
@@ -891,7 +896,7 @@ pub fn bar() -> AnyView {
                             None => view! { <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| open_form()>{icon(Icon::SquarePlus)}"Make items…"</button> }.into_any(),
                         }}
                         {chapter_chosen().map(|line| view! {
-                            <button class="sm" aria-keyshortcuts="m" title="Move the chapter with its items (tyr doc FILE --move)" on:click=move |_| crate::chapters::open(line, false)>{icon(Icon::Move)}"Move…"</button>
+                            <button class="sm" aria-keyshortcuts="m" title="Move the chapter with its items (tyr doc FILE --move)" on:click=move |_| crate::chapters::open(crate::chapters::Kind::Move, line, false)>{icon(Icon::Move)}"Move…"</button>
                         })}
                         <button class="sm ghost" aria-keyshortcuts="Escape" on:click=move |_| let_go()>"Let go"</button>
                         <span class="muted">"↑ ↓ the next block, Shift+↑ ↓ more, Shift+click a handle"</span>

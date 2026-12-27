@@ -74,7 +74,7 @@ pub(crate) fn drawn_heads(parts: &[Value]) -> Vec<DrawnHead> {
 }
 
 /// Where the form stands in the document: below a part, or below a block within one.
-pub(super) type Stand = (usize, Option<usize>);
+pub(crate) type Stand = (usize, Option<usize>);
 
 /// Where the form for a new item under the heading on `line` stands: where the item will
 /// be, before the next heading; else (`None`: at the end) below the last of `parts`.
@@ -1090,7 +1090,8 @@ pub fn to_next_line() {
 #[derive(Clone, PartialEq)]
 enum Left {
     New(String),
-    Chapter(String),
+    /// The chapter form's, and whether what is kept was chosen or typed.
+    Chapter(String, &'static str),
     Aside,
 }
 
@@ -1130,7 +1131,7 @@ pub fn unfinished() -> AnyView {
             })
             .collect();
         let chapters = crate::chapters::unfinished().into_iter();
-        out.extend(chapters.map(|(n, title)| (Left::Chapter(n), title)));
+        out.extend(chapters.map(|(n, title, did)| (Left::Chapter(n, did), title)));
         if let Some((c, _)) = state.aside.get().filter(|_| at_home()) {
             out.push((Left::Aside, format!("Items of chosen text in {}", c.file)));
         }
@@ -1139,14 +1140,14 @@ pub fn unfinished() -> AnyView {
     let lines = move || {
         (left.get().into_iter())
             .map(|(left, title)| {
-                let kept = if matches!(left, Left::Chapter(_)) { "chose" } else { "typed" };
+                let kept = if let Left::Chapter(_, did) = left { did } else { "typed" };
                 let left = StoredValue::new(left);
                 let sure = RwSignal::new(false);
                 view! {
                     <p class="notice left-form">{format!("{title}: not finished, what you {kept} is kept.")}
                         <button class="sm" on:click=move |_| match left.get_value() {
                             Left::New(n) => go_on(n),
-                            Left::Chapter(n) => crate::chapters::go_on(n),
+                            Left::Chapter(n, _) => crate::chapters::go_on(n),
                             Left::Aside => reveal(),
                         }>"Continue"</button>
                         <button class="sm ghost" on:click=move |_| {
@@ -1154,7 +1155,7 @@ pub fn unfinished() -> AnyView {
                                 return sure.set(true);
                             }
                             match left.get_value() {
-                                Left::Chapter(n) => crate::chapters::drop_draft(&n),
+                                Left::Chapter(n, _) => crate::chapters::drop_draft(&n),
                                 Left::New(n) => {
                                     drafts::discard(&store().project(), &Of::New(n.clone()));
                                     // In memory too, on the page of an item left meanwhile.
@@ -1382,9 +1383,13 @@ pub fn slot(k: usize) -> AnyView {
     let s = st();
     // Not the one on the page without a document, on its way there from this one.
     let named = move || s.host.with(|h| !h.is_empty());
-    (move || match s.stand.get() == Some((k, None)) && named() {
-        true => view! { <div class="form-slot">{form_body()}</div> }.into_any(),
-        false => ().into_any(),
+    (move || {
+        let form = match () {
+            () if crate::chapters::stands_below(k) => crate::chapters::form(),
+            () if s.stand.get() == Some((k, None)) && named() => form_body(),
+            () => return ().into_any(),
+        };
+        view! { <div class="form-slot">{form}</div> }.into_any()
     })
     .into_any()
 }
