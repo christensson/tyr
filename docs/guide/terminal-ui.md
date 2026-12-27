@@ -435,7 +435,8 @@ The actions under `space`:
 
 - set a field: from its allowed values, ticked in a checklist for a multiple field. A field
   of [several lines](model.md#several-lines) opens in your editor, in a file of its own,
-  `.md` for Markdown, which an emptied file removes. A [derived
+  `.md` for Markdown, which an emptied file removes. One not saved as UTF-8 is refused and
+  kept, and the status line names it. A [derived
   field](model.md#derived-fields) is not set, and choosing one says what to set instead;
 - change its title (`space` `T`), as `tyr set --title` does;
 - read its fields of several lines whole (`space` `v`);

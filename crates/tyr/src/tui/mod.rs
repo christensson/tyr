@@ -466,7 +466,13 @@ fn edit_in_editor(
             anyhow::bail!("{err:#}; your text is kept in {}", path.display())
         }
         // Saved in another encoding, say: the file stays, with what was typed.
-        (_, Err(err)) => anyhow::bail!("cannot read {}: {err}", path.display()),
+        (r, Err(err)) => {
+            let failed = r.err().map_or(String::new(), |e| format!("{e:#}; "));
+            anyhow::bail!(
+                "{failed}cannot read what you saved: {err}; your text is kept in {}",
+                path.display()
+            )
+        }
         (Err(err), Ok(_)) => {
             let _ = std::fs::remove_file(&path);
             Err(err)

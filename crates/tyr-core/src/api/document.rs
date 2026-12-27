@@ -1072,16 +1072,19 @@ impl AsTheyWere {
         Ok(())
     }
 
-    /// The error `e` of the edit `what`, once every file is as it was: of those that were
-    /// absent, only the ones written since are removed.
+    /// The error `e` of the edit `what`, once every file written since is as it was; the
+    /// others are left alone, which another program may have changed or made meanwhile.
     fn restore(&self, what: &str, e: crate::Error) -> crate::Error {
         let written = crate::edit::written_since(self.since);
-        for (path, folders) in &self.absent {
-            if written.as_ref().is_none_or(|w| w.contains(path)) {
-                crate::edit::take_back(path, folders);
-            }
+        let ours = |p: &PathBuf| written.as_ref().is_none_or(|w| w.contains(p));
+        for (path, folders) in self.absent.iter().filter(|(p, _)| ours(p)) {
+            crate::edit::take_back(path, folders);
         }
-        crate::edit::put_back(&self.there, what, e)
+        let there: Vec<_> = (self.there.iter())
+            .filter(|(p, _)| ours(p))
+            .map(|(p, bytes)| (p, bytes))
+            .collect();
+        crate::edit::put_back(&there, what, e)
     }
 }
 
@@ -1146,11 +1149,20 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     let what = |n: usize| format!("edit {} of {}", n + 1, edits.len());
     let mut were = AsTheyWere::new();
     for (n, p) in edits.iter().enumerate() {
-        // An item may get the name used here from an edit before: refused below, if not.
-        for path in files_of(ws, p).unwrap_or_default() {
-            were.keep(&ws.project().model, &path)
-                .map_err(|e| were.restore(&what(n), e))?;
-        }
+        let kept = (|| {
+            for f in p.file.iter().chain(&p.to) {
+                were.keep(&ws.project().model, &rel_file(ws, f)?.0)?;
+            }
+            // An item may get the name used here from an edit before: refused below, if not.
+            if p.file.is_none()
+                && let Some(r) = p.before.as_ref().or(p.after.as_ref())
+                && let Ok(i) = ws.resolve_own(r, "add prose next to")
+            {
+                were.keep(&ws.project().model, &ws.item(i).path)?;
+            }
+            Ok(())
+        })();
+        kept.map_err(|e| crate::edit::nothing_changed(&what(n), e))?;
     }
     let mut files: Vec<String> = Vec::new();
     let mut files_removed: Vec<String> = Vec::new();
@@ -1708,5 +1720,37 @@ mod tests {
             ),
             "é &lt;tyr-item> `<tyr-doc>` &lt;/tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
         );
+    }
+
+    /// <tyr-item id="3b60af97-1507-40a6-a6f5-87e9eeebeba3" type="unittest">
+    /// A refused list of edits puts back the file it wrote and removes the one it made, and
+    /// leaves alone those it had not come to, which another program changed or made meanwhile.
+    /// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn undo_touches_only_what_was_written() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |f: &str| d.path().join(f);
+        std::fs::write(at("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let model = Model::load(&at("tyr-model.yaml")).unwrap();
+        std::fs::write(at("ours.md"), "was").unwrap();
+        std::fs::write(at("theirs.md"), "was").unwrap();
+        let mut were = AsTheyWere::new();
+        for f in ["ours.md", "theirs.md", "made.md", "new.md"] {
+            were.keep(&model, &at(f)).unwrap();
+        }
+        crate::edit::write_atomic(&at("ours.md"), "now").unwrap();
+        crate::edit::write_atomic(&at("made.md"), "now").unwrap();
+        std::fs::write(at("theirs.md"), "saved").unwrap();
+        std::fs::write(at("new.md"), "saved").unwrap();
+        let e = were.restore("edit 2 of 3", crate::err!(NotFound, "no"));
+        assert_eq!(e.message, "edit 2 of 3: no; nothing was changed");
+        let read = |f: &str| std::fs::read_to_string(at(f)).unwrap();
+        assert_eq!(read("ours.md"), "was");
+        assert_eq!(
+            (read("theirs.md"), read("new.md")),
+            ("saved".into(), "saved".into())
+        );
+        assert!(!at("made.md").exists());
     }
 }

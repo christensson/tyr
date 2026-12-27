@@ -215,6 +215,7 @@ fn refused_edits_leave_unreadable_files() {
     std::fs::write(p.join("logo.png"), picture).unwrap();
     std::fs::create_dir(p.join("folder.md")).unwrap();
     std::fs::write(p.join("folder.md/in.md"), "In.\n").unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases = vec![
         ("latin.md", "'latin.md' is not valid UTF-8"),
         ("logo.png", "'logo.png' is not valid UTF-8"),

@@ -2195,8 +2195,8 @@ fn a_relative_runtime_directory_is_refused() {
     assert!(!p.join("rt").exists());
 }
 
-/// <tyr-item id="e2ff5bfd-21c6-400b-b122-2217afbcd89a" type="integrationtest">
-/// A move that is refused leaves a link that leads nowhere at the file it names, which
+/// <tyr-item id="e2ff5bfd-21c6-400b-b122-2217afbcd89a" type="integrationtest" runs_on="linux, macos">
+/// A move that is refused before its first write leaves a link that leads nowhere at the file it names, which
 /// reads as a file that is not there, and the item's file as it was.
 /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
 /// </tyr-item>

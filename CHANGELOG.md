@@ -399,7 +399,7 @@ pre-release and builds from source.
   refused before anything is written, with the reason, and a refused list removes only files
   it made itself.
 - A refused `tyr move ITEM --to FILE` (MCP `tyr_move`) deleted FILE where it is a symbolic link
-  that leads nowhere.
+  that leads nowhere, though nothing had been moved yet.
 - Terminal UI: a field of several lines that your editor saved in another encoding than UTF-8 was
   deleted with what you typed. Its file is kept, and the status line names it.
 - `tyr doc --move`, `--replace` and `--add` refuse a file in a folder that is a link out of the
