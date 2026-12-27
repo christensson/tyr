@@ -20,8 +20,12 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-18, of which KI-4, KI-8, KI-12, KI-15, KI-16 and KI-18 are fixed in this
+  KI-1 to KI-19, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18 and KI-19 are fixed in this
   version.
+- U4: `tyr review --list` names a commit that changed the target as the version a suspect link
+  was reviewed against; it could be one that only moved a chapter around it, or none after the
+  target moved to another file (KI-19, found and fixed in 0.2.0). Which links are suspect is as
+  before. No case changed.
 - U4, U5, U7: five known issues of events and reports are named, met in a trial and behaving so
   since events were added: a run that stopped or never came is not missed (KI-13), a pass does
   not say that its requirement changed since (KI-14), the report's last line said ok over a
@@ -496,6 +500,8 @@ pre-release and builds from source.
   commit, so more commits may show than before: a renamed file, both copies of a commit picked
   onto another branch. "Uncommitted changes" and the last change that `tyr diff ITEM` names are
   told the same way: a chapter moved around the item is none.
+- `tyr review --list` is quicker with many suspect links: 150 of them to items of one file of
+  5,000 took 34 s, now less than one. It started git three times for each target.
 - `tyr log`, `tyr diff` and `tyr impact`, and with them `tyr report --base`, went through a file
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file

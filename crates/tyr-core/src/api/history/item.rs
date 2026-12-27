@@ -145,6 +145,35 @@ impl ItemReads {
             .collect())
     }
 
+    /// File `path` at commit `commit`, parsed; `handles` keeps which content it had.
+    pub(super) fn at_commit(
+        &mut self,
+        (model, vcs): (&Model, &dyn Vcs),
+        handles: &mut HashMap<(String, String), Option<String>>,
+        commit: &str,
+        path: &str,
+    ) -> Result<Option<Rc<Scanned>>> {
+        let key = (commit.to_string(), path.to_string());
+        let handle = match handles.get(&key) {
+            Some(h) => h.clone(),
+            None => match vcs.read_at_with_handle(commit, path)? {
+                // Nothing to keep it by.
+                Some((None, text)) => {
+                    return Ok(Some(Rc::new(super::scan_version(model, path, text))));
+                }
+                read => {
+                    let h = read.and_then(|(h, _)| h);
+                    handles.insert(key, h.clone());
+                    h
+                }
+            },
+        };
+        match handle {
+            Some(h) => self.parsed(model, vcs, &h, path),
+            None => Ok(None),
+        }
+    }
+
     /// All that `commit` changed, against each version before it.
     fn whole(&mut self, vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
         if let Some(c) = self.wholes.get(&commit.id) {
@@ -260,6 +289,8 @@ fn ids_in(tag: &str) -> Vec<u64> {
 /// A commit that changed the item.
 pub(in crate::api) struct ItemCommit {
     pub(in crate::api) commit: Commit,
+    /// The item after it; `None` when it removed the item.
+    pub(super) now: Option<Item>,
     /// All it changed against each version before it, when that was read.
     whole: Option<Rc<CommitChanges>>,
 }
@@ -451,6 +482,7 @@ impl<'a> ItemWalk<'a> {
         });
         Ok(changed.then(|| ItemCommit {
             commit: c.commit.clone(),
+            now: found.into_iter().find_map(|(_, new)| Some(new?.0)),
             whole: all,
         }))
     }

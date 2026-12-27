@@ -1002,7 +1002,7 @@ mod tests {
     /// Listing suspect links reads only the target's file at the commit that wrote their
     /// fingerprints, each version once for all the targets in it, even when the target's
     /// last change touched twenty files; a target whose file was renamed since is looked
-    /// for from the last commit, at each commit in its file, and followed to its old name.
+    /// for from the last commit and followed to its old name.
     /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1060,29 +1060,24 @@ mod tests {
         parsed.sort();
         assert_eq!(parsed, ["a.md", "b.md"]);
 
-        // Renamed: the targets in it are followed to the old name, looked for once among
-        // the other files of the commit that does not have the new one; every version is
-        // still read once.
+        // Renamed: the targets in it are followed to the old name, found in the commit that
+        // renamed it; every version is still read once.
         git(dir, &["mv", "b.md", "z.md"]);
         git(dir, &["commit", "-qm", "Rename"]);
         assert_eq!(listed(dir), want);
         let mut parsed = crate::api::history::take_parsed();
-        assert_eq!(parsed.iter().filter(|p| *p == "b.md").count(), 2);
-        let n = parsed.len();
         parsed.sort();
-        parsed.dedup();
-        assert!(
-            parsed.len() == n - 2 && !parsed.contains(&"s.md".to_string()),
-            "{parsed:?}"
-        );
+        // b.md as it was reviewed and as it was renamed, which z.md still is.
+        assert_eq!(parsed, ["a.md", "b.md", "b.md", "z.md"]);
     }
 
     /// <tyr-item id="27fecab0-6f12-4a62-bf17-cf58e0f360f4" type="unittest">
     /// Listing suspect links finds each reviewed version from the commit that wrote the
     /// fingerprints: one search for all the fingerprints of a file, and the target's
     /// history read from there (its last change at or before it, also when that commit
-    /// changed it), without reading any commit's changes; a link whose fingerprint no
-    /// commit wrote is looked up from the last commit, however many changes back.
+    /// changed it); a link whose fingerprint no commit wrote is looked up from the last
+    /// commit, however many changes back. The commits of a file are listed once per start,
+    /// for all the targets in it.
     /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1186,20 +1181,22 @@ mod tests {
         let has = |r: &Vec<String>, a: &str| r.iter().any(|x| x.starts_with(a));
         // s.md: Review wrote three of its four, the fourth is in no commit; s2.md in none.
         assert_eq!(runs.iter().filter(|r| has(r, "-S")).count(), 3);
-        assert!(!runs.iter().any(|r| has(r, "--raw")), "no commit's changes");
-        // R-1, for both its links: one page from Review.
-        let r1: Vec<&Vec<String>> = (runs.iter())
-            .filter(|r| r.iter().any(|a| a.starts_with("-L") && a.contains(&id(1))))
+        // The commits of t.md from Review, for R-1 (both its links) and R-2, and from the
+        // last commit, for R-3 and R-4; then all that First changed, which made R-4.
+        let lists: Vec<(&str, &str)> = (runs.iter())
+            .filter(|r| has(r, "--raw"))
+            .map(|r| (r[1].as_str(), r.last().unwrap().as_str()))
             .collect();
-        assert_eq!(r1.len(), 1, "{r1:?}");
-        assert!(r1[0].contains(&review) && r1[0].contains(&"-n4".to_string()));
-        // R-3 and R-4 from the last commit, R-4 back past 600 of its changes.
-        let from_head = |n: usize| {
-            (runs.iter())
-                .filter(|r| r.iter().any(|a| a.starts_with("-L") && a.contains(&id(n))))
-                .count()
-        };
-        assert_eq!((from_head(3), from_head(4)), (1, 4));
+        let head = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        let first = git(dir, &["rev-list", "--max-parents=0", "HEAD"]);
+        assert_eq!(
+            lists,
+            [
+                (&*review, "./t.md"),
+                (&*head, "./t.md"),
+                (first.trim(), ".")
+            ]
+        );
     }
 
     /// <tyr-item id="6a7ef424-6f14-452e-8afb-84bad2d7503d" type="unittest">

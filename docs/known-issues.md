@@ -321,3 +321,21 @@ A rule of `out_of_scope` says which items a run is not meant to judge, and takes
 <tyr-link type="affects" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="41848cbd-e46d-470d-a04a-536b8c26e9a2" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U4">
+```
+
+### `tyr review --list` could name a commit that did not change the target
+
+The commit a suspect link was reviewed against was found by following line numbers through the history. After a chapter of the target's document moved, it could be the commit that moved the chapter; after the target moved to another file, none could be named. The verdict on the link was right, and so was the diff of `tyr diff TARGET --base COMMIT`, since the target reads the same at both commits. Workaround: `tyr log` of the project lists the commits that changed the target. Fixed: the target is followed by its id.
+
+```xml tyr
+<tyr-field name="key">KI-19</tyr-field>
+<tyr-link type="affects" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```

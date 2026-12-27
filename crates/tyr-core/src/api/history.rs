@@ -22,7 +22,7 @@ use crate::{Result, bail};
 
 mod item;
 mod model;
-use item::{ItemReads, ItemWalk};
+pub(super) use item::{ItemReads, ItemWalk};
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 
@@ -516,13 +516,14 @@ pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn
 }
 
 /// What [`reviewed_version`] read, for the next lookup in the same project (one per
-/// project: its files are read with its model, its commits from its history): each
-/// commit's changes, each file at a commit, and each version of a file.
+/// project: its files are read with its model, its commits from its history).
 #[derive(Default)]
 pub(super) struct ReviewedCache {
-    shows: HashMap<String, Rc<vcs::CommitChanges>>,
-    at: HashMap<(String, String), Option<Rc<Scanned>>>,
-    scans: ScanCache,
+    /// The project's version control, opened once; `None` in it: no history to look in.
+    vcs: OnceCell<Option<Box<dyn Vcs>>>,
+    reads: ItemReads,
+    /// Each file at a commit, by commit and path: the handle of its content.
+    at: HashMap<(String, String), Option<String>>,
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
@@ -534,9 +535,8 @@ pub(super) struct ReviewedCache {
 /// `None` without version control, for an item without an id, and when no such commit
 /// is in its history (reviewed while uncommitted, or the history was rewritten). An item
 /// of an external project is looked up in its history, read as `log` reads it
-/// ([`vcs::open_external`]). Only the item's file is read at each commit (another
-/// changed file only when the item is not in it: its file was renamed), each version
-/// once for all the lookups that share `cache`.
+/// ([`vcs::open_external`]). Each list of commits and each version of a file is read once
+/// for all the lookups that share `cache`.
 pub(super) fn reviewed_version(
     ws: &Workspace,
     t: crate::graph::ItemRef,
@@ -551,34 +551,52 @@ pub(super) fn reviewed_version(
     };
     let it = w.item(t);
     let model = &m.project.model;
-    let vcs = if t.is_local() {
-        // Its own version control fails loudly; without one, the home repository's (opened
-        // as an external), else no history.
-        match ws.vcs() {
-            Ok(v) => v,
-            Err(_) if model.vcs.is_none() => return Ok(None),
-            Err(e) => return Err(e),
-        }
-    } else {
-        match vcs_of(ws, t) {
-            Ok(v) => v,
-            // No history to look in.
-            Err(_) => return Ok(None),
-        }
-    };
-    let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
+    if it.raw_id.is_none() || it.id.is_empty() {
+        return Ok(None);
+    }
+    let ReviewedCache { vcs, reads, at } = cache;
+    if vcs.get().is_none() {
+        let opened = if t.is_local() {
+            // Its own version control fails loudly; without one, the home repository's
+            // (opened as an external), else no history.
+            match ws.vcs() {
+                Ok(v) => Some(v),
+                Err(_) if model.vcs.is_none() => None,
+                Err(e) => return Err(e),
+            }
+        } else {
+            vcs_of(ws, t).ok()
+        };
+        let _ = vcs.set(opened);
+    }
+    let Some(vcs) = vcs.get().and_then(|v| v.as_deref()) else {
         return Ok(None);
     };
-    let vcs = vcs.as_ref();
+    let history = (model, vcs);
+    let first_with = |reads: &mut ItemReads, start: Option<&str>, paths: Vec<String>| {
+        let mut walk = ItemWalk::new(history, reads, &it.id, paths, start);
+        while let Some(c) = walk.next()? {
+            if (c.now.as_ref()).is_some_and(|now| crate::review::matches(model, recorded, now)) {
+                return Ok(Some(c.commit));
+            }
+        }
+        Ok(None)
+    };
     if let Some(c) = written
-        && let Some(v) = read_at_commit(model, vcs, cache, c, &it.file)?
+        && let Some(v) = reads.at_commit(history, at, c, &it.file)?
         && (v.items.iter().find(|v| v.id == it.id))
             .is_some_and(|found| crate::review::matches(model, recorded, found))
-        && let Some(found) = first_with(model, vcs, cache, it, id, recorded, reviewed_from(c))?
+        && let Some(found) = first_with(reads, reviewed_from(c), vec![it.file.clone()])?
     {
         return Ok(Some(found));
     }
-    first_with(model, vcs, cache, it, id, recorded, None)
+    let head = reads.at_commit(history, at, vcs.head(), &it.file)?;
+    let there = head.is_some_and(|v| v.items.iter().any(|v| v.id == it.id));
+    let paths = match there {
+        true => vec![it.file.clone()],
+        false => committed(model, vcs, it, vcs.changed(vcs.head(), None).as_deref())?.1,
+    };
+    first_with(reads, None, paths)
 }
 
 /// Where the walk for the reviewed version starts once the item is known to have the
@@ -589,94 +607,6 @@ pub(super) fn reviewed_version(
 /// the item came back to the reviewed text after the review, and give the same diff.
 fn reviewed_from(review: &str) -> Option<&str> {
     Some(review)
-}
-
-/// The first of the commits that changed item `it` (id `id` as written), from commit
-/// `from` (else the last commit), after which it had fingerprint `recorded`.
-fn first_with(
-    model: &Model,
-    vcs: &dyn Vcs,
-    cache: &mut ReviewedCache,
-    it: &Item,
-    id: &str,
-    recorded: &str,
-    from: Option<&str>,
-) -> Result<Option<Commit>> {
-    // The item only changes in these commits, so its version after each is all there is.
-    // Its file at each one: where it is now, else where an older commit had it.
-    let mut path = it.file.clone();
-    for commit in vcs.item_commits(&it.file, id, from)? {
-        let commit = commit?;
-        // The item's file first; the other files the commit wrote only when it is not there.
-        if let Some(v) = read_at_commit(model, vcs, cache, &commit.id, &path)?
-            && let Some(found) = v.items.iter().find(|v| v.id == it.id)
-        {
-            if crate::review::matches(model, recorded, found) {
-                return Ok(Some(commit));
-            }
-            continue;
-        }
-        let cc = match cache.shows.get(&commit.id) {
-            Some(cc) => cc.clone(),
-            None => {
-                let cc = Rc::new(vcs.show(&commit.id)?);
-                cache.shows.insert(commit.id.clone(), cc.clone());
-                cc
-            }
-        };
-        let others =
-            (cc.files.iter()).filter(|c| c.status != FileStatus::Deleted && c.path != path);
-        for c in others {
-            let Some(v) = version(
-                model,
-                vcs,
-                &mut cache.scans,
-                c.new.as_deref(),
-                At::Nowhere,
-                &c.path,
-            )?
-            else {
-                continue;
-            };
-            let Some(found) = v.items.iter().find(|v| v.id == it.id) else {
-                continue;
-            };
-            if crate::review::matches(model, recorded, found) {
-                return Ok(Some(commit));
-            }
-            path.clone_from(&c.path);
-            break;
-        }
-    }
-    Ok(None)
-}
-
-/// File `path` at commit `commit`, scanned: each (commit, path) read once, each version
-/// (by its content handle) scanned once.
-fn read_at_commit(
-    model: &Model,
-    vcs: &dyn Vcs,
-    cache: &mut ReviewedCache,
-    commit: &str,
-    path: &str,
-) -> Result<Option<Rc<Scanned>>> {
-    let key = (commit.to_string(), path.to_string());
-    if let Some(v) = cache.at.get(&key) {
-        return Ok(v.clone());
-    }
-    let v = match vcs.read_at_with_handle(commit, path)? {
-        None => None,
-        Some((Some(h), text)) => {
-            let scans = &mut cache.scans.current;
-            let s = scans
-                .entry((h, path.to_string()))
-                .or_insert_with(|| Rc::new(scan_version(model, path, text)));
-            Some(s.clone())
-        }
-        Some((None, text)) => Some(Rc::new(scan_version(model, path, text))),
-    };
-    cache.at.insert(key, v.clone());
-    Ok(v)
 }
 
 /// The last commit that changed item `it`, which is as that commit left it; `None` for an

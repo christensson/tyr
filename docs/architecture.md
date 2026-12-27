@@ -284,21 +284,21 @@ tyr works on plain files and never needs version control. History features (`imp
 `tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
 
 - Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
-  Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and an
-  item's commits.
+  Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and the
+  commits that touched some files.
 - `tyr init` writes `vcs: git` when the directory is inside a git repository (a `.git`
   directory or file above it), else `vcs: none`. Detection runs no program.
 - The git backend runs `git` (`git.exe` on Windows, from `PATH`) with `-C <project root>`,
   paths relative to that directory (`diff --relative`, `show rev:./path`), its own diff
   prefixes and no colour, pager or external diff, so user configuration and the platform's
   path syntax do not matter. That makes Windows, macOS, Linux and WSL behave the same.
-- An item is followed through history by its tags (`git log -L/<id>/,/<\/tyr-item>/`), not
-  by line numbers. For change detection, `Item` carries `line` and `end_line`.
+- An item is followed through history by its id, not by line numbers: in each commit that
+  touched a file it was in, it is compared before and after (`api/history/item.rs`). For change detection, `Item` carries `line` and `end_line`.
 
 ### Add a version control system
 
 Implement `vcs::Vcs` (`name`, `head`, `revision`, `changed`, `read_at`, `read_content`,
-`show`, `before`, `item_history_from`, `history_from`, `repository`; the rest have defaults)
+`show`, `before`, `history_from`, `touching`, `version_at`, `repository`; the rest have defaults)
 in a new file under `vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
 and detect it in `vcs::detect` if that is cheap. No operation changes. See
 [ADR 0007](adr/0007-optional-vcs-layer.md).

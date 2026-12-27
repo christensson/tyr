@@ -1988,6 +1988,22 @@
       "uses": [
         "U4"
       ]
+    },
+    {
+      "affects": [
+        "SW-CLI-14"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "a22aa86315022dca",
+      "id": "41848cbd-e46d-470d-a04a-536b8c26e9a2",
+      "key": "KI-19",
+      "kind": "malfunction",
+      "text": "The commit a suspect link was reviewed against was found by following line numbers through the history. After a chapter of the target's document moved, it could be the commit that moved the chapter; after the target moved to another file, none could be named. The verdict on the link was right, and so was the diff of `tyr diff TARGET --base COMMIT`, since the target reads the same at both commits. Workaround: `tyr log` of the project lists the commits that changed the target. Fixed: the target is followed by its id.",
+      "title": "`tyr review --list` could name a commit that did not change the target",
+      "uses": [
+        "U4"
+      ]
     }
   ],
   "requirements": [

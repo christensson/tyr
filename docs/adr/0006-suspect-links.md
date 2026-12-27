@@ -73,7 +73,8 @@ links as *suspect* until someone confirms them.
   from the last commit back to the target's first. `tyr review --list` gives it, and the
   `tyr diff --base` that shows what changed since; the TUI's Review perspective shows
   that diff beside each link. A link reviewed before its target was committed has no
-  such commit, and is shown with its target as it is now.
+  such commit, and is shown with its target as it is now. The target's commits are found by
+  its id (ADR 0007), so none of them only moved the lines around it.
 - Amended 2026-12: until then the version was always the newest commit after which the
   target had the fingerprint, from the last commit. The two differ only when the target
   came back to the reviewed text after the review, then changed again; the diff is the

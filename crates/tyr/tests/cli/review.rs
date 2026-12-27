@@ -565,6 +565,97 @@ fn review_reviewed_version() {
     assert_eq!(r.stderr.matches(&hint).count(), 1, "{}", r.stderr);
 }
 
+/// <tyr-item id="def917bc-1e9d-4415-972e-fdfecd30b7ff" type="integrationtest">
+/// After a chapter of the target's document moved, `review --list` still names the commit
+/// that last changed the target before the review as the version reviewed, not the move,
+/// and `tyr log` and `tyr diff` of the target name its own commits; a target moved to
+/// another file, not committed yet, too.
+/// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_moved_chapter_is_no_reviewed_version() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let id = |n: usize| format!("{n:08x}-1111-4111-8111-111111111111");
+    let item = |n: usize, text: &str, link: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n\n### Item {n}\n\n{text}\n\n{link}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let one = |text: &str| format!("## One\n\n{}", item(1, text, ""));
+    let two = format!(
+        "## Two\n\n{}{}",
+        item(2, "Second.", ""),
+        item(3, "Third.", "")
+    );
+    let write = |file: &str, text: String| std::fs::write(p.join(file), text).unwrap();
+    let commit = |summary: &str| {
+        assert!(git(p, &["add", "-A"]));
+        assert!(git(p, &["commit", "-q", "-m", summary]));
+    };
+    write(
+        "tyr-model.yaml",
+        "vcs: git\nitems:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\nlinks:\n  - {name: refines, from: req, to: req, review: true}\n".into(),
+    );
+    assert!(git(p, &["init", "-q"]));
+    write("t.md", one("Old.") + &two);
+    let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(1));
+    write("s.md", item(9, "Source.", &link));
+    commit("Start");
+    write("t.md", one("As reviewed.") + &two);
+    commit("Edit");
+    write("t.md", two.clone() + &one("As reviewed."));
+    assert_eq!(tyr(p, &["review", "R-9"]).code, 0);
+    commit("Move the chapter and review");
+    let summaries = |args: &[&str]| -> Vec<String> {
+        let mut args = args.to_vec();
+        args.extend(["--format", "json"]);
+        let j = tyr(p, &args).json();
+        (j["commits"].as_array().unwrap().iter())
+            .map(|c| c["summary"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(summaries(&["log", "R-1"]), ["Edit", "Start"]);
+    let r = tyr(p, &["log", "R-1"]);
+    assert!(
+        r.stdout.contains("Edit") && !r.stdout.contains("Move the chapter"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["diff", "R-1"]);
+    assert!(
+        r.stdout.contains("last changed in") && r.stdout.contains("Edit"),
+        "{}",
+        r.stdout
+    );
+    write("t.md", two.clone() + &one("Changed."));
+    commit("Change");
+    let reviewed = || {
+        let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+        j["links"][0]["reviewed_version"]["summary"].clone()
+    };
+    assert_eq!(reviewed(), "Edit");
+    // Moved to another file, in the working tree only.
+    let r = tyr(p, &["move", "R-1", "--to", "u.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(reviewed(), "Edit");
+    let j = tyr(p, &["log", "R-1", "--format", "json"]).json();
+    assert_eq!(j["uncommitted"], true, "{j}");
+    commit("Move to u");
+    assert_eq!(reviewed(), "Edit");
+    assert_eq!(
+        summaries(&["log", "R-1"]),
+        ["Move to u", "Change", "Edit", "Start"]
+    );
+}
+
 /// <tyr-item id="33c07080-7ac8-4aac-9504-9dbbd1e0810d" type="integrationtest">
 /// `tyr review --list --no-reviewed-version` lists the suspect links without the version
 /// each was reviewed against and without the diff hints, in text and JSON (`history`

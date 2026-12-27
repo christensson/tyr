@@ -155,27 +155,6 @@ pub trait Vcs {
     ) -> Result<Option<(Option<String>, String)>> {
         Ok(self.read_at(Some(rev), path)?.map(|t| (None, t)))
     }
-    /// The commits, newest first, that changed the item with this id in `path`, following
-    /// the item when lines above it move.
-    fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
-        Ok(self.item_history_from(path, id, limit, None, None)?.0)
-    }
-    /// The commits of [`Vcs::item_history`] from commit `from` (else from the last commit),
-    /// newest first, produced as they are read: a caller that stops early pays for about
-    /// the commits it took. Nothing for an item not in `path` at the start.
-    fn item_commits<'a>(
-        &'a self,
-        path: &str,
-        id: &str,
-        from: Option<&str>,
-    ) -> Result<ItemCommits<'a>> {
-        let from = from.map(|start| Position {
-            start: start.to_string(),
-            read: 0,
-        });
-        let (commits, _) = self.item_history_from(path, id, usize::MAX, from.as_ref(), None)?;
-        Ok(Box::new(commits.into_iter().map(Ok)))
-    }
     /// For each of `texts`, the newest commit, from the last one, that wrote it into file
     /// `path` (changed how often it occurs there), by text. A text no commit wrote, and one
     /// this backend cannot search for, is left out.
@@ -186,17 +165,6 @@ pub trait Vcs {
     ) -> Result<std::collections::HashMap<String, String>> {
         Ok(std::collections::HashMap::new())
     }
-    /// [`Vcs::item_history`] from a position an earlier reading reached (else from the
-    /// last commit), and where this reading starts: a later one continues from it. With
-    /// `after`, a commit's id, only what is not in that commit's own history.
-    fn item_history_from(
-        &self,
-        path: &str,
-        id: &str,
-        limit: usize,
-        from: Option<&Position>,
-        after: Option<&str>,
-    ) -> Result<(Vec<Commit>, String)>;
     /// The commit `rev` names, with the files it changed against the commit before it:
     /// every file as added for the first commit, and a merge against the line it was
     /// merged into. Fails with `NotFound` for an unknown revision.
@@ -390,9 +358,6 @@ pub struct Position {
     pub start: String,
     pub read: usize,
 }
-
-/// An item's commits as a backend reads them, newest first ([`Vcs::item_commits`]).
-pub type ItemCommits<'a> = Box<dyn Iterator<Item = Result<Commit>> + 'a>;
 
 /// Commits as a backend reads them, newest first.
 pub type CommitStream<'a> = Box<dyn Iterator<Item = Result<CommitChanges>> + 'a>;
