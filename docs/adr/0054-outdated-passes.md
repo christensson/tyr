@@ -36,7 +36,8 @@ commit the run names.
   have been there (a submodule, an ignored file, one that Git LFS keeps elsewhere). Every run on another commit warns (`events-other-commit`) and so fails
   `--strict` in any case.
 - **A run on the last commit is compared with nothing**, so how its files were checked out
-  cannot matter: line endings, a shallow clone, a merge commit.
+  cannot matter: line endings, a shallow clone, a merge commit. So is a run whose results alone
+  were committed since (ADR 0055).
 
 ## Alternatives turned down
 

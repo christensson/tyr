@@ -730,6 +730,61 @@ impl Vcs for Git {
         ))
     }
 
+    fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Path) -> bool) -> Result<bool> {
+        self.check_rev(from)?;
+        self.check_rev(to)?;
+        let top = self.run(&["rev-parse", "--show-toplevel"])?;
+        let top = Path::new(top.trim_end_matches(['\r', '\n']));
+        // `:100644 100644 <old> <new> M\tpath`: a plain file added or written.
+        let takes = |line: &str| {
+            let plain = |mode: Option<&str>| matches!(mode, Some("100644" | "100755"));
+            let Some(c) = parse_raw_line(line) else {
+                return false;
+            };
+            plain(line.split(' ').nth(1))
+                && c.status != FileStatus::Deleted
+                && allowed(&top.join(&c.path))
+        };
+        // The whole repository, whatever the configuration leaves out.
+        const ALL: [&str; 5] = [
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--no-ext-diff",
+        ];
+        const HERE: [&str; 2] = ["-c", "diff.relative=false"];
+        // First the two versions, in one step: most runs are of a commit far back.
+        let mut args = HERE.to_vec();
+        args.extend(["diff-tree", "-r"]);
+        args.extend(ALL);
+        args.extend([from, to]);
+        let changed = self.run(&args)?;
+        if changed.is_empty() || !changed.lines().all(takes) {
+            return Ok(false);
+        }
+        let range = format!("{from}..{to}");
+        let mut args = HERE.to_vec();
+        args.extend(["log", "--topo-order", "--format=%x1e%H %P"]);
+        args.extend(ALL);
+        args.extend([range.as_str(), "--"]);
+        let log = self.run(&args)?;
+        let mut next = to.to_string();
+        for commit in log.split('\x1e').skip(1) {
+            let mut lines = commit.lines();
+            let ids: Vec<&str> = lines.next().unwrap_or_default().split(' ').collect();
+            let [id, parent] = ids[..] else {
+                return Ok(false);
+            };
+            let mut files = lines.filter(|l| !l.trim().is_empty()).peekable();
+            if id != next || files.peek().is_none() || !files.all(takes) {
+                return Ok(false);
+            }
+            next = parent.to_string();
+        }
+        Ok(next == from)
+    }
+
     fn export(&self, rev: &str, dir: &Path) -> Result<PathBuf> {
         self.check_rev(rev)?;
         let prefix = self.run(&["rev-parse", "--show-prefix"])?;

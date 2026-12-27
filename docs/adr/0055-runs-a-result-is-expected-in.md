@@ -1,12 +1,17 @@
 # ADR 0055: Runs a result is expected in
 
-Status: accepted (2026-12). Adds to ADR 0044 (events) and ADR 0046 (out of scope of a run).
+Status: accepted (2026-12). Adds to ADR 0044 (events) and ADR 0046 (out of scope of a run),
+and to ADR 0054 what a commit of results is.
 
 ## Context
 
 One pass was enough. With the files of several machines judged together, a test that passed on
 one of them passed, and a machine that stopped halfway, wrote an empty file or never came was
 not missed (KI-13). tyr could not know better: nothing said how many runs there should be.
+
+A second gap was next to it. A gate that fails on results of another commit
+(`events-other-commit`) could not be passed by a project that keeps its results in the
+repository, since a commit cannot name itself.
 
 ## Decision
 
@@ -31,6 +36,11 @@ not missed (KI-13). tyr could not know better: nothing said how many runs there 
   own `expect_each`, in place of that project's. Twenty projects that judge one product's
   results need different variants of it, and the product's model is not theirs to change. The key
   takes nothing from the definition itself: which sources are read and what they may say stays.
+- **A commit that only adds results is no other version.** This is the one place where a gate gets
+  softer, so it is taken narrowly: every commit since the run's has one parent, the
+  commit before it, wrote at least one file, and wrote only plain files that the command read, that hold
+  an event or its source, and that no project loaded reads itself. All else, in the whole
+  repository, makes it another version.
 - **tyr's own model does not use the key** (ADR 0045): its gate per system judges one system's
   files, and the tests that run on one system only are the model's `out_of_scope` rules.
 
@@ -46,6 +56,8 @@ not missed (KI-13). tyr could not know better: nothing said how many runs there 
   combinations that do not exist are excused by a rule, with a reason.
 - **`required` for the named fields.** A source without the value would be an error at the field;
   now its passes count for no run and a note says so, and `required` stays the project's choice.
+- **Ignoring the paths of results by a setting.** A setting that names a folder would hide a change
+  of anything put there; what was read and holds events is known without one.
 
 ## Consequences
 

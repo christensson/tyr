@@ -45,6 +45,8 @@ U7 in detail:
   with its reason.
 - Where the model names what makes runs different (`expect_each`), a pass needs a result in each
   run, also in one that no file came from. Without it one pass is enough (KI-13).
+- Results committed after the run they are of are judged as of the last commit only when
+  nothing else was committed since.
 - Filtered output (`--query`) never passes for the whole run.
 - Every problem in the events is reported.
 

@@ -235,6 +235,19 @@ pub trait Vcs {
         let _ = (rev, path);
         Ok(None)
     }
+    /// Whether `to` is `from` and nothing but files that `allowed` takes (absolute paths): the
+    /// commits after `from` up to `to` stand in one line on it, none of them a merge, and
+    /// each wrote at least one file, wrote only such files in the whole repository, plain
+    /// ones, and removed none (a renamed file is one removed). `false` where it cannot be told.
+    fn only_adds(
+        &self,
+        from: &str,
+        to: &str,
+        allowed: &dyn Fn(&std::path::Path) -> bool,
+    ) -> Result<bool> {
+        let _ = (from, to, allowed);
+        Ok(false)
+    }
     /// The commits, newest first, that changed files under `paths` (files or directories;
     /// empty for the whole project), each with every file it changed, also outside
     /// `paths`. A merge comes with its files against each version it joined

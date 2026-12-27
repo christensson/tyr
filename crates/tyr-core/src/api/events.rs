@@ -881,6 +881,10 @@ struct Judged<'a> {
     asked: &'a [String],
     world: World<'a>,
     files: Vec<EventFile>,
+    /// The files that hold a source or an event, as the file system names them.
+    results: BTreeSet<PathBuf>,
+    /// What is worth saying of the versions, in words.
+    versions_told: Vec<String>,
     sources: Vec<Src>,
     events: Vec<Ev>,
     /// Events read per type, with a target or not.
@@ -901,6 +905,8 @@ impl<'a> Judged<'a> {
             asked,
             world: ws.snapshot().world(),
             files: Vec::new(),
+            results: BTreeSet::new(),
+            versions_told: Vec::new(),
             sources: Vec::new(),
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],
@@ -989,6 +995,11 @@ impl<'a> Judged<'a> {
         for (k, e) in read.events.iter().enumerate() {
             let broken = read.in_broken_source(k);
             self.event(&label, e, e.source.map(|s| first + s), broken);
+        }
+        if !(read.sources.is_empty() && read.events.is_empty())
+            && let Ok(real) = crate::store::canonical(path)
+        {
+            self.results.insert(real);
         }
         self.files.push(EventFile {
             file: label,
@@ -1296,7 +1307,8 @@ impl<'a> Judged<'a> {
         }
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
-        let mut notes = self.of_no_run();
+        let mut notes = std::mem::take(&mut self.versions_told);
+        notes.extend(self.of_no_run());
         notes.extend(self.unknowns());
         EventsResult {
             query: None,

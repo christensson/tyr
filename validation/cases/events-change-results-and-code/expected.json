@@ -1,0 +1,329 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "results/run.log"
+  ],
+  "codes": [
+    "events-other-commit"
+  ],
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "events-other-commit",
+        "col": 1,
+        "file": "results/run.log",
+        "line": 1,
+        "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "results/run.log",
+        "sha256": "9d73bb62bebcf81a267fb4b0ca29e3fe7c88750afc13c60cb1477e0fe843054b",
+        "sources": 1
+      }
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "commit": "<base>"
+            },
+            "file": "results/run.log",
+            "line": 1,
+            "other_commit": true,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "results/run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Measures the time.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                  "title": "Within 9 s.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 1
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "events-other-commit",
+          "col": 1,
+          "file": "results/run.log",
+          "line": 1,
+          "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "results/run.log",
+          "sha256": "9d73bb62bebcf81a267fb4b0ca29e3fe7c88750afc13c60cb1477e0fe843054b",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "commit": "<base>"
+              },
+              "file": "results/run.log",
+              "line": 1,
+              "other_commit": true,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "results/run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+                "title": "Measures the time.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "Within 9 s.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "3d6bea856563c039",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Within 9 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "99def60ba171f6c2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 5,
+          "title": "Measures the time.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "results/run.log",
+          "sha256": "9d73bb62bebcf81a267fb4b0ca29e3fe7c88750afc13c60cb1477e0fe843054b"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "b3487b782cb2c884078a0435a2d4a911d738c7273c3ff14b7f63f954ebcb000b"
+      },
+      "vcs": {
+        "commit": "<head>",
+        "dirty": false
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

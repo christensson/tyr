@@ -337,6 +337,14 @@ pre-release and builds from source.
 - U5, U7: `tyr report --base` and `--since` name as weaker rules that fewer runs are expected: an
   event source, a field of `expect_each`, a value of such a field, or an event type's source with
   the key dropped. No case changed.
+- U4, U7: **a run whose results alone were committed since passes `tyr events --strict` now**
+  (SW-EVT-17, ADR 0055). A project that keeps its results in the repository always had
+  `events-other-commit`, as a commit cannot name itself. When every commit since the run's added
+  or wrote only results that the command read, the run counts as one on the last commit, and a
+  `note:` names both. Any other change in one of them (one more file anywhere in the repository, a
+  file only named like a result, one renamed or removed, a merge) is another version, as before.
+  New cases `events-change-results-only` and `events-change-results-and-code`; no other case
+  changed.
 - U5, U7: `tyr events` says what each run holds (`3 events on 3 targets` at each source) and how
   many targets have no result at all, naming those that link to nothing, which showed nowhere (`1
   without a result, linked to nothing: T-4`). JSON has `events` and `targets` of each source,

@@ -65,6 +65,8 @@ pub(super) struct Other {
     commit: Result<String, String>,
     /// The items there, once read.
     then: Option<Arc<Then>>,
+    /// The last commit is this one and the results of the run: no other version.
+    only_results_since: bool,
 }
 
 /// An item now beside the item a commit holds.
@@ -216,13 +218,68 @@ impl Judged<'_> {
             sources: 1,
             commit,
             then: None,
+            only_results_since: false,
         });
         Run::Other(self.others.len() - 1)
+    }
+
+    /// Whether `file`, as the file system names it, is a result and nothing else: a file read
+    /// here that holds an event or its source, and that no project loaded reads itself, as
+    /// its items, its model or its settings.
+    fn is_result(&self, file: &std::path::Path) -> bool {
+        let Ok(file) = crate::store::canonical(file) else {
+            return false;
+        };
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or(".");
+        if name.starts_with('.')
+            || crate::model::MODEL_NAMES.contains(&name)
+            || name == crate::model::index::INDEX_NAME
+            || !self.results.contains(&file)
+        {
+            return false;
+        }
+        !self.world.members.iter().flatten().any(|m| {
+            let model = &m.project.model;
+            let root = crate::store::canonical(&model.root).unwrap_or(model.root.clone());
+            (file.strip_prefix(root).ok())
+                .is_some_and(|rel| crate::api::history::in_project(model, &super::slashed(rel)))
+        })
+    }
+
+    /// Take the last commit for the version tested where all it adds to the run's commit is
+    /// results read here (ADR 0055): a commit cannot name itself, so results kept beside the
+    /// project are always of the one before. Any other change makes it another version.
+    fn take_results_only(&mut self) {
+        let mut same: Vec<usize> = Vec::new();
+        for (n, o) in self.others.iter().enumerate() {
+            let (Ok(commit), Ok(head)) = (&o.commit, &self.heads[&o.project]) else {
+                continue;
+            };
+            let only = (head.vcs).only_adds(commit, &head.commit, &|f| self.is_result(f));
+            if only.unwrap_or(false) {
+                same.push(n);
+                let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
+                self.versions_told.push(format!(
+                    "the last commit {} only adds results read here to commit {}, on which they were made: taken as the version tested",
+                    short(&head.commit),
+                    short(commit)
+                ));
+            }
+        }
+        for n in same {
+            self.others[n].only_results_since = true;
+            let project = self.others[n].project;
+            for s in self.sources.iter_mut().filter(|s| s.run == Run::Other(n)) {
+                s.run = Run::Last(project);
+                s.row.other_commit = false;
+            }
+        }
     }
 
     /// Read the items at each other commit that a pass was made on, those `versions` holds
     /// aside, and report each commit once.
     pub(super) fn read_others(&mut self, versions: &mut Versions) {
+        self.take_results_only();
         let passed: BTreeSet<usize> = (self.events.iter())
             .filter(|e| e.outcome == Some(Verdict::Pass))
             .filter_map(|e| match self.sources[e.source?].run {
@@ -267,7 +324,7 @@ impl Judged<'_> {
                 }
             }
         }
-        for o in &self.others {
+        for o in self.others.iter().filter(|o| !o.only_results_since) {
             let Ok(head) = &self.heads[&o.project] else {
                 continue;
             };
@@ -718,5 +775,134 @@ mod tests {
             commit(&dir);
             assert_eq!(outdated(&c), marked, "{there}");
         }
+    }
+
+    /// <tyr-item id="0a1e0968-7053-492d-8ebf-10c183f55bef" type="unittest">
+    /// Results committed after the run they are of are no other version: added in one commit
+    /// or in two, or written over the results before, read here, in a repository above the
+    /// project too. Everything beside them makes it another: a byte in a file that holds no
+    /// item, also outside the project; a file only named like a result, or one that is one but
+    /// was not given; a result renamed or removed; a link to one; a file with items and events
+    /// in one; a merge, though it adds only results; a commit without a file; and a change
+    /// taken back in the next commit.
+    /// <tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"></tyr-link>
+    /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_results_are_no_other_version() {
+        if !has_git() {
+            return;
+        }
+        // What is done after the run at `first`, in the project below the repository, and
+        // whether the last commit still counts as `first`.
+        type Step<'a> = &'a dyn Fn(&Path, &str);
+        let counts = |steps: &[Step]| -> bool {
+            let d = tempfile::tempdir().unwrap();
+            let top = crate::store::canonical(d.path()).unwrap();
+            let dir = top.join("proj");
+            std::fs::create_dir_all(dir.join("results")).unwrap();
+            std::fs::write(top.join("lib.c"), "int limit = 9;\n").unwrap();
+            std::fs::write(dir.join("results/old.log"), result("0000000")).unwrap();
+            std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+            items(&dir, 1, "Within 9 s.");
+            git(&top, &["init", "-q"]);
+            let first = commit(&top);
+            for s in steps {
+                s(&dir, &first);
+            }
+            let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+            let mut args = EventsArgs {
+                paths: vec!["results/*.log".into(), "results/*.md".into()],
+                strict: true,
+                ..Default::default()
+            };
+            args.paths
+                .retain(|p| super::super::files(&ws, std::slice::from_ref(p)).is_ok());
+            // Of what is read, `old.log` names a commit that is not there.
+            let r = judge_with(&ws, &args, &mut Versions::default()).unwrap();
+            let warned = |d: &&crate::diagnostic::Diagnostic| {
+                d.code == crate::diagnostic::Code::EventsOtherCommit && d.message.contains(&first)
+            };
+            let told = r
+                .notes
+                .iter()
+                .any(|n| n.contains("taken as the version tested"));
+            let other = r.diagnostics.iter().filter(warned).count();
+            assert_eq!(told, other == 0, "{:?} {:?}", r.notes, r.diagnostics);
+            told
+        };
+        fn result(commit: &str) -> String {
+            format!(
+                "<tyr-event-source type=\"run\" commit=\"{commit}\"/>\n<tyr-event target=\"{}\" status=\"passed\"/>\n",
+                id('b', 0)
+            )
+        }
+        let write = |dir: &Path, f: &str, text: &str| std::fs::write(dir.join(f), text).unwrap();
+        let run: Step = &|dir, c| write(dir, "results/a.log", &result(c));
+        let save: Step = &|dir, _| {
+            commit(dir);
+        };
+        assert!(counts(&[run, save]), "added");
+        let again: Step = &|dir, c| write(dir, "results/b.log", &result(c));
+        assert!(counts(&[run, save, again, save]), "in two commits");
+        let over: Step = &|dir, c| write(dir, "results/old.log", &result(c));
+        assert!(counts(&[over, save]), "written over");
+
+        let outside: Step = &|dir, _| write(dir, "../lib.c", "int limit = 8;\n");
+        assert!(!counts(&[run, outside, save]), "one other byte");
+        assert!(
+            !counts(&[run, save, outside, save]),
+            "one other byte, later"
+        );
+        assert!(
+            !counts(&[outside, save, run, save]),
+            "one other byte, before"
+        );
+        let back: Step = &|dir, _| write(dir, "../lib.c", "int limit = 9;\n");
+        assert!(!counts(&[outside, save, run, back, save]), "taken back");
+        let named: Step = &|dir, _| write(dir, "results/c.log", "3 tests passed\n");
+        assert!(!counts(&[run, named, save]), "only named like a result");
+        let not_given: Step = &|dir, c| write(dir, "results/a.txt", &result(c));
+        assert!(!counts(&[run, not_given, save]), "not read here");
+        let renamed: Step = &|dir, _| {
+            std::fs::rename(dir.join("results/old.log"), dir.join("results/new.log")).unwrap();
+        };
+        assert!(!counts(&[run, renamed, save]), "renamed");
+        let removed: Step = &|dir, _| std::fs::remove_file(dir.join("results/old.log")).unwrap();
+        assert!(!counts(&[run, removed, save]), "removed");
+        let both: Step = &|dir, c| {
+            let item = format!(
+                "{}\n<tyr-item id=\"{}\" type=\"req\">\nMore.\n</tyr-item>\n",
+                result(c),
+                id('a', 9)
+            );
+            write(dir, "results/d.md", &item);
+        };
+        assert!(!counts(&[run, both, save]), "a file of the project");
+        let empty: Step = &|dir, _| {
+            git(dir, &["commit", "-q", "--allow-empty", "-m", "c"]);
+        };
+        assert!(!counts(&[run, save, empty]), "without a file");
+        // A merge of two commits that each only add results.
+        let side: Step = &|dir, _| {
+            git(dir, &["switch", "-qc", "side"]);
+        };
+        let join: Step = &|dir, c| {
+            git(dir, &["switch", "-qc", "line", c]);
+            write(dir, "results/b.log", &result(c));
+            commit(dir);
+            git(dir, &["merge", "-q", "--no-edit", "side"]);
+        };
+        assert!(!counts(&[side, run, save, join]), "a merge");
+        // A link is made without the file system's leave: as version control holds it.
+        let link: Step = &|dir, _| {
+            let blob = git(dir, &["hash-object", "-w", "results/old.log"]);
+            let entry = format!("120000,{},proj/results/link.log", blob.trim());
+            git(dir, &["add", "-A"]);
+            git(dir, &["update-index", "--add", "--cacheinfo", &entry]);
+            git(dir, &["commit", "-qm", "c"]);
+            write(dir, "results/link.log", &result("0000000"));
+        };
+        assert!(!counts(&[run, link]), "a link");
     }
 }

@@ -3997,3 +3997,45 @@ Malfunction it reveals: A model that seems to expect every machine, and can miss
 <tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ebd22594-d0fa-4141-99d3-1f4dd5583e27" type="case">
+```
+
+### Results committed after the run are no other version
+
+Fault: The run names the commit before the last one, and `--strict` fails on another version. The last commit adds only the file of this run.
+
+Near miss: `events-change-results-and-code`, where the commit also changes a line of code.
+
+Expected: No `events-other-commit`; a note names both commits; `R-1` passes and `events --strict` is ok.
+
+Malfunction it reveals: A gate that no project can pass that keeps its results beside its requirements, since a commit cannot name itself.
+
+```xml tyr
+<tyr-field name="case">events-change-results-only</tyr-field>
+<tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="15ca2f00-d659-40fd-9f8b-6cc614042ade" type="case">
+```
+
+### Results committed with one other change are of another version
+
+Fault: The last commit adds the file of the run, which names the commit before, and changes one digit in `lib.c`, which holds no item.
+
+Near miss: `events-change-results-only`, the same but for that digit.
+
+Expected: One `events-other-commit` warning at the source, no note that takes it for the version tested, and `events --strict` is not ok.
+
+Malfunction it reveals: Results of other code taken for those of the last commit.
+
+```xml tyr
+<tyr-field name="case">events-change-results-and-code</tyr-field>
+<tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```

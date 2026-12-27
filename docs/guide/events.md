@@ -255,6 +255,18 @@ and `changed` (the names) mark it at the item.
 - Code is no item: a change of the code under test, or of a test's code below its item, marks
   nothing. The `events-other-commit` warning says that the run was on another commit.
 
+### Results kept in the repository
+
+A run cannot name the commit that its own results are committed in. So a commit that **only adds
+the results read here** is no other version: the run counts as one on the last commit, without
+`events-other-commit`, and a `note:` names both commits. Several such commits after each other
+are fine, one for each machine's file.
+
+Any other change in one of them makes it another version, and the warning stands: one more file
+anywhere in the repository, a file you did not give the command or that holds no event, a result
+renamed or removed, a merge, a commit without a file. So commit the results by themselves, on
+the commit they were made on, and give the command all of them.
+
 ### Exit status and gates
 
 `tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
@@ -692,7 +704,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
-| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning). |
+| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed since |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |

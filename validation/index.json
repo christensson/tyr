@@ -611,6 +611,26 @@
       ]
     },
     {
+      "case": "events-change-results-and-code",
+      "hash": "8358173945efcaad",
+      "id": "15ca2f00-d659-40fd-9f8b-6cc614042ade",
+      "title": "Results committed with one other change are of another version",
+      "verifies": [
+        "SW-EVT-17",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-change-results-only",
+      "hash": "42fb2d3c6694551c",
+      "id": "ebd22594-d0fa-4141-99d3-1f4dd5583e27",
+      "title": "Results committed after the run are no other version",
+      "verifies": [
+        "SW-EVT-17",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-change-reworded",
       "hash": "dcaf53f3ccbb96d0",
       "id": "3e436f8d-316e-46e4-abf2-8ec319c4603b",
@@ -2806,10 +2826,12 @@
         "event-unknown-type",
         "event-wrong-source",
         "events-change-other-items",
+        "events-change-results-and-code",
+        "events-change-results-only",
         "events-change-reworded",
         "events-fields"
       ],
-      "hash": "73f17aa5a8340687",
+      "hash": "a4b8e402782d12c6",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -2939,7 +2961,7 @@
         "events-outdated",
         "events-outdated-strict"
       ],
-      "hash": "4e1d13027d21d7a0",
+      "hash": "6570b621d7d1f462",
       "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
       "key": "SW-EVT-15",
       "title": "A pass older than its item",
@@ -2964,6 +2986,20 @@
       "key": "SW-EVT-16",
       "title": "The runs a result is expected in",
       "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-change-results-and-code",
+        "events-change-results-only"
+      ],
+      "hash": "b78d3b786e5e55ee",
+      "id": "aa47f496-a2c4-4085-a968-7987a1ade370",
+      "key": "SW-EVT-17",
+      "title": "A commit that only adds the results",
+      "uses": [
+        "U4",
         "U7"
       ]
     },
@@ -3789,6 +3825,7 @@
         "SW-CHECK-21",
         "SW-CLI-14",
         "SW-EVT-15",
+        "SW-EVT-17",
         "SW-MODEL-8",
         "SW-PARSE-8",
         "SW-PROJ-9"
@@ -3832,6 +3869,7 @@
         "SW-EVT-14",
         "SW-EVT-15",
         "SW-EVT-16",
+        "SW-EVT-17",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-29",
