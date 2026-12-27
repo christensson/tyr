@@ -781,7 +781,9 @@ fn percent_decoded(s: &str) -> String {
 
 /// The 0-based line of the heading of `text` whose anchor is `anchor`, as code hosts make
 /// anchors ([`crate::refs::heading_anchors`]; case ignored, and runs of `-` count as one,
-/// as the other anchor style makes them).
+/// as the other anchor style makes them). An anchor that names none is compared without its
+/// `_`: earlier versions of tyr left out some that code hosts keep (`t_max_`). It leads to
+/// the heading that is the only one to fit then.
 pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
     let squash = |s: &str| {
         let mut out = String::with_capacity(s.len());
@@ -793,9 +795,15 @@ pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
         out
     };
     let anchor = squash(&percent_decoded(anchor).to_lowercase());
-    (crate::refs::heading_anchors(text, Default::default()).into_iter())
-        .find(|(_, a)| squash(a) == anchor)
-        .map(|(line, _)| line)
+    let anchors = crate::refs::heading_anchors(text, Default::default());
+    if let Some((line, _)) = anchors.iter().find(|(_, a)| squash(a) == anchor) {
+        return Some(*line);
+    }
+    let bare = |s: &str| squash(&s.replace('_', ""));
+    let earlier = bare(&anchor);
+    let mut fits = anchors.iter().filter(|(_, a)| bare(a) == earlier);
+    let (line, _) = fits.next().filter(|_| !earlier.is_empty())?;
+    fits.next().is_none().then_some(*line)
 }
 
 #[cfg(test)]
@@ -845,9 +853,11 @@ mod tests {
     /// written in, with its anchor (a link of only an anchor to the same file); a web
     /// address, another scheme, an absolute path and a path leaving the project lead
     /// nowhere in it. An anchor names the heading a code host gives it. A heading keeps a
-    /// `#` of its last word (`C#`); `#`s after a space close it.
+    /// `#` of its last word (`C#`); `#`s after a space close it. The anchor an earlier version
+    /// of tyr gave a heading still names it.
     /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
     /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"></tyr-link>
     /// </tyr-item>
     #[test]
     fn links_between_documents() {
@@ -883,6 +893,43 @@ mod tests {
         assert_eq!(heading_for_anchor("# A &amp; `B`\n", "a--b"), Some(0));
         assert_eq!(heading_for_anchor(text, "Read-Me"), Some(0));
         assert_eq!(heading_for_anchor(text, "nowhere"), None);
+        // The anchors earlier versions made, without some `_`, and today's: both lead there,
+        // unless two headings fit.
+        for (heading, earlier, github, gitlab) in [
+            (
+                "Limit t_max_ of the store",
+                "limit-t_max-of-the-store",
+                "limit-t_max_-of-the-store",
+                "limit-t_max_-of-the-store",
+            ),
+            ("Range [°C]", "range-c", "range-c", "range-c"),
+            (
+                "Keep \\#3 and \\*all\\*",
+                "keep-3-and-all",
+                "keep-3-and-all",
+                "keep-3-and-all",
+            ),
+            (
+                "Multiplies 2 * 3",
+                "multiplies-2-3",
+                "multiplies-2--3",
+                "multiplies-2-3",
+            ),
+            ("x_ and _y", "x-and-y", "x_-and-_y", "x_-and-_y"),
+            ("__init__ works", "init-works", "init-works", "init-works"),
+        ] {
+            let text = format!("# T\n\n## {heading}\n");
+            for a in [earlier, github, gitlab] {
+                assert_eq!(heading_for_anchor(&text, a), Some(2), "{heading}: {a}");
+            }
+            for (style, a) in [
+                (crate::model::AnchorStyle::Github, github),
+                (crate::model::AnchorStyle::Gitlab, gitlab),
+            ] {
+                assert_eq!(crate::refs::heading_anchors(&text, style)[1].1, a);
+            }
+        }
+        assert_eq!(heading_for_anchor("# a_\n\n# _a\n", "a"), None);
         // Closing `#`s stand after a space; others are the heading's.
         assert_eq!(heading("## C#"), Some((2, "C#")));
         assert_eq!(heading("## Fix \\#"), Some((2, "Fix \\#")));
