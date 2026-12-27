@@ -78,6 +78,9 @@ struct LogStream {
     ahead: Option<(usize, CommitChanges)>,
     out: BufReader<ChildStdout>,
     done: bool,
+    /// Give a merge that is the same as one of those it joined with its files against the
+    /// others, not without any.
+    every_side: bool,
 }
 
 impl LogStream {
@@ -142,8 +145,12 @@ impl Iterator for LogStream {
         }
         // The same as one of those it joined: git leaves that one out.
         if commit.other_sides.len() + 1 < parents {
-            commit.files.clear();
-            commit.other_sides.clear();
+            if self.every_side {
+                commit.other_sides.resize(parents - 1, Vec::new());
+            } else {
+                commit.files.clear();
+                commit.other_sides.clear();
+            }
         }
         Some(Ok(commit))
     }
@@ -200,6 +207,62 @@ impl Git {
         let out = self.run_raw(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
         let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
         Ok((out.status.success() && !id.is_empty()).then_some(id))
+    }
+
+    /// The commits that changed files under `paths` (all without any), read as `git log
+    /// --raw` with `options` runs, and the commit it starts at.
+    fn log(
+        &self,
+        paths: &[String],
+        from: Option<&Position>,
+        after: Option<&str>,
+        options: &[&str],
+        every_side: bool,
+    ) -> Result<(CommitStream<'static>, String)> {
+        let Some(start) = self.start(from)? else {
+            return Ok((Box::new(std::iter::empty()), String::new()));
+        };
+        let skip = format!("--skip={}", from.map_or(0, |p| p.read));
+        let after = after.map(|a| format!("^{a}"));
+        let mut args = vec!["log", &start];
+        args.extend(after.as_deref());
+        args.extend([
+            &skip,
+            // A merge comes once for each commit it joined and differs from.
+            "-m",
+            "--root",
+            "--relative",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--format=%x1e%P%x1f%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
+        ]);
+        args.extend(options);
+        args.push("--");
+        let paths: Vec<String> = paths.iter().map(|p| format!("./{p}")).collect();
+        if paths.is_empty() {
+            args.push(".");
+        }
+        args.extend(paths.iter().map(String::as_str));
+        let mut child = self
+            .command(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            // Without commits git log fails: no history, not an error.
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| err!(NotFound, "cannot run git ({e}); install it or put it on PATH, or set `vcs: none` in the model"))?;
+        let Some(out) = child.stdout.take() else {
+            bail!(Internal, "git log has no pipe");
+        };
+        let stream = LogStream {
+            child,
+            ahead: None,
+            out: BufReader::new(out),
+            done: false,
+            every_side,
+        };
+        Ok((Box::new(stream), start))
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -768,55 +831,18 @@ impl Vcs for Git {
         from: Option<&Position>,
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)> {
-        let Some(start) = self.start(from)? else {
-            return Ok((Box::new(std::iter::empty()), String::new()));
-        };
-        let mut args: Vec<String> = [
-            "log",
-            &start,
-            &format!("--skip={}", from.map_or(0, |p| p.read)),
-            // A merge comes once for each commit it joined and differs from.
-            "-m",
-            "--root",
-            "--relative",
-            "--full-diff",
-            "--raw",
-            "--no-abbrev",
-            "--no-renames",
-            "--format=%x1e%P%x1f%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
-            "--",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        if let Some(after) = after {
-            args.insert(2, format!("^{after}"));
-        }
-        if paths.is_empty() {
-            args.push(".".into());
-        }
-        args.extend(paths.iter().map(|p| format!("./{p}")));
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let mut child = self
-            .command(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            // Without commits git log fails: no history, not an error.
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| err!(NotFound, "cannot run git ({e}); install it or put it on PATH, or set `vcs: none` in the model"))?;
-        let Some(out) = child.stdout.take() else {
-            bail!(Internal, "git log has no pipe");
-        };
-        Ok((
-            Box::new(LogStream {
-                child,
-                ahead: None,
-                out: BufReader::new(out),
-                done: false,
-            }),
-            start,
-        ))
+        // All a commit changed, not only what is under `paths`.
+        self.log(paths, from, after, &["--full-diff"], false)
+    }
+
+    fn touching(
+        &self,
+        paths: &[String],
+        from: Option<&Position>,
+        after: Option<&str>,
+    ) -> Result<(CommitStream<'static>, String)> {
+        // Each side of a merge is read, also one whose version of a file it did not keep.
+        self.log(paths, from, after, &["--full-history"], true)
     }
 }
 
@@ -1432,6 +1458,81 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         format!(
             "# R\n\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\">\n\n{text}\n\n</tyr-item>\n"
         )
+    }
+
+    /// <tyr-item id="5be97c3f-1bd7-452a-b0ed-56c98e1c3fea" type="unittest">
+    /// The commits that touch a file are listed with what they changed in it alone, also
+    /// those of a side whose version a merge did not keep; a merge that kept one side's
+    /// version comes with its files against the other. Read from a position, the rest
+    /// follows, and without paths a commit comes with all it changed.
+    /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn touching_lists_every_side() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        git(root, &["init", "-q"]);
+        let commit = |summary: &str, files: &[(&str, &str)]| {
+            let files = (files.iter())
+                .map(|(p, t)| (p.to_string(), format!("{t}\n")))
+                .collect();
+            commit_all(root, &[(summary.to_string(), files)]);
+        };
+        commit("Start", &[("f.md", "one"), ("o.md", "one")]);
+        git(root, &["branch", "side"]);
+        commit("Main", &[("f.md", "two"), ("o.md", "two")]);
+        commit("Other", &[("o.md", "three")]);
+        git(root, &["checkout", "-q", "side"]);
+        std::fs::write(root.join("f.md"), "side\n").unwrap();
+        git(root, &["commit", "-qam", "Side"]);
+        git(root, &["checkout", "-q", "main"]);
+        git(root, &["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
+        let g = Git::open(root).unwrap();
+        let of = |c: &CommitChanges| {
+            let paths =
+                |f: &Vec<FileChange>| -> Vec<String> { f.iter().map(|c| c.path.clone()).collect() };
+            let mut sides = vec![paths(&c.files)];
+            sides.extend(c.other_sides.iter().map(paths));
+            sides.sort();
+            (c.commit.summary.clone(), sides)
+        };
+        let paths = ["f.md".to_string()];
+        let (stream, start) = g.touching(&paths, None, None).unwrap();
+        let all: Vec<_> = stream.map(|c| of(&c.unwrap())).collect();
+        let f = || vec!["f.md".to_string()];
+        let mut sorted = all.clone();
+        sorted.sort();
+        assert_eq!(
+            sorted,
+            [
+                ("Main".to_string(), vec![f()]),
+                ("Merge".to_string(), vec![vec![], f()]),
+                ("Side".to_string(), vec![f()]),
+                ("Start".to_string(), vec![f()]),
+            ]
+        );
+        assert_eq!((&*all[0].0, &*all[3].0), ("Merge", "Start"));
+        // The project's history gives the merge without its files.
+        let merge = g.history(&paths).unwrap().next().unwrap().unwrap();
+        assert_eq!(of(&merge), ("Merge".to_string(), vec![vec![]]));
+        // From a position, also after a commit more.
+        commit("Later", &[("f.md", "four")]);
+        let at = |read| Position {
+            start: start.clone(),
+            read,
+        };
+        let (rest, _) = g.touching(&paths, Some(&at(2)), None).unwrap();
+        let rest: Vec<_> = rest.map(|c| of(&c.unwrap())).collect();
+        assert_eq!(rest, all[2..]);
+        // All that the merge changed, against each side.
+        let (mut whole, _) = g.touching(&[], Some(&at(0)), None).unwrap();
+        let both = ["f.md".to_string(), "o.md".to_string()].to_vec();
+        let merge = of(&whole.next().unwrap().unwrap());
+        assert_eq!(merge, ("Merge".to_string(), vec![vec![], both]));
     }
 
     /// The pages of the `git log -L` runs recorded: their `--skip` and `-n`.

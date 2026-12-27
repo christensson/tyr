@@ -124,7 +124,8 @@ pub struct CommitChanges {
     pub commit: Commit,
     pub files: Vec<FileChange>,
     /// Of a merge in a history: the files against each further commit it joined. Empty for
-    /// other commits; `files` too for a merge that is the same as one of those it joined.
+    /// other commits; `files` too for a merge that is the same as one of those it joined
+    /// ([`Vcs::touching`] gives such a merge its files against the others).
     pub other_sides: Vec<Vec<FileChange>>,
 }
 
@@ -249,6 +250,19 @@ pub trait Vcs {
         from: Option<&Position>,
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)>;
+    /// The commits, newest first, that changed one of the files `paths` (empty for the whole
+    /// project), each with what it changed among them alone: for following something kept
+    /// in those files. Every line of the history is read, also a side whose version a
+    /// merge did not keep. A merge that differs from any version it joined comes with its
+    /// files against each ([`CommitChanges::other_sides`]), none for one it is the same as.
+    /// A commit comes after at least one that was made on it. The stream holds what it
+    /// needs, so that a caller may keep it beside the version control it came from.
+    fn touching(
+        &self,
+        paths: &[String],
+        from: Option<&Position>,
+        after: Option<&str>,
+    ) -> Result<(CommitStream<'static>, String)>;
     /// The version the project was at `when`: the last commit made by then on the line the
     /// last commit is on, side branches joined later left out. Fails with `InvalidInput`
     /// for a time to come and one that a history cut off (a shallow clone) does not reach,
