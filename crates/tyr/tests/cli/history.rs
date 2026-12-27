@@ -1866,12 +1866,24 @@ fn a_change_reaches_the_projects_that_use_it() {
     }
 }
 
+/// The `file://` address of the folder `dir` (a [`real_path`]), as git takes it on every
+/// system: `file:///C:/…` for a Windows path.
+fn file_url(dir: &std::path::Path) -> String {
+    let path = dir.to_str().unwrap();
+    if cfg!(windows) {
+        format!("file:///{}", path.replace('\\', "/"))
+    } else {
+        format!("file://{path}")
+    }
+}
+
 /// <tyr-item id="73e656f8-2513-4e43-90c3-3d7114546cd7" type="integrationtest">
 /// `log --since` a date lists the commits after the last one made by then, and names it,
 /// for the project, an item and with diffs, and goes on with `--next` from the same one; a
 /// side branch merged since is listed though its commit is older; a version works too. A
 /// date before the first commit, one to come and a slip are refused in words that help; an
-/// external project in its own repository is read from its version then.
+/// external project in its own repository is read from its version then. A clone cut off
+/// after the date says how to get the rest, and an external project's is listed whole.
 /// <tyr-link type="verifies" target="ec4b6f98-45ac-4ebc-a26c-18cca9b8c6c5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2012,19 +2024,24 @@ fn log_since_a_date() {
         assert_eq!(r.code, 2, "{date}: {}", r.stdout);
         assert!(r.stderr.contains(want), "{date}: {}", r.stderr);
     }
+    // git is there, so a clone of these has no reason to fail.
+    let cut_off = |from: &std::path::Path, to: &str| {
+        let url = file_url(from);
+        let args = ["clone", "-q", "--depth", "1", &url, to];
+        assert!(git(&top, &args), "cannot clone {url}");
+        // git makes `to` first: an address that names it clones an empty repository.
+        let model = top.join(to).join("tyr-model.yaml");
+        assert!(model.is_file(), "the clone of {url} is empty");
+    };
     // A clone cut off after the date says how to get the rest.
-    let url = format!("file://{}", p.display());
-    if git(&top, &["clone", "-q", "--depth", "1", &url, "cut"]) {
-        let r = tyr(&top.join("cut"), &["log", "--since", "2026-01-15"]);
-        assert!(r.stderr.contains("`git fetch --unshallow`"), "{}", r.stderr);
-    }
+    cut_off(&p, "cut");
+    let r = tyr(&top.join("cut"), &["log", "--since", "2026-01-15"]);
+    assert!(r.stderr.contains("`git fetch --unshallow`"), "{}", r.stderr);
     // An external project's clone that is cut off is listed whole, and that is said.
-    let url = format!("file://{}", lib.display());
-    std::fs::rename(&lib, top.join("lib-all")).unwrap();
-    let url = url.replace("/lib", "/lib-all");
-    if git(&top, &["clone", "-q", "--depth", "1", &url, "lib"]) {
-        let j = tyr(&p, &["log", "--since", "2026-01-15", "--format", "json"]).json();
-        let notes = j["notes"].to_string();
-        assert!(notes.contains("project 'demo/lib': all its commits"), "{j}");
-    }
+    let whole = top.join("lib-all");
+    std::fs::rename(&lib, &whole).unwrap();
+    cut_off(&whole, "lib");
+    let j = tyr(&p, &["log", "--since", "2026-01-15", "--format", "json"]).json();
+    let notes = j["notes"].to_string();
+    assert!(notes.contains("project 'demo/lib': all its commits"), "{j}");
 }
