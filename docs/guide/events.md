@@ -56,7 +56,11 @@ in any text file; tyr finds them, also escaped (`&lt;tyr-event …/&gt;`), as JU
 leave `<system-out>`.
 
 **Log form.** A self-closing source applies to the events after it, until the next
-source. A log that stops halfway still reads:
+source. A log that stops halfway still reads, **and nothing says that it stopped**. To notice
+it, write the opening tag first and `</tyr-event-source>` last, in a log too: without the
+closing tag the file is an error (`event-source-unclosed`), and none of its events passes.
+
+A log without a closing tag:
 
 ```text
 <tyr-event-source type="ci-run" commit="3f9a1c2e" environment="linux-x86_64" tool="ctest 3.30"/>
@@ -93,10 +97,15 @@ The test knows its item's id: it is in the `<tyr-item>` above it. A test cannot 
 own failure when it panics, so the runner (a fixture, a listener, a wrapper) writes the
 tag after the test. Escape `&`, `<` and `"` in values as XML does.
 
+Let the runner's own exit status fail the job as well: tyr judges only what was written. The
+runners below open the source first and close it at their normal end, so that a run that
+crashed is an error, not a shorter run.
+
 C++ (GoogleTest), a listener:
 
 ```cpp
-// main() prints the <tyr-event-source …/> line first and appends this listener;
+// main() prints <tyr-event-source …> first, appends this listener, and prints
+// </tyr-event-source> after RUN_ALL_TESTS() returned;
 // each test names its item: RecordProperty("tyr", "1cb97a70-cc5a-4ccf-91ee-d78f779ec5da");
 class TyrEvents : public testing::EmptyTestEventListener {
   void OnTestEnd(const testing::TestInfo& t) override {
@@ -117,7 +126,11 @@ written too, and the worst event wins):
 import pytest
 
 EVENTS = open("events.log", "w")
-print('<tyr-event-source type="ci-run" commit="…" environment="…"/>', file=EVENTS)
+print('<tyr-event-source type="ci-run" commit="…" environment="…">', file=EVENTS)
+
+def pytest_sessionfinish(exitstatus):
+    if exitstatus in (0, 1):  # not after an interrupt or an error of pytest itself
+        print("</tyr-event-source>", file=EVENTS)
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item, call):

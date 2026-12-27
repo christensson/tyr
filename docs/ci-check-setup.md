@@ -22,7 +22,11 @@ Both pipelines:
 Neither pipeline runs your tests, so neither gates on their results. Where your tests write
 events ([Events](guide/events.md)), add to the job that has their files:
 
-- `tyr events --strict RESULTS…` as a gate on every pipeline that runs the tests;
+- `tyr events --strict RESULTS…` as a gate on every pipeline that runs the tests. Where
+  several runs write a file each, all files together do not show a run that stopped or never
+  came ([KI-13](known-issues.md)): check first that each expected file is there, and judge
+  each alone with `--strict` (what a run leaves to others is said by the model's
+  [`out_of_scope` rules](guide/events.md#out-of-scope-of-a-run)), then all together;
 - `--events 'RESULTS/*.log'` (quoted; repeat it for more paths) to both `tyr report --since`
   lines (the baseline's), and `and .verdict.events.ok` to its `jq` expression. As those lines
   have `--strict`, it is the verdict of `tyr events --strict`: the events are readable and of

@@ -212,3 +212,92 @@ The lines that a merge program leaves around the two sides of a conflict were re
 <tyr-link type="affects" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="92d99463-e92f-4482-a22f-744092255981" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U7">
+```
+
+### A run that stopped or never came is not missed
+
+A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. Workaround: write the source as a wrapping tag, in a log too (`<tyr-event-source …>` first, `</tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.
+
+```xml tyr
+<tyr-field name="key">KI-13</tyr-field>
+<tyr-link type="affects" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="affects" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="90ba387f-99c9-4286-b772-2313e9b13f55" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U4, U7">
+```
+
+### A pass does not say that its requirement changed since
+
+`tyr events` judges the results of a test, not whether the test still fits its requirement: a test that passed before its requirement was reworded still gives the requirement a pass. That the test no longer fits is said by `tyr check` (a suspect link, where the model reviews that link type), and that the run saw another version by the `events-other-commit` warning (with `vcs: git` and a source field of `role: commit`), which does not notice uncommitted changes. Workaround: gate on `tyr check --strict` and `tyr events --strict` together, on committed files.
+
+```xml tyr
+<tyr-field name="key">KI-14</tyr-field>
+<tyr-link type="affects" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="affects" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9b23651c-839d-44bf-b225-85e3656b47b3" type="known-issue"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5, U7">
+```
+
+### The report said ok over a run that failed or was empty
+
+The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`.
+
+```xml tyr
+<tyr-field name="key">KI-15</tyr-field>
+<tyr-link type="affects" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"/>
+<tyr-link type="affects" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4573dcb9-8c80-479e-956f-efde823c8b0f" type="known-issue"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5, U7">
+```
+
+### `tyr report --events a b` read only `a`
+
+`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file.
+
+```xml tyr
+<tyr-field name="key">KI-16</tyr-field>
+<tyr-link type="affects" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"/>
+<tyr-link type="affects" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="427818da-ac93-49fa-846b-2546095206ac" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U7">
+```
+
+### A result out of scope of its run counts without a word
+
+A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing says so. Workaround: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.
+
+```xml tyr
+<tyr-field name="key">KI-17</tyr-field>
+<tyr-link type="affects" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```

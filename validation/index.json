@@ -1861,6 +1861,88 @@
       "uses": [
         "U2"
       ]
+    },
+    {
+      "affects": [
+        "SW-EVT-3",
+        "SW-EVT-4"
+      ],
+      "found_in": "0.2.0",
+      "hash": "15177b6eac65381a",
+      "id": "92d99463-e92f-4482-a22f-744092255981",
+      "key": "KI-13",
+      "kind": "limit",
+      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. Workaround: write the source as a wrapping tag, in a log too (`\u003ctyr-event-source …>` first, `\u003c/tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
+      "title": "A run that stopped or never came is not missed",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "affects": [
+        "SW-EVT-4",
+        "SW-EVT-5"
+      ],
+      "found_in": "0.2.0",
+      "hash": "b89e31892b845bb7",
+      "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
+      "key": "KI-14",
+      "kind": "limit",
+      "text": "`tyr events` judges the results of a test, not whether the test still fits its requirement: a test that passed before its requirement was reworded still gives the requirement a pass. That the test no longer fits is said by `tyr check` (a suspect link, where the model reviews that link type), and that the run saw another version by the `events-other-commit` warning (with `vcs: git` and a source field of `role: commit`), which does not notice uncommitted changes. Workaround: gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "title": "A pass does not say that its requirement changed since",
+      "uses": [
+        "U4",
+        "U7"
+      ]
+    },
+    {
+      "affects": [
+        "SW-EVT-7",
+        "SW-REP-1"
+      ],
+      "found_in": "0.2.0",
+      "hash": "edcf799311b04440",
+      "id": "9b23651c-839d-44bf-b225-85e3656b47b3",
+      "key": "KI-15",
+      "kind": "malfunction",
+      "text": "The last line of `tyr report --events` was the verdict of the check alone, so it read `ok: 0 errors, 0 warnings` below a test that failed, also with `--strict`, and the first lines said `Events: ok` for files without any event. The exit status is 0 whatever a report says. Workaround: read the first lines and the counts of the report, and gate on `tyr events --strict`.",
+      "title": "The report said ok over a run that failed or was empty",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "affects": [
+        "SW-EVT-7",
+        "SW-REP-1"
+      ],
+      "found_in": "0.2.0",
+      "hash": "ea2ba96cce7c1c77",
+      "id": "4573dcb9-8c80-479e-956f-efde823c8b0f",
+      "key": "KI-16",
+      "kind": "malfunction",
+      "text": "`--events` takes one value, so of the files that a shell makes of an unquoted pattern (`--events logs/*.log`) only the first was read as events; the others were taken as the paths the report is limited to, and it exited 0 with no item in it. Notice it by the `scope` row of the manifest and by `Items (0)`. Workaround: quote the pattern (`--events 'logs/*.log'`), or repeat `--events` for each file.",
+      "title": "`tyr report --events a b` read only `a`",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "affects": [
+        "SW-EVT-9"
+      ],
+      "found_in": "0.2.0",
+      "hash": "9c83bbb1f5078988",
+      "id": "427818da-ac93-49fa-846b-2546095206ac",
+      "key": "KI-17",
+      "kind": "limit",
+      "text": "A rule of `out_of_scope` says which items a run is not meant to judge, and takes away an expectation, never a result: an event of such an item counts, and its pass is a pass. It may mean that the fields of the run's source are wrong, such as the name of another rig, and nothing says so. Workaround: compare how many items each rule put out of scope (`tyr events` shows it per rule) with what the run leaves out, and let the runner write the fields of its source, not a person.",
+      "title": "A result out of scope of its run counts without a word",
+      "uses": [
+        "U7"
+      ]
     }
   ],
   "requirements": [
