@@ -1111,7 +1111,7 @@ mod tests {
         let refer = part(include_str!("build.rs"), "pub fn toggle_refer(");
         assert!(refer.contains("keyboard::to(&[REFER_FIRST])"));
         for f in [edit, include_str!("views/document.rs")] {
-            assert_eq!(f.matches("build::toggle_refer(referring)").count(), 1);
+            assert_eq!(f.matches("build::toggle_refer(referring, ").count(), 1);
         }
         assert!(include_str!("wysiwyg.rs").contains("query_selector(crate::build::REFER_FIRST)"));
         let model = include_str!("model.rs");

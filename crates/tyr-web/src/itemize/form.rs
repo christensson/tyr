@@ -717,6 +717,9 @@ pub fn form_body() -> AnyView {
     // Escape and Cancel with something typed ask once more.
     let armed = RwSignal::new(false);
     let close = move || {
+        if crate::leave::builder_first(".make-items") {
+            return;
+        }
         if typed() && !armed.get_untracked() {
             armed.set(true);
             into_view(".form-actions");

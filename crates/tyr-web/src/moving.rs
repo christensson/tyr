@@ -808,9 +808,13 @@ pub fn form(name: Signal<String>) -> AnyView {
         }
         a["expected"] = json!(hashes);
         busy.set(true);
+        let sent = many.then(crate::change::sending);
         let mine = FORM.get();
         crate::edit::write_in_form("move", a, "Moved", move |r| {
             busy.try_set(false);
+            if let Some(turn) = sent {
+                crate::change::sent(turn);
+            }
             // Closed, or another item's form meanwhile: that one stays as it is.
             let ours = FORM.get() == mine;
             match r {

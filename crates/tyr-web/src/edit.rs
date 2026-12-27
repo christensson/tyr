@@ -789,11 +789,12 @@ fn open_form(of: &Of, open: bool) {
 }
 
 /// The form of the fields of `id`, an item or a document's path, with its draft: where the
-/// item is shown its button is pressed, else it opens as the item comes.
+/// item is drawn, also in a pane folded away, its button is pressed (which reads the draft),
+/// else it opens as the item comes.
 pub fn go_on_fields(id: &str) {
     let of = Of::Fields(id.to_string());
     let button = crate::keyboard::opener(&of.key());
-    if let Some(b) = crate::keyboard::shown(&button) {
+    if let Some(b) = crate::keyboard::drawn_one(&button) {
         b.click();
         return;
     }
@@ -801,7 +802,7 @@ pub fn go_on_fields(id: &str) {
     open_form(&of, true);
     let r = s.route.get_untracked();
     let to = match s.index.with_untracked(|x| x.find(id).map(|r| r.name())) {
-        // Focused already, in a pane folded away: drawn with its form.
+        // Focused already, but not drawn yet.
         Some(name) if r.item.as_deref() == Some(&name) => None,
         Some(name) => editor_route(&r, &name, false),
         None => Some(Route {
@@ -1560,6 +1561,18 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         });
         target.try_set(String::new());
     };
+    let busy = RwSignal::new(false);
+    // Escape and Cancel: at once, nothing typed is in it but a choice; that is kept while it
+    // is being written, should it be refused.
+    let out = move || match busy.get_untracked() {
+        true => {
+            of.with_value(|(_, of)| {
+                open_form(of, false);
+                crate::keyboard::after(&[&crate::keyboard::opener(&of.key())]);
+            });
+        }
+        false => done(),
+    };
     let unsaved = crate::effects::memo(move || {
         drafts::follow();
         of.with_value(|(p, of)| drafts::load(p, of)).is_some()
@@ -1586,19 +1599,20 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             let from = from.clone();
             view! {
                 <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key())
-                    // Nothing typed is in it but a choice: it closes at once.
                     on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
                         ev.prevent_default();
                         ev.stop_propagation();
-                        done();
+                        out();
                     } else {
                         crate::leave::saves(&ev);
                     }
                     on:submit=move |ev| {
                     ev.prevent_default();
                     let to = target.get_untracked();
-                    if to.is_empty() { return; }
+                    if to.is_empty() || busy.get_untracked() { return; }
+                    busy.set(true);
                     write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash()}), "Linked", move |r| {
+                        busy.try_set(false);
                         if r.is_ok() { done(); }
                     });
                 }>
@@ -1609,8 +1623,8 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                     {crate::finder::target_box("Target", ask.into(), target.into(), picked)}
                     <button type="submit" class="primary" data-save node_ref=submit
                         aria-keyshortcuts="Control+Enter" title="Add the link (Ctrl+Enter): tyr link"
-                        prop:disabled=move || gone.get() || target.with(String::is_empty)>"Link"</button>
-                    <button type="button" on:click=move |_| done()>"Cancel"</button>
+                        prop:disabled=move || busy.get() || gone.get() || target.with(String::is_empty)>"Link"</button>
+                    <button type="button" on:click=move |_| out()>"Cancel"</button>
                 </form>
             }.into_any()
         } else {
@@ -1719,6 +1733,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         .or(v["short_id"].as_str())
         .unwrap_or("")
         .to_string();
+    // As the builder names what it writes into ([`refer_to`]).
+    let named = StoredValue::new(name.clone());
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
     let obsolete = s
@@ -1785,7 +1801,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
-            <button class="sm" data-opens=new_from.with_value(|(i, _)| crate::build::refers(i)) on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
+            <button class="sm" data-opens=new_from.with_value(|(i, _)| crate::build::refers(i)) on:click=move |_| named.with_value(|n| crate::build::toggle_refer(referring, n)) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             {move || match link_here.clone().filter(|_| retiring.get()) {
                 Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),
                 None => {
@@ -2050,9 +2066,10 @@ enum Follow {
 /// How to follow a change of the item: `text` is the typed text, `orig` the text on
 /// disk it was opened on, `started` where the typing started (None for a restored draft,
 /// whose start is not known), `now` the text on disk now. A restored draft of the item's
-/// text is never rebased or merged: what it started from is not known.
+/// text is never rebased or merged: what it started from is not known. What was typed is on
+/// disk already where the editor was closed while it was saved: nothing to choose.
 fn on_change(text: &str, orig: &str, started: Option<&str>, now: &str, field: bool) -> Follow {
-    if text == orig {
+    if text == orig || text == now {
         return Follow::Take;
     }
     if now == orig && (started.is_some() || field) {
@@ -2248,6 +2265,9 @@ pub fn text_editor(
     let do_save = StoredValue::new_local(do_save);
     // Escape and Cancel.
     let out = move || {
+        if crate::leave::builder_first(".text-editor") {
+            return;
+        }
         if busy.get_untracked() {
             // Being written: kept, should it be refused.
         } else if leave.now(text.with_untracked(|t| orig.with_untracked(|o| o != t))) {
@@ -2712,6 +2732,8 @@ mod tests {
         assert_eq!(on_change(mine, orig, None, title, false), Follow::Ask);
         assert_eq!(on_change(mine, orig, None, orig, false), Follow::Ask);
         assert_eq!(on_change(mine, orig, None, orig, true), Follow::Rebase);
+        // Saved after the editor was closed and opened again.
+        assert_eq!(on_change(mine, orig, None, mine, false), Follow::Take);
         assert_eq!(dropped(Some(orig), mine, body), 1);
         assert_eq!(dropped(None, mine, title), 2);
     }

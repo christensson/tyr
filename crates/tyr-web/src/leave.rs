@@ -19,12 +19,25 @@ pub fn saves(ev: &web_sys::KeyboardEvent) {
     }
     ev.prevent_default();
     ev.stop_propagation();
-    let button = crate::shell::around(ev, "[data-form]")
-        .and_then(|f| f.query_selector("button[data-save]").ok().flatten())
-        .and_then(|b| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(b).ok());
-    if let Some(b) = button {
+    let Some(form) = crate::shell::around(ev, "[data-form]") else {
+        return;
+    };
+    // Not the button of a form open inside this one.
+    let own = |b: &web_sys::HtmlElement| matches!(b.closest("[data-form]"), Ok(Some(f)) if f.is_same_node(Some(&form)));
+    let buttons = crate::keyboard::in_it(&form, "button[data-save]");
+    if let Some(b) = buttons.into_iter().find(own) {
         b.click();
     }
+}
+
+/// The builder of a list or a table open in the form `around` goes first, by its own Cancel,
+/// which asks when something is typed in it: whether there was one.
+pub fn builder_first(around: &str) -> bool {
+    let cancel = crate::keyboard::drawn_one(&format!("{around} form.builder [data-leave]"));
+    cancel.is_some_and(|b| {
+        b.click();
+        true
+    })
 }
 
 /// Of one form: whether it asked.

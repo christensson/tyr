@@ -63,6 +63,16 @@ pub fn shown(sel: &str) -> Option<HtmlElement> {
     (all(None, sel).into_iter()).find(|e| e.get_bounding_client_rect().height() > 0.0)
 }
 
+/// The first element `sel` finds, shown or in a pane folded away.
+pub fn drawn_one(sel: &str) -> Option<HtmlElement> {
+    all(None, sel).into_iter().next()
+}
+
+/// Everything `sel` finds in `around`.
+pub fn in_it(around: &Element, sel: &str) -> Vec<HtmlElement> {
+    all(Some(around), sel)
+}
+
 /// Runs `f` once what was just changed is drawn.
 fn drawn(f: impl FnOnce() + 'static) {
     set_timeout(f, std::time::Duration::from_millis(0));

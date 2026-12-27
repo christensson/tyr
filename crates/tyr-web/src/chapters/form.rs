@@ -619,6 +619,9 @@ pub fn form() -> AnyView {
     });
     // Escape and Cancel: what is typed is dropped by the second one only.
     let out = || {
+        if crate::leave::builder_first(".move-chapter") {
+            return;
+        }
         let State {
             said, asking, busy, ..
         } = st();

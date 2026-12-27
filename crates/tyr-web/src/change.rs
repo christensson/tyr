@@ -233,6 +233,21 @@ pub fn moved(v: &Value) {
     }
 }
 
+/// Move writes the items chosen: the form waits, as for its own writes, until [`sent`].
+pub fn sending() -> u32 {
+    let c = state();
+    c.busy.set(true);
+    c.turn.get_value()
+}
+
+/// The answer to what was sent at `turn` is there.
+pub fn sent(turn: u32) {
+    let c = state();
+    if c.turn.get_value() == turn {
+        c.busy.set(false);
+    }
+}
+
 /// Escape or Cancel, here or beside Move: the form goes, with its draft.
 pub fn close() {
     let c = state();

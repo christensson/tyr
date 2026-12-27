@@ -272,12 +272,19 @@ pub fn found(keys: &[String], limit: Option<usize>) -> String {
 /// The box an item is chosen in: where the builder's keys go first.
 pub const REFER_FIRST: &str = "form.builder .picks .choice-btn";
 
-/// Insert reference… pressed: the builder opens with the keyboard in it, or closes.
-pub fn toggle_refer(open: RwSignal<bool>) {
-    open.update(|o| *o = !*o);
+/// Insert reference… pressed, of what the builder writes into, `from`: the builder opens with the keyboard in it, or
+/// closes, asking first as by its Cancel.
+pub fn toggle_refer(open: RwSignal<bool>, from: &str) {
     if open.get_untracked() {
-        crate::keyboard::to(&[REFER_FIRST]);
+        let form = crate::keyboard::marked("data-form", &refers(from));
+        match crate::keyboard::drawn_one(&format!("{form} [data-leave]")) {
+            Some(cancel) => cancel.click(),
+            None => open.set(false),
+        }
+        return;
     }
+    open.set(true);
+    crate::keyboard::to(&[REFER_FIRST]);
 }
 
 /// The name (`data-opens`) of the button that opens Insert reference… of `from`, an item's id
@@ -337,6 +344,12 @@ pub fn insert_form(
 
 /// The columns a new table starts with.
 const COLUMNS: &str = "key, title";
+
+/// Whether something is typed in the builder: the items picked are only chosen.
+fn typed_in(sp: &Spec) -> bool {
+    let own = |t: &str| !t.trim().is_empty();
+    own(&sp.query) || own(&sp.mention) || own(&sp.limit) || sp.columns != COLUMNS
+}
 
 fn refer_form_built(
     from: String,
@@ -402,13 +415,9 @@ fn refer_form_built(
     });
     let busy = RwSignal::new(false);
     let leave = Leave::new();
-    // Escape and Cancel: a query, a mention or columns are typed.
+    // Escape and Cancel.
     let out = move || {
-        let typed = spec.with_untracked(|sp| {
-            let own = |t: &str| !t.trim().is_empty();
-            own(&sp.query) || own(&sp.mention) || sp.columns != COLUMNS
-        });
-        if leave.now(typed) {
+        if leave.now(spec.with_untracked(typed_in)) {
             close.try_run(());
         }
     };
@@ -540,7 +549,7 @@ fn refer_form_built(
                 <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")
                     prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
                     aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}{action}</button>
-                <button type="button" on:click=move |_| out()>"Cancel"</button>
+                <button type="button" data-leave on:click=move |_| out()>"Cancel"</button>
                 {leave.note("")}
             </div>
         </form>
@@ -761,6 +770,9 @@ pub fn prose_editor(
     let saving = Callback::new(move |()| save());
     // Escape and Cancel.
     let out = move || {
+        if crate::leave::builder_first(".prose-edit") {
+            return;
+        }
         if busy.get_untracked() {
             // Being written: kept, should it be refused.
             close.try_run(());
@@ -835,6 +847,35 @@ pub fn nearest_prose(v: &Value, line: u64, was: &str) -> Option<Prose> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="6778524a-accd-463c-b380-a0983332c058" type="unittest">
+    /// What is typed in the form of a reference, a list or a table is asked about before it
+    /// goes, its limit too; the items only picked are not.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_builder_with_something_typed_asks() {
+        let new = || Spec {
+            columns: COLUMNS.into(),
+            ..Spec::default()
+        };
+        let picked = Spec {
+            to: vec!["SW-1".into()],
+            ..new()
+        };
+        assert!(!typed_in(&new()) && !typed_in(&picked));
+        let typed: [fn(&mut Spec); 4] = [
+            |s| s.query = "x".into(),
+            |s| s.mention = "x".into(),
+            |s| s.limit = "5".into(),
+            |s| s.columns = "key".into(),
+        ];
+        for set in typed {
+            let mut s = new();
+            set(&mut s);
+            assert!(typed_in(&s));
+        }
+    }
 
     /// <tyr-item id="663af2c6-72dd-45d2-9118-77d06e4bfa0f" type="unittest">
     /// In a document, a list or table placed at the end of a heading's section is written

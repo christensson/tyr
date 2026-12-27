@@ -2,6 +2,7 @@
 //! wherever they wait (SW-WEB-6): their own buttons say so only where the item is shown.
 
 use leptos::prelude::*;
+use serde_json::Value;
 
 use crate::drafts::{self, Of};
 use crate::panes::Pane;
@@ -46,13 +47,19 @@ fn on_page(of: &Of, r: &Route) -> bool {
         }
         Of::Field(id, f) => {
             (s.field_edit).with(|e| e.as_ref().is_some_and(|(i, n)| i == id && n == f))
-                && crate::edit::shown_here(id, false)
+                && (crate::edit::shown_here(id, true) || focused(id, r))
         }
         Of::Fields(_) => crate::edit::form_open(of),
         // The document says it at the text, and of a text that is gone.
         Of::Prose(_, file) => r.persp == Persp::Document && r.file.as_ref() == Some(file),
         _ => true,
     }
+}
+
+/// Whether Document has the item `id` in focus: a listed one's field may be edited there.
+fn focused(id: &str, r: &Route) -> bool {
+    let item = r.item.as_deref().filter(|_| r.persp == Persp::Document);
+    item.is_some_and(|n| (store().index).with(|i| i.find(n).is_some_and(|x| x.id == id)))
 }
 
 fn left() -> Vec<Left> {
@@ -86,12 +93,40 @@ fn left() -> Vec<Left> {
         .collect()
 }
 
+/// What Copy it gives of a draft `text` of `of`: of the fields, those typed in with what was
+/// typed, a line each.
+fn copied(of: &Of, text: String) -> String {
+    let fields = match of {
+        Of::Fields(_) => serde_json::from_str::<serde_json::Map<String, Value>>(&text).ok(),
+        _ => None,
+    };
+    let Some(fields) = fields else {
+        return text;
+    };
+    let line = |(n, v): (&String, &Value)| {
+        let name = if n.is_empty() { "title" } else { n };
+        format!("{name}: {}\n", v[1].as_str().unwrap_or_default())
+    };
+    fields.iter().map(line).collect()
+}
+
 /// The form of `of` again, with what was typed.
 fn go_on(of: &Of) {
     let s = store();
     match of {
         Of::Text(id) => crate::edit::open_text_editor(id),
-        Of::Field(id, f) => crate::edit::open_field_editor(id, f),
+        Of::Field(id, f) => {
+            // Elsewhere than in the document shown: Browse has it.
+            let r = s.route.get_untracked();
+            let name = (s.index).with_untracked(|i| i.find(id).map(|x| x.name()));
+            if r.persp == Persp::Document
+                && !crate::edit::shown_here(id, true)
+                && let Some(to) = name.and_then(|n| crate::edit::editor_route(&r, &n, false))
+            {
+                s.go(to);
+            }
+            crate::edit::open_field_editor(id, f);
+        }
         Of::Fields(id) => {
             crate::edit::go_on_fields(id);
             // The item pane, where it was folded away.
@@ -117,8 +152,9 @@ fn let_go(project: &str, of: &Of) {
         Of::Text(id) if s.text_edit.with_untracked(|e| e.as_ref() == Some(id)) => {
             s.text_edit.set(None);
         }
-        Of::Field(id, _)
-            if (s.field_edit).with_untracked(|e| e.as_ref().is_some_and(|(i, _)| i == id)) =>
+        Of::Field(id, f)
+            if (s.field_edit)
+                .with_untracked(|e| e.as_ref().is_some_and(|(i, n)| i == id && n == f)) =>
         {
             s.field_edit.set(None);
         }
@@ -138,7 +174,7 @@ fn line(l: Left) -> AnyView {
                 true => go_on(&of),
                 // Nothing to go on with it in.
                 false => if let Some(d) = drafts::load(&project, &of) {
-                    crate::shell::copy(&d.text, "the text");
+                    crate::shell::copy(&copied(&of, d.text), "the text");
                 }
             }>{if there { "Continue" } else { "Copy it" }}</button>
             <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
@@ -213,5 +249,10 @@ mod tests {
         }
         assert_eq!((many(0), many(1), many(3)), (None, None, None));
         assert_eq!(many(5).unwrap(), "5 texts not saved");
+        // Of an item that is gone, to paste elsewhere: no JSON.
+        let fields = r#"{"":["Old","New title"],"note":["","a\nb"]}"#;
+        let copy = copied(&Of::Fields(id()), fields.into());
+        assert_eq!(copy, "title: New title\nnote: a\nb\n");
+        assert_eq!(copied(&Of::Text(id()), "{}".into()), "{}");
     }
 }

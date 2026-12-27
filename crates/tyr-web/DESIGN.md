@@ -924,8 +924,9 @@ shows its error and a link to the Source.
   else the first one asks ("Escape or Cancel again drops what you typed", `.notice.leave-asks`,
   after the buttons, which stay under the pointer; in place of the hint there, scrolled into
   view) and the second drops it with its draft; typing on takes the question back. A list, a
-  menu or a popup of the form, the find bar and a drawer take their Escape first. While a save
-  is on its way they close the form and keep the draft, should it be refused. What is only
+  menu or a popup of the form takes its Escape first, a builder open in it its Cancel too, and
+  over an item's text the find bar and a drawer. While a save is on its way they close the form
+  and keep the draft, should it be refused; the model and a change of many items wait. What is only
   chosen (Add link, Move…) and **Use theirs** ask nothing.
 - **Ctrl+Enter saves every form** and its button's tooltip says so (`leave::saves` presses the
   form's `data-save` button, from its other buttons too; what disables that holds for the key). Enter

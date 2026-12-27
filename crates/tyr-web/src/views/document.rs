@@ -1045,14 +1045,20 @@ fn doc_body(
     });
     let file3 = file.clone();
     let shown = file.clone();
+    let ref_file = StoredValue::new(file.clone());
     crate::effects::effect(move || {
         let Some((name, _)) = GO_ON.with(|g| g.get()).filter(|(_, f)| *f == shown) else {
             return;
         };
         GO_ON.with(|g| g.set(None));
-        let at = unsaved.with_untracked(|u| u.iter().find(|(n, _)| *n == name)?.1);
+        let at = unsaved.with_untracked(|u| u.iter().find(|(n, _)| *n == name).map(|u| u.1));
+        // What was typed is the document's text by now, saved from elsewhere.
+        if at.is_none() {
+            crate::drafts::discard(&s.project(), &Of::Prose(name, shown.clone()));
+            s.toast("This text is in the document already", false);
+        }
         // One whose text is gone is named above the document.
-        if let Some(line) = at {
+        if let Some(Some(line)) = at {
             items_only.set(false);
             request_animation_frame(move || {
                 if let Some(b) = crate::keyboard::shown(&format!("#l{line} > .edit-prose")) {
@@ -1141,7 +1147,7 @@ fn doc_body(
                     {crate::chapters::menu()}
                 })}
                 {(editable).then(|| view! {
-                    <button class="sm" data-opens=crate::build::refers(&file) on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
+                    <button class="sm" data-opens=crate::build::refers(&file) on:click=move |_| ref_file.with_value(|f| crate::build::toggle_refer(referring, f)) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
                 {move || {
