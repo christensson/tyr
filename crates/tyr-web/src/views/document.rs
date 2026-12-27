@@ -1024,7 +1024,14 @@ fn doc_body(
         false => Vec::new(),
     });
     let file3 = file.clone();
-    let close_prose = Callback::new(move |()| editing.set(None));
+    let close_prose = Callback::new(move |()| {
+        let Some(line) = editing.get_untracked() else {
+            return;
+        };
+        editing.set(None);
+        let (button, block) = (format!("#l{line} > .edit-prose"), format!("#l{line}"));
+        crate::keyboard::after(&[&button, &block]);
+    });
     // The headings a new list or table may end the section of.
     let headings = crate::build::chapters(outline.iter().map(|e| (e.text.as_str(), e.line)));
     let written = written_by_line(&parts);
@@ -1097,7 +1104,7 @@ fn doc_body(
                     {crate::chapters::menu()}
                 })}
                 {(editable).then(|| view! {
-                    <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
+                    <button class="sm" data-opens="refer" on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
                 {move || {
@@ -1123,7 +1130,7 @@ fn doc_body(
             {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
             {editable.then(crate::chapters::bar)}
-            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || crate::build::close_refer(referring))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
@@ -1322,6 +1329,9 @@ fn doc_body(
 fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> AnyView {
     let armed = RwSignal::new(false);
     let confirm = capitalized(&tyr_core::refs::removal(what, written));
+    let to = |ev: &web_sys::MouseEvent, sel| {
+        crate::keyboard::within(crate::shell::around(ev, ".remove-ref"), sel)
+    };
     view! {
         <span class="remove-ref">
             {move || if armed.get() {
@@ -1329,20 +1339,33 @@ fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> 
                 view! {
                     <button class="sm danger" on:click=move |ev| {
                         ev.stop_propagation();
+                        let next = block_after(&ev);
                         armed.set(false);
-                        crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", |_| {});
+                        crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", move |_| next());
                     }>{confirm.clone()}</button>
-                    <button class="sm" on:click=move |ev| { ev.stop_propagation(); armed.set(false) }>"Keep"</button>
+                    <button class="sm" data-no on:click=move |ev| { ev.stop_propagation(); to(&ev, "button"); armed.set(false); }>"Keep"</button>
                 }.into_any()
             } else {
                 view! {
                     <button class="sm ghost" title=format!("Remove this {what} from the document, its rows with it (tyr ref FILE --remove --line {line})")
-                        on:click=move |ev| { ev.stop_propagation(); armed.set(true) }>{icon(Icon::Trash)}{format!("Remove {what}…")}</button>
+                        on:click=move |ev| { ev.stop_propagation(); to(&ev, "[data-no]"); armed.set(true); }>{icon(Icon::Trash)}{format!("Remove {what}…")}</button>
                 }.into_any()
             }}
         </span>
     }
     .into_any()
+}
+
+/// Gives the keyboard to the block that takes the place of the one `ev` is in, which is to be
+/// removed from the document, else to the one before it.
+fn block_after(ev: &web_sys::MouseEvent) -> impl Fn() + use<> {
+    let block = crate::shell::around(ev, ".doc > *");
+    let place = std::iter::successors(block, |b| b.previous_element_sibling()).count();
+    let at = |k: usize| format!(".doc > :is(.doc-item, .doc-table, .prose):nth-child({k})");
+    let sels = [at(place), at(place.saturating_sub(1))];
+    // Off the button at once: drawn again, it can be the next block's, for the same key.
+    crate::keyboard::now(&[&sels[0]]);
+    move || crate::keyboard::after(&[&sels[0], &sels[1]])
 }
 
 /// The words with their first letter in capitals.
@@ -1385,7 +1408,8 @@ fn remove_entry(file: String, line: u64, id: String, name: String) -> AnyView {
         <button class="sm ghost edit-item" title=format!("Take {name} out of this list (tyr ref FILE {name} --remove --line {line})")
             on:click=move |ev| {
                 ev.stop_propagation();
-                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line}), "Removed", |_| {});
+                let next = block_after(&ev);
+                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line}), "Removed", move |_| next());
             }>{icon(Icon::X)}"Unlist"</button>
     }
     .into_any()

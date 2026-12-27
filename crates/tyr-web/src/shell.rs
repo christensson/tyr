@@ -425,27 +425,15 @@ pub fn App() -> impl IntoView {
             d.set_title(&title);
         }
     });
-    // A dialog that closes gives the focus back to where it was.
-    let before = StoredValue::new_local(None::<web_sys::HtmlElement>);
+    // A dialog that closes without a choice gives the keyboard back to where it was.
+    crate::keyboard::start();
+    let before = StoredValue::new_local(None::<crate::keyboard::Was>);
     Effect::new(move |was: Option<bool>| {
         let open = s.palette.get() || s.help.get() || s.feed.get();
-        let doc = web_sys::window().and_then(|w| w.document());
         if open && was != Some(true) {
-            before.set_value(
-                doc.and_then(|d| d.active_element())
-                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()),
-            );
+            before.set_value(Some(crate::keyboard::was()));
         } else if !open && was == Some(true) {
-            // The element may be gone (a view that was replaced): then the perspective.
-            let back = before.get_value().filter(|e| e.is_connected()).or_else(|| {
-                web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id("main"))
-                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-            });
-            if let Some(e) = back {
-                crate::keyboard::give(&e);
-            }
+            before.with_value(|b| b.iter().for_each(crate::keyboard::Was::back));
         }
         open
     });

@@ -259,6 +259,10 @@ pub(super) fn Palette() -> impl IntoView {
             return;
         }
         s.palette.set(false);
+        let goes = |c: &str| c == "pins-search" || Persp::ALL.iter().any(|p| p.slug() == c);
+        if !matches!(&c, Choice::Command(c, _) if !goes(c)) {
+            crate::keyboard::gone_on();
+        }
         match c {
             Choice::Pin(p) => crate::pins::go(&p),
             Choice::Item(n, ..) => {

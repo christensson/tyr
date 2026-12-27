@@ -84,6 +84,8 @@ thread_local! {
     /// The ranges of the matches now marked, in order.
     static RANGES: RefCell<Vec<web_sys::Range>> = const { RefCell::new(Vec::new()) };
     static OBSERVER: RefCell<Option<web_sys::MutationObserver>> = const { RefCell::new(None) };
+    /// Where the keyboard was when the bar opened.
+    static WAS: RefCell<Option<crate::keyboard::Was>> = const { RefCell::new(None) };
 }
 
 /// Find works in these perspectives, on what their view shows.
@@ -273,6 +275,9 @@ pub fn open() -> bool {
     if !available(s.route.with_untracked(|r| r.persp)) || container().is_none() {
         return false;
     }
+    if !s.find.open.get_untracked() {
+        WAS.set(Some(crate::keyboard::was()));
+    }
     s.find.open.set(true);
     watch();
     // The bar is drawn after this: focus its input then.
@@ -293,8 +298,13 @@ pub fn open() -> bool {
     true
 }
 
+/// Close the bar: the keyboard is back where it was, a text being edited at its caret.
 pub fn close() {
+    let had = crate::keyboard::nowhere() || crate::keyboard::is_in(".find-bar");
     store().find.open.set(false);
+    if let Some(w) = WAS.take().filter(|_| had) {
+        w.back();
+    }
     OBSERVER.with(|o| {
         if let Some(o) = o.borrow_mut().take() {
             o.disconnect();

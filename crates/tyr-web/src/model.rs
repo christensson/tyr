@@ -221,6 +221,7 @@ pub fn model() -> AnyView {
             _ => drafts::drop(&p, &Of::Model),
         }
     };
+    let to_edit = || crate::keyboard::after(&[&crate::keyboard::opener(&Of::Model.key())]);
     let drop_it = move || {
         draft.set(None);
         theirs.set(None);
@@ -228,6 +229,7 @@ pub fn model() -> AnyView {
         armed.set(false);
         restored.set(false);
         drafts::drop(&s.project(), &Of::Model);
+        to_edit();
     };
     // The keyboard in the text: on Edit, and after a check or a refused save, whose button
     // loses it while it waits.
@@ -323,6 +325,7 @@ pub fn model() -> AnyView {
                         drafts::saved(&p, &Of::Model, sent.as_ref());
                         if more.is_none() {
                             let _ = draft.try_set(None);
+                            to_edit();
                         }
                         let _ = theirs.try_set(None);
                         let _ = restored.try_set(false);
@@ -376,7 +379,7 @@ pub fn model() -> AnyView {
                 </div>
                 {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
                 {move || (crate::edit::writable() && !editing.get()).then(|| view! {
-                    <button class="sm ghost" on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
+                    <button class="sm ghost" data-opens=Of::Model.key() on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
                 })}
             </div>
             {move || if !source.get() {

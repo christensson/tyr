@@ -30,6 +30,7 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
     Some(Moved {
         project: project.to_string(),
         file,
+        line: v["line"].as_u64().unwrap_or(asked.line as u64) as usize,
         new: (asked.kind == Kind::New).then(|| {
             let line = v["line"].as_u64().unwrap_or(1) as usize;
             (line, asked.text.trim().to_string())
@@ -149,7 +150,12 @@ pub fn bar() -> AnyView {
         <div class="choose-bar moved-bar" role="status" inner_html=words
             on:click=move |ev| {
                 if crate::itemize::target_with(&ev, "data-close").is_some() {
-                    return moved.set(None);
+                    let line = moved.with_untracked(|m| m.as_ref().map_or(0, |m| m.line));
+                    moved.set(None);
+                    // The heading it is, or the one the text is under; else the document's.
+                    let heads = crate::itemize::heads_drawn();
+                    let head = heads.iter().rev().find(|h| h.line <= line);
+                    return crate::keyboard::after(&[&more(head.map_or(0, |h| h.line))]);
                 }
                 if crate::itemize::target_with(&ev, "data-write").is_some() {
                     let Some((line, text)) = moved.with_untracked(|m| m.as_ref()?.new.clone()) else { return };

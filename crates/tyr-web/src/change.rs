@@ -239,7 +239,7 @@ pub fn close() {
     let c = state();
     drafts::drop(&c.project.get_value(), &Of::Many);
     c.put_aside();
-    crate::keyboard::to(&[".change-chosen", "#search-results"]);
+    crate::keyboard::after(&[".change-chosen", "#search-results"]);
 }
 
 /// The fields offered for items of several types, and why others are not.
@@ -610,7 +610,7 @@ fn unfinished() -> AnyView {
         <p class="notice left-form">{format!("{what}: not finished, what you gave is kept.")}
             <button class="sm" on:click=move |_| open(k.ids.clone())>"Continue"</button>
             <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
-                true => { drafts::discard(&project, &Of::Many); crate::keyboard::to(&["#search-results"]); }
+                true => { drafts::discard(&project, &Of::Many); crate::keyboard::after(&["#search-results"]); }
                 false => sure.set(true),
             }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
     }

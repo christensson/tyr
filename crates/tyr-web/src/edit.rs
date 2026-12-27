@@ -982,19 +982,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     });
     // Escape with something typed asks once more.
     let armed = RwSignal::new(false);
-    let section = NodeRef::<leptos::html::Section>::new();
-    // The form goes: the keyboard, in it or nowhere (a button pressed is disabled while it
-    // saves), to its Edit button. On the page the next letters would run as shortcuts.
+    // The form goes: the keyboard to its Edit button.
     let to_edit = move || {
-        let Some(Some(e)) = section.try_get_untracked() else {
-            return;
-        };
-        let e: web_sys::Element = e.into();
-        let at = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.active_element());
-        if at.is_none_or(|a| a.tag_name() == "BODY" || e.contains(Some(&a))) {
-            crate::keyboard::within(Some(e), ".head-action");
+        if let Some(b) = of.try_with_value(|(_, of)| crate::keyboard::opener(&of.key())) {
+            crate::keyboard::after(&[&b]);
         }
     };
     let done = move || {
@@ -1122,10 +1113,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         view! { <div class="key-field">{key.input()}</div>{clash}{why}{key.view()} }.into_any()
     };
     view! {
-        <section node_ref=section>
+        <section>
             <h3>"Fields"
                 {move || (ours && writable() && !editing.get()).then(|| view! {
-                    <button class="sm ghost head-action" on:click=move |ev| {
+                    <button class="sm ghost head-action" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
                         let form = crate::shell::around(&ev, "section");
                         start();
                         set_editing(true);
@@ -1397,27 +1388,54 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
     let ty = l["type"].as_str().unwrap_or("").to_string();
     // Asked once, in place: a link removed by a stray click is hard to notice.
     let asking = RwSignal::new(false);
+    let mark = format!("{from} {ty} {to}");
+    let of = crate::keyboard::marked("data-unlink", &mark);
+    let own = StoredValue::new(format!("button{of}"));
+    let to_no = StoredValue::new(format!("{of} [data-no]"));
+    let keep = move || {
+        asking.set(false);
+        own.with_value(|b| crate::keyboard::after(&[b]));
+    };
     view! {
         {move || if asking.get() {
+            let (mark, own) = (mark.clone(), mark.clone());
             let (from, to, ty) = (from.clone(), to.clone(), ty.clone());
             view! {
-                <span class="confirm" on:click=|ev| ev.stop_propagation()
-                    on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" { ev.stop_propagation(); asking.set(false); }>
+                <span class="confirm" data-unlink=own on:click=|ev| ev.stop_propagation()
+                    on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" { ev.stop_propagation(); keep(); }>
                     "Unlink?"
                     <button class="sm danger" on:click=move |_| {
-                        write("unlink", json!({"from": from, "to": to, "link_type": ty}), "Removed the link", move |_| asking.set(false));
+                        let next = beside_unlinked(&mark);
+                        write("unlink", json!({"from": from, "to": to, "link_type": ty}), "Removed the link", move |r| {
+                            asking.try_set(false);
+                            let next: Vec<&str> = next.iter().skip(usize::from(r.is_ok())).map(String::as_str).collect();
+                            crate::keyboard::after(&next);
+                        });
                     }>"Yes"</button>
-                    <button class="sm" on:click=move |_| asking.set(false)>"No"</button>
+                    <button class="sm" data-no on:click=move |_| keep()>"No"</button>
                 </span>
             }.into_any()
         } else {
             view! {
-                <button class="icon sm x" title=format!("Remove the link (tyr unlink {})", ty) aria-label="Remove the link"
-                    on:click=move |ev| { ev.stop_propagation(); asking.set(true); }>{icon(Icon::X)}</button>
+                <button class="icon sm x" data-unlink=mark.clone() title=format!("Remove the link (tyr unlink {})", ty) aria-label="Remove the link"
+                    on:click=move |ev| { ev.stop_propagation(); asking.set(true); to_no.with_value(|n| crate::keyboard::to(&[n])); }>{icon(Icon::X)}</button>
             }.into_any()
         }}
     }
     .into_any()
+}
+
+/// The remove buttons that may have the keyboard once the link marked `mark` was to be
+/// removed: its own, for one that stays, then the next link's, the one's before, Add link.
+fn beside_unlinked(mark: &str) -> Vec<String> {
+    let marks = crate::keyboard::marks("data-unlink");
+    let k = marks.iter().position(|m| m == mark);
+    let near = k.map(|k| [Some(k), Some(k + 1), k.checked_sub(1)]);
+    (near.into_iter().flatten().flatten())
+        .filter_map(|k| marks.get(k))
+        .map(|m| format!("button{}", crate::keyboard::marked("data-unlink", m)))
+        .chain(["[data-opens^=\"link/\"]".to_string()])
+        .collect()
 }
 
 /// Whether link `l` of `show` is written in this project, so that `unlink` here can remove
@@ -1484,6 +1502,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         of.try_with_value(|(p, of)| {
             open_form(of, false);
             drafts::drop(p, of);
+            crate::keyboard::after(&[&crate::keyboard::opener(&of.key())]);
         });
         target.try_set(String::new());
     };
@@ -1531,7 +1550,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 </form>
             }.into_any()
         } else {
-            view! { <button class="sm ghost" on:click=move |ev| {
+            view! { <button class="sm ghost" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
                 let form = crate::shell::around(&ev, "section");
                 start.with_value(|f| f());
                 of.with_value(|(_, of)| open_form(of, true));
@@ -1605,7 +1624,7 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
         referring.get().then(|| {
             let place = format!("Write into the text of {name}");
             let kind = crate::build::Kind::Reference;
-            let close = move || referring.set(false);
+            let close = move || crate::build::close_refer(referring);
             crate::build::refer_form(name.clone(), place, hash, kind, Vec::new(), close)
         })
     })
@@ -1662,6 +1681,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                         Some(k) => store().focus_row(k),
                         None => store().clear_focus(),
                     }
+                    crate::keyboard::after(&[".tree"]);
                 }
             },
         );
@@ -1669,21 +1689,18 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     // Asked only while active items link to it.
     let link_here = if obsolete { None } else { obsolete_question(v) };
     let retire = Callback::new(move |()| {
-        // The buttons are drawn again with the change, which may come before the answer.
-        ACTED.with(|a| a.set(js_sys::Date::now() + 3000.0));
         let done = if obsolete {
             "Brought back"
         } else {
             "Marked obsolete"
         };
         let args = json!({"item": id1, "undo": obsolete, "expected": h1});
+        // The buttons are drawn again with the change, which may come before the answer.
+        crate::keyboard::after(&[RETIRE]);
         write("obsolete", args, done, |_| {
-            crate::keyboard::if_nowhere(&[RETIRE])
+            crate::keyboard::after(&[RETIRE])
         });
     });
-    if ACTED.with(|a| js_sys::Date::now() < a.get()) {
-        crate::keyboard::if_nowhere(&[RETIRE]);
-    }
     let no_way = match crate::itemize::ways(&ty).is_empty() {
         true => Some("No link type in the model reaches this item's type from another"),
         false => obsolete.then_some("This item is obsolete: bring it back to link to it"),
@@ -1702,7 +1719,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
-            <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
+            <button class="sm" data-opens="refer" on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             {move || match link_here.clone().filter(|_| retiring.get()) {
                 Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),
                 None => {
@@ -1725,13 +1742,6 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone()))))}
     }
     .into_any()
-}
-
-thread_local! {
-    /// Mark obsolete or Bring back was pressed: until then (ms since 1970) the buttons, drawn
-    /// again once or twice for the change, give its place the keyboard, or the next letters
-    /// would run as shortcuts.
-    static ACTED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
 /// The questions open in the item pane's actions: whether to delete the item, and to mark it
@@ -1943,7 +1953,10 @@ pub fn text_editor_read(
     let ready = crate::effects::memo(move || start.with(Option::is_some));
     // One editor for every caller: a closure type of its own would copy it. Run with
     // `try_run`: a save's answer may come after the editor is gone.
-    let close = Callback::new(move |()| close());
+    let close = Callback::new(move |()| {
+        close();
+        crate::keyboard::after(&[]);
+    });
     (move || match ready.get() {
         true => start
             .get_untracked()
@@ -2156,8 +2169,11 @@ pub fn text_editor(
                         close.try_run(());
                     }
                 }
-                Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
-                Err(e) => saved_err.set(Some(e.message)),
+                Err(e) => {
+                    saved_err.set(Some(e.message));
+                    // Save, disabled while it waited, let the keyboard go.
+                    crate::keyboard::if_nowhere(&[".text-editor :is(.rich, textarea.plain)"]);
+                }
             }
         });
     };
@@ -2336,6 +2352,11 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
     still["list"] = json!(true);
     still["reviewed_version"] = json!(false);
     still.as_object_mut().map(|o| o.remove("expected"));
+    // Off its button at once, to the list: drawn again, it is the next link's, and the same key
+    // would mark that one too.
+    if crate::keyboard::is_in("#mark-reviewed") {
+        crate::keyboard::now(&["#review-list"]);
+    }
     write_in_form("review", args, "Marked reviewed", move |r| {
         if let Err(e) = r.as_ref().map_err(Clone::clone) {
             let target = crate::views::name_of(&link["target"]);
@@ -2355,7 +2376,8 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
                 store().toast(said, true);
             });
         }
-        then(r.is_ok_and(|v| v["reviewed"] == true))
+        then(r.is_ok_and(|v| v["reviewed"] == true));
+        crate::keyboard::after(&["#review-list"]);
     });
 }
 

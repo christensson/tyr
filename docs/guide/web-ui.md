@@ -637,6 +637,11 @@ and an answer in either counts in both.
 
 ## Keys
 
+When a form, a question or the find bar closes, the keyboard is back on the button that
+opened it, or on the item it was about, so that `j`, `e` and the other keys go on from there.
+**Go to…** leaves it on the item or document you chose; closed without a choice, it is where it
+was.
+
 | Key | Does |
 |---|---|
 | Ctrl+K, `/` | Go to an item, a document (by path) or a command (**Go to…** in the top bar) |

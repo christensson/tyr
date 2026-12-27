@@ -279,6 +279,12 @@ pub fn toggle_refer(open: RwSignal<bool>) {
     }
 }
 
+/// Closed, written or not: its button has the keyboard again.
+pub fn close_refer(open: RwSignal<bool>) {
+    open.set(false);
+    crate::keyboard::after(&[&crate::keyboard::opener("refer")]);
+}
+
 /// The builder, writing into `from` (an item, or a Markdown file for its text outside
 /// items). `close` is called after a write.
 ///

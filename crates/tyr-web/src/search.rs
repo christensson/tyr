@@ -924,7 +924,7 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
 
 /// Whether the keys go to the rows: nothing has the focus, or the rows have it.
 fn on_grid() -> bool {
-    crate::keyboard::at().is_none() || crate::keyboard::is_in("#search-results")
+    crate::keyboard::nowhere() || crate::keyboard::is_in("#search-results")
 }
 
 fn focus_box() {
@@ -1074,6 +1074,17 @@ pub fn search() -> AnyView {
     });
     fill_values();
     fill_laid();
+    // The builder and the help close by a key, a button or the query applied: the keyboard to
+    // the button that opens them.
+    for (open, key) in [(st.builder, "builder"), (st.help, "search-help")] {
+        Effect::new(move |was: Option<bool>| {
+            let open = open.get();
+            if was == Some(true) && !open {
+                crate::keyboard::after(&[&crate::keyboard::opener(key)]);
+            }
+            open
+        });
+    }
     view! {
         <div class="search-view">
             <div class="search-top">
@@ -1150,12 +1161,7 @@ fn search_bar() -> AnyView {
             type_in(String::new());
         }
         "Escape" => {
-            if let Some(el) = ev
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = el.blur();
-            }
+            crate::keyboard::now(&["#search-results", "#main"]);
         }
         _ => {}
     };
@@ -1197,10 +1203,10 @@ fn search_bar() -> AnyView {
                 <button class="primary sm" on:click=move |_| run() disabled=move || syntax.with(Option::is_some)
                     title="Run the query (Enter)">{icon(Icon::Run)}"Run"</button>
             })}
-            <button class="sm" on:click=move |_| { st.help.set(false); st.builder.update(|b| *b = !*b); }
+            <button class="sm" data-opens="builder" on:click=move |_| { st.help.set(false); st.builder.update(|b| *b = !*b); }
                 aria-expanded=move || st.builder.get().to_string()
                 title="Build a query from conditions (b)">{icon(Icon::Build)}"Build"</button>
-            <button class="icon sm" on:click=move |_| { st.builder.set(false); st.help.update(|h| *h = !*h); }
+            <button class="icon sm" data-opens="search-help" on:click=move |_| { st.builder.set(false); st.help.update(|h| *h = !*h); }
                 aria-expanded=move || st.help.get().to_string()
                 aria-label="Help on searching" title="Help on words and queries">{icon(Icon::Help)}</button>
             <span class="search-said" id="search-said" role="status">

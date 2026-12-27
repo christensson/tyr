@@ -425,7 +425,7 @@ fn close_drawer() -> bool {
 
 /// Whether the keyboard is in the form, or nowhere: its button, disabled, lets it go.
 fn has_keyboard() -> bool {
-    crate::keyboard::at().is_none() || crate::keyboard::is_in(".move-item")
+    crate::keyboard::nowhere() || crate::keyboard::is_in(".move-item")
 }
 
 /// The form, or one of its lists, is drawn again by a change to the project: the keyboard
@@ -440,23 +440,11 @@ fn close() {
     turn();
     AT.set(None);
     st().0.set(None);
+    // The button that was used; else the pane's, or the item where that closes.
     let from = OPENER.take();
-    request_animation_frame(move || {
-        // The button that was used; else the pane's, or the item where that closes.
-        let sel = match close_drawer() {
-            true => ".browse > .item-page",
-            false => ".inspector [data-move]",
-        };
-        if let Some(e) = from
-            .and_then(|sel| crate::keyboard::shown(&sel))
-            .or_else(|| crate::keyboard::shown(sel))
-        {
-            if e.tag_name() != "BUTTON" {
-                let _ = e.set_attribute("tabindex", "-1");
-            }
-            crate::keyboard::give(&e);
-        }
-    });
+    let from = from.as_deref().into_iter();
+    let pane = (!close_drawer()).then_some(".inspector [data-move]");
+    crate::keyboard::after(&from.chain(pane).collect::<Vec<_>>());
 }
 
 /// Whether the item `id` is being moved. Another one's form closes.
@@ -1200,7 +1188,7 @@ mod tests {
         let new = include_str!("itemize/new_item.rs");
         let settle = &new[new.find("pub fn settle()").unwrap()..];
         let waits = settle.find("e.id() != format!(\"l{l}\")").unwrap();
-        assert!(waits < settle.find("keyboard::give(&e)").unwrap());
+        assert!(waits < settle.find("keyboard::give(e)").unwrap());
         let code = include_str!("moving.rs");
         let sent = &code[code.find("write_in_form(\"move\"").unwrap()..];
         let other = sent.find("Ok(_) if !ours => {}").unwrap();

@@ -47,7 +47,7 @@ pub enum Of {
 impl Of {
     /// Its key within a project. Of a text and a field as before there were others, so that
     /// a draft already in the browser is found; an id holds no `/`.
-    fn key(&self) -> String {
+    pub fn key(&self) -> String {
         match self {
             Of::Text(id) => id.clone(),
             Of::Field(id, f) => format!("{id}:{f}"),

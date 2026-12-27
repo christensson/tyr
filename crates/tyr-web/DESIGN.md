@@ -865,10 +865,32 @@ shows its error and a link to the Source.
   keys items had since the page was opened (`Index::find`): the address takes the new key in
   place, no entry added, and the history finds the item; rendered text does not
   (`Index::named`), as such a reference is broken.
-- **The keyboard goes back.** A form of the item pane that closes gives the keyboard to the
-  button that opened it (`.head-action`), if it was in the form or nowhere. A question in place
-  of its button (`confirm_view`: Mark obsolete… while active items link to the item, Delete…)
-  starts on **Keep**; Escape and Keep give the button the keyboard back.
+- **The keyboard goes back.** One rule (`keyboard::after`), for everything that closes, saves
+  or is drawn again: the keyboard is on, in this order, what the user has gone on to; the
+  control that opened it, if it is shown; the item or chapter it was about; the perspective.
+  It lands again when the project's change draws that anew, for 5 s or until the mouse is
+  pressed. Nothing scrolls. A new button that opens a form carries `data-opens`, by which its
+  form finds it; no other module calls `.focus()` (a test).
+
+  | What closes | The keyboard is then on |
+  |---|---|
+  | The text editor of an item (Save, Cancel) | the item |
+  | Fields, Add link, Insert reference…, the model's text, Search's builder and help | the button that opened it |
+  | Text between items | its Edit button, else the text |
+  | A chapter's form, and the bar after a chapter's change | the ⋯ of its heading |
+  | New item, Make items: made; cancelled | the new item; the button |
+  | Move…; Change N items… | the item, else the button; **Change N items…**, else the matches |
+  | A link removed | the next link's ×, else the one before, else Add link |
+  | An item deleted | the tree, on the row of the item now focused |
+  | A list or table removed | the block after it |
+  | Mark reviewed | the list, never the next link's button, which the same key would press |
+  | Go to, the pins: something chosen | the item or document gone to |
+  | Go to, help, activity, find closed without a choice | where it was, a text at its caret |
+  | The emptied search box, by Escape | the matches |
+
+  A question in place of its button (`confirm_view`: Mark obsolete… while active items link to
+  the item, Delete…; Unlink?; Remove list…) starts on **Keep** or **No**, which like Escape
+  gives the button the keyboard back.
   A question open (`Asking`) stays when the item is read again.
 - **A refused save** is said where it is: at the field the message names, until its value is
   another one, else above the buttons; no toast.

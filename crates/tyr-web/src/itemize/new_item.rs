@@ -1447,6 +1447,8 @@ pub fn settle() {
     let _ = e.set_attribute("tabindex", "-1");
     if let Some(e) = e.dyn_ref::<web_sys::HtmlElement>() {
         crate::keyboard::give(e);
+        // Drawn once more with the project's new state.
+        crate::keyboard::after(&[]);
     }
 }
 
@@ -1465,19 +1467,7 @@ pub(super) fn close_form() {
     if let Some(r) = back {
         store().go(r);
     }
-    request_animation_frame(move || {
-        let e = doc().and_then(|d| d.query_selector(&opener).ok().flatten());
-        let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
-        match e.filter(|e| e.offset_parent().is_some()) {
-            Some(e) => {
-                crate::keyboard::give(&e);
-            }
-            None => {
-                state.landed.set(true);
-                settle();
-            }
-        }
-    });
+    crate::keyboard::after(&[&opener]);
 }
 
 #[cfg(test)]

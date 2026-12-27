@@ -60,6 +60,8 @@ struct Looked {
 struct Moved {
     project: String,
     file: String,
+    /// The line of its heading, or of the text written.
+    line: usize,
     words: String,
     /// The line and heading of a new chapter, which can be written in.
     new: Option<(usize, String)>,
@@ -480,7 +482,7 @@ fn close() {
     // Being written: kept, should it be refused.
     leave(!st().busy.get_untracked());
     if let Some(l) = line {
-        crate::keyboard::to(&[&more(l)]);
+        crate::keyboard::after(&[&more(l)]);
     }
 }
 

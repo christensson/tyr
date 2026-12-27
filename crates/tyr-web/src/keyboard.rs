@@ -1,6 +1,8 @@
 //! Where the keyboard goes when something opens, closes or is drawn again (SW-WEB-12). The
 //! one module that moves it: the page's other parts name what gets it, by selectors.
 
+use std::cell::{Cell, RefCell};
+
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
@@ -26,6 +28,10 @@ pub fn give(e: &HtmlElement) {
 
 /// The keyboard to `e`, the page left where it is; whether `e` took it.
 fn give_still(e: &HtmlElement) -> bool {
+    // An item or a block of text is no tab stop: it takes the keyboard when it is given it.
+    if e.tab_index() < 0 && !e.has_attribute("tabindex") {
+        let _ = e.set_attribute("tabindex", "-1");
+    }
     let o = web_sys::FocusOptions::new();
     o.set_prevent_scroll(true);
     let _ = e.focus_with_options(&o);
@@ -91,6 +97,210 @@ pub fn if_nowhere(sels: &[&str]) {
     });
 }
 
+/// The item shown: the focused one in Browse, Document and Search.
+const ITEM: &str = ".browse > .item-page, .doc-item.focused";
+/// The perspective, which the skip link goes to too.
+const VIEW: &str = "#main";
+/// How long [`after`] gives the keyboard back to what a change of the project draws again (ms).
+const REDRAWN: f64 = 5000.0;
+
+/// Whether the keyboard is on nothing of use: on nothing at all, or on the bare page.
+pub fn nowhere() -> bool {
+    at().is_none_or(|e| e.id() == "main")
+}
+
+/// Where the keyboard is, for [`after`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Has {
+    Nothing,
+    /// One of those it is to go to.
+    Target,
+    /// What closes, still there.
+    Closing,
+    /// What the user has gone on to.
+    Other,
+}
+
+/// What [`after`] does next.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    /// The keyboard to this one of the targets.
+    Give(usize),
+    /// It is where it belongs, or nothing can take it yet.
+    Wait,
+    Over,
+}
+
+/// The one rule: the keyboard belongs to what the user has gone on to, else to the first of
+/// the targets that is `shown`.
+fn turn(has: Has, shown: &[bool]) -> Turn {
+    match has {
+        Has::Other => Turn::Over,
+        Has::Target | Has::Closing => Turn::Wait,
+        Has::Nothing => (shown.iter().position(|s| *s)).map_or(Turn::Wait, Turn::Give),
+    }
+}
+
+struct Wait {
+    sels: Vec<String>,
+    /// What had the keyboard when it closed: it may take a moment to go.
+    from: Option<Element>,
+    until: f64,
+}
+
+thread_local! {
+    static WAIT: RefCell<Option<Wait>> = const { RefCell::new(None) };
+    /// Looks at what is drawn while [`WAIT`] waits.
+    static WATCH: RefCell<Option<web_sys::MutationObserver>> = const { RefCell::new(None) };
+    /// Go to or the pins led somewhere: closed, they give nothing back.
+    static GONE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Something closed, was saved or goes with a change: the keyboard, unless the user has gone
+/// on to something else, to the first of `sels` that is shown, else to the item shown, else to
+/// the perspective; again when a change of the project draws that anew, for a few seconds or
+/// until the mouse is pressed.
+pub fn after(sels: &[&str]) {
+    let mut sels: Vec<String> = sels.iter().map(|s| s.to_string()).collect();
+    sels.extend([ITEM.to_string(), VIEW.to_string()]);
+    let until = js_sys::Date::now() + REDRAWN;
+    let from = at();
+    WAIT.set(Some(Wait { sels, from, until }));
+    drawn(land);
+}
+
+fn land() {
+    let Some((sels, from)) = WAIT.with_borrow(|w| {
+        let w = w.as_ref().filter(|w| js_sys::Date::now() < w.until)?;
+        Some((w.sels.clone(), w.from.clone()))
+    }) else {
+        return over();
+    };
+    let has = match at() {
+        _ if nowhere() => Has::Nothing,
+        Some(e) if sels.iter().any(|s| e.matches(s).unwrap_or(false)) => Has::Target,
+        // Not gone yet, or hidden without a change of the page's elements: looked at again.
+        e if e == from => {
+            set_timeout(land, std::time::Duration::from_millis(100));
+            Has::Closing
+        }
+        _ => Has::Other,
+    };
+    let found: Vec<Option<HtmlElement>> = match has {
+        Has::Nothing => sels.iter().map(|s| shown(s)).collect(),
+        _ => Vec::new(),
+    };
+    let there: Vec<bool> = found.iter().map(Option::is_some).collect();
+    match turn(has, &there) {
+        Turn::Over => return over(),
+        // One that doesn't take it (disabled) leaves it to the next.
+        Turn::Give(k) => {
+            found[k..].iter().flatten().any(give_still);
+        }
+        Turn::Wait => {}
+    }
+    watch();
+}
+
+fn watch() {
+    if WATCH.with_borrow(Option::is_some) {
+        return;
+    }
+    let look = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(land);
+    let watch = web_sys::MutationObserver::new(look.as_ref().unchecked_ref()).ok();
+    look.forget();
+    let init = web_sys::MutationObserverInit::new();
+    init.set_child_list(true);
+    init.set_subtree(true);
+    if let (Some(w), Some(b)) = (&watch, page().and_then(|d| d.body())) {
+        let _ = w.observe_with_options(&b, &init);
+    }
+    WATCH.set(watch);
+}
+
+fn over() {
+    WAIT.set(None);
+    if let Some(w) = WATCH.take() {
+        w.disconnect();
+    }
+}
+
+/// What the app needs of the page once: a press of the mouse says where the keyboard goes.
+pub fn start() {
+    let h = window_event_listener(leptos::ev::pointerdown, |_| over());
+    std::mem::forget(h);
+}
+
+fn caret() -> Option<web_sys::Range> {
+    let sel = web_sys::window()?.get_selection().ok()??;
+    Some(sel.get_range_at(0).ok()?.clone_range())
+}
+
+fn set_caret(at: &web_sys::Range) {
+    if let Some(sel) = web_sys::window().and_then(|w| w.get_selection().ok().flatten()) {
+        let _ = sel.remove_all_ranges();
+        let _ = sel.add_range(at);
+    }
+}
+
+/// Go to, or another list of places, led somewhere: the keyboard goes there.
+pub fn gone_on() {
+    GONE.set(true);
+    after(&[]);
+}
+
+/// Where the keyboard was when something opened over it, with the caret of a rich text (an
+/// input keeps its own).
+pub struct Was(Option<(HtmlElement, Option<web_sys::Range>)>);
+
+pub fn was() -> Was {
+    let e = at().and_then(|e| e.dyn_into::<HtmlElement>().ok());
+    Was(e.map(|e| {
+        let rich = e.is_content_editable();
+        (e, rich.then(caret).flatten())
+    }))
+}
+
+impl Was {
+    /// The keyboard back there, unless a choice led on ([`gone_on`]).
+    pub fn back(&self) {
+        if GONE.take() {
+            return;
+        }
+        match &self.0 {
+            Some((e, caret)) if e.is_connected() => {
+                give_still(e);
+                if let Some(caret) = caret {
+                    set_caret(caret);
+                }
+            }
+            // It is gone, a view that was replaced.
+            Some(_) => after(&[]),
+            None => {
+                now(&[VIEW]);
+            }
+        }
+    }
+}
+
+/// What finds the button that opens the form of `key`, marked `data-opens`.
+pub fn opener(key: &str) -> String {
+    marked("data-opens", key)
+}
+
+/// What finds the element whose attribute `name` is `value`, whatever that holds.
+pub fn marked(name: &str, value: &str) -> String {
+    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("[{name}=\"{value}\"]")
+}
+
+/// The values of attribute `name` on the page, in its order.
+pub fn marks(name: &str) -> Vec<String> {
+    (all(None, &format!("[{name}]")).iter())
+        .filter_map(|e| e.get_attribute(name))
+        .collect()
+}
+
 /// `root` is about to be drawn again: a control in it that has the keyboard has it again, at
 /// the same letter, or what is typed next would run as shortcuts.
 pub fn keep(root: &str) {
@@ -128,6 +338,46 @@ pub fn keep(root: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// <tyr-item id="ca52c368-ef8d-400c-8fc1-79c389bfbf9b" type="unittest">
+    /// What closed gives the keyboard to the first of its targets that is shown: the button
+    /// that opened it, the item, the perspective. One that has it keeps it, what the user has
+    /// gone on to is left alone, and where nothing is drawn yet it waits.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_keyboard_goes_back() {
+        assert_eq!(turn(Has::Nothing, &[true, true, true]), Turn::Give(0));
+        assert_eq!(turn(Has::Nothing, &[false, true, true]), Turn::Give(1));
+        assert_eq!(turn(Has::Nothing, &[false, false, true]), Turn::Give(2));
+        assert_eq!(turn(Has::Nothing, &[false, false, false]), Turn::Wait);
+        assert_eq!(turn(Has::Target, &[]), Turn::Wait);
+        assert_eq!(turn(Has::Closing, &[]), Turn::Wait);
+        assert_eq!(turn(Has::Other, &[true, true, true]), Turn::Over);
+    }
+
+    /// <tyr-item id="c0f85cbf-f45f-46c2-bd00-907e51521881" type="unittest">
+    /// Every form that names the button it goes back to has that button, marked with the same
+    /// name; a name may hold quotes.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_form_names_its_button() {
+        assert_eq!(opener("link/a"), "[data-opens=\"link/a\"]");
+        assert_eq!(marked("x", "a\"b\\"), "[x=\"a\\\"b\\\\\"]");
+        let edit = include_str!("edit.rs");
+        // The fields and Add link; closed by Save and by Cancel.
+        assert_eq!(edit.matches("data-opens=of.with_value(").count(), 2);
+        assert!(edit.contains("data-opens=\"refer\""));
+        assert!(include_str!("views/document.rs").contains("data-opens=\"refer\""));
+        assert!(include_str!("model.rs").contains("data-opens=Of::Model.key()"));
+        let search = include_str!("search.rs");
+        for key in ["builder", "search-help"] {
+            assert!(search.contains(&format!("data-opens=\"{key}\"")), "{key}");
+        }
+    }
+
     /// <tyr-item id="77eaaca3-7492-42ea-88ff-95a0f41d64b5" type="unittest">
     /// Only the keyboard's own module moves it, so that one rule holds everywhere.
     /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>

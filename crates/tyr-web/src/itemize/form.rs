@@ -1111,6 +1111,10 @@ pub fn form_body() -> AnyView {
                 if let Some(b) = target_with(&ev, "data-split") {
                     split.set(Split::ALL.into_iter().find(|x| format!("{x:?}") == b));
                 }
+                // Switched between Rich text and Markdown: on in the text.
+                if crate::shell::around(&ev, ".seg.mode button").is_some() {
+                    set_timeout(|| { focus_text(); }, std::time::Duration::ZERO);
+                }
                 // Before it opens or closes.
                 if target_with(&ev, "data-more").is_some() {
                     let open = doc().and_then(|d| d.query_selector(".make-items details[open]").ok().flatten()).is_some();
