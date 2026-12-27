@@ -753,6 +753,33 @@ fn a_write_is_checked_once() {
     }
 }
 
+/// <tyr-item id="2028b6ff-2007-40e9-a3d5-f81a51bcde8c" type="unittest">
+/// A field's value saved in the editor as Latin-1, which tyr cannot read, stays in its file
+/// byte for byte, and the error names the file.
+/// <tyr-link type="verifies" target="d06dae5f-4f77-4eb9-ae8a-f84a76a2dbe9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_value_that_cannot_be_read_stays_in_its_file() {
+    let e = app::FieldEdit {
+        item: "SW-BRK-2".into(),
+        name: "latin".into(),
+        hash: String::new(),
+        field: "rationale".into(),
+        markdown: true,
+        value: "Old.".into(),
+    };
+    let typed: &[u8] = b"Gr\xfcn.\n";
+    let mut file = None;
+    let said = crate::tui::edit_in_editor(&e, |p| {
+        file = Some(p.to_path_buf());
+        Ok(std::fs::write(p, typed)?)
+    });
+    let (said, file) = (said.unwrap_err().to_string(), file.unwrap());
+    assert!(said.contains(&*file.to_string_lossy()), "{said}");
+    assert_eq!(std::fs::read(&file).unwrap(), typed);
+    std::fs::remove_file(&file).unwrap();
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {

@@ -400,6 +400,8 @@ pre-release and builds from source.
   it made itself.
 - A refused `tyr move ITEM --to FILE` (MCP `tyr_move`) deleted FILE where it is a symbolic link
   that leads nowhere.
+- Terminal UI: a field of several lines that your editor saved in another encoding than UTF-8 was
+  deleted with what you typed. Its file is kept, and the status line names it.
 - `tyr doc --move`, `--replace` and `--add` refuse a file in a folder that is a link out of the
   project, which `tyr doc` refuses to read; they changed it before.
 - `tyr doc FILE --move HEADING` moves a chapter whose last item shares a tag block with the item

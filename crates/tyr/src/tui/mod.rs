@@ -393,7 +393,7 @@ fn event_loop(
             Action::EditField(e) => {
                 set_mouse(false);
                 ratatui::restore();
-                let r = edit_in_editor(&e);
+                let r = edit_in_editor(&e, |p| crate::editor::open(p, 1, 1));
                 *terminal = ratatui::init();
                 set_mouse(app.mouse);
                 app.status = match r {
@@ -443,7 +443,10 @@ fn event_loop(
 /// Edit a field's value in your editor, in a file of its own ([`own_file`]), `.md` for
 /// Markdown, so the editor highlights it. Returns the file and the new value when it changed;
 /// the caller removes the file once the value is written. An emptied file removes the field.
-fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
+fn edit_in_editor(
+    e: &app::FieldEdit,
+    open: impl FnOnce(&std::path::Path) -> anyhow::Result<()>,
+) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
     let start = if e.value.is_empty() {
         String::new()
     } else {
@@ -451,7 +454,7 @@ fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Opt
     };
     let ext = if e.markdown { "md" } else { "txt" };
     let path = own_file(&[&e.name, &e.field], ext, &start)?;
-    let r = crate::editor::open(&path, 1, 1);
+    let r = open(&path);
     let typed = std::fs::read_to_string(&path);
     match (r, typed) {
         (Ok(()), Ok(t)) => {
@@ -462,12 +465,11 @@ fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Opt
         (Err(err), Ok(t)) if t != start => {
             anyhow::bail!("{err:#}; your text is kept in {}", path.display())
         }
-        (r, typed) => {
+        // Saved in another encoding, say: the file stays, with what was typed.
+        (_, Err(err)) => anyhow::bail!("cannot read {}: {err}", path.display()),
+        (Err(err), Ok(_)) => {
             let _ = std::fs::remove_file(&path);
-            r?;
-            Err(typed
-                .err()
-                .map_or_else(|| anyhow::anyhow!("nothing read"), Into::into))
+            Err(err)
         }
     }
 }
