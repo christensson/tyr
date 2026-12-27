@@ -465,6 +465,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A folder among a project's files that is laid out as a git repository (`HEAD`, `objects` and
+  `refs`, no `.git` folder), as a clone can bring one, could start a program that its settings
+  name when tyr read the history. With git 2.38 or later tyr now starts nothing there, and says
+  why there is no history.
 - What another program saved in a file while tyr was changing it (between tyr's read and its
   replacing the file, a few milliseconds) was lost without a word. Such a write is now refused
   with `requirements/a.md changed meanwhile` (kind `conflict`), as a change of many items was

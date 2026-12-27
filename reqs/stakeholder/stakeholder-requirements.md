@@ -691,3 +691,16 @@ As a requirements author, I need to move a chapter with everything in it to anot
 <tyr-field name="key">STK-53</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fda65c7d-010c-4f20-aba0-6ebfcdc3a8ef" type="stakeholder-req" priority="should">
+```
+
+### Look at a project somebody else made
+
+As an engineer who gets a project from a supplier, a customer or the internet, I need to check, read and report on it with tyr without its files starting programs on my computer, so that looking at a project is no more than looking.
+
+```xml tyr
+<tyr-field name="key">STK-54</tyr-field>
+</tyr-item>
+```

@@ -408,11 +408,9 @@ pub fn open_external(own: &Model, model: &Model) -> Result<Option<Box<dyn Vcs>>>
 /// [`open_external`].
 pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
     match (model.vcs, own) {
-        (None, Some(VcsKind::Git)) => match Git::open(&model.root) {
-            Ok(g) => Ok(Some(Box::new(g))),
-            Err(e) if e.kind == crate::ErrorKind::NotAllowed => Ok(None),
-            Err(e) => Err(e),
-        },
+        (None, Some(VcsKind::Git)) => {
+            Ok(Git::find(&model.root)?.map(|g| Box::new(g) as Box<dyn Vcs>))
+        }
         _ => open(model, &model.root).map(Some),
     }
 }

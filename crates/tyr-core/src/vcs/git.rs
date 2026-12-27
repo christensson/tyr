@@ -167,19 +167,41 @@ impl Git {
     /// Git for the project at `root`. Fails with `NotFound` when git cannot be run and with
     /// `NotAllowed` when `root` is not in a git work tree.
     pub fn open(root: &Path) -> Result<Git> {
+        Git::find(root)?.ok_or_else(|| {
+            err!(
+                NotAllowed,
+                "the model sets `vcs: git`, but {} is not inside a git work tree",
+                root.display()
+            )
+        })
+    }
+
+    /// As [`Git::open`], `None` when `root` is not in a git work tree. Fails with
+    /// `NotAllowed` when the repository there is hidden among the files (see
+    /// [`Git::command`]).
+    pub fn find(root: &Path) -> Result<Option<Git>> {
         let g = Git {
             root: root.to_path_buf(),
             cat: RefCell::new(None),
         };
         let out = g.run_raw(&["rev-parse", "--is-inside-work-tree"])?;
-        if !out.status.success() || String::from_utf8_lossy(&out.stdout).trim() != "true" {
+        if out.status.success() {
+            let inside = String::from_utf8_lossy(&out.stdout).trim() == "true";
+            return Ok(inside.then_some(g));
+        }
+        // `fatal: cannot use bare repository 'DIR' (safe.bareRepository is 'explicit')`
+        let said = String::from_utf8_lossy(&out.stderr);
+        if said.contains("safe.bareRepository") {
+            let dir = (said.split_once('\'').and_then(|(_, s)| s.split_once("' (")))
+                .map_or_else(|| root.display().to_string(), |(d, _)| d.to_string());
             bail!(
                 NotAllowed,
-                "the model sets `vcs: git`, but {} is not inside a git work tree",
-                root.display()
+                "no history is read: {dir} is laid out as a git repository without a `.git` folder, \
+                 as a project's files can bring one, and git would start the programs its settings \
+                 name; if it is not meant, delete its `HEAD`, `objects` and `refs`"
             );
         }
-        Ok(g)
+        Ok(None)
     }
 
     /// Where a reading starts: the commit `from` started at, else the last commit's id
@@ -265,6 +287,10 @@ impl Git {
         Ok((Box::new(stream), start))
     }
 
+    /// git in the project. A repository without a `.git` folder or file is not used
+    /// (`safe.bareRepository`, git 2.38 and later): unlike a `.git` folder it can be among
+    /// the files of a clone, and its settings (`core.fsmonitor`, a filter, hooks) name
+    /// programs that git would start.
     fn command(&self, args: &[&str]) -> Command {
         #[cfg(test)]
         super::record(args);
@@ -283,6 +309,8 @@ impl Git {
                 "log.follow=false",
                 "-c",
                 "log.diffMerges=separate",
+                "-c",
+                "safe.bareRepository=explicit",
             ])
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -1099,6 +1127,107 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         assert_ne!(a, id(&tree.join("a")));
         assert_eq!(id(&tree), id(&tree.join("a")));
         assert_ne!(a, id(&other));
+    }
+
+    /// <tyr-item id="36ce5fff-1627-4c16-b288-836949b34a18" type="unittest">
+    /// A folder among a project's files that is laid out as a repository, with a program
+    /// as `core.fsmonitor` and as a hook, starts neither, for a project at it or below it,
+    /// and the refusal names it, also for an external project that sets no `vcs:`; git
+    /// itself does start them there. A repository, a worktree of a bare one and a submodule
+    /// are read as before.
+    /// <tyr-link type="verifies" target="741b1eea-a2c6-4901-a8aa-e007f81da190"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_repository_among_the_files_starts_nothing() {
+        use crate::vcs::testing::{git, has_git};
+        if !has_git() {
+            return;
+        }
+        let version = git(Path::new("."), &["--version"]);
+        let mut n = version
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|p| !p.is_empty());
+        let n = [n.next(), n.next()].map(|p| p.and_then(|p| p.parse::<u32>().ok()).unwrap_or(0));
+        if n < [2, 38] {
+            eprintln!("git before 2.38 has no safe.bareRepository: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().to_path_buf();
+        let outer = top.join("outer");
+        let hidden = outer.join("proj");
+        let below = hidden.join("reqs");
+        std::fs::create_dir_all(&below).unwrap();
+        git(&outer, &["init", "-q"]);
+        git(&outer, &["init", "-q", "--bare", "proj"]);
+        std::fs::write(below.join("a.md"), "one\n").unwrap();
+        // git runs both through its shell in the work tree, on every system.
+        for (k, v) in [
+            ("core.bare", "false"),
+            ("core.worktree", "."),
+            ("core.fsmonitor", "echo ran >> monitor.txt; :"),
+        ] {
+            git(&hidden, &["config", k, v]);
+        }
+        let hook = hidden.join("hooks/post-index-change");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\necho ran >> hook.txt\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let ran = || {
+            ["monitor.txt", "hook.txt"].map(|f| {
+                let f = hidden.join(f);
+                f.exists() && std::fs::remove_file(f).is_ok()
+            })
+        };
+        ran();
+
+        for root in [&hidden, &below] {
+            let e = Git::open(root).err().unwrap();
+            assert_eq!(e.kind, crate::ErrorKind::NotAllowed);
+            assert!(
+                e.message.contains("proj is laid out as a git repository"),
+                "{e}"
+            );
+            assert!(Git::find(root).is_err());
+        }
+        assert_eq!(ran(), [false, false]);
+        let all = ["-c", "safe.bareRepository=all"];
+        git(&below, &[&all[..], &["add", "a.md"]].concat());
+        git(&below, &[&all[..], &["status"]].concat());
+        assert_eq!(ran(), [true, true], "the trap works");
+
+        // What git makes itself is read.
+        let repo = top.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        std::fs::write(repo.join("x.md"), "x\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "First"]);
+        let at = |dir: &Path| {
+            let g = Git::open(dir).unwrap();
+            g.read_at(Some("HEAD"), "x.md").unwrap()
+        };
+        assert_eq!(at(&repo).as_deref(), Some("x\n"));
+        git(&top, &["clone", "-q", "--bare", "repo", "bare.git"]);
+        git(
+            &top.join("bare.git"),
+            &["worktree", "add", "-q", "../tree", "main"],
+        );
+        assert_eq!(at(&top.join("tree")).as_deref(), Some("x\n"));
+        let user = top.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        git(&user, &["init", "-q"]);
+        let file = ["-c", "protocol.file.allow=always"];
+        git(
+            &user,
+            &[&file[..], &["submodule", "add", "-q", "../repo", "sub"]].concat(),
+        );
+        assert_eq!(at(&user.join("sub")).as_deref(), Some("x\n"));
+        assert!(Git::find(&top).unwrap().is_none(), "in no repository");
     }
 
     /// <tyr-item id="2f608230-fdd8-41e2-828f-3e9583f95535" type="unittest">

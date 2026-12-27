@@ -423,6 +423,57 @@ fn reference_counts_in_info() {
     assert_eq!(j["documents"]["without_items"], 0);
 }
 
+/// <tyr-item id="e65ca8f8-0b14-4080-b98c-091b09169d93" type="integrationtest">
+/// In a project whose own folder is laid out as a repository with a program as
+/// `core.fsmonitor`, `check --stamp` makes its report, says why there is no history and
+/// starts nothing; `log`, `diff` and `impact` fail with that reason.
+/// <tyr-link type="verifies" target="741b1eea-a2c6-4901-a8aa-e007f81da190"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_hidden_repository_is_named_and_not_used() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let text = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), text).unwrap();
+    assert!(git(p, &["init", "-q", "--bare", "."]));
+    for (k, v) in [
+        ("core.bare", "false"),
+        ("core.worktree", "."),
+        ("core.fsmonitor", "echo ran >> ran.txt; :"),
+    ] {
+        assert!(git(p, &["config", k, v]));
+    }
+    let _ = std::fs::remove_file(p.join("ran.txt"));
+    let allowed = git(p, &["-c", "safe.bareRepository=explicit", "status"]);
+    if allowed {
+        eprintln!("git before 2.38 has no safe.bareRepository: skipped");
+        return;
+    }
+    let r = tyr(p, &["check", "--stamp", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let problem = r.json()["stamp"]["problem"].to_string();
+    assert!(
+        problem.contains("is laid out as a git repository"),
+        "{problem}"
+    );
+    for args in [&["log"][..], &["log", "SW-BRK-1"], &["diff"], &["impact"]] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.contains("is laid out as a git repository"),
+            "{}",
+            r.stderr
+        );
+    }
+    assert!(!p.join("ran.txt").exists(), "git started the program");
+    assert!(git(p, &["-c", "safe.bareRepository=all", "status"]));
+    assert!(p.join("ran.txt").exists(), "the trap works");
+}
+
 /// <tyr-item id="b3233341-bb14-4e76-bf24-3dc4d0074b51" type="integrationtest">
 /// `--stamp` on `check`, `coverage`, `info` and `review --list` names tyr's version, the
 /// model file with the SHA-256 of its bytes and, with `vcs: git`, the last commit and

@@ -244,3 +244,17 @@ Comparing two versions of a file for the project's `log`, `diff` and `impact` sh
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="741b1eea-a2c6-4901-a8aa-e007f81da190" type="sw-req" status="implemented">
+```
+
+### A repository hidden among a project's files
+
+A folder among the files of a project can be laid out as a git repository (`HEAD`, `objects` and `refs`, no `.git` folder), also in a clone, and its settings can name programs that git starts. tyr shall not let git use such a repository (git 2.38 and later): it shall start nothing its settings or hooks name and read no history there. What needs history shall fail with a not-allowed error that names the folder and says what to delete; a report's stamp shall name it as its `problem`, and what covers external projects too shall name such an external project with that reason, also one without `vcs:` of its own. A repository with a `.git` folder or file, so also a worktree, one of a bare repository too, and a submodule, shall be read as before; the guide shall say that its settings are trusted as git trusts them.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-18</tyr-field>
+<tyr-link type="refines" target="fda65c7d-010c-4f20-aba0-6ebfcdc3a8ef"/>
+</tyr-item>
+```

@@ -118,6 +118,13 @@ from after `tyr move`, a renamed file or a document split in two. An item moved 
 copied in one and deleted in the other, begins at the second; `tyr log --depth all` of the
 project shows what came before.
 
+git starts programs that a repository's own settings name. A clone brings no settings, except
+where a folder among its files is itself laid out as a repository (`HEAD`, `objects` and
+`refs`, without a `.git` folder): with git 2.38 or later, tyr reads no history there, starts
+nothing and says so. A folder you received with its own `.git` (an unpacked archive, a shared
+drive) is trusted, as git trusts it: its settings can start a program when tyr reads the
+history, so read its `.git/config` first, or clone it (`git clone FOLDER NEW`) and work there.
+
 ### After a merge
 
 A merge that stopped on a conflict leaves the lines `<<<<<<<`, `=======` and `>>>>>>>` in the
