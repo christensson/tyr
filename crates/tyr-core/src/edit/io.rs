@@ -235,6 +235,10 @@ impl Note {
     /// Put the file back; what to end the error with where it is not as it was.
     fn undo(&self) -> Option<String> {
         use crate::store::Stands;
+        #[cfg(test)]
+        crate::store::before_replace(&self.path);
+        // Read again also where it is left: what the workspace read may be what tyr wrote.
+        record(&self.path);
         let changed = || {
             let why = "was changed meanwhile and is left as it is now";
             Some(format!("; {} {why}", self.shown))
@@ -255,7 +259,6 @@ impl Note {
             if self.left.as_ref() != Some(&now) {
                 return changed();
             }
-            record(&self.path);
             let done = match &self.before {
                 Some(text) => crate::store::create_parent(&self.path)
                     .and_then(|()| replace_atomic_as(&self.path, text, self.mode.clone())),

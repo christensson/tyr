@@ -1937,6 +1937,54 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="9e4d260e-3554-469b-bd38-13a76aa07bcb" type="unittest">
+    /// After a list of edits that is refused at its last edit, with a file it had written saved
+    /// by another program just before the undo, a kept workspace shows that text, as a full scan
+    /// does, also when the refusal is no conflict.
+    /// <tyr-link type="verifies" target="ae3593c9-9da8-4ff5-b48b-9c9be7ab7b67"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_workspace_reads_what_an_undo_leaves() {
+        use crate::disk::tests::{brake, contents};
+        use crate::store::BEFORE_REPLACE;
+        let (_d, root) = brake();
+        crate::disk::tests::fresh(
+            Workspace::open(&root, Access::ReadWrite)
+                .unwrap()
+                .snapshot(),
+        );
+        let mut ws = (Workspace::open(&root, Access::ReadWrite).unwrap())
+            .at_root()
+            .watched();
+        ws.refresh().unwrap(); // to keep the parses
+        let disk = DiskState::walk(ws.snapshot());
+        let file = "requirements/software/brake-sw.md";
+        let args = json!({"file": file, "edits": [
+            {"replace": "# Software requirements: braking", "with": "# Of tyr"},
+            {"replace": "not there", "with": "x"}]});
+        let mut n = 0;
+        BEFORE_REPLACE.set(Some(Box::new(move |p| {
+            n += 1;
+            // The first write, then its undo.
+            if n == 2 {
+                let text = std::fs::read_to_string(p).unwrap();
+                let text = text.replace("status=\"draft\"", "status=\"review\"");
+                std::fs::write(p, text).unwrap();
+            }
+        })));
+        let (r, after) = (find("edit_doc").unwrap()).run_from(&mut ws, args, &disk);
+        BEFORE_REPLACE.set(None);
+        let e = r.err().expect("refused");
+        assert_eq!(e.kind, ErrorKind::NotFound, "{e}");
+        let why = format!("; {file} was changed meanwhile and is left as it is now");
+        assert!(e.message.contains(&why), "{e}");
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.contains("status=\"review\"") && text.contains("# Of tyr"));
+        let full = super::super::Snapshot::load(&root).unwrap();
+        assert_eq!(contents(ws.snapshot()), contents(&full));
+        assert!(after.same(&DiskState::walk(ws.snapshot())));
+    }
+
     /// <tyr-item id="91740443-3632-4fc5-9ef9-6b0cf8836515" type="unittest">
     /// Every write operation of the registry, run in a kept workspace that reads again only
     /// the files it wrote with the known ones, leaves the snapshot a full scan gives: items,

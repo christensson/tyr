@@ -149,6 +149,8 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             );
         }
     }
+    // The new items borrow their types from it, while `ws` reads what is written.
+    let seen = ws.clone();
     let mut taken: Vec<(String, String)> = Vec::new();
     let mut made: Vec<Option<(String, Prepared, Option<String>)>> = (0..n).map(|_| None).collect();
     for &k in &order {
@@ -160,7 +162,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
         }
         one.file = Some(path.clone());
         one.line = None;
-        let p = prepare(ws, &one, &taken).map_err(|e| numbered(k, e))?;
+        let p = prepare(&seen, &one, &taken).map_err(|e| numbered(k, e))?;
         if !p.ft.is_markdown() {
             bail!(
                 InvalidInput,
@@ -217,7 +219,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     }
     let ids: Vec<String> = items.iter().map(|p| p.item.id.clone()).collect();
     let before = ws.findings(&[], false, false)?;
-    let lines = edit::together(|| {
+    ws.together(|ws| {
         let lines = prose_to_items(&model, &path, &read, &items)?;
         // Fields of several lines, in their place once the items stand (ADR 0027).
         for (k, fields) in long.iter().enumerate() {
@@ -231,46 +233,40 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                     .map_err(|e| numbered(k, e))?;
             }
         }
-        Ok(lines)
-    });
-    drop(items);
-    if lines.is_err() {
-        let _ = ws.refresh_written();
-    }
-    let lines = lines?;
-    let mut created: Vec<CreateResult> = (0..n)
-        .map(|k| CreateResult {
-            id: ids[k].clone(),
-            findings: Vec::new(),
-            key: keys[k].clone(),
-            file: Some(rel.clone()),
-            line: Some(lines[k]),
-            end_line: None,
-            code_below: None,
-            place: None,
-            text: None,
-            assigned: assigned[k].clone(),
-            no_key: None,
-        })
-        .collect();
-    for c in created.iter_mut() {
-        settle(ws, c)?;
-    }
-    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    if many {
-        let (each, stale) = ws.findings_each(&refs, false, false)?;
-        for (c, f) in created.iter_mut().zip(each) {
-            c.findings = f;
+        let mut created: Vec<CreateResult> = (0..n)
+            .map(|k| CreateResult {
+                id: ids[k].clone(),
+                findings: Vec::new(),
+                key: keys[k].clone(),
+                file: Some(rel.clone()),
+                line: Some(lines[k]),
+                end_line: None,
+                code_below: None,
+                place: None,
+                text: None,
+                assigned: assigned[k].clone(),
+                no_key: None,
+            })
+            .collect();
+        for c in created.iter_mut() {
+            settle(ws, c)?;
         }
-        if let Some(last) = created.last_mut() {
-            last.findings.extend(stale);
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        if many {
+            let (each, stale) = ws.findings_each(&refs, false, false)?;
+            for (c, f) in created.iter_mut().zip(each) {
+                c.findings = f;
+            }
+            if let Some(last) = created.last_mut() {
+                last.findings.extend(stale);
+            }
+            Ok(CreateOutput::Many(CreateManyResult { created }))
+        } else {
+            let mut r = created.pop().expect("one item");
+            r.findings = super::super::new_findings(&before, ws.findings(&refs, false, false)?);
+            Ok(CreateOutput::One(r))
         }
-        Ok(CreateOutput::Many(CreateManyResult { created }))
-    } else {
-        let mut r = created.pop().expect("one item");
-        r.findings = super::super::new_findings(&before, ws.findings(&refs, false, false)?);
-        Ok(CreateOutput::One(r))
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------------------------

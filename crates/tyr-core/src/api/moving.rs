@@ -350,50 +350,50 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
     // All of it or none: also where an item would not read the same.
     let (moved, files_removed, findings) = ws.together(|ws| {
-    // In order: after the anchor or under the heading, each after the one before; before
-    // the anchor, each before it.
-    let mut prev = anchor_id.clone();
-    for (id, from) in ids.iter().zip(&paths) {
-        let place = match (&args.before, &prev) {
-            (Some(_), _) => MoveTo::Before(anchor_id.clone().expect("an anchor")),
-            (None, Some(p)) => MoveTo::After(p.clone()),
-            (None, None) => match &at {
-                At::Under { line, first } => MoveTo::Under {
-                    line: *line,
-                    first: *first,
+        // In order: after the anchor or under the heading, each after the one before; before
+        // the anchor, each before it.
+        let mut prev = anchor_id.clone();
+        for (id, from) in ids.iter().zip(&paths) {
+            let place = match (&args.before, &prev) {
+                (Some(_), _) => MoveTo::Before(anchor_id.clone().expect("an anchor")),
+                (None, Some(p)) => MoveTo::After(p.clone()),
+                (None, None) => match &at {
+                    At::Under { line, first } => MoveTo::Under {
+                        line: *line,
+                        first: *first,
+                    },
+                    At::Line(line) => MoveTo::Line(*line),
+                    _ => MoveTo::End,
                 },
-                At::Line(line) => MoveTo::Line(*line),
-                _ => MoveTo::End,
-            },
-        };
-        crate::edit::move_item(&model, from, id, &to, &place)?;
-        if args.after.is_some() || args.under.is_some() || args.line.is_some() {
-            prev = Some(id.clone());
+            };
+            crate::edit::move_item(&model, from, id, &to, &place)?;
+            if args.after.is_some() || args.under.is_some() || args.line.is_some() {
+                prev = Some(id.clone());
+            }
         }
-    }
-    ws.refresh_written()?;
-    // Each item reads where it lands as it did: text, fields, links, fingerprint.
-    for (id, was) in ids.iter().zip(&before) {
-        let now = ws.graph().by_id.get(id).copied();
-        if now.map(|i| shape(ws, i)).as_ref() != Some(was) {
-            bail!(
-                NotAllowed,
-                "{} would not read the same in {rel} (its text, fields or links would change); move it by editing the files",
-                was.name
-            );
+        ws.refresh_written()?;
+        // Each item reads where it lands as it did: text, fields, links, fingerprint.
+        for (id, was) in ids.iter().zip(&before) {
+            let now = ws.graph().by_id.get(id).copied();
+            if now.map(|i| shape(ws, i)).as_ref() != Some(was) {
+                bail!(
+                    NotAllowed,
+                    "{} would not read the same in {rel} (its text, fields or links would change); move it by editing the files",
+                    was.name
+                );
+            }
         }
-    }
-    let moved = moved(ws, &model, &ids, &to, &at, listed)?;
-    let mut files_removed: Vec<String> = Vec::new();
-    for path in paths.iter().filter(|p| !crate::store::exists(p)) {
-        let rel = model.rel_path(path);
-        if !files_removed.contains(&rel) {
-            files_removed.push(rel);
+        let moved = moved(ws, &model, &ids, &to, &at, listed)?;
+        let mut files_removed: Vec<String> = Vec::new();
+        for path in paths.iter().filter(|p| !crate::store::exists(p)) {
+            let rel = model.rel_path(path);
+            if !files_removed.contains(&rel) {
+                files_removed.push(rel);
+            }
         }
-    }
-    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
-    Ok((moved, files_removed, findings))
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
+        Ok((moved, files_removed, findings))
     })?;
     Ok(MoveResult {
         moved,

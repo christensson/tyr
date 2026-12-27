@@ -543,7 +543,7 @@ fn unknown_arguments_are_refused() {
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
 /// One `tyr_create` call with `items` writes them in order with counting keys and fields as
 /// an object, links to an item of the same call, keeps the level of a title given as a
-/// heading in the text, and on an error names what it kept.
+/// heading in the text, and on an error creates none and names the item.
 /// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
 /// </tyr-item>
 #[test]
