@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 struct Client {
     child: Child,
-    stdin: ChildStdin,
+    /// `None` once closed.
+    stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     next: u64,
     /// The server's answer to `initialize`.
@@ -38,7 +39,7 @@ impl Client {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let stdin = child.stdin.take().unwrap();
+        let stdin = child.stdin.take();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut c = Client {
             child,
@@ -58,8 +59,9 @@ impl Client {
     }
 
     fn send(&mut self, v: Value) {
-        writeln!(self.stdin, "{v}").unwrap();
-        self.stdin.flush().unwrap();
+        let stdin = self.stdin.as_mut().unwrap();
+        writeln!(stdin, "{v}").unwrap();
+        stdin.flush().unwrap();
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
@@ -2909,4 +2911,48 @@ fn a_write_without_a_runtime_directory_is_a_tool_error() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     let r = c.call("tyr_show", json!({"item": "SW-BRK-1"}));
     assert_ne!(r["isError"], true, "{r}");
+}
+
+/// <tyr-item id="a5772d22-7546-4aa2-8818-4cc923cd451e" type="integrationtest">
+/// A read that its client cancels ends: `tyr_check` over queries that take minutes, each up
+/// to its limit of steps, leaves the server free to answer and to end when its input
+/// closes.
+/// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_cancelled_read_ends() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+    )
+    .unwrap();
+    let list = format!("[{}]", vec!["1"; 40].join(","));
+    let mut doc = String::from(
+        "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\">\nR\n</tyr-item>\n",
+    );
+    // Hours, were they all asked: each is another query.
+    for n in 0..500 {
+        doc += &format!(
+            "\n<tyr-list>\n<tyr-query q='{list}.all(a, {list}.all(b, {list}.all(c, {list}.all(d, {list}.all(e, a + b + c + d + e != {n} + 9)))))'/>\n</tyr-list>\n"
+        );
+    }
+    std::fs::write(d.path().join("r.md"), doc).unwrap();
+    let mut c = Client::start(d.path(), true);
+    c.next += 1;
+    let id = c.next;
+    c.send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "tyr_check", "arguments": {}}}));
+    // Answered beside it, so the call was taken.
+    assert_ne!(c.call("tyr_guide", json!({}))["isError"], true);
+    c.send(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "no longer needed"}}));
+    assert_ne!(c.call("tyr_model", json!({}))["isError"], true);
+    c.stdin = None;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while c.child.try_wait().unwrap().is_none() {
+        assert!(
+            std::time::Instant::now() < end,
+            "the cancelled call goes on"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }

@@ -18,6 +18,22 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 /// Set by whoever may stop the read, and never cleared.
 pub type Flag = Arc<AtomicBool>;
 
+/// Whoever waits for a read's answer: when it goes, the read is to stop.
+#[derive(Default)]
+pub struct Waiting(Flag);
+
+impl Waiting {
+    pub fn flag(&self) -> Flag {
+        self.0.clone()
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 thread_local! {
     static FLAG: RefCell<Option<Flag>> = const { RefCell::new(None) };
 }

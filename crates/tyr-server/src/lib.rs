@@ -17,6 +17,7 @@ mod watch;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -79,11 +80,11 @@ pub struct Options {
     pub relay: Option<Relay>,
     /// How often the watcher walks the whole tree for files that gained their first tag
     /// in place (ADR 0030); the user's `watch.walk_every`.
-    pub walk_every: std::time::Duration,
+    pub walk_every: Duration,
 }
 
 /// How often the watcher walks the whole tree unless told otherwise.
-pub const WALK_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+pub const WALK_EVERY: Duration = Duration::from_secs(15);
 
 /// Makes the router of the MCP endpoint, given the hub it runs its tools in.
 pub type Mount = Box<dyn FnOnce(Arc<Hub>) -> Router + Send>;
@@ -119,7 +120,7 @@ pub struct Server {
     pub address: Address,
     listener: tokio::net::TcpListener,
     router: Router,
-    walk_every: std::time::Duration,
+    walk_every: Duration,
 }
 
 /// Shared by every request.
@@ -137,6 +138,9 @@ pub(crate) struct App {
     port: u16,
     mcp_url: Option<String>,
 }
+
+/// How long the reads under way may go on once the server is told to stop: most end in it.
+const READS_END: Duration = Duration::from_secs(2);
 
 /// Ctrl+C, or on Unix SIGTERM.
 async fn stopped() {
@@ -268,9 +272,26 @@ impl Server {
     /// Serve until Ctrl+C, or on Unix until SIGTERM (`kill`): either way the caller then
     /// removes its registration. Watches the projects' files meanwhile.
     pub async fn run(self) -> Result<(), String> {
+        self.run_until(stopped(), READS_END).await
+    }
+
+    /// [`Server::run`], until `stopped`; the reads still running `reads_end` later are ended.
+    async fn run_until(
+        self,
+        stopped: impl Future<Output = ()> + Send + 'static,
+        reads_end: Duration,
+    ) -> Result<(), String> {
         watch::start(self.hub.clone(), self.walk_every);
+        let hub = self.hub.clone();
+        let stopped = async move {
+            stopped.await;
+            tokio::spawn(async move {
+                tokio::time::sleep(reads_end).await;
+                hub.stop_reads();
+            });
+        };
         axum::serve(self.listener, self.router)
-            .with_graceful_shutdown(stopped())
+            .with_graceful_shutdown(stopped)
             .await
             .map_err(|e| e.to_string())
     }
@@ -591,10 +612,10 @@ pub(crate) fn refused(status: StatusCode, kind: &str, message: String) -> Respon
 
 /// How often a window open on the events is pinged; one silent for three times as long is
 /// no longer counted.
-const PING_EVERY: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_millis(100)
+const PING_EVERY: Duration = if cfg!(test) {
+    Duration::from_millis(100)
 } else {
-    std::time::Duration::from_secs(20)
+    Duration::from_secs(20)
 };
 
 /// A window open on the events, counted while it is.

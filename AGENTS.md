@@ -95,7 +95,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
-  rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
+  rescans without echo; `reading` runs a read until nobody waits for it), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
   `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
   (assets gzipped), `address.rs` (where the server is reached), `point.rs` (point requests,
   ADR 0023), `tests.rs` (all its tests);

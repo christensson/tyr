@@ -74,6 +74,13 @@ The plan is in `docs/plans/web-ui.md`.
   reads through a Leptos resource, one read at a time. The answer
   to a write is never dropped: the user must hear of what was written. Whether an answer
   still fits what the form shows stays the form's own rule.
+- **A read ends with its client** (added 2026-12). A read, and only a read
+  (`Operation::stoppable`), runs for as long as someone waits for it
+  (`Hub::reading`): the request of a client that left is dropped, an MCP client cancels its
+  call, and the server, told to stop, ends the reads that still run after 2 s, answered
+  as `busy`. How a read stops is ADR 0005. A write goes on, is published and is told to the
+  other windows, whoever left. The browser app drops no request it made: closing or
+  reloading the page ends its reads, a newer question doesn't.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An

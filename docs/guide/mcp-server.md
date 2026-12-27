@@ -16,6 +16,7 @@ with the web UI, `tyr_point`, which points the user at places in the open UIs, a
 `tyr point` does. With `--readonly` only the tools that change no project file are offered
 (the read tools, `tyr_guide` and `tyr_point`) and write calls fail; a call that only reads
 (`tyr_review` with `list`, `tyr_edit_model` with `check`) still runs.
+A call that only reads stops when the assistant cancels it; a write is always finished.
 
 Started in a directory without a model, the server offers `tyr_init` and the model reference
 (`tyr_model` with `schema`), and `tyr_guide`; the other tools answer that there is no

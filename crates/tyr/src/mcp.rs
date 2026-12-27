@@ -385,11 +385,15 @@ impl TyrServer {
             let server = self.clone();
             let name = name.to_string();
             let actor = who.name.clone();
-            let out = blocking(move || {
+            let reads = op.stoppable(&args);
+            let run = move || {
                 let _as = tyr_core::lock::trace_as("http");
                 server.call(&name, args, &actor)
-            })
-            .await;
+            };
+            let out = match reads {
+                true => hub.reading(run).await.flatten(),
+                false => blocking(run).await,
+            };
             if writes && out.is_ok() {
                 let (hub, actor) = (hub.clone(), who.name.clone());
                 tokio::spawn(async move { hub.rescan_as(Source::Mcp, &actor).await });
@@ -456,6 +460,26 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .unwrap_or_else(|e| Err(tyr_core::err!(Internal, "the tool call failed: {e}")))
+}
+
+/// [`blocking`] for a call that only reads: it stops when this future is dropped, once its
+/// client cancelled it.
+async fn blocking_read<T: Send + 'static>(
+    f: impl FnOnce() -> tyr_core::Result<T> + Send + 'static,
+) -> tyr_core::Result<T> {
+    let waiting = tyr_core::stop::Waiting::default();
+    let flag = waiting.flag();
+    blocking(move || {
+        tyr_core::stop::with(&flag, f)
+            .unwrap_or_else(|| Err(tyr_core::err!(Busy, "the call was cancelled")))
+    })
+    .await
+}
+
+/// Whether the call of tool `name` may be stopped before it ends: an operation that only
+/// reads.
+fn stoppable(name: &str, args: &Value) -> bool {
+    find(name).is_ok_and(|op| op.stoppable(args))
 }
 
 /// A tool's answer from its operation's result: the structured result with tyr's messages
@@ -885,6 +909,7 @@ impl ServerHandler for TyrServer {
         };
         let before = takes().await.unwrap_or(false);
         let name = request.name.to_string();
+        let reads = stoppable(&name, &args);
         // Over HTTP the server's hub runs the operations; the server's own tools run as on
         // stdio (`tyr_point` asks the UIs over HTTP, perhaps this server among them).
         #[cfg(feature = "mcp-http")]
@@ -895,22 +920,30 @@ impl ServerHandler for TyrServer {
             .get::<tyr_server::axum::http::request::Parts>()
             .and_then(|parts| parts.extensions.get::<tyr_server::Principal>())
             .cloned();
-        #[cfg(feature = "mcp-http")]
-        let called = match (hub, who) {
-            (Some(hub), who) => {
+        #[cfg(not(feature = "mcp-http"))]
+        let who = Some(AGENT.to_string());
+        let called = async {
+            #[cfg(feature = "mcp-http")]
+            if let Some(hub) = hub {
                 let who = who.unwrap_or_else(tyr_server::Principal::agent);
-                self.call_in_hub(hub, &name, args, &who).await
+                return self.call_in_hub(hub, &name, args, &who).await;
             }
-            (None, who) => {
-                let server = self.clone();
-                let actor = who.map_or_else(|| AGENT.to_string(), |w| w.name);
-                blocking(move || server.call(&name, args, &actor)).await
+            #[cfg(feature = "mcp-http")]
+            let who = who.map(|w| w.name);
+            let server = self.clone();
+            let actor = who.unwrap_or_else(|| AGENT.to_string());
+            let run = move || server.call(&name, args, &actor);
+            match reads {
+                true => blocking_read(run).await,
+                false => blocking(run).await,
             }
         };
-        #[cfg(not(feature = "mcp-http"))]
-        let called = {
-            let server = self.clone();
-            blocking(move || server.call(&name, args, AGENT)).await
+        // Cancelled, a read stops, since what waits for it is dropped; a write goes on.
+        let called = tokio::select! {
+            called = called => called,
+            _ = context.ct.cancelled(), if reads => {
+                return Err(ErrorData::internal_error("the call was cancelled", None));
+            }
         };
         let result = match called {
             Ok((value, text)) => {

@@ -598,6 +598,10 @@ pre-release and builds from source.
   typed or pasted over it went into the list, quote or paragraph after it, or, before a table or
   a code block, into the paragraph above; **Quote** took the next block along and **Inline
   code** did nothing.
+- A read of the web UI or of an MCP client stops when nobody waits for it any more: the page
+  was closed or reloaded, or the assistant cancelled its call. Before, it went on to its end,
+  for minutes with a query of lists inside lists, and stopping the server waited for it; now
+  the server ends its reads 2 s after it is told to stop. A write is always finished.
 - In the browser an answer that comes late no longer replaces a newer one. When the project
   changed while the tree's filter was being answered, the tree could keep the items of the
   older answer; pins read as another window pinned, or two pins made at once, could hide the

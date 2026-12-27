@@ -213,12 +213,20 @@ pub struct Hub {
     /// Raised whenever a project's files or directories came or went: the watcher looks
     /// again at which directories to watch (`watched`) only then.
     listed: std::sync::atomic::AtomicU64,
+    /// Set once the server stops and its reads had their time ([`Hub::stop_reads`]).
+    stopping: tokio::sync::watch::Sender<bool>,
     /// Runs in `publish` after its work, before the swap (a test waits there).
     #[cfg(test)]
     pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// How many rescans ran (a test counts what wakes the watcher).
     #[cfg(test)]
     pub(crate) rescans: std::sync::atomic::AtomicUsize,
+    /// Runs in a read that may stop, before it reads (a test makes it a slow one), with how
+    /// many of them were stopped.
+    #[cfg(test)]
+    pub(crate) reading: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    pub(crate) stopped: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// The walk of the paths a project's snapshot was read from, its externals' included;
@@ -373,10 +381,15 @@ impl Hub {
             queued: Default::default(),
             pending: Default::default(),
             listed: Default::default(),
+            stopping: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
             #[cfg(test)]
             rescans: Default::default(),
+            #[cfg(test)]
+            reading: Mutex::new(None),
+            #[cfg(test)]
+            stopped: Default::default(),
         })
     }
 
@@ -515,7 +528,8 @@ impl Hub {
         };
         let hub = self.clone();
         let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
-        let done = tokio::task::spawn_blocking(move || {
+        let stoppable = op.stoppable(&args);
+        let work = move || {
             let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that
             // made it is dropped meanwhile.
@@ -566,8 +580,15 @@ impl Hub {
             }
             drop(gate);
             (out.map(then), rev)
-        })
-        .await;
+        };
+        if stoppable {
+            return match self.reading(work).await {
+                Ok(done) => done,
+                Err(e) => (Err(e), 0),
+            };
+        }
+        // A write, or a look at one, ends though the request that made it is dropped.
+        let done = tokio::task::spawn_blocking(work).await;
         done.unwrap_or_else(|e| {
             (
                 Err(tyr_core::err!(Internal, "the operation failed: {e}")),
@@ -587,12 +608,56 @@ impl Hub {
             Ok(p) => p,
             Err(e) => return (Err(e), 0),
         };
-        let done = tokio::task::spawn_blocking(move || match p.workspace() {
+        let done = self.reading(move || match p.workspace() {
             Ok((ws, revision)) => (f(&ws), revision),
             Err(e) => (Err(e), p.revision()),
         });
-        let failed = |e| tyr_core::err!(Internal, "the read failed: {e}");
-        done.await.unwrap_or_else(|e| (Err(failed(e)), 0))
+        done.await.unwrap_or_else(|e| (Err(e), 0))
+    }
+
+    /// Run `f`, which only reads, off the runtime's threads, for as long as someone waits
+    /// for it: it stops ([`tyr_core::stop`]) when this future is dropped, as the server
+    /// drops a request's when its client left, and is refused as busy when the server stops.
+    pub async fn reading<T: Send + 'static>(
+        &self,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> tyr_core::Result<T> {
+        let waiting = tyr_core::stop::Waiting::default();
+        let flag = waiting.flag();
+        #[cfg(test)]
+        let (hook, stopped) = (self.reading.lock().unwrap().clone(), self.stopped.clone());
+        let mut done = tokio::task::spawn_blocking(move || {
+            let out = tyr_core::stop::with(&flag, || {
+                #[cfg(test)]
+                if let Some(hook) = hook {
+                    hook();
+                }
+                f()
+            });
+            #[cfg(test)]
+            if out.is_none() {
+                stopped.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            out
+        });
+        let mut stopping = self.stopping.subscribe();
+        let done = tokio::select! {
+            done = &mut done => done,
+            _ = async { drop(stopping.wait_for(|s| *s).await) } => {
+                drop(waiting);
+                done.await
+            }
+        };
+        match done {
+            Ok(Some(out)) => Ok(out),
+            Ok(None) => Err(tyr_core::err!(Busy, "tyr is stopping")),
+            Err(e) => Err(tyr_core::err!(Internal, "the read failed: {e}")),
+        }
+    }
+
+    /// The server stops: end the reads that still run, and those that come.
+    pub(crate) fn stop_reads(&self) {
+        self.stopping.send_replace(true);
     }
 
     /// `ws` of the project `p`, which for an external is seen from the served project: a

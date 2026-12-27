@@ -1359,6 +1359,7 @@ async fn a_write_is_checked_once() {
 /// before it; the write's revision is there once it is published. A write whose request
 /// is dropped meanwhile keeps the other writes out until it is published.
 /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn reads_do_not_wait_for_a_publish() {
@@ -1406,6 +1407,144 @@ async fn reads_do_not_wait_for_a_publish() {
     assert_eq!(revision, Ok(first), "the read waited for the publish");
     let _gate = hub.gate.lock().await;
     assert_eq!(hub.home().revision(), first + 1);
+}
+
+/// A read that never ends by itself, for [`Hub::reading`]'s hook: lists over and over, and
+/// says on `started` that it began. Gives up after a minute.
+fn endless(root: &Path, started: std::sync::mpsc::Sender<()>) -> Arc<dyn Fn() + Send + Sync> {
+    let ws = tyr_core::api::Workspace::open(root, tyr_core::api::Access::ReadOnly).unwrap();
+    let ws = std::sync::Mutex::new(ws);
+    Arc::new(move || {
+        let list = tyr_core::api::ops::find("list").unwrap();
+        let mut ws = ws.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        started.send(()).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while std::time::Instant::now() < end {
+            let args = serde_json::json!({"query": "title == \"\""});
+            list.run(&mut ws, args).unwrap();
+        }
+    })
+}
+
+/// The bytes of a `POST` of `args` to operation `name` of the opened project.
+fn op_request(port: u16, token: &str, name: &str, args: &str) -> String {
+    format!(
+        "POST /api/v1/projects/_/ops/{name} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{args}",
+        args.len()
+    )
+}
+
+/// <tyr-item id="0ed33630-34ca-4d37-801d-d7e4a34104e6" type="unittest">
+/// A read whose client closes its connection is stopped where it is, an operation as well
+/// as a read that is none (`find`); the same reads asked again are answered.
+/// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_ends_with_its_client() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    let (tx, started) = std::sync::mpsc::channel();
+    blocking(move || {
+        let asked = [("check", "{}"), ("find", r#"{"words": "brake"}"#)];
+        *hub.reading.lock().unwrap() = Some(endless(&root, tx));
+        for (n, (name, args)) in asked.into_iter().enumerate() {
+            let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            client
+                .write_all(op_request(port, &token, name, args).as_bytes())
+                .unwrap();
+            started.recv_timeout(Duration::from_secs(30)).unwrap();
+            assert_eq!(
+                hub.stopped.load(SeqCst),
+                n,
+                "{name} stopped with its client there"
+            );
+            drop(client);
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            while hub.stopped.load(SeqCst) == n {
+                assert!(std::time::Instant::now() < end, "{name} goes on");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        *hub.reading.lock().unwrap() = None;
+        let bearer = format!("Bearer {token}");
+        let headers = [
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        for (name, args) in asked {
+            let path = format!("/api/v1/projects/_/ops/{name}");
+            let r = http(port, "POST", &path, &headers, args);
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+        assert_eq!(hub.stopped.load(SeqCst), asked.len());
+    })
+    .await;
+}
+
+/// <tyr-item id="6ba67883-c326-463d-88d3-64f2f834c8a4" type="unittest">
+/// A server told to stop lets the reads under way end for a while and answers them; one
+/// that still runs then is stopped, its client told that tyr is stopping (busy), and the
+/// server ends.
+/// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_server_ends_its_reads() {
+    for ends in [true, false] {
+        let (_d, root) = example();
+        let server = Server::bind(Options::new(root.clone()), None)
+            .await
+            .unwrap();
+        let (port, token) = (server.addr.port(), server.auth.token.clone());
+        let hub = server.hub.clone();
+        let (tx, started) = std::sync::mpsc::channel();
+        let (go, going) = std::sync::mpsc::channel::<()>();
+        *hub.reading.lock().unwrap() = Some(match ends {
+            true => {
+                let going = std::sync::Mutex::new(going);
+                Arc::new(move || {
+                    tx.send(()).unwrap();
+                    let _ = going.lock().unwrap().recv_timeout(Duration::from_secs(30));
+                })
+            }
+            false => endless(&root, tx),
+        });
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        // Far beyond the test for the read that ends by itself.
+        let after = Duration::from_millis(if ends { 3_600_000 } else { 50 });
+        let run = tokio::spawn(server.run_until(async move { drop(stopped.await) }, after));
+        let asked = tokio::task::spawn_blocking(move || {
+            let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let ask = op_request(port, &token, "info", "{}");
+            client.write_all(ask.as_bytes()).unwrap();
+            let mut answer = String::new();
+            client.read_to_string(&mut answer).unwrap();
+            answer
+        });
+        blocking(move || started.recv_timeout(Duration::from_secs(30)).unwrap()).await;
+        stop.send(()).unwrap();
+        if ends {
+            // The server no longer listens: it is stopping.
+            blocking(move || {
+                while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            })
+            .await;
+            go.send(()).unwrap();
+        }
+        let answer = asked.await.unwrap();
+        match ends {
+            true => assert!(answer.starts_with("HTTP/1.1 200"), "{answer}"),
+            false => {
+                assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+                let told = r#"{"kind":"busy","message":"tyr is stopping"}"#;
+                assert!(answer.contains(told), "{answer}");
+            }
+        }
+        let ended = tokio::time::timeout(Duration::from_secs(30), run).await;
+        ended.expect("the server goes on").unwrap().unwrap();
+    }
 }
 
 /// <tyr-item id="b6f86f90-16b3-4695-8fca-e70f016ec934" type="unittest">
