@@ -927,6 +927,10 @@ shows its error and a link to the Source.
   menu or a popup of the form, the find bar and a drawer take their Escape first. While a save
   is on its way they close the form and keep the draft, should it be refused. What is only
   chosen (Add link, Move…) and **Use theirs** ask nothing.
+- **Ctrl+Enter saves every form** and its button's tooltip says so (`leave::saves` presses the
+  form's `data-save` button, from its other buttons too; what disables that holds for the key). Enter
+  in a box of one line saves as well where the form has no text to write: the fields, Rename…,
+  Move…'s new path. In New item it goes from the title on to the text, as Tab does.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
   key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it

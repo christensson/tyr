@@ -11,6 +11,22 @@ pub fn goes(typed: bool, asked: bool) -> bool {
     !typed || asked
 }
 
+/// Ctrl+Enter in a form, on its buttons too: as its saving button (`data-save`), which may be
+/// disabled. The text of an editor and an open list of choices have taken theirs before.
+pub fn saves(ev: &web_sys::KeyboardEvent) {
+    if ev.key() != "Enter" || !(ev.ctrl_key() || ev.meta_key()) || ev.default_prevented() {
+        return;
+    }
+    ev.prevent_default();
+    ev.stop_propagation();
+    let button = crate::shell::around(ev, "[data-form]")
+        .and_then(|f| f.query_selector("button[data-save]").ok().flatten())
+        .and_then(|b| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(b).ok());
+    if let Some(b) = button {
+        b.click();
+    }
+}
+
 /// Of one form: whether it asked.
 #[derive(Clone, Copy)]
 pub struct Leave(RwSignal<bool>);
@@ -139,5 +155,68 @@ mod tests {
             assert!(src.contains("leave.now("));
         }
         assert!(chapter.contains("crate::leave::goes(typed, asked)"));
+    }
+    /// <tyr-item id="464622ce-4bee-4cba-abf9-3d425ee1f79a" type="unittest">
+    /// Every form where one writes is saved by Ctrl+Enter and left by Escape, its saving button
+    /// naming the key; Enter in Move's new path moves, and in a new item's title goes on to the
+    /// text.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn ctrl_enter_saves_every_form() {
+        let edit = include_str!("edit.rs");
+        let build = include_str!("build.rs");
+        let make = include_str!("itemize/form.rs");
+        let moving = include_str!("moving.rs");
+        // The form, what saves it, and its button's words.
+        for (src, form, saves, tip) in [
+            (
+                edit,
+                "pub fn fields_editor(",
+                "leave::saves(&ev)",
+                "Ctrl+Enter",
+            ),
+            (edit, "pub fn add_link(", "leave::saves(&ev)", "Ctrl+Enter"),
+            (
+                edit,
+                "pub fn text_editor(",
+                "leave::saves(&ev)",
+                "title=save_tip",
+            ),
+            (
+                build,
+                "pub fn prose_editor(",
+                "leave::saves(&ev)",
+                "Ctrl+Enter",
+            ),
+            (
+                build,
+                "fn refer_form_built(\n    from",
+                "leave::saves(&ev)",
+                "Ctrl+Enter",
+            ),
+            (
+                include_str!("model.rs"),
+                "pub fn model() ",
+                "ctrl_key()",
+                "Ctrl+Enter",
+            ),
+            (
+                include_str!("change.rs"),
+                "fn form() -> AnyView {",
+                "ctrl_key()",
+                "Ctrl+Enter",
+            ),
+            (moving, "pub fn form(", "ctrl_key()", "Ctrl+Enter"),
+        ] {
+            let at = src.find(form).unwrap_or_else(|| panic!("{form}"));
+            let body = &src[at..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.contains("\"Escape\""), "{form}: Escape");
+            assert!(body.contains(saves) && body.contains(tip), "{form}");
+        }
+        assert!(moving.contains("ev.meta_key() || done()"));
+        assert!(make.contains("\"data-title\").is_some() && focus_text()"));
+        assert!(make.contains("(true, true) => \"Create it (Ctrl+Enter)\""));
     }
 }

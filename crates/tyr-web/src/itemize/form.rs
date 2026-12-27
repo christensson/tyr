@@ -1102,8 +1102,13 @@ pub fn form_body() -> AnyView {
             on:keydown=move |ev| {
                 if busy.get_untracked() && ev.key() != "Escape" && ev.key() != "Tab" { ev.prevent_default(); return; }
                 // From the title straight into the text, past the editor's buttons, which
-                // Shift+Tab reaches from there.
-                if ev.key() == "Tab" && !ev.shift_key() && target_with(&ev, "data-title").is_some() && focus_text() { ev.prevent_default(); }
+                // Shift+Tab reaches from there; Enter too.
+                let on = match ev.key().as_str() {
+                    "Tab" => !ev.shift_key(),
+                    "Enter" => !(ev.ctrl_key() || ev.meta_key() || ev.is_composing()),
+                    _ => false,
+                };
+                if on && target_with(&ev, "data-title").is_some() && focus_text() { ev.prevent_default(); }
                 if ev.key() == "Escape" { ev.prevent_default(); ev.stop_propagation(); close(); }
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); make(); }
             }

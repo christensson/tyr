@@ -454,6 +454,8 @@ fn refer_form_built(
                 ev.prevent_default();
                 ev.stop_propagation();
                 out();
+            } else {
+                crate::leave::saves(&ev);
             }
             on:submit=move |ev| {
             ev.prevent_default();
@@ -535,7 +537,7 @@ fn refer_form_built(
                 view! { <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p> }.into_any()
             }}
             <div class="form-actions">
-                <button type="submit" class="primary"
+                <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")
                     prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
                     aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}{action}</button>
                 <button type="button" on:click=move |_| out()>"Cancel"</button>
@@ -774,6 +776,8 @@ pub fn prose_editor(
                     ev.prevent_default();
                     ev.stop_propagation();
                     out();
+                } else {
+                    crate::leave::saves(&ev);
                 }
             }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
@@ -802,7 +806,7 @@ pub fn prose_editor(
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
             {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
             <div class="form-actions">
-                <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
+                <button class="primary" data-save prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
                 <button on:click=move |_| out()>"Cancel"</button>
                 {leave.note("tyr doc FILE --replace: changes this text where it stands")}
             </div>

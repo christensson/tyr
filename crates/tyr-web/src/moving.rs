@@ -865,7 +865,9 @@ pub fn form(name: Signal<String>) -> AnyView {
             }
             on:keydown=move |ev| {
                 if ev.key() == "Escape" && !many { ev.prevent_default(); ev.stop_propagation(); close(); }
-                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); go(); }
+                // Enter in the new file's path, the one box of one line, says it is done.
+                let done = || !ev.is_composing() && crate::itemize::target_with(&ev, "data-new-file").is_some();
+                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key() || done()) { ev.prevent_default(); go(); }
             }>
             {(!many).then(|| view! { <h4>{format!("Move {}", name.get())}</h4> })}
             <div class="asked" inner_html=file_row></div>

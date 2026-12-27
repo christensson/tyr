@@ -458,7 +458,8 @@ pre-release and builds from source.
 ### Changed
 
 - In the browser **Cancel** asks once more before it drops what you typed, as `Escape` does, in
-  every form; and `Escape` leaves the text editor too, where it did nothing.
+  every form; and `Escape` leaves the text editor too, where it did nothing. `Ctrl+Enter` saves
+  every form, also the fields, **Add link** and **Insert reference…**.
 - `tyr check` names two comparisons on standard error while a git merge is resolved and not
   committed yet (`tyr diff --base HEAD`, `--base MERGE_HEAD`): a side taken whole can drop what
   the other branch wrote, and pass. The guide has recipes for

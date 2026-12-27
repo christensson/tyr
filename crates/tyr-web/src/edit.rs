@@ -1148,6 +1148,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                             ev.prevent_default();
                             ev.stop_propagation();
                             out();
+                        } else {
+                            crate::leave::saves(&ev);
                         }>
                         {move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
                         {move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> })}
@@ -1160,7 +1162,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         })}
                         {move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why)))}
                         <div class="form-actions">
-                            <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
+                            <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title="Save (Ctrl+Enter): tyr set" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                             <button type="button" on:click=move |_| out()>"Cancel"</button>
                             {leave.note("")}
                             {move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> })}
@@ -1547,6 +1549,8 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         ev.prevent_default();
                         ev.stop_propagation();
                         done();
+                    } else {
+                        crate::leave::saves(&ev);
                     }
                     on:submit=move |ev| {
                     ev.prevent_default();
@@ -1561,7 +1565,8 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         {types.iter().map(|(n, _)| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
                     </select>
                     {crate::finder::target_box("Target", ask.into(), target.into(), picked)}
-                    <button type="submit" class="primary" node_ref=submit
+                    <button type="submit" class="primary" data-save node_ref=submit
+                        aria-keyshortcuts="Control+Enter" title="Add the link (Ctrl+Enter): tyr link"
                         prop:disabled=move || gone.get() || target.with(String::is_empty)>"Link"</button>
                     <button type="button" on:click=move |_| done()>"Cancel"</button>
                 </form>
@@ -2236,6 +2241,8 @@ pub fn text_editor(
                     ev.prevent_default();
                     ev.stop_propagation();
                     out();
+                } else {
+                    crate::leave::saves(&ev);
                 }
             }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
@@ -2305,7 +2312,7 @@ pub fn text_editor(
             )}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
             <div class="form-actions">
-                <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
+                <button class="primary" data-save disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                 <button on:click=move |_| out()>"Cancel"</button>

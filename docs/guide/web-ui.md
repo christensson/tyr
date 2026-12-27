@@ -348,6 +348,9 @@ can be repaired there; the Summary shows the error with a link to it.
 
 ## Everyday tasks
 
+`Ctrl+Enter` saves the form you are in, whichever it is, and `Escape` leaves it, asking first when
+you [typed something](#what-you-typed-and-did-not-save).
+
 The web UI edits as the command line does, unless it was started with `--readonly`. A notice
 names what each write did, as a warning when the check now finds something about the item.
 **Fix what tyr can** in Check writes the text tyr keeps up to date (`tyr check --fix`).
@@ -381,7 +384,8 @@ optional may be emptied) and the fields and links the type requires, nothing cho
 but a link the nearest item of that type in the document has. **More fields** unfolds the
 type's other fields, which you may leave empty; the form remembers whether you had them open.
 
-The text is written in the same editor as an item's text, as **Rich text** or **Markdown**;
+`Enter` or `Tab` in the title goes on to the text, which is written in the same editor as an
+item's text, as **Rich text** or **Markdown**;
 leave it empty for the template's. **Create** (`Ctrl+Enter`) runs the command shown and
 selects the item.
 
@@ -400,7 +404,7 @@ stands beside the text), in the item pane, and in Go to (`Ctrl+K`, "move"). It o
 item pane, with three lists: the **File**, the **Chapter** (its headings) and the **Place**
 under it, in the document's order, starting where the item is now. A source file has no chapters: its places are after each
 item, above each test function without one, and its end. **a new file…**, last in
-the first list, asks for the path of one to make. **Move** (`Ctrl+Enter`)
+the first list, asks for the path of one to make (`Enter` there moves). **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
 ### Move a chapter
