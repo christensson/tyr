@@ -55,6 +55,23 @@ pub struct TyrServer {
 /// Who an MCP call is without a principal (on stdio), in the UIs' activity and requests.
 const AGENT: &str = "the agent (MCP)";
 
+/// The refusal of a `project` that is no text.
+fn not_text() -> tyr_core::Error {
+    tyr_core::err!(
+        InvalidInput,
+        "`project` must be text: an external's id or its last part (`tyr projects` lists them)"
+    )
+}
+
+/// Refuses a `project` that is no text, for every tool that takes it: `tyr_list` and
+/// `tyr_point`, which keep their own, too.
+fn project_is_text(args: &Value) -> tyr_core::Result<()> {
+    match args.get("project") {
+        None | Some(Value::Null | Value::String(_)) => Ok(()),
+        Some(_) => Err(not_text()),
+    }
+}
+
 /// What a call is routed to by its `project` ([`TyrServer::route`]).
 struct Route {
     /// The project's directory, for a call run on its own.
@@ -195,6 +212,7 @@ impl TyrServer {
         if name == guide::GUIDE {
             return guide::call(&args);
         }
+        project_is_text(&args)?;
         #[cfg(feature = "webui")]
         if name == POINT {
             return crate::webui::point(&self.dir, args, actor)
@@ -271,12 +289,7 @@ impl TyrServer {
                 }
                 Route { dir, access, home }
             }
-            Some(_) => {
-                return Err(tyr_core::err!(
-                    InvalidInput,
-                    "`project` must be text: an external's id or its last part (`tyr projects` lists them)"
-                ));
-            }
+            Some(_) => return Err(not_text()),
         };
         let empty = (args.get("items").and_then(Value::as_array)).is_some_and(Vec::is_empty);
         if op.name == "create" && !empty && !placed(args) {
@@ -304,6 +317,7 @@ impl TyrServer {
     ) -> tyr_core::Result<(Value, String)> {
         use tyr_core::api::wire::Source;
         let op = find(name)?;
+        project_is_text(&args)?;
         let writes = op.writes(&args);
         // The hub's project, when the hub can run this call in it.
         let routed = match args.get("project") {
@@ -716,6 +730,7 @@ tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code 
 
 Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check once at the end.
 
+- `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
 - Refer to items by key (such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
@@ -723,7 +738,6 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Retire released items with tyr_obsolete; tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
 - tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through

@@ -1472,11 +1472,19 @@ fn project_is_explained_once_and_by_its_errors() {
         json!({"project": "regs"}),
         "'regs' matches several projects (acme/regs, other/regs); give the whole id",
     );
-    refused(
-        "tyr_check",
-        json!({"project": 5}),
-        "`project` must be text: an external's id or its last part (`tyr_projects` lists them)",
-    );
+    // `tyr_list` and `tyr_point` keep their own `project`, and say the same.
+    for (tool, args) in [
+        ("tyr_check", json!({"project": 5})),
+        ("tyr_list", json!({"project": 5})),
+        #[cfg(feature = "webui")]
+        ("tyr_point", json!({"project": 5, "message": "Look."})),
+    ] {
+        refused(
+            tool,
+            args,
+            "`project` must be text: an external's id or its last part (`tyr_projects` lists them)",
+        );
+    }
     refused(
         "tyr_obsolete",
         json!({"item": "00000001"}),

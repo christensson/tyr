@@ -2975,6 +2975,10 @@ fn errors_name_no_command_of_no_use() {
             "cannot change R-1: it belongs to project 'acme/regs'; do it there (`tyr --project acme/regs`)",
             "cannot change R-1: it belongs to project 'acme/regs'; do it there",
         ),
+        (
+            "R-1 is in 'a'; do it there (`tyr --project a`), and R-2 is in 'b'; do it there (`tyr --project b`)",
+            "R-1 is in 'a'; do it there, and R-2 is in 'b'; do it there",
+        ),
         ("no item 'a (its hash is b'", "no item 'a (its hash is b'"),
         (
             "the text may not contain tyr tags other than <tyr-ref>, unless as code within a line of text; change fields with `set` and links with `link` and `unlink`",

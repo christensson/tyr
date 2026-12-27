@@ -1773,8 +1773,9 @@ const SAYS_A_COMMAND: [(&str, &str, &str); 13] = [
     ("; do it there (`tyr ", "`)", "; do it there"),
 ];
 
-/// `message` with what stands from `start` to the next `end` said as `words`, and to the
-/// end of the command when `end` begins one.
+/// `message` with what stands from `start` to the next `end` said as `words`, wherever it
+/// does (one message may join several refusals), and to the end of the command when `end`
+/// begins one.
 fn between(message: String, start: &str, end: &str, words: &str) -> String {
     let Some(a) = message.find(start) else {
         return message;
@@ -1787,6 +1788,7 @@ fn between(message: String, start: &str, end: &str, words: &str) -> String {
                 true => rest.split_once('`').map_or("", |(_, r)| r),
                 false => rest,
             };
+            let rest = between(rest.to_string(), start, end, words);
             format!("{}{words}{rest}", &message[..a])
         }
         None => message,

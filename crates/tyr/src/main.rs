@@ -445,6 +445,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let f = cli.global.format;
     // Whether the command writes, as the registry decides (SW-ARCH-4).
     let write = writes(&cli.command);
+    if write && for_the_ui(&cli.command) {
+        return Err(tyr_core::err!(
+            InvalidInput,
+            "--readonly and --no-mouse go with --tui; this command changes files: leave them out"
+        )
+        .into());
+    }
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
@@ -940,10 +947,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             check,
             from,
             expected,
-            // What to show, or where: clap refuses them beside a change.
+            // What to show: clap refuses them beside a change.
             schema: _,
             raw: _,
             tui: _,
+            // Refused beside a change (`for_the_ui`).
             readonly: _,
             no_mouse: _,
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
@@ -1530,6 +1538,20 @@ fn log_tui(
     Ok(ExitCode::SUCCESS)
 }
 
+/// Whether a command that can write has `--readonly` or `--no-mouse` without `--tui`: clap
+/// lets them by beside a flag that conflicts with `--tui`, though they require it, and the
+/// files would be written all the same.
+fn for_the_ui(cmd: &Command) -> bool {
+    let (tui, readonly, no_mouse) = match cmd {
+        Command::Check(a) => (a.tui, a.readonly, a.no_mouse),
+        Command::Doc(a) => (a.tui, a.readonly, a.no_mouse),
+        Command::Model(a) => (a.tui, a.readonly, a.no_mouse),
+        Command::Review(a) => (a.tui, a.readonly, a.no_mouse),
+        _ => return false,
+    };
+    !tui && (readonly || no_mouse)
+}
+
 /// `--tui` shows text in the terminal: it cannot be combined with `--format json`.
 #[cfg(feature = "tui")]
 fn tui_text_only(f: Format) -> Result<()> {
@@ -1674,7 +1696,8 @@ fn run_project(
             errors,
             stamp,
             paths,
-            // Only for the terminal UI, which ran above.
+            // Only for the terminal UI, which ran above; a write refuses the last two
+            // (`for_the_ui`).
             tui: _,
             readonly: _,
             no_mouse: _,
@@ -1725,7 +1748,8 @@ fn run_project(
             rendered: _,
             outline: _,
             item_text: _,
-            // Only for the terminal UI, which ran above.
+            // Only for the terminal UI, which ran above; a write refuses the last two
+            // (`for_the_ui`).
             tui: _,
             readonly: _,
             no_mouse: _,
@@ -2229,7 +2253,8 @@ fn run_project(
             no_reviewed_version,
             stamp,
             strict,
-            // Only for the terminal UI, which ran above.
+            // Only for the terminal UI, which ran above; a write refuses the last two
+            // (`for_the_ui`).
             tui: _,
             readonly: _,
             no_mouse: _,

@@ -1246,3 +1246,35 @@ fn doc_renders_a_markdown_file_without_items() {
         r.stderr
     );
 }
+
+/// <tyr-item id="f9338ed6-e9d3-4788-a6fa-0ffb68182d76" type="integrationtest">
+/// `--readonly` and `--no-mouse` belong to `--tui`: beside a change (`doc --add`,
+/// `model --replace`, `check --fix`, `review ITEM`) they are refused, and no file is written.
+/// <tyr-link type="verifies" target="b7492f43-1ad8-46f5-b5c5-60bacd2ca573"></tyr-link>
+/// </tyr-item>
+#[test]
+fn readonly_is_refused_beside_a_change() {
+    let d = example();
+    let p = d.path();
+    let files = ["tyr-model.yaml", "requirements/overview.md"];
+    let before = files.map(|f| read(p, f));
+    for args in [
+        &["doc", "requirements/overview.md", "--add", "More."][..],
+        &[
+            "model",
+            "--replace",
+            "id: tyr/brake",
+            "--with",
+            "id: tyr/brakes",
+        ],
+        &["check", "--fix"],
+        &["review", "SW-BRK-1"],
+    ] {
+        for flag in ["--readonly", "--no-mouse"] {
+            let r = tyr(p, &[args, &[flag]].concat());
+            assert_eq!(r.code, 2, "{args:?} {flag}: {}", r.stdout);
+            assert!(r.stderr.contains("--tui"), "{args:?} {flag}: {}", r.stderr);
+        }
+    }
+    assert_eq!(files.map(|f| read(p, f)), before);
+}
