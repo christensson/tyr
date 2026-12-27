@@ -170,6 +170,7 @@ fn a_title_reads_as_given() {
     write_file(p, "b.py", "y = 1\n");
     // Given, shown, and in a table of the report.
     let titles = [
+        ("Fix #", "Fix #", "Fix #"),
         (
             "Range [°C] (a) [b](c d)",
             "Range [°C] (a) [b](c d)",
@@ -261,4 +262,48 @@ fn a_title_reads_as_given() {
         assert_eq!(r.code, 2, "{}", r.stdout);
         assert!(r.stderr.contains("`<tyr-x>` is no tag"), "{}", r.stderr);
     }
+}
+
+/// <tyr-item id="e0815113-44be-4f91-ad7d-7195c5ae5ed8" type="integrationtest">
+/// A `#` at the end of a title gets a backslash only where it would close a heading: not in a
+/// first line, a setext heading or a title that a pattern of the model takes.
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_final_hash_is_escaped_in_a_heading_only() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    let model = "name: t\nversion: 1\nitems:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n  - name: note\n    title: {regex: 'T: (.*)'}\n    fields: [{name: key, type: string, unique: true}]\n";
+    write_file(p, "tyr-model.yaml", model);
+    let item = |n: u32, of: &str, text: &str| {
+        format!(
+            "<tyr-item id=\"{n:08x}-0000-4000-8000-000000000000\" type=\"{of}\" key=\"K-{n}\">\n\n{text}\n\nMore.\n\n</tyr-item>\n\n"
+        )
+    };
+    let text = |titles: [&str; 4]| {
+        let [line, setext, pattern, heading] = titles;
+        ["# Doc\n\n".to_string()]
+            .into_iter()
+            .chain([
+                item(1, "req", line),
+                item(2, "req", &format!("{setext}\n---")),
+                item(3, "note", &format!("T: {pattern}")),
+                item(4, "req", &format!("## {heading}")),
+            ])
+            .collect::<String>()
+    };
+    let first = text(["Fix #", "Fix #", "Fix #", r"Fix \#"]);
+    write_file(p, "a.md", &first);
+    let set = |title: &str| {
+        for k in ["K-1", "K-2", "K-3", "K-4"] {
+            let r = tyr(p, &["set", k, "--title", title]);
+            assert_eq!(r.code, 0, "{}", r.stderr);
+        }
+        read(p, "a.md")
+    };
+    assert_eq!(set("Fix #"), first);
+    assert_eq!(set("New #"), text(["New #", "New #", "New #", r"New \#"]));
+    let r = tyr(p, &["create", "note", "a.md", "--title", "Made #"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "a.md").contains("### Made #\n"));
 }

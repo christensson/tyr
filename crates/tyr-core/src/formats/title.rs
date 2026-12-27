@@ -26,7 +26,8 @@ fn may_hold_markup(s: &str) -> bool {
 
 /// Whether `plain`, one of the functions above, leaves nothing of `s`.
 pub(super) fn is_blank(s: &str, plain: fn(&str) -> String) -> bool {
-    match may_hold_markup(s) {
+    // A letter that starts it is no markup, so only another start needs the whole reading.
+    match !s.starts_with(char::is_alphanumeric) && may_hold_markup(s) {
         true => plain(s).is_empty(),
         false => s.trim().is_empty(),
     }
@@ -56,7 +57,7 @@ struct Bracket {
 
 fn clean(s: &str, names: bool) -> String {
     if !may_hold_markup(s) {
-        return collapsed([s].into_iter());
+        return collapsed(s.to_string());
     }
     let b = s.as_bytes();
     let mut pieces: Vec<&str> = Vec::new();
@@ -104,17 +105,21 @@ fn clean(s: &str, names: bool) -> String {
                 pieces[open.piece] = "";
                 pair(&mut pieces, &mut delimiters, open.delimiters);
                 if !open.image {
-                    for o in brackets.iter_mut().filter(|o| !o.image) {
-                        o.active = false;
-                    }
+                    // Those before one that is not active are not either.
+                    let links = brackets.iter_mut().rev().filter(|o| !o.image);
+                    links
+                        .take_while(|o| o.active)
+                        .for_each(|o| o.active = false);
                 }
                 i = end;
             }
-            b'_' if names && let Some(end) = dunder(s, i) => {
-                pieces.push(&s[i..end]);
-                i = end;
-            }
             c @ (b'*' | b'_') => {
+                let name = (names && c == b'_').then(|| dunder(s, i)).flatten();
+                if let Some(end) = name {
+                    pieces.push(&s[i..end]);
+                    i = end;
+                    continue;
+                }
                 let n = run(b, i);
                 let (opens, closes) = flanking(s, i, i + n);
                 if opens || closes {
@@ -143,24 +148,20 @@ fn clean(s: &str, names: bool) -> String {
         }
     }
     pair(&mut pieces, &mut delimiters, 0);
-    collapsed(pieces.into_iter())
+    collapsed(pieces.concat())
 }
 
-/// The pieces as one text, white space collapsed: one space between words, none around them.
-fn collapsed<'a>(pieces: impl Iterator<Item = &'a str>) -> String {
-    let mut out = String::new();
-    let mut space = false;
-    for c in pieces.flat_map(str::chars) {
-        if c.is_whitespace() {
-            space = !out.is_empty();
-        } else {
-            if std::mem::take(&mut space) {
-                out.push(' ');
-            }
-            out.push(c);
-        }
+/// `text` with its white space collapsed: one space between words, none around them.
+fn collapsed(text: String) -> String {
+    let b = text.as_bytes();
+    let plain = b.first() != Some(&b' ')
+        && b.last() != Some(&b' ')
+        && b.iter().all(|c| (b' '..0x7f).contains(c))
+        && !text.contains("  ");
+    match plain {
+        true => text,
+        false => text.split_whitespace().collect::<Vec<_>>().join(" "),
     }
-    out
 }
 
 /// Pair the delimiters from `from` on, as CommonMark's "process emphasis" does: what a pair
@@ -169,24 +170,34 @@ fn pair(pieces: &mut [&str], delimiters: &mut Vec<Delimiter>, from: usize) {
     // Below which no opener was found for a closer of this byte, that also opens or not, and
     // of this length modulo 3.
     let mut bottom = [[[from; 3]; 2]; 2];
+    // The openers before the closer that are not used up, and stand inside no pair.
+    let mut openers: Vec<usize> = Vec::new();
     let mut closer = from;
     while closer < delimiters.len() {
         let c = &delimiters[closer];
-        if !c.closes || c.left == 0 {
-            closer += 1;
-            continue;
+        let mut found = None;
+        if c.closes && c.left > 0 {
+            let low = &mut bottom[usize::from(c.byte == b'_')][usize::from(c.opens)][c.written % 3];
+            let fits = |k: usize| {
+                let o = &delimiters[k];
+                // The "multiple of 3" rule keeps `*foo**bar*` one emphasis.
+                let odd = (o.closes || c.opens)
+                    && (o.written + c.written).is_multiple_of(3)
+                    && !(o.written.is_multiple_of(3) && c.written.is_multiple_of(3));
+                o.byte == c.byte && !odd
+            };
+            found = (openers.iter().enumerate().rev())
+                .take_while(|(_, k)| **k >= *low)
+                .find(|(_, k)| fits(**k))
+                .map(|(at, k)| (at, *k));
+            if found.is_none() {
+                *low = closer;
+            }
         }
-        let low = &mut bottom[usize::from(c.byte == b'_')][usize::from(c.opens)][c.written % 3];
-        let found = (*low..closer).rev().find(|&k| {
-            let o = &delimiters[k];
-            // The "multiple of 3" rule keeps `*foo**bar*` one emphasis.
-            let odd = (o.closes || c.opens)
-                && (o.written + c.written) % 3 == 0
-                && !(o.written % 3 == 0 && c.written % 3 == 0);
-            o.opens && o.left > 0 && o.byte == c.byte && !odd
-        });
-        let Some(opener) = found else {
-            *low = closer;
+        let Some((at, opener)) = found else {
+            if c.opens && c.left > 0 {
+                openers.push(closer);
+            }
             closer += 1;
             continue;
         };
@@ -201,9 +212,7 @@ fn pair(pieces: &mut [&str], delimiters: &mut Vec<Delimiter>, from: usize) {
             pieces[d.piece] = &pieces[d.piece][used..];
         }
         // What stands between the two pairs with nothing outside them.
-        for d in &mut delimiters[opener + 1..closer] {
-            d.left = 0;
-        }
+        openers.truncate(at + usize::from(delimiters[opener].left > 0));
     }
     delimiters.truncate(from);
 }
@@ -262,15 +271,20 @@ fn code_span(b: &[u8], i: usize) -> Option<usize> {
 
 /// The length of the `<address>` that starts `b`, whose characters are no markup.
 fn autolink(b: &[u8]) -> Option<usize> {
-    let end = b.iter().position(|&c| c == b'>')?;
+    // An address holds no blank and no other `<`.
+    let end = 1 + b[1..]
+        .iter()
+        .position(|&c| c <= b' ' || matches!(c, b'<' | b'>'))?;
+    if b[end] != b'>' {
+        return None;
+    }
     let address = &b[1..end];
     let scheme = address.iter().position(|&c| c == b':')?;
     let named = (2..=32).contains(&scheme)
         && address[0].is_ascii_alphabetic()
         && (address[..scheme].iter())
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'));
-    let whole = !(address.iter()).any(|&c| c <= b' ' || c == b'<');
-    (named && whole).then_some(end + 1)
+    named.then_some(end + 1)
 }
 
 /// Where the address of a link ends whose `(` stands at `i`: `(address)`, `(<address>)`, with
@@ -549,6 +563,31 @@ mod tests {
                 squeezed(shown),
                 "{written}"
             );
+        }
+    }
+
+    /// <tyr-item id="ad30c172-3c5b-4e39-abab-878f41e614a3" type="unittest">
+    /// A very long line with much markup, paired or not, is read in time that grows with its
+    /// length, not with its square.
+    /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_title_takes_linear_time() {
+        use crate::growth::{LIMIT, growth};
+        let nested = |n: usize| format!("{}{}", "*a ".repeat(n), "a* ".repeat(n));
+        let unclosed = |n: usize| "_ <<<".repeat(n);
+        let links = |n: usize| format!("{}{}", "[".repeat(n), "a](u)".repeat(n));
+        let mixed = |n: usize| "*a _b ".repeat(n) + &"c** ".repeat(n);
+        for (name, of) in [
+            ("nested", &nested as &dyn Fn(usize) -> String),
+            ("unclosed", &unclosed),
+            ("links", &links),
+            ("mixed", &mixed),
+        ] {
+            let (small, large) = (of(500), of(8000));
+            let read = |t: &str| drop(std::hint::black_box(clean_title(t)));
+            let g = growth(|| read(&small), || read(&large));
+            assert!(g.ratio() < LIMIT, "{name}: {g}");
         }
     }
 

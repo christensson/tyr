@@ -225,8 +225,9 @@ fn removed_with(doc: &Doc, span: Range<usize>) -> Range<usize> {
 /// the item is read ([`by_lines`]: without trailing spaces, a run of blank lines as one);
 /// the lines `new` keeps then keep their bytes. The file is parsed again before it is written, and the
 /// edit is refused if the item's tags, fields or links, or the other items, would change.
-/// Returns `false` when `old` and `new` are the same, unless `old` is a `title`: one as it
-/// is shown, which may be written with markup that `new` leaves out. With `dry`, nothing is written.
+/// Returns `false` when nothing changes. The `title` `old` is given as it is shown, and may be
+/// written with markup that an equal `new` leaves out; `#`s at the end of a new one are escaped
+/// where they would close its heading. With `dry`, nothing is written.
 pub fn replace_text(
     model: &Model,
     path: &Path,
@@ -287,6 +288,25 @@ fn text_replaced(
     let written = title
         .then(|| title_span(&doc, body.clone(), &tags, old))
         .flatten();
+    // Whether the title is the format's reading of the text: the model sets no `title` source.
+    let ft = model.file_type_for(path);
+    let from_format = ft.is_some_and(|ft| ft.title.is_none())
+        && raw
+            .attr("type")
+            .and_then(|t| model.item_type(t))
+            .is_none_or(|d| d.title.is_none());
+    // `#`s at its end would close a heading that starts with them.
+    let in_heading = from_format
+        && ft.is_some_and(|ft| ft.is_markdown())
+        && (written.as_ref()).is_some_and(|(span, _)| {
+            let line = doc.text[..span.start].rfind('\n').map_or(0, |p| p + 1);
+            doc.text[line..span.start].trim().ends_with('#')
+        });
+    let new = match in_heading {
+        true => crate::formats::title_in_heading(new),
+        false => new.into(),
+    };
+    let new = new.as_ref();
     let mut hits = match &written {
         Some((span, _)) => vec![span.clone()],
         None => find(&as_given),
@@ -368,6 +388,9 @@ fn text_replaced(
     };
     let mut out = doc.text.clone();
     out.replace_range(at, &replacement);
+    if out == doc.text {
+        return Ok(None);
+    }
 
     let check = Doc::from_text(model, path, out.clone())?;
     refuse_new_unknown_tags(Some(&doc), &check)?;
@@ -400,13 +423,6 @@ fn text_replaced(
     // A title the format takes from the text (the model sets no `title` source) reads back
     // as given: a first sentence that the text goes on after would otherwise run on into it.
     let title_of = |r: &RawItem| doc.format.title(&crate::refs::without_tags(&r.data));
-    let from_format = model
-        .file_type_for(path)
-        .is_some_and(|ft| ft.title.is_none())
-        && raw
-            .attr("type")
-            .and_then(|t| model.item_type(t))
-            .is_none_or(|d| d.title.is_none());
     if title && from_format && title_of(raw).as_deref() == Some(old) {
         let now = title_of(check.item(id)?).unwrap_or_default();
         if now != doc.format.plain_title(new) {

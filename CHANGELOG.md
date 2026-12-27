@@ -20,10 +20,8 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-23, of which KI-4, KI-8, KI-12, KI-15 to KI-19 and KI-21 to KI-23 are fixed in this
-  version.
-  KI-1 to KI-23 and KI-26, of which KI-4, KI-8, KI-12, KI-15, KI-16, KI-18, KI-19, KI-21 to KI-23
-  and KI-26 are fixed in this version.
+  KI-1 to KI-23 and KI-26, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-23 and KI-26
+  are fixed in this version.
 - U5: an item's title keeps the characters it is written with. `[`, `]`, `*` and `_` were left
   out also where they are no markup, and the backslash of an escaped character was shown:
   `Range [°C]` read `Range °C` in reports and lists, `Multiplies 2 * 3` read `Multiplies 2 3`,

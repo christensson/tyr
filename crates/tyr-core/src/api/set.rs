@@ -768,11 +768,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     let written_title = it.title_as_written(model);
     let ft = model.file_type(&it.file_type);
     let reads = |t: &str| ft.map(|ft| ft.format.plain_title(t));
-    let title = (args.title.as_deref().map(str::trim)).map(|t| match ft {
-        Some(ft) if ft.is_markdown() => crate::formats::title_in_heading(t),
-        _ => t.into(),
-    });
-    let title = title.as_deref().filter(|t| {
+    let title = args.title.as_deref().map(str::trim).filter(|t| {
         *t != written_title && (*t != it.title || reads(t).as_ref() == Some(&it.title))
     });
     if tried {
@@ -787,17 +783,17 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     let mut changed: Vec<FieldChange> = Vec::new();
     let mut titled = None;
     let mut text_changed = false;
-    if let Some(title) = title {
-        if crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, false)? {
-            titled = Some(changed.len());
-            changed.push(FieldChange {
-                name: "title".into(),
-                old: Some(it.title.clone()),
-                new: Some(title.to_string()),
-                added: Vec::new(),
-                removed: Vec::new(),
-            });
-        }
+    if let Some(title) = title
+        && crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, false)?
+    {
+        titled = Some(changed.len());
+        changed.push(FieldChange {
+            name: "title".into(),
+            old: Some(it.title.clone()),
+            new: Some(title.to_string()),
+            added: Vec::new(),
+            removed: Vec::new(),
+        });
     }
     for (n, (old, new)) in edits.iter().enumerate() {
         match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {

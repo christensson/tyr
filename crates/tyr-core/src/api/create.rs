@@ -231,7 +231,10 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
         _ => level,
     };
     let title = match title {
-        Some(t) if ft.is_markdown() && given.is_none() => {
+        // Unless a pattern of the model's takes the title as it is.
+        Some(t)
+            if ft.is_markdown() && given.is_none() && def.title.is_none() && ft.title.is_none() =>
+        {
             crate::formats::title_in_heading(t.trim_end()).into_owned()
         }
         t => t.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string()),

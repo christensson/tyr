@@ -187,6 +187,45 @@ pub fn slug(text: &str, style: AnchorStyle) -> String {
 /// left out, entities decoded, backticks dropped, repeated anchors numbered (`intro`,
 /// `intro-1`).
 pub fn heading_anchors(text: &str, style: AnchorStyle) -> Vec<(usize, String)> {
+    anchors_by(text, style, |title| title)
+}
+
+/// The anchors that tyr made before 0.2.0, whose titles left out brackets, stars and
+/// underscores also where they are no markup, but in code and between two letters or digits.
+pub(crate) fn earlier_heading_anchors(text: &str) -> Vec<(usize, String)> {
+    anchors_by(text, AnchorStyle::Github, |title| {
+        let mut out = String::with_capacity(title.len());
+        for (n, part) in title.split('`').enumerate() {
+            if n % 2 == 1 {
+                out.push_str(part);
+                continue;
+            }
+            let mut rest = part;
+            while let Some(at) = rest.find(['[', ']', '*', '_']) {
+                let (before, marks) = rest.split_at(at);
+                out.push_str(before);
+                let c = marks.chars().next().expect("found");
+                let after = marks.trim_start_matches(c);
+                let run = &marks[..marks.len() - after.len()];
+                if matches!(c, '*' | '_')
+                    && before.ends_with(char::is_alphanumeric)
+                    && after.starts_with(char::is_alphanumeric)
+                {
+                    out.push_str(run);
+                }
+                rest = after;
+            }
+            out.push_str(rest);
+        }
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    })
+}
+
+fn anchors_by(
+    text: &str,
+    style: AnchorStyle,
+    read: impl Fn(String) -> String,
+) -> Vec<(usize, String)> {
     // As github-slugger: a taken anchor gets the next free number.
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut anchors = Vec::new();
@@ -195,7 +234,7 @@ pub fn heading_anchors(text: &str, style: AnchorStyle) -> Vec<(usize, String)> {
         if plain.contains('&') {
             plain = crate::parse::decode_entities(&plain).into();
         }
-        let mut title = crate::formats::clean_title(&plain);
+        let mut title = read(crate::formats::clean_title(&plain));
         if title.contains('`') {
             title.retain(|c| c != '`');
         }

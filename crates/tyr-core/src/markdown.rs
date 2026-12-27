@@ -781,9 +781,9 @@ fn percent_decoded(s: &str) -> String {
 
 /// The 0-based line of the heading of `text` whose anchor is `anchor`, as code hosts make
 /// anchors ([`crate::refs::heading_anchors`]; case ignored, and runs of `-` count as one,
-/// as the other anchor style makes them). An anchor that names none is compared without its
-/// `_`: earlier versions of tyr left out some that code hosts keep (`t_max_`). It leads to
-/// the heading that is the only one to fit then.
+/// as the other anchor style makes them). An anchor that names none is looked for among those
+/// that earlier versions of tyr made, which left out some `_` and `-` that code hosts keep
+/// (`limit-t_max` for `Limit t_max_`).
 pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
     let squash = |s: &str| {
         let mut out = String::with_capacity(s.len());
@@ -795,15 +795,13 @@ pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
         out
     };
     let anchor = squash(&percent_decoded(anchor).to_lowercase());
-    let anchors = crate::refs::heading_anchors(text, Default::default());
-    if let Some((line, _)) = anchors.iter().find(|(_, a)| squash(a) == anchor) {
-        return Some(*line);
-    }
-    let bare = |s: &str| squash(&s.replace('_', ""));
-    let earlier = bare(&anchor);
-    let mut fits = anchors.iter().filter(|(_, a)| bare(a) == earlier);
-    let (line, _) = fits.next().filter(|_| !earlier.is_empty())?;
-    fits.next().is_none().then_some(*line)
+    let find = |anchors: Vec<(usize, String)>| {
+        (anchors.into_iter())
+            .find(|(_, a)| squash(a) == anchor)
+            .map(|(line, _)| line)
+    };
+    find(crate::refs::heading_anchors(text, Default::default()))
+        .or_else(|| find(crate::refs::earlier_heading_anchors(text)))
 }
 
 #[cfg(test)]
@@ -893,8 +891,8 @@ mod tests {
         assert_eq!(heading_for_anchor("# A &amp; `B`\n", "a--b"), Some(0));
         assert_eq!(heading_for_anchor(text, "Read-Me"), Some(0));
         assert_eq!(heading_for_anchor(text, "nowhere"), None);
-        // The anchors earlier versions made, without some `_`, and today's: both lead there,
-        // unless two headings fit.
+        // The anchors earlier versions made, without some `_` and `-`, and today's: both lead
+        // there.
         for (heading, earlier, github, gitlab) in [
             (
                 "Limit t_max_ of the store",
@@ -917,6 +915,10 @@ mod tests {
             ),
             ("x_ and _y", "x-and-y", "x_-and-_y", "x_-and-_y"),
             ("__init__ works", "init-works", "init-works", "init-works"),
+            ("SELECT *", "select", "select-", "select-"),
+            ("\\* all", "all", "-all", "-all"),
+            ("Array [ ] of a", "array-of-a", "array---of-a", "array-of-a"),
+            ("Get `_x_` _", "get-_x_", "get-_x_-_", "get-_x_-_"),
         ] {
             let text = format!("# T\n\n## {heading}\n");
             for a in [earlier, github, gitlab] {
@@ -929,7 +931,16 @@ mod tests {
                 assert_eq!(crate::refs::heading_anchors(&text, style)[1].1, a);
             }
         }
-        assert_eq!(heading_for_anchor("# a_\n\n# _a\n", "a"), None);
+        assert_eq!(heading_for_anchor("# a_\n\n# _a\n", "a-1"), Some(2));
+        // One that no version made leads nowhere.
+        assert_eq!(
+            heading_for_anchor("# Set maxvalue\n", "set-max_value"),
+            None
+        );
+        assert_eq!(
+            heading_for_anchor("# Set max_value\n", "set-maxvalue"),
+            None
+        );
         // Closing `#`s stand after a space; others are the heading's.
         assert_eq!(heading("## C#"), Some((2, "C#")));
         assert_eq!(heading("## Fix \\#"), Some((2, "Fix \\#")));

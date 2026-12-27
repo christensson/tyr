@@ -212,7 +212,8 @@ A title is that line as rendered Markdown shows it: `**bold**` without its stars
 other character stays as written: `Range [°C]`, `Multiplies 2 * 3`, `t_max_`, and in a source
 comment a name such as `__init__`. (A title from a regex or a field is taken as it is.) Where
 tyr writes a title into Markdown (references, lists, tables, reports), it escapes what would be
-markup there: `Range \[°C\]`. `tyr set --title` takes Markdown, and the forms of both UIs offer
+markup there: `Range \[°C\]`. The value of a field, also one derived from the title, keeps its
+Markdown in a table. `tyr set --title` takes Markdown, and the forms of both UIs offer
 the title as written; `tyr show --format json` gives that one as `title_source` where it differs.
 
 ## Templates
