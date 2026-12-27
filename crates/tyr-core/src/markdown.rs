@@ -102,6 +102,15 @@ pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
         .collect()
 }
 
+/// The first heading of `text`, its level and words, that ends a chapter of `level` the text
+/// is put in: of the same or a higher level. What follows it is no longer in that chapter.
+/// The one rule for every front end, whether it refuses such a text or says so.
+pub fn ends_chapter(text: &str, level: usize) -> Option<(usize, String)> {
+    (heading_lines(text).into_iter())
+        .find(|h| h.1 <= level)
+        .map(|(_, level, t)| (level, t.into_owned()))
+}
+
 /// [`headings`], their text borrowed from `text` where it is one line.
 pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'_, str>)> {
     let lines: Vec<&str> = text.lines().collect();

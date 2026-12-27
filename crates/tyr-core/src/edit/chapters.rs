@@ -140,6 +140,33 @@ pub(super) fn section_span(
     Ok(heads[k].at..span.end)
 }
 
+/// What to say of `text` added under `heading` of the document `was` when a heading in it
+/// ends that chapter ([`crate::markdown::ends_chapter`]).
+pub(crate) fn said_of_ended(
+    model: &Model,
+    path: &Path,
+    was: &str,
+    (heading, line): (&str, Option<usize>),
+    text: &str,
+) -> Result<Option<String>> {
+    // The deepest level: without a heading at all, the document is not read again.
+    if crate::markdown::ends_chapter(text, 6).is_none() {
+        return Ok(None);
+    }
+    let doc = Doc::from_text(model, path, was.to_string())?;
+    let heads = heads(&doc);
+    let under = &heads[find_head(model, path, &heads, heading, line, |_| true)?];
+    Ok(
+        crate::markdown::ends_chapter(text, under.level).map(|(level, t)| {
+            format!(
+                "warning: the added heading '{t}' is at level {level} and ends the chapter {}: \
+                 neither it nor what follows it is under {0} now; give it more #",
+                under.text
+            )
+        }),
+    )
+}
+
 /// `e`, of a heading to go next to that stands several times, when `line` already says
 /// which chapter moves and cannot say this too.
 fn line_is_taken(line: Option<usize>, heading: &str, e: crate::Error) -> crate::Error {

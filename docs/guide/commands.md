@@ -203,7 +203,9 @@ without headings and prose (a last line names `--outline`).
   text stands several times);
 - `--add TEXT` adds a heading or paragraph at the end (creating the file) or
   `--before`/`--after` an item or heading, or `--under` a heading: after its own text and
-  items, a heading as its last subchapter;
+  items, a heading as its last subchapter. A heading in TEXT of the same or a higher level
+  than the one it goes under ends that chapter; it is written, and the answer says so (the
+  forms of both UIs refuse it);
 - `--move HEADING` moves a chapter (the heading up to the next heading of the same or a
   higher level, with its items and subchapters) `--before`/`--after` an item or heading, or
   `--under` a heading as its last subchapter, in this file or in `--to FILE` (created if

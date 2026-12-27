@@ -1204,6 +1204,11 @@ fn run_edit_one(
     if changed {
         ws.refresh_written()?;
         findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
+        if let (Some(under), Some(text), Some(was)) = (&args.under, &args.add, &was) {
+            let model = &ws.project().model;
+            let at = (under.as_str(), args.line);
+            findings.extend(crate::edit::said_of_ended(model, &path, was, at, text)?);
+        }
         step = Some(Step {
             texts: vec![Texts {
                 file: rel.clone(),

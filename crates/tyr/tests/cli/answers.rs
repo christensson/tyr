@@ -306,6 +306,67 @@ fn where_a_documents_text_went() {
     }
 }
 
+/// <tyr-item id="5ea3cb4e-0e42-49f4-8689-cdee378561fd" type="integrationtest">
+/// A text added under a heading with a heading of the same or a higher level in it is
+/// written, and the answer says which one ends the chapter, also in JSON and for a list of
+/// edits; one with deeper headings, code that looks like one, or a place that is no chapter
+/// says nothing.
+/// <tyr-link type="verifies" target="21281b2d-e7be-4e1c-919f-98287792a0b9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_added_heading_that_ends_the_chapter_is_named() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "items:\n  - {name: req, files: [markdown]}\n",
+    );
+    let whole = "# Pump\n\n## Limits\n\nLow.\n\n### Deep\n\nMore.\n\n## Modes\n\nOn.\n";
+    let said = "warning: the added heading 'Next' is at level 2 and ends the chapter Limits: neither it nor what follows it is under Limits now; give it more #";
+    for (add, place, want) in [
+        (
+            "High.\n\n## Next\n\nLast.",
+            ["--under", "Limits"],
+            Some(said),
+        ),
+        ("## Next", ["--under", "## Limits"], Some(said)),
+        ("Next\n---", ["--under", "Limits:3"], Some(said)),
+        ("High.\n\n### Next", ["--under", "Limits"], None),
+        ("```\n## Next\n```", ["--under", "Limits"], None),
+        ("High.", ["--under", "Limits"], None),
+        ("## Next", ["--after", "Limits"], None),
+        ("## Next", ["--under", "Pump"], None),
+    ] {
+        write_file(p, "a.md", whole);
+        let args = [&["doc", "a.md", "--add", add], &place[..]].concat();
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(
+            r.stdout.contains("warning: "),
+            want.is_some(),
+            "{add}: {}",
+            r.stdout
+        );
+        assert!(
+            want.is_none_or(|w| r.stdout.contains(w)),
+            "{add}: {}",
+            r.stdout
+        );
+        assert!(read(p, "a.md").contains(add));
+        write_file(p, "a.md", whole);
+        let j = tyr(p, &[&args[..], &["--format", "json"]].concat()).json();
+        let found = j["findings"][0].as_str();
+        assert_eq!(found, want, "{add}: {j}");
+    }
+    write_file(p, "a.md", whole);
+    let edits = r#"[{"add": "\n\n## Next", "under": "Limits"}, {"add": "End."}]"#;
+    write_file(p, "edits.json", edits);
+    let r = tyr(p, &["doc", "a.md", "--from", "edits.json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains(said), "{}", r.stdout);
+}
+
 /// <tyr-item id="b65faa91-dc25-43e2-8314-f57fd9f77983" type="integrationtest">
 /// What a write reports has the severity `tyr check` gives it: a placeholder is a warning,
 /// and what only `--strict` reports says so.

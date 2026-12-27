@@ -392,11 +392,8 @@ impl App {
             let line = at.heading_line();
             let under = line.and_then(|l| o.headings().find(|h| h.line == l));
             anyhow::ensure!(under.is_some() || line.is_none(), "{} is gone", e.name);
-            let ends = |h: &Heading| {
-                let all = tyr_core::markdown::headings(text);
-                all.into_iter().find(|(_, level, _)| *level <= h.level)
-            };
-            if let Some((h, (_, level, t))) = under.and_then(|h| Some((h, ends(h)?))) {
+            let ends = |h: &Heading| tyr_core::markdown::ends_chapter(text, h.level);
+            if let Some((h, (level, t))) = under.and_then(|h| Some((h, ends(h)?))) {
                 anyhow::bail!(
                     "the heading '{t}' in it is at level {level} and would end the chapter {}: \
                      give it more #, or make a chapter with space h",

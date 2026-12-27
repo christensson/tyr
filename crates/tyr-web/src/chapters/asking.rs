@@ -229,8 +229,7 @@ impl Asking {
     /// refused: a heading in it that would end the chapter it goes under, or take the items
     /// below it from theirs.
     fn prose(&self) -> Result<String, String> {
-        let heads = tyr_core::markdown::headings(&self.text);
-        let said = |(_, level, t): &(usize, usize, String), what: &str, way: &str| {
+        let said = |level: usize, t: &str, what: &str, way: &str| {
             let new = "or make a chapter with New chapter…";
             Err(format!(
                 "the heading '{t}' in it is at level {level} and would {what}: {way}, {new}"
@@ -239,15 +238,16 @@ impl Asking {
         match self.spot {
             Some(Spot::Under { line, .. }) => {
                 if let Some(h) = self.from.headings().find(|h| h.line == line)
-                    && let Some(x) = heads.iter().find(|x| x.1 <= h.level)
+                    && let Some((level, t)) = tyr_core::markdown::ends_chapter(&self.text, h.level)
                 {
-                    return said(x, &format!("end the chapter {}", h.text), "give it more #");
+                    let what = format!("end the chapter {}", h.text);
+                    return said(level, &t, &what, "give it more #");
                 }
             }
             Some(Spot::Before(_) | Spot::After(_)) => {
-                if let Some(x) = heads.first() {
+                if let Some((_, level, t)) = tyr_core::markdown::headings(&self.text).first() {
                     let what = "take the items below it from their heading";
-                    return said(x, what, "choose a place under a heading");
+                    return said(*level, t, what, "choose a place under a heading");
                 }
             }
             _ => {}

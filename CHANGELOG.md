@@ -469,6 +469,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr doc FILE --add TEXT --under HEADING` (MCP `tyr_edit_doc`) whose text holds a heading that
+  ends the chapter said that the text is under HEADING, though what followed was not. The answer
+  names that heading now; it is written as before, and both UIs still refuse it.
 - `tyr webui --host` and `tyr mcp --port --host` print, open and register the address they
   listen on. With another than 127.0.0.1 they named that one, which the server refused or
   nothing answered on, and a second `tyr webui` or a `tyr point` did not find the server.
