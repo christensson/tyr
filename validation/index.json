@@ -2119,11 +2119,11 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "b554771cb668a0ce",
+      "hash": "fc17033ddc4239f7",
       "id": "f3452a72-6632-40b0-9be3-ae55ac62e8d0",
       "key": "KI-23",
       "kind": "malfunction",
-      "text": "A tag whose name tyr does not know, such as `\u003ctyr-itme>` or `\u003ctyr-lnik>`, or one that a newer tyr wrote, was read as text. The item, link or field was not there for any check: `tyr check --strict` passed, and coverage counted without the item. Notice it by searching the files for `\u003ctyr-` followed by another name than tyr's, or by comparing the number of items of `tyr info` with the one expected. Fixed: `check` gives an `unknown-tag` error for each, naming the tag that was probably meant.",
+      "text": "A tag whose name tyr does not know, such as `\u003ctyr-itme>` or `\u003ctyr-lnik>`, or one that a newer tyr wrote, was read as text. The item, link or field was not there for any check: `tyr check --strict` passed, and coverage counted without the item. Notice it by searching the files for `\u003ctyr-` followed by another name than tyr's, or by comparing the number of items of `tyr info` with the one expected. Fixed: `check` gives an `unknown-tag` error for each, naming the tag that was probably meant. A name that does not start with `tyr-` in small letters, such as `\u003cTYR-item>`, is still text.",
       "title": "A misspelt tag was read as text without a word",
       "uses": [
         "U2",
@@ -3029,7 +3029,7 @@
         "unknown-tag",
         "unknown-tag-item"
       ],
-      "hash": "3271a79cd4873cb7",
+      "hash": "36134c2448ea07bb",
       "id": "ce1360d8-608b-4da4-aa45-f3ea7863d740",
       "key": "SW-PARSE-2",
       "title": "Tolerant of other markup",

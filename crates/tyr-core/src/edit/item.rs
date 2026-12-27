@@ -1004,8 +1004,10 @@ fn written<'a>(
             "the item's text holds a <tyr-link> tag; give links with `link`, or write the tag as code, between backticks"
         );
     }
-    if parse_problems(check) > before {
-        refuse_unknown_tags(&item.body)?;
+    if parse_problems(check) > before
+        && let Some(message) = crate::parse::unknown_in_text(&item.body)
+    {
+        bail!(InvalidInput, "{message}");
     }
     if parse_problems(check) > before || it.links.len() != item.links.len() {
         bail!(

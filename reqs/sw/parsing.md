@@ -20,7 +20,7 @@ tyr shall read items as `<tyr-item id type ...>` nodes whose other attributes an
 
 ### Tolerant of other markup
 
-tyr shall recognise its own tags, report any other whose name starts with `tyr-` as `unknown-tag`, read as text, and treat every other `<` (HTML, generics, comparisons) as text. So shall it report one of its own names written with `_` for `-` (`tyr_item`), unless it stands in code (`Vec<tyr_item>`). The error shall name the tag that was probably meant, or say that a newer tyr may have written it. It shall report only what stands where a tag of tyr's would be read: no example (in a code span within a line, a code fence, a string literal or written `&lt;`), an address or a path (`<tyr-users@example.org>`), and no tag of events files. A text with an unknown tag shall be refused by every write of an item's or a document's text.
+tyr shall recognise its own tags, report any other whose name starts with `tyr-` as `unknown-tag`, read as text, and treat every other `<` (HTML, generics, comparisons) as text. So shall it report one of its own names written with `_` for `-` (`tyr_item`), unless it stands in code (`Vec<tyr_item>`). The error shall name the tag that was probably meant, or say that a newer tyr may have written it. It shall report only what stands where a tag of tyr's would be read: no example (in a code span within a line, a code fence, a string literal or written `&lt;`), an address or a path (`<tyr-users@example.org>`), and no tag of events files. An edit of an item's or a document's text that would add an unknown tag to the file shall be refused, in the same words; one that is there shall not hinder an edit, and an edit can mend it.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-2</tyr-field>

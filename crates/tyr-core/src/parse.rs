@@ -10,7 +10,7 @@ mod unknown;
 use std::ops::Range;
 
 pub use unknown::UnknownTag;
-pub(crate) use unknown::{may_hold_tags, underscored, unknown_in_text};
+pub(crate) use unknown::{may_hold_tags, tag_name_at, underscored, unknown_in_text};
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
@@ -1150,10 +1150,14 @@ Some text with <b>html</b> and a < b.
                 "did you mean `<tyr-link>`?",
             ),
             ("<tyr-events/>", "did you mean `<tyr-event>`?"),
+            ("<tyr-1item/>", "did you mean `<tyr-item>`?"),
+            ("<tyr--item/>", "did you mean `<tyr-item>`?"),
+            ("<tyr-title/>", newer),
+            ("<tyr-time/>", newer),
             ("<tyr-comment>x</tyr-comment>", newer),
             ("<tyr-test/>", newer),
             ("<tyr-field2x9/>", newer),
-            ("\\<tyr-note>", "put it in backticks"),
+            ("\\<tyr-note>", "in backticks within a line"),
             ("<!-- <tyr-note> -->", newer),
             ("<tyr-note\n", newer),
             (
@@ -1213,9 +1217,9 @@ Some text with <b>html</b> and a < b.
             "```\n<tyr-foo>\n```",
             "~~~xml\n<tyr-itme>\n</tyr-itme>\n~~~",
             "&lt;tyr-foo>",
-            "<tyr-> <tyr-…> <tyr-*> </tyr-> <tyr> <tyrant-x> <TYR-x>",
+            "<tyr-> <tyr-…> <tyr-1> <tyr-*> </tyr-> <tyr> <tyrant-x> <TYR-x>",
             "<tyr_core::Item> Vec<tyr_item> <tyr_other> <tyr_item::Id>",
-            "<tyr-users@example.org> <tyr-item.h> <tyr-lib/a.h> <tyr-x:y>",
+            "<tyr-users@example.org> <tyr-users+a@example.org> <tyr-list+a@example.org> <tyr-item.h> <tyr-lib/a.h> <tyr-x:y>",
             "<tyr-event target=\"a\"/> <tyr-event-source type=\"b\"></tyr-event-source>",
         ] {
             let text = format!("Text.\n\n{t}\n");
@@ -1246,7 +1250,7 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="b10d4b12-0ebe-4447-b32b-e6d0d91b0678" type="unittest">
     /// Looking for unknown tags takes seconds at most for 20,000 of them, whatever the text
-    /// repeats: no step reads on from each to the end of the file.
+    /// repeats: that search does not read on from each to the end of the file.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1341,6 +1345,12 @@ Some text with <b>html</b> and a < b.
             (
                 "<tyr-comment>\nA\n</tyr-item>\n".into(),
                 vec![UnknownTag, StrayClose],
+            ),
+            (
+                format!(
+                    "<tyr-item id=\"1\">\n{link}>x\n</tyr-item>\n<tyr-item id=\"2\">\nA</tyr-lnik>\n</tyr-item>\n"
+                ),
+                vec![UnterminatedNode, UnknownTag],
             ),
             // What follows from one that is worth its own word.
             (

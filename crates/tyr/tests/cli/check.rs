@@ -1412,7 +1412,8 @@ fn check_counts_obsolete_items() {
 /// <tyr-item id="3a457083-07b8-433b-ad6e-3bb5f5362e42" type="integrationtest">
 /// A misspelt tag fails `tyr check` without `--strict`, naming the tag meant. A text with one is
 /// refused by `set`, `create` and `doc`, with the same words; an edit of
-/// something else in a file that holds one works and keeps it, and so does one in backticks.
+/// something else in a file that holds one works and keeps it, one in backticks may be written,
+/// and one that is there can be mended with `set` and `doc`.
 /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1444,6 +1445,25 @@ fn an_unknown_tag_fails_the_check_and_is_not_written() {
         assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
         assert_eq!(read(p, sw), before, "{args:?}");
     }
+    // Judged where it lands: put together by the edit, or an example in its line.
+    let r = tyr(p, &["doc", sw, "--add", "See &lt;tyr-lnik>."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["doc", sw, "--replace", "&lt;", "--with", "<"]);
+    assert!(r.code == 2 && r.stderr.contains(said), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            sw,
+            "--replace",
+            "&lt;tyr-lnik>",
+            "--with",
+            "`<tyr-lnik>`",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["doc", sw, "--add", "Ask <tyr-users@example.org>."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
     let quoted = "See `<tyr-lnik>` for the wrong way.";
     let r = tyr(p, &["doc", sw, "--add", quoted]);
     assert_eq!(r.code, 0, "{}", r.stderr);
@@ -1462,4 +1482,25 @@ fn an_unknown_tag_fails_the_check_and_is_not_written() {
     let r = tyr(p, &["doc", sw, "--add", "A last line."]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(read(p, sw).contains(&format!("{bad}\n")), "{}", read(p, sw));
+
+    // And mended, in the document and in an item's text.
+    let r = tyr(p, &["doc", sw, "--replace", bad, "--with", "Mended."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, sw).replacen("shall command", "<tyr-note> shall command", 1);
+    std::fs::write(p.join(sw), &text).unwrap();
+    assert_eq!(tyr(p, &["check"]).code, 1);
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SW-BRK-1",
+            "--replace",
+            "<tyr-note> shall",
+            "--with",
+            "shall",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("unknown-tag"), "{}", r.stdout);
 }

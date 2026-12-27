@@ -54,6 +54,20 @@ fn name_len(rest: &str) -> usize {
         .unwrap_or(rest.len())
 }
 
+/// The name of the tag of tyr's starting at `start` (its `<`) of the scan view `s`; `Err` for
+/// a name of tyr's form that is none of tyr's, `None` where no such tag starts.
+pub(crate) fn tag_name_at(s: &str, start: usize) -> Option<Result<&'static str, UnknownTag>> {
+    let rest = &s[start + 1..];
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    let name = &rest[..name_len(rest)];
+    if rest[name.len()..].chars().next().is_none_or(ends_name)
+        && let Some((n, _)) = TAGS.iter().find(|(n, _)| *n == name)
+    {
+        return Some(Ok(n));
+    }
+    unknown_at(s, start).map(Err)
+}
+
 /// The tag starting at `start` (its `<`) of the scan view `s`, when its name is of tyr's
 /// form and none of tyr's.
 pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
@@ -70,14 +84,18 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
     let known = TAGS.iter().map(|(n, _)| *n).find(|n| *n == name);
     // An address or a path is no tag: `<tyr-users@example.org>`, `<tyr-item.h>`,
     // `<tyr-x:…>`, `<tyr-lib/a.h>`.
-    let other =
-        after.starts_with(['@', '.', ':']) || (after.starts_with('/') && !after.starts_with("/>"));
+    let word = &after[..after
+        .find(|c| ends_name(c) || c == '<')
+        .unwrap_or(after.len())];
+    let other = word.contains('@')
+        || after.starts_with(['.', ':'])
+        || (after.starts_with('/') && !after.starts_with("/>"));
     if other || (known.is_some() && after.chars().next().is_none_or(ends_name)) {
         return None;
     }
     let near = match name.strip_prefix("tyr-") {
-        // `<tyr->` and `<tyr-…>` name nothing.
-        Some(own) if !own.starts_with(char::is_alphabetic) => return None,
+        // `<tyr->`, `<tyr-…>` and `<tyr-1>` name nothing.
+        Some(own) if !own.contains(char::is_alphabetic) => return None,
         Some(_) => known.or_else(|| near(name)),
         // Directly after a word it is code: `Vec<tyr_item>`.
         None if s[..start].ends_with(char::is_alphanumeric) => return None,
@@ -86,10 +104,13 @@ pub(super) fn unknown_at(s: &str, start: usize) -> Option<UnknownTag> {
     let after = s.len() - after.len();
     let (self_closing, end) = match parse_tag_rest(s, after, closing) {
         Ok((_, self_closing, end)) => (self_closing, end),
-        // Up to where the next tag may start, on its line.
+        // Up to its `>`, or to where the next tag may start.
         Err(_) => {
-            let line = &s[after..];
-            (false, after + line.find(['<', '\n']).unwrap_or(line.len()))
+            let rest = &s[after..];
+            let end = rest
+                .find(['<', '>'])
+                .map(|p| p + usize::from(rest[p..].starts_with('>')));
+            (false, after + end.unwrap_or(rest.len()))
         }
     };
     Some(UnknownTag {
@@ -109,9 +130,9 @@ pub(super) fn unknown_in(s: &str, range: Range<usize>, out: &mut Vec<UnknownTag>
     out.extend(at.filter_map(|at| unknown_at(s, range.start + at)));
 }
 
-/// The name of tyr's that `name` is a slip of: one letter off, the same letters in another
-/// order, or two letters off in a longer name. Nearer than [`did_you_mean`] asks for, since
-/// a tag of a newer tyr (`<tyr-test>`) is no misspelt `<tyr-list>`.
+/// The name of tyr's that `name` is a slip of: one letter off, two neighbours swapped, or two
+/// letters off in a long name. Nearer than [`did_you_mean`] asks for, since a tag of a newer
+/// tyr (`<tyr-test>`, `<tyr-title>`) is no misspelt `<tyr-list>` or `<tyr-table>`.
 fn near(name: &str) -> Option<&'static str> {
     let lower = name.to_lowercase().replace('_', "-");
     let names = TAGS.map(|(n, _)| n);
@@ -119,15 +140,18 @@ fn near(name: &str) -> Option<&'static str> {
         return Some(n);
     }
     let own = lower.strip_prefix("tyr-")?;
-    let sorted = |s: &str| {
-        let mut letters: Vec<char> = s.chars().collect();
-        letters.sort_unstable();
-        letters
-    };
     let owns = names.map(|n| &n["tyr-".len()..]);
-    let to = (owns.into_iter().find(|n| sorted(n) == sorted(own))).or_else(|| {
+    let swapped = |to: &str| {
+        let (a, b): (Vec<char>, Vec<char>) = (own.chars().collect(), to.chars().collect());
+        let first = a.iter().zip(&b).position(|(x, y)| x != y);
+        a.len() == b.len()
+            && first.is_some_and(|i| {
+                i + 1 < a.len() && (a[i], a[i + 1]) == (b[i + 1], b[i]) && a[i + 2..] == b[i + 2..]
+            })
+    };
+    let to = (owns.into_iter().find(|n| swapped(n))).or_else(|| {
         did_you_mean(own, &owns)
-            .filter(|to| own.chars().count() >= 5 || edit_distance(own, to) <= 1)
+            .filter(|to| own.chars().count() >= 8 || edit_distance(own, to) <= 1)
     })?;
     (names.into_iter().zip(owns).find(|(_, n)| *n == to)).map(|(n, _)| n)
 }
@@ -144,7 +168,7 @@ impl UnknownTag {
                 "`<{slash}{name}>` is no tag tyr knows: it is read as text; did you mean `<{slash}{near}>`?"
             ),
             None => format!(
-                "`<{slash}{name}>` is no tag this tyr knows, and is read as text: written for a newer tyr, or put it in backticks if it is an example"
+                "`<{slash}{name}>` is no tag this tyr knows, and is read as text: written for a newer tyr, or an example, which goes in backticks within a line of text"
             ),
         }
     }
@@ -184,7 +208,8 @@ pub(super) fn report(out: &mut Parsed, s: &str) {
 
 /// Take out the issues of a tag without its other half where an unknown tag is that half,
 /// misspelt: `<tyr-itme>…</tyr-item>`, `<tyr-item>…</tyr-itme>`. Only where no other tag of
-/// the name stands between the two: a tag missing beside is a finding of its own.
+/// the name, and no item's, stands between the two: a tag missing beside is a finding of its
+/// own.
 fn explain_lone_tags(out: &mut Parsed, s: &str) {
     let kind = |u: &UnknownTag| {
         let near = u.near.filter(|_| u.partner.is_none() && !u.self_closing)?;
@@ -230,7 +255,8 @@ fn explain_lone_tags(out: &mut Parsed, s: &str) {
             _ => continue,
         };
         let own = TAGS.iter().find(|(_, t)| *t == Some(name));
-        if own.is_some_and(|(n, _)| !s[opened.end..span.start].contains(n)) {
+        let between = &s[opened.end..span.start];
+        if own.is_some_and(|(n, _)| !between.contains(n) && !between.contains("tyr-item")) {
             out.unknown[u].partner = Some(partner.clone());
             explained.insert(issue);
         }

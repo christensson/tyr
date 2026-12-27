@@ -44,7 +44,6 @@ pub(crate) fn prose_edited(
     write: bool,
 ) -> Result<Option<(String, usize)>> {
     let text_of = |t: &str| -> Result<()> {
-        refuse_unknown_tags(t)?;
         if has_structure_tags(t) {
             bail!(
                 InvalidInput,
@@ -70,7 +69,9 @@ pub(crate) fn prose_edited(
                 );
             }
             out = format!("{}\n", text.trim_end());
-            Doc::from_text(model, path, out.clone())?.resolves(&out, model)?;
+            let check = Doc::from_text(model, path, out.clone())?;
+            refuse_new_unknown_tags(None, &check)?;
+            check.resolves(&out, model)?;
             if write {
                 write_atomic(model, path, Was::Absent, out.as_bytes())?;
             }
@@ -205,6 +206,7 @@ pub(crate) fn prose_edited(
     let blank = out[put..].len() - out[put..].trim_start_matches(['\r', '\n']).len();
     let line = out[..put + blank].matches('\n').count() + 1;
     let check = Doc::from_text(model, path, out.clone())?;
+    refuse_new_unknown_tags(Some(&doc), &check)?;
     if !same_items(&check.parsed, &doc.parsed) {
         bail!(
             InvalidInput,

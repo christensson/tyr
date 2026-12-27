@@ -386,7 +386,7 @@ A `<tyr-query>` such as `key in ["N-7", "N-8"]` names items by key. When the key
 
 ### A misspelt tag was read as text without a word
 
-A tag whose name tyr does not know, such as `<tyr-itme>` or `<tyr-lnik>`, or one that a newer tyr wrote, was read as text. The item, link or field was not there for any check: `tyr check --strict` passed, and coverage counted without the item. Notice it by searching the files for `<tyr-` followed by another name than tyr's, or by comparing the number of items of `tyr info` with the one expected. Fixed: `check` gives an `unknown-tag` error for each, naming the tag that was probably meant.
+A tag whose name tyr does not know, such as `<tyr-itme>` or `<tyr-lnik>`, or one that a newer tyr wrote, was read as text. The item, link or field was not there for any check: `tyr check --strict` passed, and coverage counted without the item. Notice it by searching the files for `<tyr-` followed by another name than tyr's, or by comparing the number of items of `tyr info` with the one expected. Fixed: `check` gives an `unknown-tag` error for each, naming the tag that was probably meant. A name that does not start with `tyr-` in small letters, such as `<TYR-item>`, is still text.
 
 ```xml tyr
 <tyr-field name="key">KI-23</tyr-field>

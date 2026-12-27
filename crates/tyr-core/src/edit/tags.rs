@@ -196,18 +196,30 @@ pub(super) fn others_of_kept(
 /// Whether `t` holds a tyr tag other than a reference or a list: text written into an item
 /// or into prose may name items (`<tyr-ref>`, `<tyr-list>`), but not make items, fields or
 /// links. As the parser reads them: one in code is none, unless it is a visible tag or in a
-/// tag block (`xml tyr`).
+/// tag block (`xml tyr`). One of an unknown name is judged where it is written
+/// ([`refuse_new_unknown_tags`]).
 pub(super) fn has_structure_tags(t: &str) -> bool {
-    !structure_tags(t).is_empty()
+    !structure_tags(t, false).is_empty()
 }
 
-/// Refuse a text to be written that holds a tag of a `tyr-` name tyr does not know, which
-/// `tyr check` would report.
-pub(super) fn refuse_unknown_tags(t: &str) -> Result<()> {
-    match crate::parse::unknown_in_text(t) {
-        Some(message) => bail!(InvalidInput, "{message}"),
-        None => Ok(()),
+/// Refuse an edit after which the file (`after`) holds a tag of a `tyr-` name tyr does not
+/// know that it did not hold before: `tyr check` would report it. Judged on the file, since
+/// where a text goes decides what is an example, and so one there already can be mended.
+pub(super) fn refuse_new_unknown_tags(before: Option<&Doc>, after: &Doc) -> Result<()> {
+    let of = |d: &Doc| -> Vec<String> {
+        (d.parsed.diagnostics.iter())
+            .filter(|d| d.code == crate::diagnostic::Code::UnknownTag)
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    let mut known = before.map(of).unwrap_or_default();
+    for message in of(after) {
+        match known.iter().position(|k| *k == message) {
+            Some(i) => drop(known.swap_remove(i)),
+            None => bail!(InvalidInput, "{message}"),
+        }
     }
+    Ok(())
 }
 
 /// `t` with the tyr tags that would make items, fields or links written as text (`&lt;tyr-item>`),
@@ -215,7 +227,7 @@ pub(super) fn refuse_unknown_tags(t: &str) -> Result<()> {
 pub fn structure_tags_as_text(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut at = 0;
-    for i in structure_tags(t) {
+    for i in structure_tags(t, true) {
         out.push_str(&t[at..i]);
         out.push_str("&lt;");
         at = i + 1;
@@ -224,23 +236,16 @@ pub fn structure_tags_as_text(t: &str) -> String {
     out
 }
 
-/// Where the tags [`has_structure_tags`] looks for start.
-fn structure_tags(t: &str) -> Vec<usize> {
+/// Where the tags of tyr's other than references and lists start, and with `unknown` also
+/// those of a name tyr does not know.
+fn structure_tags(t: &str, unknown: bool) -> Vec<usize> {
     let t = crate::formats::code_but_tags_blanked(t);
-    let is = |i: usize| {
-        let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
-        rest.strip_prefix("tyr-").is_some_and(|name| {
-            !["ref", "list", "query", "table"].iter().any(|ok| {
-                name.strip_prefix(ok).is_some_and(|after| {
-                    after.is_empty()
-                        || after
-                            .starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
-                })
-            })
-        })
-    };
     (t.match_indices('<').map(|(i, _)| i))
-        .filter(|&i| is(i))
+        .filter(|&i| match crate::parse::tag_name_at(&t, i) {
+            Some(Ok(name)) => !["tyr-ref", "tyr-list", "tyr-query", "tyr-table"].contains(&name),
+            Some(Err(_)) => unknown,
+            None => false,
+        })
         .collect()
 }
 

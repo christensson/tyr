@@ -1908,6 +1908,13 @@ mod tests {
             ),
             (block(&open) + "Text.\n\n" + &block("</tyr-itme>"), 1, 0),
             (
+                block(&format!(
+                    "{open}\n<tyr-lnik\n  type=a\n  target=\"b\"/>\n</tyr-item>"
+                )),
+                1,
+                0,
+            ),
+            (
                 block(&format!("{open}\n<tyr-note/> a b\n</tyr-item>")),
                 1,
                 1,

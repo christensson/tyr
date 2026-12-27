@@ -260,7 +260,6 @@ fn text_replaced(
     if old == new {
         return Ok(None);
     }
-    refuse_unknown_tags(new)?;
     if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
             InvalidInput,
@@ -370,6 +369,7 @@ fn text_replaced(
     out.replace_range(at, &replacement);
 
     let check = Doc::from_text(model, path, out.clone())?;
+    refuse_new_unknown_tags(Some(&doc), &check)?;
     let same_shape = check.parsed.items.len() == doc.parsed.items.len()
         && check
             .parsed

@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "R-1",
         "line": 13,
-        "message": "`<tyr-comment>` is no tag this tyr knows, and is read as text: written for a newer tyr, or put it in backticks if it is an example",
+        "message": "`<tyr-comment>` is no tag this tyr knows, and is read as text: written for a newer tyr, or an example, which goes in backticks within a line of text",
         "severity": "error"
       },
       {
@@ -121,7 +121,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 13,
-            "message": "`<tyr-comment>` is no tag this tyr knows, and is read as text: written for a newer tyr, or put it in backticks if it is an example",
+            "message": "`<tyr-comment>` is no tag this tyr knows, and is read as text: written for a newer tyr, or an example, which goes in backticks within a line of text",
             "severity": "error"
           },
           {
