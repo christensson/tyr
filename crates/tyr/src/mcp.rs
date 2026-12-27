@@ -920,8 +920,6 @@ impl ServerHandler for TyrServer {
             .get::<tyr_server::axum::http::request::Parts>()
             .and_then(|parts| parts.extensions.get::<tyr_server::Principal>())
             .cloned();
-        #[cfg(not(feature = "mcp-http"))]
-        let who = Some(AGENT.to_string());
         let called = async {
             #[cfg(feature = "mcp-http")]
             if let Some(hub) = hub {
@@ -929,9 +927,10 @@ impl ServerHandler for TyrServer {
                 return self.call_in_hub(hub, &name, args, &who).await;
             }
             #[cfg(feature = "mcp-http")]
-            let who = who.map(|w| w.name);
+            let actor = who.map_or_else(|| AGENT.to_string(), |w| w.name);
+            #[cfg(not(feature = "mcp-http"))]
+            let actor = AGENT.to_string();
             let server = self.clone();
-            let actor = who.unwrap_or_else(|| AGENT.to_string());
             let run = move || server.call(&name, args, &actor);
             match reads {
                 true => blocking_read(run).await,
@@ -1085,7 +1084,7 @@ mod tests {
     /// connection stays open, on stdio and in the hub that serves MCP over HTTP.
     /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
     /// </tyr-item>
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test]
     async fn a_cancelled_read_stops() {
         use rmcp::ServiceExt;
         use serde_json::json;
