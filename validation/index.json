@@ -1317,6 +1317,24 @@
       ]
     },
     {
+      "case": "report-change-event-rules",
+      "hash": "bf7d5caffd0e224f",
+      "id": "8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b",
+      "title": "Rules for a run's events made weaker",
+      "verifies": [
+        "SW-REP-6"
+      ]
+    },
+    {
+      "case": "report-change-exceptions",
+      "hash": "dbcdbc11b41dd8d4",
+      "id": "5298bee6-3736-484f-a59d-b43017258711",
+      "title": "Exceptions of a rule changed both ways",
+      "verifies": [
+        "SW-REP-6"
+      ]
+    },
+    {
       "case": "report-change-findings",
       "hash": "eb0938a8e8dca89c",
       "id": "52275c55-5eb1-4f77-8b72-c1af29f425b3",
@@ -3152,7 +3170,7 @@
       "cases": [
         "*"
       ],
-      "hash": "eda049836940aa80",
+      "hash": "adb9cf190cbc914c",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
       "title": "Baseline report",
@@ -3213,10 +3231,12 @@
     },
     {
       "cases": [
+        "report-change-event-rules",
+        "report-change-exceptions",
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "fe04a7c82acf6f3d",
+      "hash": "29df6fd451d7e063",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",

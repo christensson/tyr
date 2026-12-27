@@ -357,6 +357,7 @@ pub(super) fn change(
     // The model.
     let base_model = model_at(&*vcs, &ws.project().model, base_rev)?;
     let model_changes = model_changes(
+        &head_ws,
         &*vcs,
         &ws.project().model,
         base_rev,

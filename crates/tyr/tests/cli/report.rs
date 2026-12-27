@@ -471,3 +471,36 @@ fn report_of_a_base_that_does_not_load() {
     }
     assert!(!r.stdout.contains("version moved"), "{}", r.stdout);
 }
+
+/// <tyr-item id="1cf1f67d-959b-41dc-bb5f-c548e58e506e" type="integrationtest">
+/// The section Model of a change report lists exceptions changed both ways under a heading
+/// of their own, apart from the rules weakened, a query shown as it is written.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_lists_exceptions_changed_apart() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = |query: &str| {
+        format!(
+            "vcs: git\nitems:\n  - name: req\n    fields: [{{name: n, type: int}}]\n  - name: test\nlinks:\n  - name: verifies\n    from: test\n    to: req\n    require_incoming: {{except: [{{items: '{query}', reason: Not < now.}}]}}\n"
+        )
+    };
+    write_file(p, "tyr-model.yaml", &model("n < 5"));
+    write_file(
+        p,
+        "r.md",
+        "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\" n=\"3\">\nPump.\n</tyr-item>\n",
+    );
+    assert!(git(p, &["init", "-q"]) && git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-qm", "First"]));
+    write_file(p, "tyr-model.yaml", &model("n < 2"));
+    let md = tyr(p, &["report", "--base", "HEAD", "--section", "model"]).stdout;
+    let want = "**Exceptions changed (for the tool owner):**\n\n- links[verifies].require_incoming: excuses 0 more items and 1 fewer, now where `n < 2`: Not &lt; now.\n";
+    assert!(md.contains(want), "{md}");
+    assert!(!md.contains("Rules weakened"), "{md}");
+}

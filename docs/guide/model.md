@@ -411,8 +411,9 @@ link from a test:
   a second rule can ask for it, such as `reviews`, from a `review_record`, with `except` for
   every other way of verifying. The second needs a rationale, which the query can ask for.
 - A rule that excepts every item is not met, and `--strict` fails: an exception that is too
-  broad does not pass a gate. `tyr report --base` lists an exception that was added or
-  changed among the weakened rules.
+  broad does not pass a gate. `tyr report --base` lists an exception that was added among
+  the weakened rules, and of one whose query changed how many more and fewer items it
+  excuses.
 - **`severity: off`** requires the link of nothing: `check`, `coverage`, `info` and `report`
   do not measure the rule, and only `tyr events` reads its exceptions. Use it while tests
   are not linked yet, and change it to `warn` when they are. Without `except` write

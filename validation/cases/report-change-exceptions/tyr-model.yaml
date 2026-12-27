@@ -1,0 +1,27 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: how, type: string}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming: {except: [{items: 'how == "review"', reason: Reviewed instead.}]}
+  - name: satisfies
+    from: req
+    to: need
+    require_outgoing: {except: [{items: 'how == "legal"', reason: Asked by law.}]}
+  - name: refines
+    from: req
+    to: need
+    require_incoming: true

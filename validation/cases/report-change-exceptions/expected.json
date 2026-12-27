@@ -1,0 +1,519 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "145f5075fe7a182cf776808807fab7056331669ea6df48378f9dbc2c70288253"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 0
+    },
+    "findings": {
+      "closed": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 40,
+            "message": "needs at least one outgoing 'satisfies' link to need (`tyr link R-3 satisfies TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "N-1",
+            "line": 4,
+            "message": "needs at least one incoming 'refines' link from req",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 28,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 40,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": 6
+    },
+    "gaps": [
+      {
+        "after": [
+          0,
+          2
+        ],
+        "before": [
+          0,
+          0
+        ],
+        "closed": {
+          "count": 0
+        },
+        "introduced": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "00000003-0000-4000-8000-000000000000",
+              "name": "R-2",
+              "title": "Stop"
+            },
+            {
+              "id": "00000004-0000-4000-8000-000000000000",
+              "name": "R-3",
+              "title": "Report leaks"
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception"
+      },
+      {
+        "after": [
+          0,
+          2
+        ],
+        "before": [
+          0,
+          3
+        ],
+        "closed": {
+          "count": 0
+        },
+        "introduced": {
+          "count": 0
+        },
+        "now_excepted": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "00000004-0000-4000-8000-000000000000",
+              "name": "R-3",
+              "title": "Report leaks"
+            }
+          ]
+        },
+        "rule": "req → satisfies to need",
+        "sentence": "Every req needs a satisfies link to need, with 1 exception"
+      },
+      {
+        "after": [
+          0,
+          1
+        ],
+        "before": [
+          0,
+          0
+        ],
+        "closed": {
+          "count": 0
+        },
+        "introduced": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "00000001-0000-4000-8000-000000000000",
+              "name": "N-1",
+              "title": "Move water"
+            }
+          ]
+        },
+        "rule": "need ← refines from req",
+        "sentence": "Every need needs a refines link from req"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4c8294737f5c27627ff859ffd3e59a7c58896babe3633bf8584ce7bd71eeb2be"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4c8294737f5c27627ff859ffd3e59a7c58896babe3633bf8584ce7bd71eeb2be"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "exceptions_changed": [
+        "links[verifies].require_incoming: excuses 0 more items and 2 fewer, now where `how == \"review\"`: Reviewed instead."
+      ],
+      "lines": [
+        "links[verifies].require_incoming.except: [{\"items\":\"type == \\\"req\\\"\",\"reason\":\"Tests come later.\"}] → [{\"items\":\"how == \\\"review\\\"\",\"reason\":\"Reviewed instead.\"}]",
+        "links[satisfies].require_outgoing: true → {\"except\":[{\"items\":\"how == \\\"legal\\\"\",\"reason\":\"Asked by l…",
+        "links[refines].require_incoming: {\"except\":[{\"items\":\"key == \\\"N-1\\\"\",\"reason\":\"Not split.\"}… → true"
+      ],
+      "weakened": [
+        "links[satisfies].require_outgoing no longer asks for the link where `how == \"legal\"`: Asked by law."
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 1,
+        "findings_introduced": 3,
+        "gaps_closed": 0,
+        "gaps_introduced": 3,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 5,
+        "ok": false,
+        "warnings": 4
+      },
+      "coverage": {
+        "excepted": 2,
+        "gaps": 5,
+        "met": 0,
+        "ok": false,
+        "rules": 3
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "145f5075fe7a182cf776808807fab7056331669ea6df48378f9dbc2c70288253"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "f7a43b74e03e8cf4",
+          "id": "00000001-0000-4000-8000-000000000000",
+          "key": "N-1",
+          "line": 4,
+          "title": "Move water",
+          "type": "need"
+        },
+        {
+          "file": "r.md",
+          "hash": "0b77ffadbce20130",
+          "id": "00000002-0000-4000-8000-000000000000",
+          "key": "R-1",
+          "line": 16,
+          "title": "Start",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "044815c61e3e81b1",
+          "id": "00000003-0000-4000-8000-000000000000",
+          "key": "R-2",
+          "line": 28,
+          "title": "Stop",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "759eaa08adc3c077",
+          "id": "00000004-0000-4000-8000-000000000000",
+          "key": "R-3",
+          "line": 40,
+          "title": "Report leaks",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4c8294737f5c27627ff859ffd3e59a7c58896babe3633bf8584ce7bd71eeb2be"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 9,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "N-1",
+            "line": 4,
+            "message": "needs at least one incoming 'refines' link from req",
+            "severity": "error"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "N-1",
+            "line": 4,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 16,
+            "message": "needs at least one outgoing 'satisfies' link to need (`tyr link R-1 satisfies TARGET`)",
+            "severity": "error"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 16,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 28,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 28,
+            "message": "needs at least one outgoing 'satisfies' link to need (`tyr link R-2 satisfies TARGET`)",
+            "severity": "error"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 28,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 40,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 40,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 0
+      },
+      "model": {
+        "changed": true,
+        "exceptions_changed": [
+          "links[verifies].require_incoming: excuses 0 more items and 2 fewer, now where `how == \"review\"`: Reviewed instead."
+        ],
+        "lines": [
+          "links[verifies].require_incoming.except: [{\"items\":\"type == \\\"req\\\"\",\"reason\":\"Tests come later.\"}] → [{\"items\":\"how == \\\"review\\\"\",\"reason\":\"Reviewed instead.\"}]",
+          "links[satisfies].require_outgoing: true → {\"except\":[{\"items\":\"how == \\\"legal\\\"\",\"reason\":\"Asked by l…",
+          "links[refines].require_incoming: {\"except\":[{\"items\":\"key == \\\"N-1\\\"\",\"reason\":\"Not split.\"}… → true"
+        ],
+        "weakened": [
+          "links[satisfies].require_outgoing no longer asks for the link where `how == \"legal\"`: Asked by law."
+        ]
+      }
+    },
+    "trace": [
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "00000003-0000-4000-8000-000000000000",
+              "name": "R-2",
+              "title": "Stop"
+            },
+            {
+              "id": "00000004-0000-4000-8000-000000000000",
+              "name": "R-3",
+              "title": "Report leaks"
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "00000002-0000-4000-8000-000000000000",
+                  "name": "R-1",
+                  "title": "Start"
+                }
+              ]
+            },
+            "items": "how == \"review\"",
+            "reason": "Reviewed instead."
+          }
+        ],
+        "others": {
+          "count": 0
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 0
+        },
+        "total": 2
+      },
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "00000002-0000-4000-8000-000000000000",
+              "name": "R-1",
+              "title": "Start"
+            },
+            {
+              "id": "00000003-0000-4000-8000-000000000000",
+              "name": "R-2",
+              "title": "Stop"
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "00000004-0000-4000-8000-000000000000",
+                  "name": "R-3",
+                  "title": "Report leaks"
+                }
+              ]
+            },
+            "items": "how == \"legal\"",
+            "reason": "Asked by law."
+          }
+        ],
+        "others": {
+          "count": 0
+        },
+        "rule": "req → satisfies to need",
+        "sentence": "Every req needs a satisfies link to need, with 1 exception",
+        "subjects": {
+          "count": 0
+        },
+        "total": 2
+      },
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "00000001-0000-4000-8000-000000000000",
+              "name": "N-1",
+              "title": "Move water"
+            }
+          ]
+        },
+        "others": {
+          "count": 0
+        },
+        "rule": "need ← refines from req",
+        "sentence": "Every need needs a refines link from req",
+        "subjects": {
+          "count": 0
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 5,
+        "ok": false,
+        "warnings": 4
+      },
+      "coverage": {
+        "excepted": 2,
+        "gaps": 5,
+        "met": 0,
+        "ok": false,
+        "rules": 3
+      }
+    }
+  }
+}

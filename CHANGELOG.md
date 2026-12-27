@@ -42,6 +42,12 @@ pre-release and builds from source.
   (`not known: what changed in …`, `inputs_unknown` in JSON), where it said that no external
   project's version moved. The manifest says of each external project's commit whether its
   files are the commit's (`clean`) or not (`uncommitted changes`), as JSON did. No case changed.
+- U5, U7: the model's changes in `tyr report --base` and `--since` name weaker rules for a run's
+  events (a value more that passes, one fewer that fails, a link no longer followed, a new
+  `out_of_scope` rule, an outcome gone); they stood only among the changed lines. An exception
+  whose query changed is no longer called weaker, which it was also when made narrower: how
+  many more and fewer items it excuses is said apart (`exceptions_changed` in JSON). New cases
+  `report-change-event-rules` and `report-change-exceptions`; no other case changed.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer

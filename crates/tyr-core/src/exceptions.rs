@@ -102,6 +102,27 @@ pub fn problems(w: &World) -> Vec<String> {
     out
 }
 
+/// How many items the exceptions of `rule`, of the opened project, excuse that `before` in
+/// their place would not, and how many `before` would excuse that they do not, over the
+/// items as they are; `None` when a query of either cannot be answered over these (it names
+/// what they do not have, or fails).
+pub fn moved(
+    w: &World,
+    rule: &LinkRule,
+    incoming: bool,
+    before: &[Exception],
+) -> Option<(usize, usize)> {
+    let model = &w.own().project.model;
+    let about = subjects(w, 0, rule, incoming);
+    let items = |except: &[Exception]| {
+        let found = excepted(w, except, &about);
+        (found.problems.is_empty() && mistakes(w, model, rule, incoming, except).is_empty())
+            .then(|| found.by.into_keys().collect::<BTreeSet<ItemRef>>())
+    };
+    let (then, now) = (items(before)?, items(rule.exceptions(incoming))?);
+    Some((now.difference(&then).count(), then.difference(&now).count()))
+}
+
 /// The mistakes in the exceptions of a rule with subjects in other projects, when all of
 /// those are loaded.
 fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec<(usize, String)> {
@@ -109,9 +130,28 @@ fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec
     if !ends.iter().any(|t| split_qualified(t).is_some()) {
         return Vec::new();
     }
+    mistakes(w, model, rule, incoming, rule.exceptions(incoming))
+}
+
+/// The queries of `except` that name what no item of the types `rule` is about has, when
+/// all of these types' projects are loaded.
+fn mistakes(
+    w: &World,
+    model: &Model,
+    rule: &LinkRule,
+    incoming: bool,
+    except: &[Exception],
+) -> Vec<(usize, String)> {
+    let ends = if incoming { &rule.to } else { &rule.from };
     let mut types: Vec<&ItemType> = Vec::new();
     let mut docs: Vec<&ItemType> = Vec::new();
     let mut known: Vec<&str> = Vec::new();
+    // Without types named, the rule is about all of this project's.
+    if ends.is_empty() {
+        types.extend(&model.items);
+        docs.push(&model.documents);
+        known.extend(model.items.iter().map(|i| i.name.as_str()));
+    }
     for t in ends {
         let (m, ty) = match split_qualified(t) {
             None => (model, t.as_str()),
@@ -132,7 +172,7 @@ fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec
     if types.is_empty() {
         return Vec::new();
     }
-    (rule.exceptions(incoming).iter().enumerate())
+    (except.iter().enumerate())
         .filter_map(|(n, x)| {
             let q = Query::compile(&x.items).ok()?;
             let wrong = (q.mistake(&types, &docs)).or_else(|| q.unknown_type(&known))?;

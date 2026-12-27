@@ -177,7 +177,10 @@ the working tree, or with `--head REV`:
 - the reviews done;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
-  required, unique or suspect, a type or file type removed);
+  required, unique or suspect, a type or file type removed, an exception added; of a run's
+  events a value more that passes or one fewer that fails, a link no longer followed, a new
+  `out_of_scope` rule). Exceptions changed both ways, such as one whose query changed, are
+  named apart with how many more and fewer items they excuse at the head;
 - the external projects whose version moved, with what here must answer their changes. Of one
   whose version at REV is not known (it is in another repository, or in none), the report
   says so (`not known: what changed in …`): it is taken as it is now at both versions, so a

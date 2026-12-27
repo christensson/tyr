@@ -1,0 +1,36 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req, require_incoming: true}
+event_sources:
+  - name: run
+    default_event: testrun
+    fields:
+      - {name: rig, type: string}
+events:
+  - name: testrun
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: string, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed, error], through: [verifies]}
+    out_of_scope:
+      - items: 'key == "T-2"'
+        sources: 'rig == "small"'
+        reason: The small rig has no valve.
+  - name: audit
+    label: Audits
+    sources: [run]
+    targets: [req]
+    fields:
+      - {name: result, type: string, required: true}
+    outcome: {field: result, pass: [good, fair], fail: [bad]}

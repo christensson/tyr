@@ -2956,6 +2956,46 @@ Malfunction it reveals: An external project read as it is now when the base is m
 ```
 
 ```xml tyr
+<tyr-item id="5298bee6-3736-484f-a59d-b43017258711" type="case">
+```
+
+### Exceptions of a rule changed both ways
+
+Fault: At the head the rule `verifies` excuses `how == "review"` where it excused every `req`, so that `R-2` and `R-3` need their link again; and the rule `satisfies` gets a first exception, `how == "legal"`.
+
+Near miss: The rule `refines` loses its only exception: stricter, named neither as weaker nor as changed both ways.
+
+Expected: `report --base HEAD` names the exception of `satisfies` as making the model weaker, and says apart that the exceptions of `verifies` excuse 0 more items and 2 fewer; the gaps on `R-2`, `R-3` and `N-1` are introduced.
+
+Malfunction it reveals: An exception made narrower called weaker, so that the tool owner learns to pass over the line, or one made wider or added not named.
+
+```xml tyr
+<tyr-field name="case">report-change-exceptions</tyr-field>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b" type="case">
+```
+
+### Rules for a run's events made weaker
+
+Fault: At the head the outcome of `testrun` also passes `skipped` and no longer fails `error`, and a second rule of `out_of_scope` excuses every test from every run.
+
+Near miss: The first rule of `out_of_scope` has only its reason reworded, and the outcome of `audit` passes one value less: neither is named as weaker.
+
+Expected: `report --base HEAD` names the three weaker rules of `testrun` for the tool owner, beside the model's changed lines; no finding or gap changes.
+
+Malfunction it reveals: A run that needs to show less than before, with no line that asks the tool owner to look.
+
+```xml tyr
+<tyr-field name="case">report-change-event-rules</tyr-field>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="78bb9822-b982-4a3f-8940-fd415784e9e3" type="case">
 ```
 

@@ -33,7 +33,7 @@ mod weakened;
 
 use change::change;
 pub use change::without_places;
-use weakened::weakened;
+use weakened::{exceptions_changed, weakened};
 
 // A part of the report that can be asked for on its own (`sections`).
 #[derive(
@@ -528,6 +528,10 @@ pub struct ModelChanges {
     /// Rules made weaker, in words: for the tool owner to read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weakened: Vec<String>,
+    /// Exceptions of link rules changed both ways, in words, with how many more and fewer
+    /// items they excuse: for the tool owner too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceptions_changed: Vec<String>,
     /// What the readers of older versions said: a project the model takes definitions
     /// from, read as it is now (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1138,7 +1142,7 @@ fn baseline(
             changed: Rows::new(changed, size),
             affected: Rows::new(affected(&impact.affected), size),
             upstream: upstream(&impact, size),
-            model: model_changes(&*vcs, &ws.project().model, since, None, &base_model)?,
+            model: model_changes(ws, &*vcs, &ws.project().model, since, None, &base_model)?,
         });
     }
     Ok(())
@@ -1166,8 +1170,9 @@ fn model_at(
 }
 
 /// The model's changes from `base` to `head` (default: the working tree), whatever paths
-/// the report is limited to, with the rules made weaker.
+/// the report is limited to, with the rules made weaker; `at` is the project at the head.
 fn model_changes(
+    at: &Workspace,
     vcs: &dyn crate::vcs::Vcs,
     model: &crate::model::Model,
     base: &str,
@@ -1211,6 +1216,7 @@ fn model_changes(
             changed: false,
             lines: Vec::new(),
             weakened: Vec::new(),
+            exceptions_changed: Vec::new(),
             notes,
         });
     }
@@ -1222,6 +1228,10 @@ fn model_changes(
         notes,
         weakened: match (base_model, &head_model) {
             (Ok(m), Some(h)) => weakened(m, h),
+            _ => Vec::new(),
+        },
+        exceptions_changed: match (base_model, &head_model) {
+            (Ok(m), Some(h)) => exceptions_changed(m, h, &at.snapshot().world()),
             _ => Vec::new(),
         },
     })

@@ -1,0 +1,243 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4b5d99f09703c572fc50c644f97cc3b89e58f3e78c964cef0454e57a20a524c9"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 0
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 2
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ca6501a4e5e779581b62ef4ac1b874a8a3d673a4c83fc58ed6bdb5e92791a06"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ca6501a4e5e779581b62ef4ac1b874a8a3d673a4c83fc58ed6bdb5e92791a06"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "events[testrun].out_of_scope: [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no v… → [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small …",
+        "events[testrun].outcome.fail: [\"failed\",\"error\"] → [\"failed\"]",
+        "events[testrun].outcome.pass: [\"passed\"] → [\"passed\",\"skipped\"]",
+        "events[audit].outcome.pass: [\"good\",\"fair\"] → [\"good\"]"
+      ],
+      "weakened": [
+        "events[testrun].outcome.pass also takes skipped",
+        "events[testrun].outcome.fail no longer takes error",
+        "events[testrun] no longer expects a result of `type == \"test\" && key != \"\"` in every run: Everything."
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4b5d99f09703c572fc50c644f97cc3b89e58f3e78c964cef0454e57a20a524c9"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "cd21bfd85e25473d",
+          "id": "00000001-0000-4000-8000-000000000000",
+          "key": "R-1",
+          "line": 4,
+          "title": "Start",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "0967da5d813c4407",
+          "id": "00000002-0000-4000-8000-000000000000",
+          "key": "T-1",
+          "line": 16,
+          "title": "Start test",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ca6501a4e5e779581b62ef4ac1b874a8a3d673a4c83fc58ed6bdb5e92791a06"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 4,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "r.md",
+            "item": "T-1",
+            "line": 16,
+            "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 0
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "events[testrun].out_of_scope: [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no v… → [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small …",
+          "events[testrun].outcome.fail: [\"failed\",\"error\"] → [\"failed\"]",
+          "events[testrun].outcome.pass: [\"passed\"] → [\"passed\",\"skipped\"]",
+          "events[audit].outcome.pass: [\"good\",\"fair\"] → [\"good\"]"
+        ],
+        "weakened": [
+          "events[testrun].outcome.pass also takes skipped",
+          "events[testrun].outcome.fail no longer takes error",
+          "events[testrun] no longer expects a result of `type == \"test\" && key != \"\"` in every run: Everything."
+        ]
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "00000002-0000-4000-8000-000000000000",
+                "name": "T-1",
+                "title": "Start test"
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "00000001-0000-4000-8000-000000000000",
+                "name": "R-1",
+                "title": "Start"
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

@@ -25,6 +25,19 @@ fn cell(t: &str) -> String {
         .replace('|', "\\|")
 }
 
+/// Text for a line of a list, with code spans: these as they are, the rest without HTML.
+fn spans(t: &str) -> String {
+    (t.split('`').enumerate())
+        .map(|(k, part)| match k % 2 {
+            0 => part
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+            _ => format!("`{part}`"),
+        })
+        .collect()
+}
+
 fn code(t: &str) -> String {
     format!("`{}`", t.replace('`', "'"))
 }
@@ -1266,7 +1279,13 @@ fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
     if !m.weakened.is_empty() {
         t.push_str("\n**Rules weakened (for the tool owner):**\n\n");
         for w in &m.weakened {
-            t.push_str(&format!("- {}\n", cell(w)));
+            t.push_str(&format!("- {}\n", spans(w)));
+        }
+    }
+    if !m.exceptions_changed.is_empty() {
+        t.push_str("\n**Exceptions changed (for the tool owner):**\n\n");
+        for x in &m.exceptions_changed {
+            t.push_str(&format!("- {}\n", spans(x)));
         }
     }
     if !m.lines.is_empty() {
