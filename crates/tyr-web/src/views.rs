@@ -2140,4 +2140,66 @@ mod tests {
         assert!(views.contains("{prose_words(&d, true).map("));
         assert!(views.contains("{super::diff::prose_words(&c, false).map("));
     }
+
+    /// <tyr-item id="55a405c4-7c14-4c2d-b726-ecf5ca7877af" type="unittest">
+    /// A diff's long fields are apart from the short ones, by the core's rule, each
+    /// whole; they alone bring the switches above the diff.
+    /// <tyr-link type="verifies" target="ad2e29f1-5c63-4741-b20a-9c0929f9b23a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn long_fields_apart_from_short() {
+        let long = "x ".repeat(30);
+        let d = json!({"fields": [
+            {"name": "status", "old": "draft", "new": "approved"},
+            {"name": "why", "old": long, "new": format!("{long}more")},
+            {"name": "market", "old": long, "new": long, "added": ["uk"], "removed": ["eu"]},
+            {"name": "note", "new": "a\nb"}
+        ]});
+        let (l, s) = long_and_short(&d);
+        let names = |f: Vec<&str>| f.join(" ");
+        assert_eq!(
+            names(l.iter().map(|f| f.0.name.as_str()).collect()),
+            "why note"
+        );
+        assert_eq!(
+            names(s.iter().map(|f| f.name.as_str()).collect()),
+            "status market"
+        );
+        assert_eq!(l[0].1.new, format!("{long}more"));
+        assert!(has_text(&json!({"items": [d]})));
+        assert!(!has_text(&json!({"items": [{"fields": [d["fields"][0]]}]})));
+        // The core does send what is read here, by these names.
+        let sent = serde_json::to_value(&l[0].0).unwrap();
+        assert_eq!(sent, d["fields"][1]);
+    }
+
+    /// <tyr-item id="1f5f868a-d87e-4233-abec-bc405c2bde62" type="unittest">
+    /// A long field's Markdown as rich text: a point added to a list of three is one
+    /// added block, a word changed at the end of a long value is marked, and tags in a
+    /// value are shown, not run.
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_field_as_rich_text() {
+        let html = |old: &str, new: &str| {
+            let leaves = |t: &str| crate::md::leaves(t, &());
+            rich_html(&leaves(old), &leaves(new), usize::MAX, false)
+        };
+        let three = "- One.\n- Two.\n- <script>alert(1)</script>";
+        let (h, otherwise) = html(three, &format!("{three}\n- Four."));
+        assert!(otherwise);
+        assert_eq!(h.matches("dl insert").count(), 1, "{h}");
+        assert_eq!(h.matches("dl delete").count(), 0, "{h}");
+        assert_eq!(h.matches("dl equal").count(), 3, "{h}");
+        assert!(
+            !h.contains("<script") && h.contains("&lt;script&gt;"),
+            "{h}"
+        );
+        let long = "It goes on. ".repeat(250);
+        let (h, _) = html(&format!("{long}first"), &format!("{long}last"));
+        assert!(
+            h.contains(">last</ins>") && h.contains(">first</del>"),
+            "{h}"
+        );
+    }
 }

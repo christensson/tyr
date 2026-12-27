@@ -1,5 +1,9 @@
 use super::*;
 
+use tyr_core::api::diff::{FieldDiff, TextDiff};
+
+use crate::md::Leaf;
+
 /// The rows of a hunk side by side, by its lines' `op`: an unchanged line on both sides,
 /// a run of removed lines beside the run of added lines that follows it, row by row, the
 /// longer one's rest beside nothing. Each row: the line on the old side, on the new.
@@ -186,20 +190,22 @@ pub fn with_texts(mut v: Value) -> Value {
     v
 }
 
-/// An item's text as rich text: its blocks compared ([`crate::rdiff`]), drawn as HTML in
-/// one piece; a note with a way to the Markdown when only the Markdown changed.
-fn rich_text(d: &Value, side: bool) -> AnyView {
-    let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
-        (None, Some(id)) => Read::Item(id),
-        _ => Read::Other,
-    };
-    let leaves = |k: &str| crate::shell::markdown_leaves(d["text"][k].as_str().unwrap_or(""), what);
-    let hunks = crate::rdiff::compare(&leaves("old"), &leaves("new"), CONTEXT);
-    let html: String = hunks
-        .iter()
+/// Two versions of a text as rich text: their blocks compared ([`crate::rdiff`]), as HTML in
+/// one piece, and whether what they read changed, not only their Markdown.
+pub fn rich_html(old: &[Leaf], new: &[Leaf], context: usize, side: bool) -> (String, bool) {
+    let hunks = crate::rdiff::compare(old, new, context);
+    let html = (hunks.iter())
         .map(|h| crate::rdiff::hunk_html(h, side))
         .collect();
-    let note = (!crate::rdiff::reads_otherwise(&hunks)).then(|| {
+    (html, crate::rdiff::reads_otherwise(&hunks))
+}
+
+/// A text, or a long field's Markdown, as rich text; a note with a way to the Markdown when
+/// only the Markdown changed.
+fn rich_text(old: &str, new: &str, what: Read, context: usize, side: bool) -> AnyView {
+    let leaves = |t: &str| crate::shell::markdown_leaves(t, what);
+    let (html, otherwise) = rich_html(&leaves(old), &leaves(new), context, side);
+    let note = (!otherwise).then(|| {
         view! {
             <p class="diff-note">"Only the Markdown changed, not what it shows."
                 <button class="sm" on:click=move |_| set_diff_rich(false)>"Markdown"</button></p>
@@ -207,6 +213,66 @@ fn rich_text(d: &Value, side: bool) -> AnyView {
     });
     view! { {note}<div class="diff-text md rdiff" on:click=follow_refs inner_html=html></div> }
         .into_any()
+}
+
+/// The changed fields of a diff's item: the long values, each whole with its change as a
+/// text's (the core's rule, [`FieldDiff::text`]), then the short ones, for the table.
+pub fn long_and_short(d: &Value) -> (Vec<(FieldDiff, TextDiff)>, Vec<FieldDiff>) {
+    let opts = tyr_core::diff::Options {
+        context: usize::MAX,
+        ignore_whitespace: false,
+    };
+    let (mut long, mut short) = (Vec::new(), Vec::new());
+    for f in d["fields"].as_array().into_iter().flatten() {
+        let Ok(f) = serde_json::from_value::<FieldDiff>(f.clone()) else {
+            continue;
+        };
+        match f.text(&opts) {
+            Some(t) => long.push((f, t)),
+            None => short.push(f),
+        }
+    }
+    (long, short)
+}
+
+/// A long field's change below its name: Markdown as the item's text is shown, another
+/// value always as written.
+fn long_field(d: &Value, f: &FieldDiff, t: &TextDiff, side: bool, rich: bool) -> AnyView {
+    // Another project's model is not read here.
+    let id = (d["item"]["project"].is_null())
+        .then(|| d["item"]["id"].as_str())
+        .flatten();
+    let markdown = id.is_some()
+        && crate::edit::type_fields(d["item"]["type"].as_str().unwrap_or(""))
+            .iter()
+            .any(|s| s.name == f.name && s.ty == "markdown");
+    let shown = match id {
+        Some(id) if rich && markdown => {
+            untrack(|| rich_text(&t.old, &t.new, Read::Field(id, &f.name), usize::MAX, side))
+        }
+        _ => {
+            let hunks = (t.hunks.iter())
+                .map(|h| diff_hunk(&serde_json::to_value(h).unwrap_or_default(), side))
+                .collect_view();
+            view! { <div class=if markdown { "diff-text" } else { "diff-text value" }>{hunks}</div> }
+                .into_any()
+        }
+    };
+    view! { <h4 class="diff-name">{f.name.clone()}</h4>{shown} }.into_any()
+}
+
+/// The short values that changed, a row each: old → new, or what a list lost and gained.
+fn short_fields(fields: Vec<FieldDiff>) -> AnyView {
+    let rows = (fields.into_iter())
+        .map(|f| {
+            let side = |v: Option<String>, list: Vec<String>| {
+                v.or_else(|| (!list.is_empty()).then(|| list.join(", ")))
+            };
+            let (old, new) = (side(f.old, f.removed), side(f.new, f.added));
+            view! { <tr><td class="muted">{f.name}</td><td><del>{old}</del></td><td>"→"</td><td><ins>{new}</ins></td></tr> }
+        })
+        .collect_view();
+    view! { <table class="diff-fields">{rows}</table> }.into_any()
 }
 
 /// What a changed item (`diff`'s or `impact`'s, `d`) says of the text it was made from or
@@ -275,9 +341,9 @@ fn changed_chip(item: &Value) -> AnyView {
     }
 }
 
-/// A diff as `tyr diff` gives it: what changed in the model, then per item the change,
-/// fields, links and the text by words, inline or side by side, as rich text or as
-/// Markdown, then its notes.
+/// A diff as `tyr diff` gives it: what changed in the model, then per item the change, the
+/// text and each long field by words, inline or side by side, as rich text or as Markdown,
+/// its short fields and its links, then its notes.
 pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
     let (model, none, notes) = diff_words(v);
     view! {
@@ -300,7 +366,7 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
         .into_iter()
         .map(|d| {
             let change = d["change"].as_str().unwrap_or("").to_string();
-            let fields = d["fields"].as_array().cloned().unwrap_or_default();
+            let (long, short) = long_and_short(&d);
             let links = d["links"].as_array().cloned().unwrap_or_default();
             let hunks = d["text"]["hunks"].as_array().cloned().unwrap_or_default();
             let moved = d["moved"]["to"].as_str().map(|t| format!("moved from {} to {t}", d["moved"]["from"].as_str().unwrap_or("")));
@@ -314,16 +380,21 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
                         {prose_words(&d, true).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
-                    {(!fields.is_empty()).then(|| view! {
-                        <table class="diff-fields">{fields.into_iter().map(|f| {
-                            // A value of any type (a web link too), or the values a list lost and gained.
-                            let side = |v: &Value, list: &Value| (!v.is_null()).then(|| crate::edit::value_text(v))
-                                .or_else(|| list.as_array().map(|a| a.iter().map(crate::edit::value_text).collect::<Vec<_>>().join(", ")));
-                            let old = side(&f["old"], &f["removed"]);
-                            let new = side(&f["new"], &f["added"]);
-                            view! { <tr><td class="muted">{f["name"].as_str().unwrap_or("").to_string()}</td><td><del>{old}</del></td><td>"→"</td><td><ins>{new}</ins></td></tr> }
-                        }).collect_view()}</table>
+                    {(!hunks.is_empty()).then(|| if rich {
+                        // Not redrawn when another project changes (`markdown_leaves` follows them).
+                        untrack(|| {
+                            let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
+                                (None, Some(id)) => Read::Item(id),
+                                _ => Read::Other,
+                            };
+                            let text = |k: &str| d["text"][k].as_str().unwrap_or("");
+                            rich_text(text("old"), text("new"), what, CONTEXT, side)
+                        })
+                    } else {
+                        view! { <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div> }.into_any()
                     })}
+                    {long.iter().map(|(f, t)| long_field(&d, f, t, side, rich)).collect_view()}
+                    {(!short.is_empty()).then(|| short_fields(short))}
                     {(!links.is_empty()).then(|| view! {
                         <ul class="diff-links">{links.into_iter().map(|l| {
                             let ch = l["change"].as_str().unwrap_or("").to_string();
@@ -331,17 +402,19 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                             view! { <li class=format!("c-{ch}")>{format!("{ch} link {} → ", l["type"].as_str().unwrap_or(""))}<strong>{target}</strong></li> }
                         }).collect_view()}</ul>
                     })}
-                    {(!hunks.is_empty()).then(|| if rich {
-                        // Not redrawn when another project changes (`markdown_leaves` follows them).
-                        untrack(|| rich_text(&d, side))
-                    } else {
-                        view! { <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div> }.into_any()
-                    })}
                 </div>
             }
         })
         .collect_view()
         .into_any()
+}
+
+/// Whether a diff shows a text, an item's or a long field's, for the switches above it.
+pub fn has_text(d: &Value) -> bool {
+    (d["items"].as_array().into_iter().flatten()).any(|d| {
+        (d["text"]["hunks"].as_array()).is_some_and(|h| !h.is_empty())
+            || !long_and_short(d).0.is_empty()
+    })
 }
 
 /// Whether a diff shows no change: no item, or items marked unchanged.
@@ -522,7 +595,7 @@ pub(super) fn diff_panel_with(
                 match (shown.get(), d.get()) {
                 (DiffShown::Answer, Some(Some((a, Ok(v))))) => {
                     let empty = no_change(&v);
-                    let text = !empty && v["items"].as_array().is_some_and(|i| i.iter().any(|d| d["text"]["hunks"].as_array().is_some_and(|h| !h.is_empty())));
+                    let text = !empty && has_text(&v);
                     let bar = text.then(|| view! {
                         <div class="diff-bar">
                             <div class="seg" role="group" aria-label="How the text is shown">

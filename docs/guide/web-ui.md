@@ -291,6 +291,11 @@ numbers no change. **Markdown** shows the text as written, line by line. The swi
 above the diff, left of **Inline | Side by side**; `v` and `s` switch them, and each choice
 is kept.
 
+A changed field with a long value (a line break, or more than 40 characters) stands below the
+text under its own name, whole, and follows both switches as the text does, so that a point
+added to an acceptance list is one added point; a field that isn't Markdown is always shown
+as written. The other fields follow in a table, old → new, then the links.
+
 A block whose Markdown alone changed (emphasis written otherwise, a link's address) is
 marked `≈` (the terminal UI notes such a change only when nothing else changed); when only
 the Markdown changed, not what it shows, the diff says so and offers **Markdown**.

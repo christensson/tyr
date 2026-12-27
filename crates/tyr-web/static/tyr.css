@@ -724,11 +724,16 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .c-modified { color: var(--warn); }
 .diff-fields, .diff-links { margin: var(--s2) 10px; font-size: var(--t-ui); }
 .diff-fields td { padding: 1px 6px; }
+.diff-fields td:not(:first-child) { overflow-wrap: anywhere; }
 .diff-fields del { background: var(--del); text-decoration: line-through; }
 .diff-fields ins { background: var(--ins); text-decoration: none; }
 .diff-links { list-style: none; padding: 0; }
 .diff-model { overflow-wrap: anywhere; }
 .diff-text { font: 12.5px/1.6 var(--mono); }
+/* A long field below the text, under its name; a value that is not Markdown reads as text. */
+.diff-name { margin: 0; padding: var(--s2) 10px 2px; font: 600 var(--t-ui)/1.4 var(--sans); color: var(--muted); }
+.diff-text + .diff-name { border-top: 1px solid var(--border); margin-top: var(--s2); }
+.diff-text.value { font: var(--t-ui)/1.6 var(--sans); }
 .hunk + .hunk { border-top: 1px dashed var(--border); }
 .dl { white-space: pre-wrap; padding: 0 10px 0 0; display: flex; }
 /* The line's text, its marks inline: one flex item beside the sign, so that a mark
