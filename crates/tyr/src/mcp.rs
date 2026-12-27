@@ -63,9 +63,6 @@ struct Route {
     home: Option<tyr_core::api::Home>,
 }
 
-/// The `project` argument the server adds to every tool when there are externals.
-const PROJECT_ARG: &str = "An external's id.";
-
 impl TyrServer {
     pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {
         TyrServer {
@@ -100,7 +97,11 @@ impl TyrServer {
                 INSTRUCTIONS.to_string()
             };
         if self.access == Access::ReadOnly {
-            format!("{base} This server is read-only: only the read tools are offered.")
+            let base = format!("{base} This server is read-only: only the read tools are offered.");
+            match self.has_externals() {
+                true => format!("{base} {EXTERNALS}"),
+                false => base,
+            }
         } else if Model::discover_plain(&self.dir).is_err() {
             format!("{base} {NO_PROJECT}")
         } else if self.has_externals() {
@@ -109,7 +110,7 @@ impl TyrServer {
             } else {
                 "This server was not started with --write-externals: the externals are read-only here."
             };
-            format!("{base} {EXTERNALS} {write}")
+            format!("{base} {EXTERNALS} {WRITE_EXTERNALS} {write}")
         } else {
             base
         }
@@ -156,10 +157,9 @@ impl TyrServer {
                 if externals && o.name != "list" {
                     let props = schema.entry("properties").or_insert_with(|| json!({}));
                     if let Some(props) = props.as_object_mut() {
-                        props.insert(
-                            "project".into(),
-                            json!({"type": "string", "description": PROJECT_ARG}),
-                        );
+                        // The one argument without a description: the instructions say what
+                        // it is, once for all tools (SW-MCP-6).
+                        props.insert("project".into(), json!({"type": "string"}));
                     }
                 }
                 let arguments: Vec<String> = (schema.get("properties"))
@@ -272,7 +272,10 @@ impl TyrServer {
                 Route { dir, access, home }
             }
             Some(_) => {
-                return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
+                return Err(tyr_core::err!(
+                    InvalidInput,
+                    "`project` must be text: an external's id or its last part (`tyr projects` lists them)"
+                ));
             }
         };
         let empty = (args.get("items").and_then(Value::as_array)).is_some_and(Vec::is_empty);
@@ -720,7 +723,7 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Retire released items with tyr_obsolete; tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
+- `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
 - tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
@@ -737,7 +740,10 @@ const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check aft
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
 
 /// Added to the instructions where the project has externals.
-const EXTERNALS: &str = "This project has externals: every tool but tyr_list and tyr_guide also takes `project` (an external's id or its last part) and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list and tyr_guide also takes `project` (an external's id or its last part) and runs in that project with its own model.";
+
+/// Added after [`EXTERNALS`] unless the server is read-only.
+const WRITE_EXTERNALS: &str = "tyr_init {project} starts one; writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
 
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";
@@ -890,7 +896,7 @@ fn point_tool() -> Tool {
             "perspective": {"type": "string", "enum": tyr_core::api::point::PERSPECTIVES, "description": "The perspective to show it in (alone: that perspective)."},
             "targets": tyr_core::api::point::targets_schema(),
             "message": {"type": "string", "description": "What you did and why to look (Markdown, at most 2000 characters)."},
-            "project": {"type": "string", "description": PROJECT_ARG},
+            "project": {"type": "string"},
             "status": {"type": "string", "description": "A request's id: what the user did with it."},
             "withdraw": {"type": "string", "description": "A request's id: take it back."}
         }
@@ -1069,6 +1075,11 @@ mod tests {
         assert_eq!(
             crate::render::for_tools("start it: `tyr --project regs init`"),
             "start it: `tyr_init (project: regs)`"
+        );
+        // Without a command, the argument any tool takes.
+        assert_eq!(
+            crate::render::for_tools("do it there (`tyr --project acme/regs`)"),
+            "do it there (`project: acme/regs`)"
         );
         // A command in another directory is the tool of a server started there.
         assert_eq!(

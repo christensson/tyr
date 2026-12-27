@@ -258,10 +258,15 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
                         }
                     )
                 }
-                _ => bail!(
-                    Ambiguous,
-                    "'{name}' matches several projects; give the whole id"
-                ),
+                _ => {
+                    let ends = (home_id.filter(|_| home_ends).into_iter())
+                        .chain(found.iter().map(|e| e.id.as_str()));
+                    bail!(
+                        Ambiguous,
+                        "'{name}' matches several projects ({}); give the whole id",
+                        ends.collect::<Vec<_>>().join(", ")
+                    )
+                }
             }
         }
     };

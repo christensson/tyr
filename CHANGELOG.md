@@ -384,6 +384,12 @@ pre-release and builds from source.
   keeps those changed since a version, and keeps its name.
 - `space` `r` in the terminal UI opens Review on the focused item's first link that waits; it
   marked all of the item's links without showing what changed. `tyr review ITEM` still does.
+- Over MCP the `project` argument is described once, in the server's instructions, and no longer in
+  each tool: the tool list is about 1 kB smaller. A read-only server's instructions now say
+  what `project` does too.
+- A change refused because the item belongs to another project says how to make it there:
+  `tyr --project ID`, over MCP `project: ID`. A project name that fits several projects is refused
+  with their ids, and a `project` that is no text with what to give.
 - A chapter moved with `tyr doc --move` takes the level of its place, its subheadings with it:
   after a heading of level 2 it has level 2, in a new file it is the title. Before, it
   kept its level wherever it went, and a new file had no title. Its items stay as they are; a

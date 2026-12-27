@@ -1314,9 +1314,7 @@ fn one_server_for_a_project_and_its_externals() {
         .find(|t| t["name"] == "tyr_create")
         .unwrap();
     assert!(
-        create["inputSchema"]["properties"]["project"]["description"]
-            .as_str()
-            .is_some_and(|t| t.contains("external")),
+        create["inputSchema"]["properties"]["project"].is_object(),
         "{create}"
     );
     let r = c.call("tyr_init", json!({"project": "regs"}));
@@ -1389,6 +1387,106 @@ fn one_server_for_a_project_and_its_externals() {
     assert_eq!(r["isError"], false, "{r}");
     let r = c.call("tyr_check", json!({"project": "nowhere"}));
     assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
+}
+
+/// <tyr-item id="76f6e469-20f6-44c3-abc5-71eb1fde7e87" type="integrationtest">
+/// What `project` is stands once, in the instructions and not in each tool: they say it is
+/// an external's id also where the project has no externals or no model yet, and on a
+/// read-only server that every tool runs there with it. A wrong one is refused with the
+/// projects there are, one that fits several with those, one that is no text with what to
+/// give; a write to an external's item without it is refused with the `project` to pass, or
+/// for an external marked `readonly: true` with the server to use.
+/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"></tyr-link>
+/// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn project_is_explained_once_and_by_its_errors() {
+    let d = tempfile::tempdir().unwrap();
+    let at = |name: &str, model: &str, items: &str| {
+        let dir = d.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        if !model.is_empty() {
+            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+            std::fs::write(dir.join("a.md"), items).unwrap();
+        }
+        dir
+    };
+    let item = |n: u8| {
+        format!(
+            "```xml tyr\n<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"req\"/>\n```\n"
+        )
+    };
+    let library = |id: &str| format!("id: {id}\nitems:\n  - name: req\n");
+    at("a", &library("acme/regs"), &item(1));
+    at("b", &library("other/regs"), &item(2));
+    at("c", &library("acme/fixed"), &item(3));
+    let empty = at("empty", "", "");
+    let alone = at("alone", "id: alone\nitems:\n  - name: req\n", "");
+    let home = at(
+        "home",
+        "id: home\nexternals:\n  - {id: acme/regs, path: ../a}\n  - {id: other/regs, path: ../b}\n  - {id: acme/fixed, path: ../c, readonly: true}\nitems:\n  - name: req\n",
+        "",
+    );
+    let told = |c: &Client| c.info["instructions"].as_str().unwrap().to_string();
+    let undescribed = |c: &mut Client| {
+        let tools = c.request("tools/list", json!({}));
+        for t in tools["tools"].as_array().unwrap() {
+            let project = &t["inputSchema"]["properties"]["project"];
+            // `list` keeps its own, which means something else.
+            if t["name"] != "tyr_list" && project.is_object() {
+                assert_eq!(*project, json!({"type": "string"}), "{t}");
+            }
+        }
+    };
+    for dir in [&empty, &alone, &home] {
+        let mut c = Client::start(dir, false);
+        let text = told(&c);
+        assert!(text.contains("`project` is an external's id"), "{text}");
+        undescribed(&mut c);
+    }
+    let mut c = Client::start(&home, true);
+    let text = told(&c);
+    assert!(text.contains("read-only"), "{text}");
+    assert!(
+        text.contains("every tool but tyr_list and tyr_guide also takes `project`"),
+        "{text}"
+    );
+    assert!(!text.contains("--write-externals"), "{text}");
+    undescribed(&mut c);
+    drop(c);
+
+    let mut c = Client::start(&home, false);
+    let mut refused = |tool: &str, args: Value, says: &str| {
+        let r = c.call(tool, args);
+        assert_eq!(r["isError"], true, "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(says), "{says}: {text}");
+    };
+    refused(
+        "tyr_check",
+        json!({"project": "nowhere"}),
+        "(this project knows: home, acme/regs, other/regs, acme/fixed); `tyr_projects` lists them",
+    );
+    refused(
+        "tyr_check",
+        json!({"project": "regs"}),
+        "'regs' matches several projects (acme/regs, other/regs); give the whole id",
+    );
+    refused(
+        "tyr_check",
+        json!({"project": 5}),
+        "`project` must be text: an external's id or its last part (`tyr_projects` lists them)",
+    );
+    refused(
+        "tyr_obsolete",
+        json!({"item": "00000001"}),
+        "it belongs to project 'acme/regs'; do it there (`project: acme/regs`)",
+    );
+    refused(
+        "tyr_obsolete",
+        json!({"item": "00000003"}),
+        "it belongs to project 'acme/fixed'; do it there (`tyr -C ",
+    );
 }
 
 /// <tyr-item id="968d7db4-4793-4e89-8e8c-83ab90958534" type="integrationtest">

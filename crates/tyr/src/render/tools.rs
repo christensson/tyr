@@ -85,6 +85,10 @@ fn as_tool(cmd: &str) -> Option<String> {
         }
         _ => None,
     };
+    // `tyr --project ID` alone: any tool, with that argument.
+    if let (Some(id), []) = (&project, words.as_slice()) {
+        return Some(format!("project: {id}"));
+    }
     let first = *words.first()?;
     let name = match first {
         "check" if words.contains(&"--fix") => "assign_ids",

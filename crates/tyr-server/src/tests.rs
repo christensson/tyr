@@ -2971,6 +2971,10 @@ fn errors_name_no_command_of_no_use() {
             "R-1 has no id; assign ids first (`tyr check --fix`)",
             "R-1 has no id; assign ids first (`tyr check --fix`)",
         ),
+        (
+            "cannot change R-1: it belongs to project 'acme/regs'; do it there (`tyr --project acme/regs`)",
+            "cannot change R-1: it belongs to project 'acme/regs'; do it there",
+        ),
         ("no item 'a (its hash is b'", "no item 'a (its hash is b'"),
         (
             "the text may not contain tyr tags other than <tyr-ref>, unless as code within a line of text; change fields with `set` and links with `link` and `unlink`",

@@ -350,8 +350,10 @@ fn reading_across_projects() {
         let r = tyr(p, args);
         assert_eq!(r.code, 2, "{args:?} {}", r.stdout);
         assert!(
-            r.stderr
-                .contains("it belongs to project 'tyr/brake-customer-reqs'"),
+            r.stderr.contains(
+                "it belongs to project 'tyr/brake-customer-reqs'; \
+                 do it there (`tyr --project tyr/brake-customer-reqs`)"
+            ),
             "{args:?} {}",
             r.stderr
         );

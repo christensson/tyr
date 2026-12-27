@@ -1309,7 +1309,12 @@ impl Workspace {
             [k] => Ok(Some(*k)),
             _ => bail!(
                 Ambiguous,
-                "'{name}' matches several projects; give the whole id"
+                "'{name}' matches several projects ({}); give the whole id",
+                matches
+                    .iter()
+                    .filter_map(|&k| w.ids[k])
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         }
     }
@@ -1504,11 +1509,13 @@ impl Workspace {
     /// do, and one found by its key whose id another item has too, since the edit finds the
     /// item by its id.
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
-        self.resolve_own_hinted(reference, what, |_, _| "do it there".to_string())
+        self.resolve_own_hinted(reference, what, |project, _| {
+            format!("do it there (`tyr {}`)", self.tyr_in(project).trim_end())
+        })
     }
 
     /// [`Workspace::resolve_own`], with `there(project, name)` saying what to do instead
-    /// for an item of another project (`do it there`, or the exact command).
+    /// for an item of another project (which project to give, or the exact command).
     pub fn resolve_own_hinted(
         &self,
         reference: &str,
@@ -1730,7 +1737,7 @@ const NAMES_A_FLAG: [(&str, &str); 2] = [
 /// What an error says to do on the command line that a reader in the browser can't use as it
 /// stands (a listing the page itself is, a hash, `ITEM` for a name): from the first text to
 /// the second, and what the web UI says there. A command to run as it is stays.
-const SAYS_A_COMMAND: [(&str, &str, &str); 12] = [
+const SAYS_A_COMMAND: [(&str, &str, &str); 13] = [
     (
         " (its hash is ",
         "; read it again with `tyr ",
@@ -1763,6 +1770,7 @@ const SAYS_A_COMMAND: [(&str, &str, &str); 12] = [
     ),
     ("; change fields with `set` and links", " `unlink`", ""),
     ("; create items with", " `create`", ""),
+    ("; do it there (`tyr ", "`)", "; do it there"),
 ];
 
 /// `message` with what stands from `start` to the next `end` said as `words`, and to the
