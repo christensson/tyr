@@ -511,5 +511,20 @@ mod tests {
             assert!(std::fs::read_to_string(&real).unwrap().contains(id));
         }
         assert_eq!(Registry::load(&file).unwrap().projects.len(), 2);
+
+        // Read-only, it is refused by the name it has, without the way the links go.
+        let real = d.path().canonicalize().unwrap().join("kept/real.yml");
+        let mut mode = std::fs::metadata(&real).unwrap().permissions();
+        mode.set_readonly(true);
+        std::fs::set_permissions(&real, mode).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        symlink("kept/../kept/real.yml", &file).unwrap();
+        let mut reg = Registry::load(&file).unwrap();
+        reg.set("org/c", &d.path().join("x"), true).unwrap();
+        let e = reg.save().unwrap_err().to_string();
+        assert!(
+            e.starts_with(&format!("{} is read-only", real.display())),
+            "{e}"
+        );
     }
 }

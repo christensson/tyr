@@ -2471,3 +2471,48 @@ fn read_only_files_are_refused() {
     std::fs::set_permissions(&model, was).unwrap();
     assert_eq!(tyr(p, &args).code, 0);
 }
+
+/// <tyr-item id="6eb6c703-195d-4855-b7a1-5b686bfa10a6" type="integrationtest">
+/// `check --fix` leaves a read-only file as it is and names it in a note, while
+/// the findings in it stay reported: its stale reference is not written, that of another file
+/// is. Made writable, the file is fixed too, and nothing is noted.
+/// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+/// </tyr-item>
+#[test]
+fn fix_leaves_a_read_only_file() {
+    let d = example();
+    let p = d.path();
+    let kept = "requirements/overview.md";
+    let fixed = "requirements/software/brake-sw.md";
+    let stale = |file: &str, text: &str| {
+        let was = read(p, file);
+        assert!(was.contains(text), "{was}");
+        std::fs::write(p.join(file), was.replacen(text, "[Old](old.md)", 1)).unwrap();
+    };
+    stale(kept, "[SYS-BRK-1](system/brake.md#brake-on-pedal-press)");
+    stale(fixed, "[SYS-BRK-2](../system/brake.md#brake-light)");
+    let note = format!("note: not fixed: '{kept}' is read-only (its file permissions)");
+    let (before, was) = (read(p, kept), set_read_only(&p.join(kept)));
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(
+        r.stdout.matches(&note).count(),
+        1,
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(
+        r.stdout
+            .contains(&format!("{fixed}: rewrote 1 reference\n")),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains(&format!("{kept}:")), "{}", r.stdout);
+    assert_eq!(read(p, kept), before);
+    assert!(!read(p, fixed).contains("[Old]"));
+
+    std::fs::set_permissions(p.join(kept), was).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(!r.stdout.contains("not fixed"), "{}", r.stdout);
+    assert!(!read(p, kept).contains("[Old]"));
+}

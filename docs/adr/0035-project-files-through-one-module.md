@@ -30,9 +30,10 @@ silently not be read back.
 - **The journal stays in `edit::io`.** A project file is written with
   `edit::write_atomic(model, path, was, now)` and removed with
   `edit::remove_file(model, path, was)`, which compare the file with `was`, what the writer
-  read (amended 2026-12-27, ADR 0022), record the write and call the store. `store::replace_atomic` and `store::remove` write unrecorded, and only
-  `edit::io`, `pins.rs` (the user's pins, outside every project) and `api/init.rs` (the
-  project is read whole after `init`) call them. `init` writes atomically too: a
+  read (amended 2026-12-27, ADR 0022), record the write and call the store.
+  `store::replace_atomic` and `store::remove` write unrecorded, and only `edit::io`, `pins.rs`
+  (the user's pins, outside every project) and `api/init.rs` (the project is read whole after
+  `init`) call them. `init` writes atomically too: a
   `--force` overwrite is never left half written, a model or index that is a symbolic
   link is refused (amended 2026-12-27; it was replaced by a file), and a failed write leaves no
   temporary file beside it.

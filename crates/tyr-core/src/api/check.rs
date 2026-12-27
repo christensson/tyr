@@ -136,6 +136,7 @@ pub struct CheckResult {
     /// With suspect links and version control: where to see what lies further downstream.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// With `fix`: the files left because they may not be written, such as read-only ones.
     /// With `strict`: what it could not check, such as item types without wording rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -440,12 +441,40 @@ fn in_conflict(p: &crate::scan::Project) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// What a fix `done` to a file made; nothing where the edit was refused because of a merge
-/// conflict in it, which the check still reports.
-fn unless_in_conflict<T: Default>(done: Result<T>, conflicts: bool) -> Result<T> {
-    match done {
-        Err(e) if conflicts && e.kind == crate::ErrorKind::Conflict => Ok(T::default()),
-        done => done,
+/// The files that `--fix` leaves as they are while it repairs the others.
+struct Left {
+    /// Those with a merge conflict, which the check still reports.
+    conflicts: std::collections::HashSet<String>,
+    /// Those that may not be written ([`crate::edit::writable`]), by file, with why.
+    refused: BTreeMap<String, String>,
+}
+
+impl Left {
+    /// What a fix `done` to the file `rel` made; nothing where the file is left.
+    fn unless<T: Default>(&mut self, ws: &Workspace, rel: &str, done: Result<T>) -> Result<T> {
+        use crate::ErrorKind;
+        match done {
+            Err(e) if e.kind == ErrorKind::Conflict && self.conflicts.contains(rel) => {
+                Ok(T::default())
+            }
+            Err(e) if e.kind == ErrorKind::NotAllowed && self.refuses(ws, rel) => Ok(T::default()),
+            done => done,
+        }
+    }
+
+    /// Whether the file `rel` may not be written, which is then kept to be told.
+    fn refuses(&mut self, ws: &Workspace, rel: &str) -> bool {
+        let model = &ws.project().model;
+        let Err(why) = crate::edit::writable(model, &model.root.join(rel)) else {
+            return false;
+        };
+        self.refused.insert(rel.to_string(), why.to_string());
+        true
+    }
+
+    /// What the check's notes say of the files that may not be written.
+    fn notes(self) -> impl Iterator<Item = String> {
+        (self.refused.into_values()).map(|why| format!("not fixed: {why}"))
     }
 }
 
@@ -504,6 +533,7 @@ fn keep_reviewed(
     ws: &mut Workspace,
     current: &[(String, usize, String)],
     hosts: &std::collections::HashSet<String>,
+    left: &mut Left,
 ) -> Result<Vec<(String, usize)>> {
     let project = ws.project();
     let index = |id: &str| project.items.iter().position(|it| it.id == id);
@@ -526,17 +556,21 @@ fn keep_reviewed(
     if by_item.is_empty() {
         return Ok(Vec::new());
     }
-    let files = write_reviewed(ws.project(), by_item)?;
+    let files = write_reviewed(ws, by_item, left)?;
     ws.refresh_written()?;
     Ok(files)
 }
 
-/// Write the fingerprints `by_item` (item → its links and their values), each file once.
+/// Write the fingerprints `by_item` (item → its links and their values), each file once,
+/// but for the files that `left` keeps.
 /// Returns the files written, with how many links in each.
 fn write_reviewed(
-    project: &crate::scan::Project,
-    by_item: BTreeMap<usize, Vec<(usize, String)>>,
+    ws: &Workspace,
+    mut by_item: BTreeMap<usize, Vec<(usize, String)>>,
+    left: &mut Left,
 ) -> Result<Vec<(String, usize)>> {
+    let project = ws.project();
+    by_item.retain(|&i, _| !left.refuses(ws, &project.items[i].file));
     let mut files: Vec<(String, usize)> = Vec::new();
     let items: Vec<usize> = by_item.keys().copied().collect();
     let changes = (by_item.into_iter())
@@ -561,10 +595,13 @@ fn write_reviewed(
 pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let scope = Scope::resolve(ws, &args.paths)?;
     let mut fixed = Vec::new();
+    let mut left = Left {
+        conflicts: Default::default(),
+        refused: BTreeMap::new(),
+    };
     if args.fix {
         ws.require_write("assign ids")?;
-        let conflicts = in_conflict(ws.project());
-        let held = |rel: &str| conflicts.contains(rel);
+        left.conflicts = in_conflict(ws.project());
         let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
         for i in crate::check::items_without_id(ws.project()) {
             let it = ws.item(i);
@@ -573,9 +610,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         for (rel, path) in files {
-            let ids = unless_in_conflict(
+            let ids = left.unless(
+                ws,
+                &rel,
                 crate::edit::assign_ids(&ws.project().model, &path),
-                held(&rel),
             )?;
             if !ids.is_empty() {
                 fixed.push(Fixed {
@@ -590,7 +628,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         type Written = (std::path::PathBuf, Vec<(Option<String>, String)>);
         let mut written: BTreeMap<String, Written> = BTreeMap::new();
         {
-            let (project, left) = (ws.project(), left_alone(ws));
+            let (project, alone) = (ws.project(), left_alone(ws));
             let model = &project.model;
             for (i, it) in project.items.iter().enumerate() {
                 let Some(def) = model.item_type(&it.item_type) else {
@@ -599,7 +637,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 for f in &it.raw_fields {
                     if scope.contains(&it.file)
                         && !it.id.is_empty()
-                        && !left.contains(&i)
+                        && !alone.contains(&i)
                         && def.field(&f.name).is_some_and(|d| d.derive.is_some())
                     {
                         (written.entry(it.file.clone()))
@@ -628,10 +666,15 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 let mut n = 0;
                 for (id, name) in &list {
                     let done = match id {
-                        Some(id) => crate::edit::set_field(model, &path, id, name, None, false)?,
-                        None => unless_in_conflict(
+                        Some(id) => left.unless(
+                            ws,
+                            &rel,
+                            crate::edit::set_field(model, &path, id, name, None, false),
+                        )?,
+                        None => left.unless(
+                            ws,
+                            &rel,
                             crate::edit::set_doc_field(model, &path, name, None),
-                            held(&rel),
                         )?,
                     };
                     n += usize::from(done);
@@ -663,9 +706,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         for (rel, path) in restyle {
-            let r = unless_in_conflict(
+            let r = left.unless(
+                ws,
+                &rel,
                 crate::edit::convert_tags(&ws.project().model, &path),
-                held(&rel),
             )?;
             if r.items == 0 && !r.doc {
                 continue;
@@ -697,9 +741,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         let mut rewrapped_any = false;
         for rel in long {
             let path = ws.project().model.root.join(&rel);
-            let n = unless_in_conflict(
+            let n = left.unless(
+                ws,
+                &rel,
                 crate::edit::wrap_long_tags(&ws.project().model, &path),
-                held(&rel),
             )?;
             if n == 0 {
                 continue;
@@ -727,9 +772,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let path = ws.project().model.root.join(&rel);
             let targets = list.iter().filter(|f| f.target.is_some()).count();
             let texts = list.iter().filter(|f| f.text.is_some()).count();
-            if unless_in_conflict(
+            if left.unless(
+                ws,
+                &rel,
                 crate::edit::update_links(&ws.project().model, &path, &list),
-                held(&rel),
             )? == 0
             {
                 continue;
@@ -769,9 +815,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let mut wrote = false;
             for rel in files {
                 let path = ws.project().model.root.join(&rel);
-                let found = unless_in_conflict(
+                let found = left.unless(
+                    ws,
+                    &rel,
                     crate::edit::fix_plain_keys(&ws.project().model, &path, &keys),
-                    held(&rel),
                 )?;
                 let n = found.len();
                 if n == 0 {
@@ -800,9 +847,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = unless_in_conflict(
+            let n = left.unless(
+                ws,
+                &rel,
                 crate::edit::update_refs(&ws.project().model, &path, &list),
-                held(&rel),
             )?;
             if n == 0 {
                 continue;
@@ -821,7 +869,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             ws.refresh_written()?;
         }
         if !hosts.is_empty() {
-            for (rel, n) in keep_reviewed(ws, &keep_current, &hosts)? {
+            for (rel, n) in keep_reviewed(ws, &keep_current, &hosts, &mut left)? {
                 match fixed.iter_mut().find(|f| f.file == rel) {
                     Some(f) => f.reviewed = n,
                     None => fixed.push(Fixed {
@@ -840,9 +888,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = unless_in_conflict(
+            let n = left.unless(
+                ws,
+                &rel,
                 crate::edit::update_queries(&ws.project().model, &path, &list),
-                held(&rel),
             )?;
             if n == 0 {
                 continue;
@@ -867,9 +916,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 continue;
             }
             let path = ws.project().model.root.join(&rel);
-            let n = unless_in_conflict(
+            let n = left.unless(
+                ws,
+                &rel,
                 crate::edit::update_tables(&ws.project().model, &path, &list),
-                held(&rel),
             )?;
             if n == 0 {
                 continue;
@@ -893,14 +943,14 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         {
             let world = ws.snapshot().world();
             let keep = |it: &crate::scan::Item| scope.contains(&it.file);
-            let left = left_alone(ws);
+            let alone = left_alone(ws);
             let upgrades = crate::review::upgrades(&world, &keep);
-            for (i, k, value) in upgrades.into_iter().filter(|u| !left.contains(&u.0)) {
+            for (i, k, value) in upgrades.into_iter().filter(|u| !alone.contains(&u.0)) {
                 by_item.entry(i).or_default().push((k, value));
             }
         }
         if !by_item.is_empty() {
-            for (rel, n) in write_reviewed(ws.project(), by_item)? {
+            for (rel, n) in write_reviewed(ws, by_item, &mut left)? {
                 match fixed.iter_mut().find(|f| f.file == rel) {
                     Some(f) => f.upgraded += n,
                     None => fixed.push(Fixed {
@@ -926,10 +976,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         let mut paired_any = false;
         for rel in unpaired {
             let path = ws.project().model.root.join(&rel);
-            let n = unless_in_conflict(
-                crate::edit::pair_tags(&ws.project().model, &path),
-                held(&rel),
-            )?;
+            let n = left.unless(ws, &rel, crate::edit::pair_tags(&ws.project().model, &path))?;
             if n == 0 {
                 continue;
             }
@@ -957,11 +1004,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .count();
     let warnings = diagnostics.len() - errors;
     let hint = (!args.errors).then(|| suspect_hint(&diagnostics)).flatten();
-    let notes = if args.strict {
-        unworded(ws, &scope).into_iter().collect()
-    } else {
-        Vec::new()
-    };
+    let mut notes: Vec<String> = left.notes().collect();
+    if args.strict {
+        notes.extend(unworded(ws, &scope));
+    }
     let hidden = if args.errors { warnings } else { 0 };
     if hidden > 0 {
         diagnostics.retain(|d| d.severity == Severity::Error);

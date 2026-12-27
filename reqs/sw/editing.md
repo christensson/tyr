@@ -237,7 +237,7 @@ With several TO (MCP: several `from`, several `to`), `tyr link` shall link every
 
 ### Careful edits
 
-Every edit shall keep the file's line endings, indentation and comment markers, verify that the result parses back to the intended change, and replace the file atomically. It shall refuse, changing nothing and naming the file, to replace or remove a file that another program changed since it was read, and one reached through a link below the project's root (a symbolic link, on Windows a junction too), naming the real file, and one that its permissions mark read-only. A write that fails shall leave no temporary file, and name the file that was to be written.
+Every edit shall keep the file's line endings, indentation and comment markers, verify that the result parses back to the intended change, and replace the file atomically. It shall refuse, changing nothing and naming the file, to replace or remove a file that another program changed since it was read, and one reached through a link below the project's root (a symbolic link, on Windows a junction too), naming the real file, and one that its permissions mark read-only; `check --fix` shall leave a read-only file, repair the others and name it in a note. A write that fails shall leave no temporary file, and name the file that was to be written.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-1</tyr-field>

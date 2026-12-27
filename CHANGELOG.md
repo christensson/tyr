@@ -445,8 +445,9 @@ pre-release and builds from source.
 - A write that failed half-way (a full disk) left a temporary file beside the file, and the
   error named that one. It is removed now, and the error names the file.
 - A file whose permissions mark it read-only was replaced all the same. Changing, moving or
-  deleting something in it is now refused, naming the file; so is `tyr check --fix` where it
-  would change such a file. On Windows it was refused already, but as held by another program.
+  deleting something in it is now refused, naming the file. `tyr check --fix` leaves such a file,
+  repairs the others and names it in a note. On Windows it was refused already, but as held by
+  another program.
 - A write to a file that is a link, or behind a linked folder, replaced the link by a file (the
   items of a linked document then stood twice) or changed a file outside the project that no
   scan reads. It is now refused, naming the real file: documents, source files, `tyr-model.yaml`

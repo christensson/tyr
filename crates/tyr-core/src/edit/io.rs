@@ -226,9 +226,9 @@ fn unchanged(shown: &str, path: &Path, was: Was) -> Result<()> {
 
 /// Write `now` to `path`, where `was` stood when it was read: the one way a project file is
 /// written ([`remove_file`] removes one). Refused, and nothing written, when it is not
-/// [`writable`] or something else stands there now. The folders of a new file are made; then a temporary file in the same
-/// folder is renamed over the target, on Windows as well as on Unix. Recorded for the read
-/// after the write ([`recording_writes`]).
+/// [`writable`] or something else stands there now. The folders of a new file are made; then a
+/// temporary file in the same folder is renamed over the target, on Windows as well as on Unix.
+/// Recorded for the read after the write ([`recording_writes`]).
 pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<()> {
     writable(model, path)?;
     unchanged(&model.rel_path(path), path, was)?;
@@ -243,11 +243,17 @@ pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<
 /// projects are ([`crate::resolver::Registry`]). Where it is a link, the file it leads to is
 /// written: people keep such files elsewhere, linked to where a program looks.
 pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
-    let path = &crate::store::led_to(path);
+    let real = &crate::store::led_to(path);
+    // What a link says is relative to its folder: name the file without the `..` on the way.
+    let shown = match crate::store::canonical(real) {
+        Ok(there) if real != path => crate::store::shown_dir(&there),
+        _ => real.display().to_string(),
+    };
+    let path = real;
     if let Some(crate::store::Stands::File { read_only: true }) = crate::store::stands(path) {
-        return Err(read_only(&path.display().to_string()));
+        return Err(read_only(&shown));
     }
-    unchanged(&path.display().to_string(), path, was)?;
+    unchanged(&shown, path, was)?;
     record(path);
     if let Was::Absent = was {
         crate::store::create_parent(path)?;
@@ -308,9 +314,9 @@ pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
 /// Refuse to write or remove `path` where that would not change a file of the project: `path`
 /// lies outside it, or it or a folder of its path below the root is a link, which the scan does
 /// not follow (ADR 0038); a folder; or a file its permissions mark read-only. Where nothing
-/// stands yet, a new file is welcome. The root
-/// itself may be reached through a link. [`write_atomic`] and [`remove_file`] ask; an operation
-/// also asks before its first change, for a refusal before any work.
+/// stands yet, a new file is welcome. The root itself may be reached through a link.
+/// [`write_atomic`] and [`remove_file`] ask; an operation also asks before its first change, for
+/// a refusal before any work.
 pub fn writable(model: &Model, path: &Path) -> Result<()> {
     writable_in(&model.root, path)
 }

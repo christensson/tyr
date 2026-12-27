@@ -242,6 +242,9 @@ than passing over nothing. With PATHs, only problems there are reported (and fix
   (`old-fingerprint`);
 - with `plain_keys: fix`, keys typed as plain text, as references.
 
+A file that is read-only is left as it is: a note at the end names it (`not fixed: 'a.md' is
+read-only …`), and the other files are repaired.
+
 **`--strict`** is the gate for CI:
 
 - Warnings fail too, such as suspect and unreviewed links, missing links of `warn` rules, an
