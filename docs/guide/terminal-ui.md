@@ -124,7 +124,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 ### Browse
 
 The tree of every item in the left pane, by trace (items without upstream links at the top,
-their downstream items below) or by files, or as current: the focused item's trace (`z m`
+their downstream items below; of items that link in a circle the first is at the top too) or by files, or as current: the focused item's trace (`z m`
 goes round the three, `.` shows current). The rest of the screen follows the tree's
 selection.
 

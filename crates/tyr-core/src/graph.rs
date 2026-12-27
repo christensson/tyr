@@ -517,6 +517,64 @@ impl<'a> World<'a> {
     }
 }
 
+/// Calls back with each item directly below the one given ([`tree_roots`]).
+pub type Below<'a> = dyn Fn(usize, &mut dyn FnMut(usize)) + 'a;
+
+/// The roots of a trace tree of the items `shown`, given in the order the tree lists them
+/// (each an index below `n`), for the trees of both UIs: those no shown item has below it
+/// (`down` calls back with each item directly below one), then the first of each circle of
+/// links that none of these reaches, so that every item shown is in the tree. An item that
+/// only hangs below a circle is no root, and a link from an item to itself does not count.
+pub fn tree_roots(n: usize, shown: &[usize], down: &Below) -> Vec<usize> {
+    let mut is_shown = vec![false; n];
+    for &i in shown {
+        is_shown[i] = true;
+    }
+    let mut has_up = vec![false; n];
+    for &i in shown {
+        down(i, &mut |c| has_up[c] |= c != i);
+    }
+    let reach = |seen: &mut Vec<bool>, from: usize| {
+        seen[from] = true;
+        let mut stack = vec![from];
+        while let Some(i) = stack.pop() {
+            down(i, &mut |c| {
+                if is_shown[c] && !seen[c] {
+                    seen[c] = true;
+                    stack.push(c);
+                }
+            });
+        }
+    };
+    let mut roots: Vec<usize> = shown.iter().copied().filter(|&i| !has_up[i]).collect();
+    let mut seen = vec![false; n];
+    for &r in &roots {
+        reach(&mut seen, r);
+    }
+    // What no root reaches: a circle, or below one. Each item taken reaches none taken
+    // before it that is on its own circle, so going back over them leaves out those that
+    // only hang below a later one.
+    let mut circles = Vec::new();
+    for &i in shown {
+        if !seen[i] {
+            circles.push(i);
+            reach(&mut seen, i);
+        }
+    }
+    if circles.len() > 1 {
+        let mut below = vec![false; n];
+        for i in std::mem::take(&mut circles).into_iter().rev() {
+            if !below[i] {
+                circles.push(i);
+                reach(&mut below, i);
+            }
+        }
+        circles.reverse();
+    }
+    roots.append(&mut circles);
+    roots
+}
+
 pub fn flip(d: Direction) -> Direction {
     match d {
         Direction::Up => Direction::Down,
@@ -571,5 +629,64 @@ pub fn unique_name(project: &Project, graph: &Graph, it: &Item) -> String {
     match item_key(project, it) {
         Some(k) if graph.unique_values.get(&k).is_none_or(|v| v.len() < 2) => k,
         _ => it.short_id().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="c244bba1-6246-447f-bbf5-18215edc49d4" type="unittest">
+    /// The roots of a trace tree, over small graphs: items with nothing shown above them,
+    /// then the first of each circle of links nothing else reaches, in the order given; an
+    /// item or a circle that hangs below a circle is no root, wherever it is listed, nor
+    /// does a link to itself keep an item from being one; every item shown is reached.
+    /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_roots_reach_every_item() {
+        // What is shown, in order; the links (above, below); the roots.
+        type Case<'a> = (&'a [usize], &'a [(usize, usize)], &'a [usize]);
+        let cases: &[Case] = &[
+            (&[], &[], &[]),
+            (&[0, 1, 2], &[(0, 1), (1, 2)], &[0]),
+            // Two that refine each other, in either order, and below an ordinary root.
+            (&[0, 1], &[(0, 1), (1, 0)], &[0]),
+            (&[1, 0], &[(0, 1), (1, 0)], &[1]),
+            (&[0, 1, 2], &[(0, 1), (1, 2), (2, 1)], &[0]),
+            // The ordinary roots come first.
+            (&[0, 1, 2], &[(0, 1), (1, 0)], &[2, 0]),
+            // An item below a circle and listed before it; a circle below another.
+            (&[0, 1, 2], &[(1, 2), (2, 1), (2, 0)], &[1]),
+            (
+                &[0, 1, 2, 3],
+                &[(0, 1), (1, 0), (2, 3), (3, 2), (2, 0)],
+                &[2],
+            ),
+            (&[0, 1, 2, 3], &[(0, 1), (1, 0), (2, 3), (3, 2)], &[0, 2]),
+            (&[0, 1], &[(0, 0), (0, 1)], &[0]),
+            // The item above a circle hidden, and one of the circle hidden.
+            (&[1, 2], &[(0, 1), (1, 2), (2, 1)], &[1]),
+            (&[0, 2], &[(0, 1), (1, 2), (2, 0)], &[2]),
+        ];
+        for (shown, links, want) in cases {
+            let down = |i: usize, each: &mut dyn FnMut(usize)| {
+                (links.iter().filter(|(a, _)| *a == i)).for_each(|(_, b)| each(*b));
+            };
+            let roots = tree_roots(4, shown, &down);
+            assert_eq!(&roots, want, "{shown:?} {links:?}");
+            let mut reached = roots.clone();
+            let mut at = 0;
+            while at < reached.len() {
+                down(reached[at], &mut |c| {
+                    if shown.contains(&c) && !reached.contains(&c) {
+                        reached.push(c);
+                    }
+                });
+                at += 1;
+            }
+            assert_eq!(reached.len(), shown.len(), "{shown:?} {links:?}");
+        }
     }
 }

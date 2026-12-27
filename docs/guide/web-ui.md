@@ -68,8 +68,10 @@ the tree, a link, a search or a document; it folds again when the focus moves on
 outside the tree, unless you unfolded it) or when the filter matches in it, and switching
 between by trace and by files keeps the focused item in view.
 
-While obsolete items are hidden, an item whose upstream items are all obsolete is a root, as
-in the terminal UI. The buttons beside **Show obsolete** unfold the whole tree, or fold it
+By trace every item is in the tree, as in the terminal UI: the items without upstream links
+are its roots, and of items that link in a circle (two that refine each other) the first is
+one, since none of them is at the top; the tooltip of its key says so. While obsolete items
+are hidden, an item whose upstream items are all obsolete is a root too. The buttons beside **Show obsolete** unfold the whole tree, or fold it
 around the focused item: only the rows leading to it stay, each group's others behind a row
 **N more** that shows them again; by files the documents sit in their directories, as in the
 terminal UI, and every directory and document stays listed, folded.

@@ -385,6 +385,20 @@ The web UI's tree shall start folded, as the TUI's does, and unfold the path to 
 ```
 
 ```xml tyr
+<tyr-item id="01d3d017-7030-4914-92ed-b18fc00fa541" type="sw-req" status="implemented">
+```
+
+### Every item is in the trace tree
+
+The web UI's tree by trace shall hold every item shown, by the terminal UI's rule: the items with nothing shown above them are its roots, then, for each circle of links that none of these reaches (two items that refine each other), its first item by the model's order of types and then in file order, the row's tooltip saying why it is a root. An item that only hangs below a circle shall not be a root, and a link from an item to itself shall not count. This shall hold with obsolete items shown and hidden, and the focused item shall be unfolded to through the same roots.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-59</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b92279e5-0e7c-40f3-87e4-993234475a0e" type="sw-req" status="implemented">
 ```
 

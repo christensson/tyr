@@ -457,6 +457,9 @@ pre-release and builds from source.
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file
   is compared faster too. Their answers are the same.
+- The web UI's tree by trace shows items that link in a circle (two that refine each other), as
+  the terminal UI does: they were missing from it. In both, an item that only hangs below a
+  circle is no longer at the top as well.
 - A list of edits (`tyr doc --from FILE`, MCP `tyr_edit_doc` with `edits`) that named a file
   tyr could not read as text (one in Latin-1, a picture, a file without the right to read it),
   as `file` or `to`, deleted that file and said that nothing was changed. Such a file is

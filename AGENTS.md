@@ -66,7 +66,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030),
   `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`
-  holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
+  holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots), `check.rs` `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; ADR 0048),

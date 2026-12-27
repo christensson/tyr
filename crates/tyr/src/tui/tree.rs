@@ -1268,70 +1268,27 @@ fn guide(depth: usize, guides: &str, last: bool) -> (String, String) {
     (own, below)
 }
 
-/// Items of project `k` with no upstream link in it, in model type order then file order,
-/// followed by items that cannot be reached from those (upstream cycles), so every item is
-/// in the tree.
+/// The trace tree's roots in project `k` ([`tyr_core::graph::tree_roots`]): the items shown
+/// with no upstream link in it, in model type order then file order, and one for each
+/// circle of links, so that every item is in the tree.
 fn trace_roots(m: Member, k: usize, hidden: &HashSet<ItemRef>) -> Vec<ItemRef> {
     let p = m.project;
-    let order = |i: usize| {
-        let it = &p.items[i];
-        let t = p
-            .model
-            .items
-            .iter()
-            .position(|d| d.name == it.item_type)
-            .unwrap_or(usize::MAX);
-        (t, it.file.clone(), it.line)
-    };
-    let shown = |i: usize| {
-        !hidden.contains(&ItemRef {
-            project: k,
-            item: i,
-        })
-    };
-    let mut roots: Vec<usize> = (0..p.items.len())
-        .filter(|&i| {
-            shown(i)
-                && !m
-                    .graph
-                    .neighbours(p, i, Direction::Up)
-                    .iter()
-                    .any(|e| shown(e.other))
+    let local = |item| ItemRef { project: k, item };
+    let mut shown: Vec<(usize, &str, usize, usize)> = (p.items.iter().enumerate())
+        .filter(|(i, _)| !hidden.contains(&local(*i)))
+        .map(|(i, it)| {
+            let ty = (p.model.items.iter()).position(|d| d.name == it.item_type);
+            (ty.unwrap_or(usize::MAX), it.file.as_str(), it.line, i)
         })
         .collect();
-    roots.sort_by_key(|&i| order(i));
-    // Everything reachable downstream from the roots.
-    let mut seen: HashSet<usize> = roots.iter().copied().collect();
-    let mut stack = roots.clone();
-    while let Some(i) = stack.pop() {
+    shown.sort_unstable();
+    let shown: Vec<usize> = shown.into_iter().map(|(.., i)| i).collect();
+    let down = |i: usize, each: &mut dyn FnMut(usize)| {
         for e in m.graph.neighbours(p, i, Direction::Down) {
-            if shown(e.other) && seen.insert(e.other) {
-                stack.push(e.other);
-            }
+            each(e.other);
         }
-    }
-    let mut rest: Vec<usize> = (0..p.items.len())
-        .filter(|&i| shown(i) && !seen.contains(&i))
-        .collect();
-    rest.sort_by_key(|&i| order(i));
-    // One root per unreachable cycle is enough: add them one at a time.
-    for i in rest {
-        if seen.contains(&i) {
-            continue;
-        }
-        roots.push(i);
-        seen.insert(i);
-        let mut stack = vec![i];
-        while let Some(j) = stack.pop() {
-            for e in m.graph.neighbours(p, j, Direction::Down) {
-                if shown(e.other) && seen.insert(e.other) {
-                    stack.push(e.other);
-                }
-            }
-        }
-    }
-    roots
-        .into_iter()
-        .map(|item| ItemRef { project: k, item })
+    };
+    (tyr_core::graph::tree_roots(p.items.len(), &shown, &down).into_iter())
+        .map(local)
         .collect()
 }

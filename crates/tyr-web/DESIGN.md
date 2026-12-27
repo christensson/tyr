@@ -717,8 +717,9 @@ shows its error and a link to the Source.
   are kept by place (`NavRow::place`, the ids from the root down), as in the TUI: an item
   under several parents folds and unfolds in each place alone, so a row unfolded never
   pushes the one clicked away. Obsolete items hidden are not in the tree (`tree::roots`,
-  `path_to`): an item whose upstream items are all obsolete is a root, as in the TUI, its
-  key's tooltip saying why. Nothing is saved. The tree is one tab stop, as Current
+  `path_to`): an item whose upstream items are all obsolete is a root, and so is the first
+  item of a circle of links that no root reaches, by the rule both UIs share
+  (`tyr_core::graph::tree_roots`); the key's tooltip says why (`tree::root_note`). Nothing is saved. The tree is one tab stop, as Current
   (`aria-activedescendant`, a dashed outline on the keyboard's row; twisties and file
   links `tabindex=-1`): `tree::key_step` maps ↑ ↓ (j k), Home, End, PgUp, PgDn, ← →,
   Enter and Space to a row to go to, fold or choose; an item row reached focuses its

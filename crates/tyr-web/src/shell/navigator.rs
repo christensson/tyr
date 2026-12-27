@@ -638,10 +638,13 @@ pub(super) fn Navigator() -> impl IntoView {
                             NavKind::Item { has_children, open } => {
                                 let Some(r) = s.index.with_untracked(|i| i.find(&row.id).cloned()) else { return ().into_any() };
                                 let is_focus = f.as_deref() == Some(r.id.as_str());
-                                // A root only because its upstream items are obsolete, hidden (by files an item
-                                // is never at the top).
-                                let orphan = row.depth == 0
-                                    && s.index.with_untracked(|x| x.by_id.get(&r.id).is_some_and(|&i| !x.is_root(i)));
+                                // A root though something is above it (by files an item is never at the
+                                // top).
+                                let note = (row.depth == 0).then(|| s.index.with_untracked(|x| {
+                                    let i = *x.by_id.get(&r.id)?;
+                                    if x.is_root(i) { return None; }
+                                    crate::tree::root_note(x, s.show_obsolete.get_untracked(), i)
+                                })).flatten();
                                 let name = r.name();
                                 let n2 = name.clone();
                                 let at = i;
@@ -655,7 +658,7 @@ pub(super) fn Navigator() -> impl IntoView {
                                             let place = row.place.clone();
                                             view! { <button class="twisty" tabindex="-1" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&place); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
-                                        <span class="key" title=orphan.then_some("Its upstream items are obsolete: shown as a root while obsolete items are hidden")>{name}</span>
+                                        <span class="key" title=note>{name}</span>
                                         <span class="title" title=r.title()>{r.title()}</span>
                                         {marks(&r.id)}
                                     </div>

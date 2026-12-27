@@ -10588,6 +10588,66 @@ fn small(model: &str, file: &str, text: &str) -> (tempfile::TempDir, App) {
     (d, app)
 }
 
+/// <tyr-item id="a509d3b6-e75a-4813-b6cd-35dab25ce6b5" type="unittest">
+/// Items that link in a circle are in the tree by trace, with obsolete items shown and
+/// hidden, as in the web UI: the first of the circle is a root, and an item that only hangs
+/// below it is none, though it is written before it.
+/// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn circles_are_in_the_tree() {
+    let model = concat!(
+        "items:\n  - name: req\n    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+        "links:\n  - {name: refines, from: req, to: req}\n",
+    );
+    let item = |n: usize, up: &[usize], more: &str| {
+        let id = |n: usize| format!("{n}{n}{n}{n}{n}{n}{n}{n}-1a1b-4c1d-8e1f-000000000001");
+        let links: String = (up.iter())
+            .map(|u| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(*u)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\"{more}>\nText.\n\n{links}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let text = [
+        item(1, &[3], ""),
+        item(2, &[3], ""),
+        item(3, &[2, 4], ""),
+        item(4, &[], " obsolete=\"true\""),
+    ]
+    .concat();
+    let (_d, mut app) = small(model, "a.md", &text);
+    let tree = |app: &App| -> Vec<(usize, String)> {
+        let items = &app.ws.project().items;
+        (app.tree.rows.iter())
+            .filter_map(|r| {
+                let key = items[r.item()?.item].fields["key"].as_str()?;
+                Some((r.depth, key.to_string()))
+            })
+            .collect()
+    };
+    let row = |depth: usize, key: &str| (depth, key.to_string());
+    app.tree.unfold_all(&app.ws);
+    assert_eq!(
+        tree(&app),
+        [row(0, "R-2"), row(1, "R-3"), row(2, "R-1"), row(2, "R-2")]
+    );
+    app.tree.show_obsolete = true;
+    app.tree.unfold_all(&app.ws);
+    assert_eq!(
+        tree(&app),
+        [
+            row(0, "R-4"),
+            row(1, "R-3"),
+            row(2, "R-1"),
+            row(2, "R-2"),
+            row(3, "R-3")
+        ]
+    );
+}
+
 const PEDALS: &str = concat!(
     "field_types:\n  - {name: state, type: enum, values: [draft, approved]}\n",
     "items:\n  - name: need\n    fields:\n",

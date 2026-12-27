@@ -216,33 +216,41 @@ pub fn quick_set(idx: &Index, names: impl IntoIterator<Item = String>) -> HashSe
         .collect()
 }
 
-/// The trace tree's roots: items with nothing above them, by the model's order of their
-/// types and then in file order (the rows' order), as in the TUI. With obsolete items
-/// hidden (`!obsolete`) they are not in the tree: an item whose upstream items are all
-/// obsolete is a root.
+/// The trace tree's roots by the rule both UIs share ([`tyr_core::graph::tree_roots`]):
+/// items with nothing above them, by the model's order of their types and then in file
+/// order (the rows' order), and one for each circle of links. With obsolete items hidden
+/// (`!obsolete`) they are not in the tree: an item whose upstream items are all obsolete
+/// is a root.
 fn roots(idx: &Index, obsolete: bool) -> Vec<usize> {
-    let ty = |i: usize| {
-        (idx.types.iter())
-            .position(|t| *t == idx.rows[i].ty)
-            .unwrap_or(usize::MAX)
-    };
-    let mut roots: Vec<usize> = if obsolete {
-        (0..idx.rows.len()).filter(|&i| idx.is_root(i)).collect()
+    // The place of each item's type in the model; the rows are in file order already.
+    let types: Vec<usize> = (idx.rows.iter())
+        .map(|r| (idx.types.iter().position(|t| *t == r.ty)).unwrap_or(idx.types.len()))
+        .collect();
+    let mut shown = Vec::with_capacity(types.len());
+    for ty in 0..=idx.types.len() {
+        shown.extend(
+            (0..types.len()).filter(|&i| types[i] == ty && (obsolete || !idx.rows[i].obsolete)),
+        );
+    }
+    let ch = idx.children();
+    tyr_core::graph::tree_roots(idx.rows.len(), &shown, &|i, each| {
+        ch[i].iter().for_each(|&c| each(c));
+    })
+}
+
+/// Why item `i` is a root of the trace tree though something is above it, for its row's
+/// tooltip.
+pub fn root_note(idx: &Index, obsolete: bool, i: usize) -> Option<&'static str> {
+    let mut up = (idx.children().iter().enumerate())
+        .filter(|(p, ch)| *p != i && ch.contains(&i))
+        .map(|(p, _)| obsolete || !idx.rows[p].obsolete)
+        .peekable();
+    up.peek()?;
+    Some(if up.any(|shown| shown) {
+        "Its upstream links go round in a circle: shown as a root"
     } else {
-        let mut up = vec![false; idx.rows.len()];
-        for (p, ch) in idx.children().iter().enumerate() {
-            if !idx.rows[p].obsolete {
-                for &c in ch {
-                    up[c] |= c != p;
-                }
-            }
-        }
-        (0..idx.rows.len())
-            .filter(|&i| !up[i] && !idx.rows[i].obsolete)
-            .collect()
-    };
-    crate::sort::by_key(&mut roots, |&i| (ty(i), i));
-    roots
+        "Its upstream items are obsolete: shown as a root while obsolete items are hidden"
+    })
 }
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
@@ -760,6 +768,66 @@ mod tests {
             .map(|&i| idx.rows[i].id.clone())
             .collect();
         assert_eq!(names, ["STK-24", "STK-23", "SW-1"]);
+    }
+
+    /// <tyr-item id="66644fbf-a066-41aa-960d-63fd811d1fb2" type="unittest">
+    /// Items that link in a circle are in the trace tree, with obsolete items shown and
+    /// hidden: the first of the circle is a root, its tooltip saying why, and the path to
+    /// each goes through it; an obsolete item above the circle holds it while it is shown.
+    /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn circles_are_in_the_tree() {
+        let row = |id: &str, line: usize, up: &[&str]| {
+            let links: Vec<(&str, &str)> = up.iter().map(|t| ("refines", *t)).collect();
+            Row::test(id, id, "a.md", line, &links)
+        };
+        let mut old = row("OLD-1", 4, &[]);
+        old.obsolete = true;
+        let idx = Index::new(
+            vec![
+                row("REQ-1", 1, &["REQ-2"]),
+                row("REQ-2", 2, &["REQ-1"]),
+                row("REQ-3", 3, &[]),
+                old,
+                row("REQ-5", 5, &["OLD-1", "REQ-6"]),
+                row("REQ-6", 6, &["REQ-5"]),
+            ],
+            Default::default(),
+            1,
+        );
+        let all = |_: &Row| true;
+        let mut f = Folds::default();
+        f.unfold_all();
+        let tree = |obsolete: bool| {
+            let shown = Shown {
+                files: false,
+                filtering: false,
+                matches: &all,
+                obsolete,
+            };
+            names(&nav_rows(&idx, &shown, &f))
+        };
+        assert_eq!(
+            tree(true),
+            ["REQ-3", "OLD-1", "  REQ-5", "    REQ-6", "REQ-1", "  REQ-2"]
+        );
+        assert_eq!(
+            tree(false),
+            ["REQ-3", "REQ-1", "  REQ-2", "REQ-5", "  REQ-6"]
+        );
+        let path = |obsolete: bool, id: &str| -> Vec<String> {
+            (path_to(&idx, false, obsolete, id).into_iter())
+                .map(|(_, row)| row)
+                .collect()
+        };
+        assert_eq!(path(true, "REQ-2"), ["REQ-1", "REQ-2"]);
+        assert_eq!(path(true, "REQ-6"), ["OLD-1", "REQ-5", "REQ-6"]);
+        assert_eq!(path(false, "REQ-6"), ["REQ-5", "REQ-6"]);
+        let note = |obsolete: bool, i: usize| root_note(&idx, obsolete, i).unwrap_or("");
+        assert!(note(true, 0).contains("in a circle"));
+        assert!(note(false, 4).contains("in a circle"));
+        assert_eq!(note(true, 2), "");
     }
 
     /// <tyr-item id="3b7e1c94-6d2a-4f58-8e03-a95c4d1b7f62" type="unittest">
