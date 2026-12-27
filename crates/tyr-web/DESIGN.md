@@ -342,7 +342,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   to its Review row in the project the link is written in (`views::review_place`), a
   plain badge when that project is not served.
 - Search: the search box over the matches over the chosen items, as Review the
-  perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
+  perspective does not scroll, each part does. Opened with nothing searched it has the
+  keyboard in the box, else the matches have the keys. The box (mono, a Lucide `search` inside, the
   Words / CEL chip at its right end that switches how it is read) is followed by Run (a
   query only), Build and the help; a line under it says how many match and how many are
   chosen, or the query's error, or "Press Enter to run the query"; while some are chosen,

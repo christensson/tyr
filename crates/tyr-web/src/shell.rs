@@ -555,12 +555,10 @@ fn held(key: &str) -> Callback<()> {
             .and_then(|d| d.get_element_by_id("mark-reviewed"))
             .and_then(|b| b.get_attribute("data-marks"))
     };
-    let (run, was): (fn(), _) = match key {
-        "R" => (mark_shown, link()),
-        _ => (edit_focused, None),
-    };
+    let (marks, was) = (key == "R", link());
+    let run = if marks { mark_shown } else { edit_focused };
     Callback::new(move |()| {
-        if s.route.with_untracked(|r| *r == at) && (was.is_none() || was == link()) {
+        if s.route.with_untracked(|r| *r == at) && (!marks || was == link()) {
             run();
         }
     })

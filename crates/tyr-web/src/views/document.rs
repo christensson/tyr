@@ -1104,7 +1104,7 @@ fn doc_body(
                     {crate::chapters::menu()}
                 })}
                 {(editable).then(|| view! {
-                    <button class="sm" data-opens="refer" on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
+                    <button class="sm" data-opens=crate::build::refers(&file) on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
                 {move || {
@@ -1130,7 +1130,7 @@ fn doc_body(
             {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
             {editable.then(crate::chapters::bar)}
-            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || crate::build::close_refer(referring))}</div> } })}
+            {move || referring.get().then(|| { let (f, own) = (file2.clone(), file2.clone()); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || crate::build::close_refer(referring, &own))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>

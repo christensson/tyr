@@ -1620,11 +1620,13 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
             .to_string()
     });
     let hash = Signal::derive(move || v.with(|v| v["hash"].as_str().map(str::to_string)));
+    let id = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
     (move || {
         referring.get().then(|| {
+            let id = id.clone();
             let place = format!("Write into the text of {name}");
             let kind = crate::build::Kind::Reference;
-            let close = move || crate::build::close_refer(referring);
+            let close = move || crate::build::close_refer(referring, &id);
             crate::build::refer_form(name.clone(), place, hash, kind, Vec::new(), close)
         })
     })
@@ -1719,7 +1721,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
-            <button class="sm" data-opens="refer" on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
+            <button class="sm" data-opens=new_from.with_value(|(i, _)| crate::build::refers(i)) on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             {move || match link_here.clone().filter(|_| retiring.get()) {
                 Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),
                 None => {

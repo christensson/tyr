@@ -169,8 +169,10 @@ thread_local! {
     static WAIT: RefCell<Option<Wait>> = const { RefCell::new(None) };
     /// Looks at what is drawn while [`WAIT`] waits.
     static WATCH: RefCell<Option<web_sys::MutationObserver>> = const { RefCell::new(None) };
-    /// Go to or the pins led somewhere: closed, they give nothing back.
-    static GONE: Cell<bool> = const { Cell::new(false) };
+    /// How often Go to or the pins led somewhere: what opened before gives nothing back.
+    static GONE: Cell<u32> = const { Cell::new(0) };
+    /// [`land`] looks again soon.
+    static SOON: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Something closed, was saved or goes with a change: the keyboard, unless the user has gone
@@ -198,7 +200,13 @@ fn land() {
         Some(e) if sels.iter().any(|s| e.matches(s).unwrap_or(false)) => Has::Target,
         // Not gone yet, or hidden without a change of the page's elements: looked at again.
         e if e == from => {
-            set_timeout(land, std::time::Duration::from_millis(100));
+            if !SOON.replace(true) {
+                let look = || {
+                    SOON.set(false);
+                    land();
+                };
+                set_timeout(look, std::time::Duration::from_millis(100));
+            }
             Has::Closing
         }
         _ => Has::Other,
@@ -256,30 +264,37 @@ fn set_caret(at: &web_sys::Range) {
 
 /// Go to, or another list of places, led somewhere: the keyboard goes there.
 pub fn gone_on() {
-    GONE.set(true);
+    GONE.set(GONE.get() + 1);
     stray::forget();
     after(&[]);
 }
 
 /// Where the keyboard was when something opened over it, with the caret of a rich text (an
 /// input keeps its own).
-pub struct Was(Option<(HtmlElement, Option<web_sys::Range>)>);
+pub struct Was {
+    at: Option<(HtmlElement, Option<web_sys::Range>)>,
+    gone: u32,
+}
 
 pub fn was() -> Was {
     let e = at().and_then(|e| e.dyn_into::<HtmlElement>().ok());
-    Was(e.map(|e| {
+    let at = e.map(|e| {
         let rich = e.is_content_editable();
         (e, rich.then(caret).flatten())
-    }))
+    });
+    Was {
+        at,
+        gone: GONE.get(),
+    }
 }
 
 impl Was {
     /// The keyboard back there, unless a choice led on ([`gone_on`]).
     pub fn back(&self) {
-        if GONE.take() {
-            return;
+        if GONE.get() != self.gone {
+            return after(&[]);
         }
-        match &self.0 {
+        match &self.at {
             Some((e, caret)) if e.is_connected() => {
                 give_still(e);
                 if let Some(caret) = caret {
@@ -381,8 +396,10 @@ mod tests {
         let edit = include_str!("edit.rs");
         // The fields and Add link; closed by Save and by Cancel.
         assert_eq!(edit.matches("data-opens=of.with_value(").count(), 2);
-        assert!(edit.contains("data-opens=\"refer\""));
-        assert!(include_str!("views/document.rs").contains("data-opens=\"refer\""));
+        // Insert reference… of an item and of its document, both on the page.
+        assert!(edit.contains("data-opens=new_from.with_value(|(i, _)| crate::build::refers(i))"));
+        let document = include_str!("views/document.rs");
+        assert!(document.contains("data-opens=crate::build::refers(&file)"));
         assert!(include_str!("model.rs").contains("data-opens=Of::Model.key()"));
         let search = include_str!("search.rs");
         for key in ["builder", "search-help"] {

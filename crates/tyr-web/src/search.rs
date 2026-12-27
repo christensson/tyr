@@ -922,9 +922,11 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
     }
 }
 
-/// Whether the keys go to the rows: nothing has the focus, or the rows have it.
+/// Whether the keys go to the rows: nothing has the focus, or the rows have it, or an item
+/// read below them has it itself, as after an edit there.
 fn on_grid() -> bool {
-    crate::keyboard::nowhere() || crate::keyboard::is_in("#search-results")
+    let item = || crate::keyboard::at().is_some_and(|e| e.matches(".doc-item") == Ok(true));
+    crate::keyboard::nowhere() || crate::keyboard::is_in("#search-results") || item()
 }
 
 fn focus_box() {

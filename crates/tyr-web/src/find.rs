@@ -275,13 +275,15 @@ pub fn open() -> bool {
     if !available(s.route.with_untracked(|r| r.persp)) || container().is_none() {
         return false;
     }
-    if !s.find.open.get_untracked() {
-        WAS.set(Some(crate::keyboard::was()));
-    }
+    let opens = !s.find.open.get_untracked();
     s.find.open.set(true);
     watch();
     // The bar is drawn after this: focus its input then.
-    let focus = wasm_bindgen::closure::Closure::once_into_js(|| {
+    let focus = wasm_bindgen::closure::Closure::once_into_js(move || {
+        // By now Go to, whose command opened it, gave the keyboard back.
+        if opens {
+            WAS.set(Some(crate::keyboard::was()));
+        }
         if let Some(i) = web_sys::window()
             .and_then(|w| w.document())
             .and_then(|d| d.get_element_by_id("find-input"))

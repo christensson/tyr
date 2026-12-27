@@ -16,7 +16,7 @@ const CONTROL: &str = "input, textarea, select, button, [contenteditable=true]";
 struct Form {
     key: String,
     /// Its control last written in, else last used, and what finds it drawn anew.
-    at: Option<(HtmlElement, String)>,
+    at: Option<(HtmlElement, Option<String>)>,
     /// The caret in a rich text; an input keeps its own.
     caret: Option<web_sys::Range>,
 }
@@ -60,11 +60,10 @@ fn form_of(key: &str, holds: Option<&HtmlElement>) -> Option<HtmlElement> {
 }
 
 /// What finds `e` in its form when that is drawn again.
-fn mark(e: &Element) -> String {
+fn mark(e: &Element) -> Option<String> {
     let tag = e.tag_name().to_lowercase();
     (["id", "name", "aria-label", "placeholder"].iter())
-        .find_map(|a| Some(super::marked(a, &e.get_attribute(a)?)))
-        .map_or(tag.clone(), |m| format!("{tag}{m}"))
+        .find_map(|a| Some(format!("{tag}{}", super::marked(a, &e.get_attribute(a)?))))
 }
 
 /// The keyboard is on `e`.
@@ -197,7 +196,11 @@ pub fn stray(e: &web_sys::KeyboardEvent) -> bool {
     let Some(form) = form else { return false };
     let there = at.as_ref().filter(|(e, _)| form.contains(Some(e)));
     let there = there.map(|(e, _)| e.clone());
-    let anew = || super::all(Some(&form), &at.as_ref()?.1).into_iter().next();
+    let anew = || {
+        super::all(Some(&form), at.as_ref()?.1.as_ref()?)
+            .into_iter()
+            .next()
+    };
     let first = |sel| super::all(Some(&form), sel).into_iter().next();
     let same = there.is_some();
     let Some(control) = there
@@ -222,6 +225,12 @@ pub fn stray(e: &web_sys::KeyboardEvent) -> bool {
     init.set_meta_key(e.meta_key());
     init.set_shift_key(e.shift_key());
     init.set_alt_key(e.alt_key());
+    // A button is not pressed by a key given elsewhere: it has the keyboard, for the next.
+    let presses = !ctrl && matches!(e.key().as_str(), "Enter" | " ");
+    if presses && control.tag_name() == "BUTTON" {
+        e.prevent_default();
+        return true;
+    }
     init.set_bubbles(true);
     init.set_cancelable(true);
     if let Ok(copy) = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init)

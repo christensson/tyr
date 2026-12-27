@@ -279,10 +279,16 @@ pub fn toggle_refer(open: RwSignal<bool>) {
     }
 }
 
-/// Closed, written or not: its button has the keyboard again.
-pub fn close_refer(open: RwSignal<bool>) {
+/// The name (`data-opens`) of the button that opens Insert reference… of `from`, an item's id
+/// or a document's file: both can be on the page.
+pub fn refers(from: &str) -> String {
+    format!("refer/{from}")
+}
+
+/// Closed, written or not: the button of `from` ([`refers`]) has the keyboard again.
+pub fn close_refer(open: RwSignal<bool>, from: &str) {
     open.set(false);
-    crate::keyboard::after(&[&crate::keyboard::opener("refer")]);
+    crate::keyboard::after(&[&crate::keyboard::opener(&refers(from))]);
 }
 
 /// The builder, writing into `from` (an item, or a Markdown file for its text outside
@@ -339,6 +345,10 @@ fn refer_form_built(
 ) -> AnyView {
     let s = store();
     let inserting = insert.is_some();
+    let own = match inserting {
+        true => format!("insert/{from}"),
+        false => refers(&from),
+    };
     let action = if inserting { "Insert" } else { "Write" };
     let kind = RwSignal::new(start);
     let spec = RwSignal::new(Spec {
@@ -435,7 +445,7 @@ fn refer_form_built(
         }
     };
     view! {
-        <form class="edit-form builder" data-form="refer"
+        <form class="edit-form builder" data-form=own
             on:keydown=move |ev| if ev.key() == "Escape" {
                 // Nothing inserted; the editor around keeps its Escape for itself.
                 ev.prevent_default();
