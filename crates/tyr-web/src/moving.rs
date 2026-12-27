@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
 use crate::itemize::{Places, Spot, new_item, shell_word};
+use crate::latest::Latest;
 use crate::md::escape;
 use crate::state::store;
 
@@ -27,8 +28,9 @@ struct Moving {
     to: Places,
     chapter: Option<Chapter>,
     at: Option<Spot>,
-    /// The file chosen is being read: it offers nothing yet.
-    reading: bool,
+    /// The form before the file chosen, while that is read: it offers nothing yet, and one
+    /// that can't be read gives this back.
+    before: Option<Box<Moving>>,
     /// What is typed as the path of a new file, while that is chosen; `to` has it once it
     /// is one the model allows.
     making: Option<String>,
@@ -50,7 +52,7 @@ impl Moving {
             to,
             chapter: None,
             at: None,
-            reading: false,
+            before: None,
             making: None,
             touched: false,
         };
@@ -72,7 +74,7 @@ impl Moving {
 
     /// Every place it can go to in the file, in the order they have down the page.
     fn offers(&self) -> Vec<Offer> {
-        if self.reading {
+        if self.before.is_some() {
             return Vec::new();
         }
         if let Some(o) = &self.to.outline {
@@ -133,7 +135,7 @@ impl Moving {
     /// What is chosen in the file as it is `now`; no place once that is gone.
     /// While a document is missing its headings are kept, to find the chapter again.
     fn follow(&self, from: &str, now: Places) -> Moving {
-        if self.reading || self.to.outline.is_some() && now.outline.is_none() {
+        if self.to.outline.is_some() && now.outline.is_none() {
             return self.clone();
         }
         let line = |l: usize| {
@@ -159,7 +161,7 @@ impl Moving {
             to: now,
             chapter,
             at,
-            reading: false,
+            before: None,
             making: self.making.clone(),
             touched: self.touched,
         };
@@ -170,6 +172,38 @@ impl Moving {
         if !places.iter().any(|(at, _)| Some(at) == m.at.as_ref()) {
             m.at = None;
         }
+        m
+    }
+
+    /// In the file `value`, chosen and still to be read.
+    fn in_file(&self, value: &str) -> Moving {
+        Moving {
+            before: Some((self.before.clone()).unwrap_or_else(|| Box::new(self.clone()))),
+            to: Places {
+                file: value.to_string(),
+                ..Default::default()
+            },
+            chapter: None,
+            at: None,
+            making: None,
+            touched: true,
+            ..self.clone()
+        }
+    }
+
+    /// Its file as it is `now`, and the items left, `ids`, with their file `from`: a file
+    /// just chosen is begun with, else what is chosen follows it.
+    fn read(&self, ids: Vec<String>, from: &str, now: Places) -> Moving {
+        let mut m = match self.before {
+            Some(_) => Moving::open(&ids, from, now),
+            // Named, not read: it has the one place.
+            None if self.making.is_some() => Moving {
+                from: from.to_string(),
+                ..self.clone()
+            },
+            None => self.follow(from, now),
+        };
+        (m.ids, m.many, m.touched) = (ids, self.many, self.touched);
         m
     }
 
@@ -223,9 +257,11 @@ fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
 thread_local! {
     /// Which list had the keyboard, for the form drawn again.
     static AT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
-    /// Counts the forms opened and closed, and the files chosen: an answer that comes after
-    /// the next one is not for it.
-    static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The places of the form's file, or of the one it opens with.
+    static PLACES: Latest = Latest::default();
+    /// Counts the forms ([`form_is`]): the answer to a write is said also when the form that
+    /// asked is gone, but not to the next one.
+    static FORM: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// The form was just asked for: the keyboard goes to it once it is drawn.
     static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What asked for the form outside the item pane, which gets the keyboard back, and
@@ -244,10 +280,60 @@ fn st() -> (ArcRwSignal<Option<Moving>>, ArcRwSignal<String>) {
     })
 }
 
-/// The next turn: what was asked for before is no longer waited for.
-fn turn() -> u32 {
-    TURN.set(TURN.get() + 1);
-    TURN.get()
+/// The form is another one now, in another file, or closed: what was asked for the one before
+/// is no longer waited for.
+fn form_is(m: Option<Moving>) {
+    PLACES.with(Latest::forget);
+    FORM.set(FORM.get() + 1);
+    st().0.set(m);
+}
+
+/// Read the places of the form's file, for a file just chosen as for a change of the project:
+/// one question, so that the answer to the last one counts for both. `files`: those offered.
+fn ask_places(files: Memo<Vec<String>>) {
+    let Some(file) = (st().0).with_untracked(|m| m.as_ref().map(|m| m.to.file.clone())) else {
+        return;
+    };
+    PLACES
+        .with(Clone::clone)
+        .ask(0, new_item::places(&file), move |read| {
+            let (moving, said) = st();
+            let Some(m) = moving.get_untracked() else {
+                return;
+            };
+            match (read, &m.before) {
+                (Ok(now), before) => {
+                    // Those deleted meanwhile stay behind; the item pane's goes with its item.
+                    let mut left = m.ids.clone();
+                    if m.many {
+                        left.retain(|id| store().index.with_untracked(|i| i.find(id).is_some()));
+                    }
+                    let Some(from) = file_of(&left) else { return };
+                    let next = m.read(left, &from, now);
+                    if before.is_some() {
+                        request_animation_frame(whole);
+                    }
+                    if next != m {
+                        moving.set(Some(next));
+                    }
+                }
+                (Err(why), Some(before)) => {
+                    said.set(why.message);
+                    let k =
+                        files.try_with_untracked(|f| f.iter().position(|f| *f == before.to.file));
+                    let list = crate::keyboard::shown(".move-item select[data-file]");
+                    if let Some(e) =
+                        list.and_then(|e| e.dyn_into::<web_sys::HtmlSelectElement>().ok())
+                    {
+                        e.set_selected_index(k.flatten().map_or(-1, |k| k as i32));
+                    }
+                    form_is(Some((**before).clone()));
+                    // It may have changed since.
+                    ask_places(files);
+                }
+                (Err(_), None) => {}
+            }
+        });
 }
 
 /// The file `ids` are in, empty when they are in several; `None` when one is gone.
@@ -305,9 +391,8 @@ pub fn is_moving_many(ids: &[String]) -> bool {
 /// Search's form no longer asks where its items go.
 pub fn leave_many() {
     if untrack(many_open) {
-        turn();
         AT.set(None);
-        st().0.set(None);
+        form_is(None);
     }
 }
 
@@ -367,24 +452,19 @@ const FIRST: &str = ".move-item select[data-chapter], .move-item select[data-pla
 
 /// Open the form for the items `ids`; `many`: Search's; `path`: into this new file.
 fn open(ids: &[String], many: bool, path: &str) {
-    let (moving, said) = st();
-    said.set(String::new());
+    st().1.set(String::new());
     let Some(from) = file_of(ids) else { return };
     // Of several files, the first item's is offered first.
     let at = match from.is_empty() {
         true => file_of(&ids[..1]).unwrap_or_default(),
         false => from.clone(),
     };
-    // Another item's form goes now: closing later (`is_open`), it would end this turn.
-    moving.set(None);
+    // Another item's form goes now: closing later (`is_open`), it would forget this one's.
+    form_is(None);
     let (ids, path) = (ids.to_vec(), path.to_string());
-    let mine = turn();
-    leptos::task::spawn_local(async move {
-        let read = new_item::places(&at).await;
-        if TURN.get() != mine {
-            return;
-        }
-        match read {
+    PLACES
+        .with(Clone::clone)
+        .ask(0, new_item::places(&at), move |read| match read {
             Ok(to) => {
                 ASKED.set(true);
                 let mut m = Moving::open(&ids, &from, to);
@@ -392,11 +472,10 @@ fn open(ids: &[String], many: bool, path: &str) {
                 if !path.is_empty() {
                     to_new(&mut m, &path);
                 }
-                moving.set(Some(m));
+                form_is(Some(m));
             }
             Err(e) => store().toast(e.message, true),
-        }
-    });
+        });
 }
 
 /// The keyboard to the control `sel` finds, and the form in view whole, once drawn.
@@ -437,9 +516,8 @@ fn keep_keyboard() {
 }
 
 fn close() {
-    turn();
     AT.set(None);
-    st().0.set(None);
+    form_is(None);
     // The button that was used; else the pane's, or the item where that closes.
     let from = OPENER.take();
     let from = from.as_deref().into_iter();
@@ -465,12 +543,10 @@ pub fn is_open(id: &str) -> bool {
                 let shown = shown.and_then(|i| {
                     (store().index).with_untracked(|x| x.find(&i).map(|r| r.id.clone()))
                 });
-                st().0.update(|m| {
-                    if (m.as_ref()).is_some_and(|m| !m.many && Some(&m.ids[0]) != shown.as_ref()) {
-                        turn();
-                        *m = None;
-                    }
-                });
+                let other = |m: &Moving| !m.many && Some(&m.ids[0]) != shown.as_ref();
+                if (st().0).with_untracked(|m| m.as_ref().is_some_and(other)) {
+                    form_is(None);
+                }
             });
             false
         }
@@ -662,30 +738,8 @@ pub fn form(name: Signal<String>) -> AnyView {
     let args = move || moving.with(|m| m.as_ref().and_then(Moving::args));
     // The file chosen read again when it changes, and when the item went elsewhere.
     crate::effects::effect(move || {
-        let _ = s.rev.get();
-        let Some(to) = file.get_untracked() else {
-            return;
-        };
-        // Those deleted meanwhile stay behind; the item pane's goes with its item.
-        let was = ids();
-        let mut left = was.clone();
-        if many {
-            left.retain(|id| s.index.with_untracked(|i| i.find(id).is_some()));
-        }
-        leptos::task::spawn_local(async move {
-            let (Some(from), Ok(now)) = (file_of(&left), new_item::places(&to).await) else {
-                return;
-            };
-            let next = moving.try_get_untracked().flatten();
-            let next = next.filter(|m| m.to.file == to && m.ids == was);
-            if let Some(m) = next {
-                let mut new = m.follow(&from, now);
-                new.ids = left;
-                if new != m {
-                    moving.try_set(Some(new));
-                }
-            }
-        });
+        s.rev.track();
+        ask_places(files);
     });
     let chosen = move |ev: web_sys::Event| {
         let Some(e) = ev
@@ -699,60 +753,22 @@ pub fn form(name: Signal<String>) -> AnyView {
             return;
         };
         if e.has_attribute("data-file") {
-            let mine = turn();
-            let Some(value) = files.with_untracked(|f| f.get(k).cloned()) else {
-                moving.update(|m| {
-                    if let Some(m) = m {
-                        to_new(m, "");
-                    }
-                });
-                focus(".move-item [data-new-file]");
+            let Some(now) = moving.get_untracked() else {
                 return;
             };
-            let before = moving.get_untracked();
-            moving.update(|m| {
-                if let Some(m) = m {
-                    (m.chapter, m.at, m.reading) = (None, None, true);
-                    (m.making, m.touched) = (None, true);
-                    m.to = Places {
-                        file: value.clone(),
-                        ..Default::default()
-                    };
+            match files.with_untracked(|f| f.get(k).cloned()) {
+                Some(value) => {
+                    form_is(Some(now.in_file(&value)));
+                    ask_places(files);
                 }
-            });
-            leptos::task::spawn_local(async move {
-                let read = new_item::places(&value).await;
-                if TURN.get() != mine {
-                    return;
+                None => {
+                    let mut now = now;
+                    to_new(&mut now, "");
+                    form_is(Some(now));
+                    ask_places(files);
+                    focus(".move-item [data-new-file]");
                 }
-                match read {
-                    Ok(to) => {
-                        moving.try_update(|m| {
-                            if let Some(m) = m {
-                                let many = m.many;
-                                *m = Moving::open(&m.ids, &m.from, to);
-                                (m.many, m.touched) = (many, true);
-                            }
-                        });
-                        request_animation_frame(whole);
-                    }
-                    // The file before, whose places are known.
-                    Err(why) => {
-                        said.try_set(why.message);
-                        let was = before.filter(|b| !b.reading).or_else(|| {
-                            let mut m = moving.try_get_untracked().flatten()?;
-                            m.to.file = String::new();
-                            Some(m)
-                        });
-                        let k = files.try_with_untracked(|f| {
-                            f.iter()
-                                .position(|f| Some(f) == was.as_ref().map(|m| &m.to.file))
-                        });
-                        e.set_selected_index(k.flatten().map_or(-1, |k| k as i32));
-                        moving.try_set(was);
-                    }
-                }
-            });
+            }
             return;
         }
         let chapter = e.has_attribute("data-chapter");
@@ -787,16 +803,15 @@ pub fn form(name: Signal<String>) -> AnyView {
         }
         a["expected"] = json!(hashes);
         busy.set(true);
-        let mine = turn();
+        let mine = FORM.get();
         crate::edit::write_in_form("move", a, "Moved", move |r| {
             busy.try_set(false);
             // Closed, or another item's form meanwhile: that one stays as it is.
-            let ours = TURN.get() == mine;
+            let ours = FORM.get() == mine;
             match r {
                 Ok(_) if !ours => {}
                 Ok(v) => {
-                    turn();
-                    st().0.set(None);
+                    form_is(None);
                     if many {
                         AT.set(None);
                         return crate::change::moved(&v);
@@ -825,13 +840,11 @@ pub fn form(name: Signal<String>) -> AnyView {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
                 if let Some(e) = e {
                     said.set(String::new());
-                    let f = e.value();
-                    turn();
-                    moving.update(|m| {
-                        if let Some(m) = m {
-                            to_new(m, &f);
-                        }
-                    });
+                    if let Some(mut m) = moving.get_untracked() {
+                        to_new(&mut m, &e.value());
+                        form_is(Some(m));
+                        ask_places(files);
+                    }
                 }
             }
             on:focusin=move |ev| {
@@ -870,7 +883,7 @@ pub fn form(name: Signal<String>) -> AnyView {
                     disabled=move || !busy.get() && (stands.get() || args().is_none())
                     on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
                 <button type="button" on:click=move |_| if many { crate::change::close() } else { close() }>"Cancel"</button>
-                <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.reading)) {
+                <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.before.is_some())) {
                     "Reading the file…".to_string()
                 } else if stands.get() {
                     format!("{} {} there already", name.get(), if many { "are" } else { "is" })
@@ -1168,13 +1181,78 @@ mod tests {
         assert_eq!(f.follow(file, missing), f);
         // One being read offers nothing, and nothing can be sent.
         let reading = Moving {
-            reading: true,
+            before: Some(Box::new(f.clone())),
             ..f.clone()
         };
         assert!(reading.offers().is_empty());
         let gone = doc(file, &[(0, "", 0, &[]), (2, "Limits", 5, &["R-1"])]);
         let g = f.follow(file, gone);
         assert_eq!((g.chapter, g.at), (None, None));
+    }
+
+    /// <tyr-item id="66b4a3ae-bed4-461e-a174-b9d8f9b62c8c" type="unittest">
+    /// A file chosen in Move… while the project changes is begun with as it is when it is
+    /// read last, whichever of its answers comes first; read once more it is followed. One
+    /// that can't be read gives the form before back, also after a second choice. A path
+    /// typed for a new file keeps its place whatever is read.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_file_chosen_is_begun_with_once() {
+        let ids = ["id-R-1".to_string()];
+        let own = Moving::open(&ids, "reqs/pump.md", pump());
+        let valve = |line: usize| {
+            let heads: &[(usize, &str, usize, &[&str])] = &[
+                (0, "", 0, &[]),
+                (1, "Valve", line, &[]),
+                (2, "Limits", line + 4, &["V-1"]),
+            ];
+            doc("reqs/valve.md", heads)
+        };
+        let chosen = own.in_file("reqs/valve.md");
+        assert!(chosen.offers().is_empty() && chosen.args().is_none());
+        let read = |m: &Moving, line| m.read(ids.to_vec(), "reqs/pump.md", valve(line));
+        // Only the last answer lands; had the one before landed, it is the same.
+        let last = read(&chosen, 21);
+        assert_eq!(read(&read(&chosen, 1), 21), last);
+        assert!(last.before.is_none() && last.touched && !last.offers().is_empty());
+        // A place chosen then is followed, not begun with again.
+        let mut placed = last.clone();
+        placed.enter(Some(25));
+        assert_eq!(read(&placed, 31).chapter, Some(Some(35)));
+        let twice = chosen.in_file("reqs/tank.md");
+        assert_eq!(twice.before.as_deref(), Some(&own));
+        let new = Places {
+            file: "reqs/new.md".into(),
+            fresh: true,
+            ..Default::default()
+        };
+        let mut making = Moving::open(&ids, "reqs/pump.md", new);
+        making.making = Some("reqs/new.md".into());
+        assert_eq!(read(&making, 1), making);
+    }
+
+    /// <tyr-item id="b44e8dc5-1dc0-4fdf-8550-68bf70e7201a" type="unittest">
+    /// The open Move… is made another form, sent to another file or closed in one place, which
+    /// forgets what was asked for the one before; its places are asked for as one question.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_move_forgets_the_question() {
+        let part = |code: &str, from: &str, to: &str| {
+            let i = code.find(from).unwrap();
+            code[i..i + code[i..].find(to).unwrap()].to_string()
+        };
+        let code = include_str!("moving.rs");
+        let code = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let is = part(code, "\nfn form_is(", "\n}\n");
+        assert!(is.contains("PLACES.with(Latest::forget)") && is.contains("st().0.set(m)"));
+        assert_eq!(code.matches(".0.set(").count(), 1);
+        // Followed there, and a chapter or place chosen: the file stays.
+        assert_eq!(code.matches("moving.set(").count(), 1);
+        assert_eq!(code.matches("moving.update(").count(), 1);
+        assert!(!part(code, "moving.update(", "\n        });").contains("to_new"));
+        assert_eq!(code.matches("new_item::places(").count(), 2);
     }
 
     /// <tyr-item id="ed1cbb63-dcae-4c16-8590-4fbc90135f03" type="unittest">
@@ -1229,10 +1307,12 @@ mod tests {
         assert!(part(code, "pub fn ask_from(", "\n}\n").contains("toggle(Pane::Inspector)"));
         let close = part(code, "\nfn close() {", "\n}\n");
         assert!(close.contains("OPENER.take()") && close.contains("close_drawer()"));
-        // Another item's form is gone before this one's turn: it ends no turn later.
+        // Another item's form is gone before this one asks: it forgets no question later.
         let open = part(code, "\nfn open(", "\n}\n");
-        assert!(open.find("moving.set(None)").unwrap() < open.find("turn()").unwrap());
+        assert!(open.find("form_is(None)").unwrap() < open.find(".ask(").unwrap());
+        let read = part(code, "\nfn ask_places(", "\n}\n");
         let chosen = part(code, "let chosen = move", "let go = move");
-        assert_eq!(chosen.matches("request_animation_frame(whole)").count(), 2);
+        assert!(read.contains("request_animation_frame(whole)"));
+        assert!(chosen.contains("request_animation_frame(whole)"));
     }
 }

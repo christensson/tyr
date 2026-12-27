@@ -274,7 +274,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   that writes `names.txt`. Never edit that file by hand; a merge keeps the lines of both
   sides (`.gitattributes`), or a field renamed on one of them would go unseen.
 - Web: a new form or box that asks the server again before it is answered asks through
-  `latest::Latest` (older ones still have counters: `OTHER_CALLS`), a view reads through `effects::resource` (never `LocalResource::new`,
+  `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource` (never `LocalResource::new`,
   which loses a choice made while the view opens). The answer to a write is never dropped.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column

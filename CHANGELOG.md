@@ -554,6 +554,11 @@ pre-release and builds from source.
   new pin; and in Search an
   item changed while its added columns were read kept the old value until the list was
   scrolled. A view opened while something else is chosen now reads the later choice.
+- In the browser the forms that move an item or a chapter, make an item or change many no
+  longer take an answer that was overtaken: a file chosen in Move… while another program
+  changed it could offer places by its old lines. The last form asked for is the one that
+  opens. Change N items… says which file or item changed when its write is refused, not only
+  that one did.
 - `tyr report --base` took time that grew with the square of the items in a project with a
   finding on many of them: 11 s for 20,000 items with a finding each, now half a second. The
   report is the same.

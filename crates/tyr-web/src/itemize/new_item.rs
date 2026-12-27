@@ -4,6 +4,7 @@
 //! [`super::form_body`]'s.
 
 use super::*;
+use crate::latest::{Latest, Question};
 use serde::{Deserialize, Serialize};
 use tyr_core::api::ItemSummary;
 pub(crate) use tyr_core::api::place::At as Spot;
@@ -599,6 +600,11 @@ pub fn reveal() {
     show_form(false);
 }
 
+thread_local! {
+    /// The file read for a form to open: the one asked for last opens.
+    static OPENS: Latest = Latest::default();
+}
+
 /// Open the form for a new item under the heading on `line` of the document shown (`None`:
 /// at its end), once its places are read.
 pub fn open_new(line: Option<usize>) {
@@ -614,8 +620,7 @@ pub fn open_new(line: Option<usize>) {
         let head = line.and_then(|l| d.heads.iter().find(|h| h.line == l).cloned());
         ((d.project.clone(), d.file.clone()), head)
     });
-    leptos::task::spawn_local(async move {
-        let read = places(&file).await;
+    OPENS.with(Clone::clone).ask(0, places(&file), move |read| {
         // Another document meanwhile, or another form.
         if !drawn(&project, &file) || opened_now() {
             return;
@@ -666,16 +671,16 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
     if down && way.is_none() {
         return;
     }
-    leptos::task::spawn_local(async move {
-        let file = match &way {
-            Some((t, _)) => down_file(&row.id, t),
-            None => row.file.clone(),
-        };
-        let read = match places(&file).await {
+    let file = match &way {
+        Some((t, _)) => down_file(&row.id, t),
+        None => row.file.clone(),
+    };
+    OPENS.with(Clone::clone).ask(0, places(&file), move |read| {
+        let read = match read {
             Ok(o) => o,
             Err(e) => return s.toast(e.message, true),
         };
-        if s.project() != project || opened_now() {
+        if opened_now() {
             return;
         }
         let page = row.name();
@@ -713,14 +718,14 @@ pub fn open_file() {
     if in_the_way() {
         return;
     }
-    let project = s.project();
     let first = (s.model).with_untracked(|m| document_types(m).into_iter().next());
-    leptos::task::spawn_local(async move {
-        let read = match places(&start_file(&first.unwrap_or_default())).await {
+    let file = start_file(&first.unwrap_or_default());
+    OPENS.with(Clone::clone).ask(0, places(&file), move |read| {
+        let read = match read {
             Ok(o) => o,
             Err(e) => return s.toast(e.message, true),
         };
-        if s.project() == project && !opened_now() {
+        if !opened_now() {
             open_or_go_on(New::open(read, Ask::File), ".start-new".to_string(), None);
         }
     });
@@ -1024,25 +1029,23 @@ fn go_on(name: String) {
         return;
     }
     let project = store().project();
-    leptos::task::spawn_local(async move {
-        let find = |name: &str| (kept().into_iter().find(|(n, _)| n == name)).map(|(_, k)| k);
-        let Some(k) = find(&name) else {
-            store().toast("That item was created or dropped in another window", false);
-            return;
-        };
-        let row = |id: &str| store().index.with_untracked(|i| i.find(id).cloned());
-        let from = k.new.from().and_then(row);
-        let file = match &from {
-            Some(r) if matches!(k.new.ask, Ask::After { .. }) => r.file.clone(),
-            _ => k.new.file.file.clone(),
-        };
-        let now = places(&file).await;
-        let host = match k.page.is_none() && k.host != file {
-            true => places(&k.host).await,
-            false => now.clone(),
-        };
-        // Meanwhile: another project, or dropped.
-        let Some(mut k) = find(&name).filter(|_| store().project() == project) else {
+    let find = |name: &str| (kept().into_iter().find(|(n, _)| n == name)).map(|(_, k)| k);
+    let Some(k) = find(&name) else {
+        store().toast("That item was created or dropped in another window", false);
+        return;
+    };
+    let row = |id: &str| store().index.with_untracked(|i| i.find(id).cloned());
+    let from = k.new.from().and_then(row);
+    let file = match &from {
+        Some(r) if matches!(k.new.ask, Ask::After { .. }) => r.file.clone(),
+        _ => k.new.file.file.clone(),
+    };
+    let host = (k.page.is_none() && k.host != file).then(|| places(&k.host));
+    let read = places(&file).and(host);
+    OPENS.with(Clone::clone).ask(0, read, move |(now, host)| {
+        let host = host.unwrap_or_else(|| now.clone());
+        // Dropped meanwhile.
+        let Some(mut k) = find(&name) else {
             return;
         };
         if let Ok(now) = now {
@@ -1295,27 +1298,30 @@ pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool
     Some((why, true))
 }
 
-/// `file` as it is on disk now.
-pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
+/// `file` as it is on disk now, for [`Latest`] to ask.
+pub(crate) fn places(file: &str) -> Question<Result<Places, crate::api::ApiError>> {
     let mut out = Places {
         file: file.to_string(),
         ..Default::default()
     };
-    if file.trim().is_empty() {
-        return Ok(out);
-    }
-    let args = PlacesArgs {
-        file: file.to_string(),
-    };
-    let args = serde_json::to_value(args).unwrap_or_default();
-    match crate::api::op_as(&store().project(), "places", args).await {
-        Ok((o, _)) => out.outline = o,
-        Err(e) if e.kind == "not-found" => out.fresh = true,
-        // One the model has no type for, or outside the project: `create` says so.
-        Err(_) if !is_markdown(file) => {}
-        Err(e) => return Err(e),
-    }
-    Ok(out)
+    let project = store().project();
+    Question::new(async move {
+        if out.file.trim().is_empty() {
+            return Ok(out);
+        }
+        let args = PlacesArgs {
+            file: out.file.clone(),
+        };
+        let args = serde_json::to_value(args).unwrap_or_default();
+        match crate::api::op_as(&project, "places", args).await {
+            Ok((o, _)) => out.outline = o,
+            Err(e) if e.kind == "not-found" => out.fresh = true,
+            // One the model has no type for, or outside the project: `create` says so.
+            Err(_) if !is_markdown(&out.file) => {}
+            Err(e) => return Err(e),
+        }
+        Ok(out)
+    })
 }
 
 /// Follow the project while the form is open: a change on disk, another file, and the item
@@ -1331,6 +1337,7 @@ pub(super) fn follow_changes() {
         // And again once the server is back.
         (file, v, s.rev.get(), s.live.get())
     });
+    let follows = Latest::of_view();
     crate::effects::effect(move || {
         // At once too: the file may have changed while the form was not shown.
         let (Some(mut file), ..) = read.get() else {
@@ -1350,11 +1357,11 @@ pub(super) fn follow_changes() {
         if let Some((r, true)) = row {
             file = r.file;
         }
-        leptos::task::spawn_local(async move {
+        follows.ask(0, places(&file), move |now| {
             let asks = st()
                 .new
                 .with_untracked(|n| n.as_ref().is_some_and(New::asks_file));
-            let now = match places(&file).await {
+            let now = match now {
                 Ok(now) => now,
                 // Said at the file that is asked for.
                 Err(e) if asks && !matches!(e.kind.as_str(), "io" | "unauthorized") => Places {

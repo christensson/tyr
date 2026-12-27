@@ -37,7 +37,11 @@ pub(super) fn follow_project() {
     {
         let state = state.clone();
         crate::effects::effect(move || {
-            let Some(m) = state.asking.get().filter(|m| m.touched && !m.reading) else {
+            let Some(m) = state
+                .asking
+                .get()
+                .filter(|m| m.touched && m.before.is_none())
+            else {
                 return;
             };
             let of = Of::Chapter(state.draft.get_untracked());
@@ -73,35 +77,14 @@ pub(super) fn follow_project() {
     // At once too: they may have changed while the form was not shown.
     crate::effects::effect(move || {
         let _ = (s.rev.get(), s.live.get());
-        let Some(was) = state.asking.get_untracked() else {
-            return;
-        };
-        let asking = state.asking.clone();
-        leptos::task::spawn_local(async move {
-            let Ok(from) = new_item::places(&was.from.file).await else {
-                return;
-            };
-            let to = match was.to.file == was.from.file {
-                true => None,
-                false => new_item::places(&was.to.file).await.ok(),
-            };
-            let same = |m: &Asking| {
-                (&m.from.file, &m.to.file) == (&was.from.file, &was.to.file) && !m.reading
-            };
-            let now = asking.get_untracked().filter(same);
-            if let Some(m) = now {
-                let next = m.follow(from.outline, to);
-                if next != m {
-                    asking.set(Some(next));
-                }
-            }
-        });
+        ask_files();
     });
 }
 
 /// Ask what a move or a new name does, whenever what is chosen or the project changes.
 pub(super) fn look_ahead() {
     let s = store();
+    let looks = Latest::of_view();
     let asked = StoredValue::new(None::<(Value, u64, bool)>);
     crate::effects::effect(move || {
         let (rev, live) = (s.rev.get(), s.live.get());
@@ -112,6 +95,7 @@ pub(super) fn look_ahead() {
                 .and_then(args_of)
         });
         let Some(a) = a else {
+            looks.forget();
             asked.set_value(None);
             return state.looked.set(None);
         };
@@ -119,15 +103,9 @@ pub(super) fn look_ahead() {
         if asked.with_value(|was| *was == now) {
             return;
         }
-        asked.set_value(now.clone());
-        let project = s.project();
-        leptos::task::spawn_local(async move {
-            let sent = serde_json::to_value(&a).unwrap_or_default();
-            let r = crate::api::read(&project, "chapter", sent).await;
-            // Something else chosen meanwhile, or changed.
-            if asked.try_get_value() != Some(now) {
-                return;
-            }
+        asked.set_value(now);
+        let sent = serde_json::to_value(&a).unwrap_or_default();
+        looks.read(0, "chapter", Some(sent), move |r| {
             let result = r.map(|v| look_of(&v)).map_err(|e| e.message);
             // Enter pressed before the answer: done, unless links lose the heading, which are
             // shown first.
@@ -180,7 +158,7 @@ pub(super) fn look_of(v: &Value) -> Look {
 /// What the form shows, a part each, from what is chosen and known.
 #[derive(Default)]
 pub(super) struct Shown {
-    /// The parts of [`FORM`] by name: what a part says that is only drawn again when it
+    /// The parts of [`ASKS`] by name: what a part says that is only drawn again when it
     /// changes, and its HTML. Not the choice of a list: drawn again as one is chosen, it would
     /// lose the keyboard.
     pub(super) parts: Vec<(&'static str, String, String)>,
@@ -192,7 +170,7 @@ pub(super) struct Shown {
 
 /// Its first half: HTML with a slot for each part, so that the browser app needs no
 /// code of its own for each.
-pub(super) const FORM: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p>";
+pub(super) const ASKS: &str = "<h4 data-part=\"head\"></h4><div class=\"asked\" data-part=\"chapter\"></div><div class=\"asked\" data-part=\"file\"></div><div class=\"asked\" data-part=\"path\"></div><div class=\"asked\" data-part=\"place\"></div><div class=\"asked\" data-part=\"heading\"></div><p class=\"muted\" data-part=\"left\"></p>";
 
 /// What stands below the editor of a text.
 const REST: &str = "<div class=\"does\" role=\"status\" data-part=\"does\"></div><pre class=\"cmd\" data-part=\"cmd\"></pre><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><div class=\"form-actions\"><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span class=\"muted\" role=\"status\" data-part=\"status\"></span></div>";
@@ -260,7 +238,7 @@ pub(super) fn shown(
         || looked.is_some_and(|l| Some(&l.args) == args && l.rev == rev)
             && look.is_some_and(|l| !l.unchanged);
     let status = match &m.making {
-        _ if m.reading => "Reading the file…",
+        _ if m.before.is_some() => "Reading the file…",
         _ if m.gone => "It is no longer in its document",
         _ if m.here() && m.kind == Kind::Rename => "It has that name already",
         _ if m.here() => "It is there already",
@@ -334,47 +312,39 @@ pub(super) fn give(f: impl FnOnce(&mut Asking)) {
     SENT.set(false);
     state.said.set(String::new());
     GIVEN.set(true);
-    let Some(mut m) = state.asking.get_untracked() else {
+    let Some(was) = state.asking.get_untracked() else {
         return;
     };
+    let mut m = was.clone();
     m.touched = true;
     f(&mut m);
-    state.asking.set(Some(m));
+    let to = |m: &Asking| {
+        (
+            m.line,
+            m.to.file.clone(),
+            m.making.clone(),
+            m.before.is_some(),
+        )
+    };
+    match to(&m) == to(&was) {
+        true => state.asking.set(Some(m)),
+        false => file_is(m),
+    }
 }
 
 /// The file `value` is chosen: its places are read.
 pub(super) fn choose_file(value: String) {
-    let mine = turn();
-    // Back to the file before, whose places are known, else to its own.
-    let before = st().asking.get_untracked().map(|m| match m.reading {
-        true => Asking::open(&m.project, m.kind, m.from, m.line, m.pick),
-        false => m,
-    });
+    let Some(was) = st().asking.get_untracked() else {
+        return;
+    };
+    // Back to the file before, whose places are known.
+    let before = was.before.clone().unwrap_or_else(|| Box::new(was));
     give(|m| {
         m.go_into(Places {
-            file: value.clone(),
+            file: value,
             ..Places::default()
         });
-        m.reading = true;
-    });
-    leptos::task::spawn_local(async move {
-        let read = new_item::places(&value).await;
-        if TURN.get() != mine {
-            return;
-        }
-        let state = st();
-        match read {
-            Ok(to) => state.asking.update(|m| {
-                if let Some(m) = m {
-                    m.go_into(to);
-                    m.at = m.start();
-                }
-            }),
-            Err(e) => {
-                state.asking.set(before);
-                state.said.set(e.message);
-            }
-        }
+        m.before = Some(before);
     });
 }
 
@@ -428,10 +398,10 @@ pub(super) fn go(ready: bool) {
     state.said.set(String::new());
     let project = s.project();
     let of = Of::Chapter(state.draft.get_untracked());
-    let mine = turn();
+    let mine = FORM.get();
     crate::edit::write_in_form("edit_doc", args, m.kind.done(), move |r| {
         state.busy.set(false);
-        let ours = TURN.get() == mine;
+        let ours = FORM.get() == mine;
         // Left meanwhile, for another page or project: nobody is taken back.
         let here = ours && untrack(is_open);
         match r {
@@ -459,6 +429,8 @@ pub(super) fn go(ready: bool) {
                 }
             }
         }
+        // What changed while it was written.
+        ask_files();
     });
 }
 
@@ -562,7 +534,6 @@ pub fn form() -> AnyView {
             match files.with_value(|f| f.get(k).cloned()) {
                 Some(f) => choose_file(f),
                 None => {
-                    turn();
                     give(|m| {
                         m.go_into(Places::default());
                         m.making = Some(String::new());
@@ -579,7 +550,6 @@ pub fn form() -> AnyView {
             };
             // Below the heading chosen now, where it is open again.
             ASKED.set(Some(".move-chapter [data-chapter]"));
-            turn();
             let next = match m.kind {
                 Kind::Rename => Asking::open(&m.project, m.kind, m.from.clone(), l, true),
                 _ => m.of_chapter(l, &fits),
@@ -650,7 +620,6 @@ pub fn form() -> AnyView {
                 // Not those of the text's editor and its lists.
                 let own = |e: &web_sys::HtmlInputElement| matches!(e.closest(".asks"), Ok(Some(_)));
                 if let Some(e) = e.filter(own) {
-                    turn();
                     give(|m| match m.kind {
                         Kind::Move => m.making = Some(e.value()),
                         _ => m.text = e.value(),
@@ -683,7 +652,7 @@ pub fn form() -> AnyView {
                     go(ready.get_value());
                 }
             }>
-            <div class="asks" inner_html=FORM></div>
+            <div class="asks" inner_html=ASKS></div>
             {editor}
             <div class="asks" inner_html=REST></div>
         </div>

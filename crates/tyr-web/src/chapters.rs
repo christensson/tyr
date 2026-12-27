@@ -16,6 +16,7 @@ use tyr_core::api::place::{ChapterArgs, ChapterAt, ChapterOf, ChapterPlaces, Out
 use crate::drafts::{self, Of};
 use crate::icons::Icon;
 use crate::itemize::{Places, Spot, new_item, shell_word};
+use crate::latest::{Latest, Question};
 use crate::md::{code_spans, escape};
 use crate::moving::{NEW_FILE, may_hold, select, stepped};
 use crate::state::{Persp, store};
@@ -89,8 +90,14 @@ type Land = Option<(String, usize, String, Kind)>;
 
 thread_local! {
     static STATE: std::cell::OnceCell<State> = const { std::cell::OnceCell::new() };
-    /// Counts what is asked for: an answer that comes after the next one is not for it.
-    static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The files read for a form to open, and those of the form that is open.
+    static OPENS: Latest = Latest::default();
+    static PLACES: Latest = Latest::default();
+    /// Counts the forms ([`form_is`]): the answer to a write is said also when the form that
+    /// asked is gone, but not to the next one.
+    static FORM: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The document was drawn without the form's heading: where it is now, its files say.
+    static HOMELESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The control that gets the keyboard when the form is drawn.
     static ASKED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// The user chose something: it is kept. What only follows the files brings back no draft
@@ -116,10 +123,76 @@ fn st() -> State {
     })
 }
 
-fn turn() -> u32 {
-    TURN.set(TURN.get() + 1);
-    TURN.get()
+/// The form is another one now, goes to another file, or is closed: what was asked for the
+/// one before is no longer waited for.
+fn form_is(m: Option<Asking>) {
+    OPENS.with(Latest::forget);
+    PLACES.with(Latest::forget);
+    FORM.set(FORM.get() + 1);
+    HOMELESS.set(false);
+    st().asking.set(m);
 }
+
+/// Read the form's files, the chapter's and the one it goes to: for a file just chosen, a
+/// change of the project and a document drawn anew one question, so that the answer to the
+/// last one counts for all. While it is written there is nothing to follow.
+fn ask_files() {
+    let s = st();
+    let ours = |m: &Asking| !st().busy.get_untracked() && m.project == store().project();
+    let Some(m) = s.asking.get_untracked().filter(ours) else {
+        return;
+    };
+    let files = files_of(&m);
+    PLACES.with(Clone::clone).ask(0, files, move |(from, to)| {
+        let s = st();
+        let Some(m) = s.asking.get_untracked().filter(ours) else {
+            return;
+        };
+        let homeless = HOMELESS.get() && at_home(&m);
+        let chosen = to.as_ref().unwrap_or(&from);
+        if let (Err(e), Some(before)) = (chosen, m.before.clone()) {
+            s.said.set(e.message.clone());
+            // It may have changed since.
+            return file_is(*before);
+        }
+        let from = match from {
+            Ok(p) => p.outline,
+            Err(_) if homeless => return leave(false),
+            Err(_) if m.before.is_none() => return,
+            Err(_) => None,
+        };
+        let next = m.read(from, to.and_then(Result::ok));
+        if homeless && next.gone {
+            leave(false);
+            let what = format!("The chapter {} is no longer there", m.name());
+            return store().toast_warn(what);
+        }
+        if next != m {
+            s.asking.set(Some(next));
+        }
+        if homeless {
+            HOMELESS.set(false);
+            // Not drawn yet: with the next drawing, or where the form stands already.
+            stand();
+        }
+    });
+}
+
+/// `m`, which goes to another file or is of another chapter: its files are read.
+fn file_is(m: Asking) {
+    let homeless = HOMELESS.get();
+    form_is(Some(m));
+    HOMELESS.set(homeless);
+    ask_files();
+}
+
+/// The files of the form `m`: the chapter's, and the one it goes to where that is another.
+fn files_of(m: &Asking) -> Question<(Read, Option<Read>)> {
+    let other = m.to.file != m.from.file && m.making.is_none();
+    new_item::places(&m.from.file).and(other.then(|| new_item::places(&m.to.file)))
+}
+
+type Read = Result<Places, crate::api::ApiError>;
 
 fn find(sel: &str) -> Option<web_sys::HtmlElement> {
     let d = web_sys::window()?.document()?;
@@ -189,12 +262,11 @@ pub fn in_the_way() -> bool {
 /// The form goes from the page; `drop`: and what was chosen with it.
 fn leave(drop: bool) {
     let s = st();
-    turn();
     if let Some(m) = s.asking.get_untracked().filter(|_| drop) {
         drafts::drop(&m.project, &Of::Chapter(s.draft.get_untracked()));
     }
     s.stand.set(None);
-    s.asking.set(None);
+    form_is(None);
     s.looked.set(None);
     s.said.set(String::new());
 }
@@ -325,10 +397,9 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
     if kind == Kind::Move && head.as_ref().is_some_and(|h| h.title) {
         return s.toast(TITLE_STAYS, true);
     }
-    let mine = turn();
-    leptos::task::spawn_local(async move {
-        let read = new_item::places(&file).await;
-        if TURN.get() != mine || crate::itemize::document_drawn() != (project.clone(), file) {
+    let places = new_item::places(&file);
+    OPENS.with(Clone::clone).ask(0, places, move |read| {
+        if crate::itemize::document_drawn() != (project.clone(), file) {
             return;
         }
         let read = match read {
@@ -365,7 +436,6 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
 /// `m` is what the form asks about, its draft `name`d.
 fn put(m: Asking, name: String) {
     let s = st();
-    turn();
     LAND.set(None);
     SENT.set(false);
     crate::itemize::unchoose();
@@ -373,7 +443,7 @@ fn put(m: Asking, name: String) {
     s.said.set(String::new());
     s.looked.set(None);
     s.draft.set(name);
-    s.asking.set(Some(m));
+    form_is(Some(m));
 }
 
 /// Whether the document drawn is the one of the chapter being moved.
@@ -386,36 +456,13 @@ fn at_home(m: &Asking) -> bool {
 /// once, and the form goes only where that says the chapter is gone. The draft stays: it may
 /// come back.
 fn draw() {
-    if stand() {
-        return;
+    let home = st()
+        .asking
+        .with_untracked(|m| m.as_ref().is_some_and(at_home));
+    HOMELESS.set(home && !stand());
+    if HOMELESS.get() {
+        ask_files();
     }
-    let Some(was) = st().asking.get_untracked().filter(at_home) else {
-        return;
-    };
-    let mine = turn();
-    leptos::task::spawn_local(async move {
-        let from = new_item::places(&was.from.file).await;
-        let to = new_item::places(&was.to.file).await.ok();
-        let asking = st().asking;
-        let Some(m) = asking.get_untracked().filter(at_home) else {
-            return;
-        };
-        if TURN.get() != mine {
-            return;
-        }
-        let Ok(Places { outline, .. }) = from else {
-            return leave(false);
-        };
-        let now = m.follow(outline, to);
-        if now.gone {
-            leave(false);
-            let what = format!("The chapter {} is no longer there", m.name());
-            return store().toast_warn(what);
-        }
-        asking.set(Some(now));
-        // Not drawn yet: with the next drawing, or where the form stands already.
-        stand();
-    });
 }
 
 /// Below the heading, as the document is drawn; whether it is there.
@@ -533,22 +580,17 @@ pub fn go_on(name: String, pick: bool) {
         return;
     }
     let project = s.project();
-    let mine = turn();
-    leptos::task::spawn_local(async move {
-        let Some(m) = (kept().into_iter().find(|(n, _)| *n == name)).map(|(_, m)| m) else {
-            return s.toast("That was finished or dropped in another window", false);
-        };
-        let from = new_item::places(&m.from.file).await;
-        let to = new_item::places(&m.to.file).await;
-        if TURN.get() != mine || s.project() != project {
-            return;
-        }
+    let Some(m) = (kept().into_iter().find(|(n, _)| *n == name)).map(|(_, m)| m) else {
+        return s.toast("That was finished or dropped in another window", false);
+    };
+    let files = files_of(&m);
+    OPENS.with(Clone::clone).ask(0, files, move |(from, to)| {
         let from = match from {
             Ok(p) => p.outline,
             Err(e) => return s.toast(e.message, true),
         };
         let missing = from.is_none();
-        let mut now = m.follow(from, to.ok());
+        let mut now = m.follow(from, to.and_then(Result::ok));
         now.pick |= pick;
         if missing || now.gone {
             // The line that led here stays: it may come back, and can be dropped there.
@@ -745,6 +787,80 @@ mod tests {
             ..Places::default()
         };
         assert_eq!(m.follow(Some(kettle()), Some(missing)), m);
+    }
+
+    /// <tyr-item id="224a9eab-37b4-4d15-aa61-75146f127df9" type="unittest">
+    /// A file chosen for a chapter while the project changes is begun with as it is when it is
+    /// read last, whichever of its answers comes first, and the chapter followed with it;
+    /// read once more what is chosen in it is followed.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_file_chosen_for_a_chapter_is_begun_with_once() {
+        let at = |by: usize| {
+            let mut o = kettle();
+            for h in o.chapters.iter_mut().filter_map(|c| c.heading.as_mut()) {
+                h.line += by;
+            }
+            o
+        };
+        let to = |line| read(outline("c.md", &[(1, "Empty", line, &[])]));
+        let own = Asking::open("p", Kind::Move, kettle(), 3, false);
+        let mut chosen = own.clone();
+        chosen.go_into(Places {
+            file: "c.md".into(),
+            ..Places::default()
+        });
+        (chosen.before, chosen.touched) = (Some(Box::new(own)), true);
+        assert!(chosen.places().places.is_empty());
+        let last = chosen.read(Some(at(10)), Some(to(8)));
+        assert_eq!(
+            (last.line, last.at),
+            (13, Some(ChapterAt::Under { line: 8 }))
+        );
+        assert!(last.before.is_none());
+        let first = chosen.read(Some(kettle()), Some(to(1)));
+        assert_eq!(first.read(Some(at(10)), Some(to(8))), last);
+        // Back in its own file: as that is now.
+        let mut back = chosen.clone();
+        back.to.file = "a.md".into();
+        let back = back.read(Some(at(10)), None);
+        assert_eq!(back.to.outline.as_ref(), Some(&back.from));
+        assert!(back.here());
+    }
+
+    /// <tyr-item id="34e0a1a1-0ada-4b4d-8950-76deb7d6a074" type="unittest">
+    /// The form of a chapter is made another, sent to another file or closed in one place,
+    /// which forgets what was asked for the one before; its files are asked for as one
+    /// question, also when the document is drawn without its heading.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_chapters_form_forgets_the_question() {
+        let (code, form) = (
+            include_str!("chapters.rs"),
+            include_str!("chapters/form.rs"),
+        );
+        let code = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let body = |code: &str, from: &str| {
+            let i = code.find(from).unwrap();
+            code[i..i + code[i..].find("\n}\n").unwrap()].to_string()
+        };
+        let is = body(code, "\nfn form_is(");
+        assert!(is.contains("PLACES.with(Latest::forget)") && is.contains("asking.set(m)"));
+        // There, and where the files read are followed.
+        assert_eq!(code.matches("asking.set(").count(), 2);
+        assert!(body(code, "\nfn ask_files()").contains("asking.set(Some(next))"));
+        // What is chosen in the same file; another one is asked for.
+        assert_eq!(form.matches("asking.set(").count(), 1);
+        assert!(body(form, "fn give(").contains("false => file_is(m)"));
+        assert!(body(code, "\nfn draw()").contains("ask_files()"));
+        assert_eq!(
+            (code.to_string() + form)
+                .matches("PLACES.with(Clone::clone)")
+                .count(),
+            1
+        );
     }
 
     /// <tyr-item id="f87d3e68-bd1b-4d76-9778-1c2129f0571e" type="unittest">

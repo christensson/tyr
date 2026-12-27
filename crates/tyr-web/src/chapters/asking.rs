@@ -98,9 +98,10 @@ pub(super) struct Asking {
     pub(super) gone: bool,
     /// The chapter as last looked at (`expected`): another one is said to have changed.
     pub(super) seen: Option<String>,
-    /// The file chosen is being read: it offers nothing yet.
+    /// The form before the file chosen, while that is read: it offers nothing yet, and one
+    /// that can't be read gives this back.
     #[serde(skip)]
-    pub(super) reading: bool,
+    pub(super) before: Option<Box<Asking>>,
 }
 
 impl Asking {
@@ -169,7 +170,7 @@ impl Asking {
 
     /// To `to`, at no place yet.
     pub(super) fn go_into(&mut self, to: Places) {
-        (self.to, self.at, self.making, self.reading) = (to, None, None, false);
+        (self.to, self.at, self.making, self.before) = (to, None, None, None);
     }
 
     /// The places of the file chosen, in the core's words.
@@ -337,6 +338,23 @@ impl Asking {
         serde_json::to_value(args).ok()
     }
 
+    /// Its files as they were read, `to` where it goes to another: a file just chosen is
+    /// begun with, else what is chosen follows them.
+    pub(super) fn read(&self, from: Option<Outline>, to: Option<Places>) -> Asking {
+        if self.before.is_none() {
+            return self.follow(from, to);
+        }
+        let mut m = self.follow(from, None);
+        // Its own file: as it is now in both.
+        let to = to.unwrap_or_else(|| Places {
+            outline: Some(m.from.clone()),
+            ..self.to.clone()
+        });
+        m.go_into(to);
+        m.at = m.start();
+        m
+    }
+
     /// The same in both files as they are `now`: the chapter found by its heading, the place
     /// by the one it names. A file that is missing for now changes nothing.
     pub(super) fn follow(&self, from: Option<Outline>, to: Option<Places>) -> Asking {
@@ -405,7 +423,7 @@ impl Asking {
         if let Some(path) = &self.making {
             m.go_into(Places::default());
             m.making = Some(path.clone());
-        } else if other && !self.reading && may(&m, &self.to.file) {
+        } else if other && self.before.is_none() && may(&m, &self.to.file) {
             m.go_into(self.to.clone());
             m.at = m.start();
         }

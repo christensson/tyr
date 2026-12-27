@@ -22,6 +22,21 @@ impl<A> Question<A> {
     }
 }
 
+impl<A: 'static> Question<A> {
+    /// Both at once, for a place that needs two answers: they are taken together.
+    pub fn and<B: 'static>(self, other: Option<Question<B>>) -> Question<(A, Option<B>)> {
+        Question::new(async move {
+            match other {
+                Some(other) => {
+                    let (a, b) = api::join(self.0, other.0).await;
+                    (a, Some(b))
+                }
+                None => (self.0.await, None),
+            }
+        })
+    }
+}
+
 /// The questions of one place. The answer to one reaches it only while no later one was
 /// asked, [`Latest::forget`] was not called and the project it was asked of is the one shown.
 #[derive(Clone, Default)]
@@ -275,11 +290,9 @@ mod tests {
     const OTHER_CALLS: &str = "\
 build.rs 1
 change_key.rs 3
-chapters/form.rs 1
 current.rs 3
 edit.rs 2
 finder.rs 1
-itemize/new_item.rs 1
 model.rs 6
 pins.rs 1
 search.rs 9

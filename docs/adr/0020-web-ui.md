@@ -63,8 +63,11 @@ The plan is in `docs/plans/web-ui.md`.
   restart takes the new server's answers as newer.
 - **The answer to the latest question counts** (added 2026-12). A place of the app that asks
   the server again before it is answered asks through one type, `Latest`: the tree's filter,
-  the builder's preview, the link chosen in Review and the pins; Search's results and the
-  forms that place or change items still count their questions themselves. With `Latest`
+  the builder's preview, the link chosen in Review and the pins, and
+  the forms that place or change items; Search's results still count their questions
+  themselves. A form has one question for its files: a file chosen and a change of the
+  project ask the same one, and a pure function says what its answer means (`Moving::read`,
+  `Asking::read`). With `Latest`
   an answer is handed over only while no later question was asked, the place still waits
   and its project is shown, so no form has to judge an answer, or can forget to. A view
   reads through a Leptos resource, one read at a time. The answer
