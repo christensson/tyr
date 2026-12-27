@@ -1034,6 +1034,16 @@
       ]
     },
     {
+      "case": "invalid-expect-each",
+      "hash": "05d37691f6a81b48",
+      "id": "f65aa295-a4b2-4665-b2b5-e2b3e80aba01",
+      "title": "A run that never came could not be named",
+      "verifies": [
+        "SW-EVT-16",
+        "SW-EVT-2"
+      ]
+    },
+    {
       "case": "invalid-field-value",
       "hash": "c5247575adbe41d0",
       "id": "34a49188-4b8f-4a6b-94d4-c4e2a6eb34a2",
@@ -2662,9 +2672,10 @@
         "event-unknown-type",
         "event-wrong-source",
         "events-fields",
-        "events-outcomes"
+        "events-outcomes",
+        "invalid-expect-each"
       ],
-      "hash": "dd9388a2125871d6",
+      "hash": "f549126233362563",
       "id": "ec0e1584-383f-403a-b729-7cde8cefa507",
       "key": "SW-EVT-2",
       "title": "Event types in the model",
@@ -2681,7 +2692,7 @@
         "events-outcomes",
         "events-xml-forms"
       ],
-      "hash": "8ac0061f8f4f183f",
+      "hash": "925a8d4f58a94c88",
       "id": "250ec4d5-bfdc-42d1-98c5-79ba93164237",
       "key": "SW-EVT-3",
       "title": "The outcome of a target",
@@ -2700,7 +2711,7 @@
         "events-outdated",
         "events-strict"
       ],
-      "hash": "5b71820abbf070c4",
+      "hash": "c4f20ee16d03b6d7",
       "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
       "key": "SW-EVT-4",
       "title": "The status of an item through links",
@@ -2739,7 +2750,7 @@
         "events-outdated-strict",
         "events-strict"
       ],
-      "hash": "6116877360827cb6",
+      "hash": "e27d82242b02ac4f",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -2760,7 +2771,7 @@
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type"
       ],
-      "hash": "64ad492f31be35d8",
+      "hash": "42f87c5024c4dd69",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",
@@ -2856,6 +2867,18 @@
       "title": "A pass older than its item",
       "uses": [
         "U4",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "invalid-expect-each"
+      ],
+      "hash": "dc89cd74ef7a54f1",
+      "id": "95ddfce5-9791-4c49-be43-52c034ebf68e",
+      "key": "SW-EVT-16",
+      "title": "The runs a result is expected in",
+      "uses": [
         "U7"
       ]
     },
@@ -3016,7 +3039,7 @@
         "events-shared",
         "shared-field-type"
       ],
-      "hash": "20105ac1437ca350",
+      "hash": "6e1f904b6c3c2bf8",
       "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
       "key": "SW-MODEL-20",
       "title": "Definitions taken from another project",
@@ -3577,7 +3600,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "c2c392af28eb9878",
+      "hash": "5bdb959924044f3c",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -3722,6 +3745,7 @@
         "SW-EVT-13",
         "SW-EVT-14",
         "SW-EVT-15",
+        "SW-EVT-16",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-29",

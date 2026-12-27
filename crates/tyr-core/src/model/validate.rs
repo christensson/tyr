@@ -1604,12 +1604,15 @@ fn events(
                 fields.push(f);
             }
             let fields = attribute_fields(fields, &what, cx, &["type"])?;
-            sources.push(EventSourceType {
+            let def = EventSourceType {
                 name: s.name,
                 default_event: s.default_event.map(|d| d.trim().to_string()),
                 fields,
                 commit,
-            });
+                expect_each: s.expect_each.unwrap_or_default().into_vec(),
+            };
+            expected_runs(&def, &what)?;
+            sources.push(def);
             Ok(())
         })();
         if let Err(e) = r {
@@ -1811,6 +1814,59 @@ fn events(
         }
     }
     (sources, events)
+}
+
+/// The most runs `expect_each` may name: a table of more is not read.
+const MOST_RUNS: usize = 100;
+
+/// Refuse an `expect_each` of `def` (`what` in messages) whose runs cannot be known without a
+/// file of each: a name that is no field, a field of several values or one whose values the
+/// model does not fix, and more than [`MOST_RUNS`] combinations.
+fn expected_runs(def: &EventSourceType, what: &str) -> Result<()> {
+    let what = format!("{what}: expect_each");
+    let mut runs: usize = 1;
+    for (k, name) in def.expect_each.iter().enumerate() {
+        if def.expect_each[..k].contains(name) {
+            bail!(Model, "{what}: '{name}' is given twice");
+        }
+        let Some(f) = def.field(name) else {
+            let known: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+            bail!(
+                Model,
+                "{what}: '{name}' is not one of its fields (known: {}){}",
+                match known.is_empty() {
+                    true => "none".to_string(),
+                    false => known.join(", "),
+                },
+                crate::diagnostic::suggestion(name, &known)
+            );
+        };
+        if f.multiple {
+            bail!(
+                Model,
+                "{what}: '{name}' holds several values; name fields of one value, so that each source is of one run"
+            );
+        }
+        let Some(values) = f.fixed_values() else {
+            bail!(
+                Model,
+                "{what}: '{name}' is of type {}: give it an enum type, so that a run that never came can be named",
+                f.kind.describe()
+            );
+        };
+        runs = runs.saturating_mul(values.len());
+    }
+    if runs > MOST_RUNS {
+        let each: Vec<String> = (def.expect_each.iter())
+            .filter_map(|n| Some(format!("{n} {}", def.field(n)?.fixed_values()?.len())))
+            .collect();
+        bail!(
+            Model,
+            "{what}: {runs} runs ({}), {MOST_RUNS} at most: name fewer fields, or fields of fewer values",
+            each.join(" × ")
+        );
+    }
+    Ok(())
 }
 
 /// A requirement as written: its severity (`None`: not required), the other link names that

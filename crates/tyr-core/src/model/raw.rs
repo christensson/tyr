@@ -421,8 +421,14 @@ pub(super) struct RawEventSource {
     /// The type's name, as written in `<tyr-event-source type="…">`.
     pub(super) name: String,
     /// Take the type from this external project, as it is there (ADR 0048); then give
-    /// only `name` and `from`.
+    /// only `name`, `from` and, for this project's own runs, `expect_each`.
     pub(super) from: Option<String>,
+    /// The fields (each an `enum` or a `bool`, of one value) that make runs different, such as
+    /// `[machine, variant]`: a target then needs a result in the run of every combination of
+    /// their values, also one no file came from (ADR 0055). An `out_of_scope` rule with
+    /// `sources` takes a combination out. Beside `from`: in place of the source's own (`[]`:
+    /// none).
+    pub(super) expect_each: Option<OneOrMany>,
     /// The event type of an event under this source that names none, so that a typical
     /// line is only `target` and the result.
     pub(super) default_event: Option<String>,

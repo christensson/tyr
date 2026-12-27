@@ -3,7 +3,7 @@
 
 use crate::diagnostic::Severity;
 use crate::graph::World;
-use crate::model::{Exception, LinkRule, Model, ScopeRule};
+use crate::model::{EventSourceType, Exception, LinkRule, Model, ScopeRule};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
 /// is still there.
@@ -173,6 +173,57 @@ fn events_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
     }
 }
 
+/// The runs that `new` no longer expects a result in and `old` did (`expect_each`, ADR 0055):
+/// an event source gone, a field that no longer makes runs different, a value fewer, or an
+/// event type that judges and no longer takes the source.
+fn runs_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
+    for o in (old.event_sources.iter()).filter(|s| !s.expect_each.is_empty()) {
+        let name = &o.name;
+        let Some(n) = new.event_source(name) else {
+            out.push(format!(
+                "event source '{name}' was removed: a result is no longer expected in each {}",
+                o.expect_each.join(", ")
+            ));
+            continue;
+        };
+        let (kept, gone): (Vec<&String>, Vec<&String>) =
+            (o.expect_each.iter()).partition(|f| n.expect_each.contains(f));
+        if !gone.is_empty() {
+            let gone: Vec<&str> = gone.into_iter().map(String::as_str).collect();
+            out.push(format!(
+                "event_sources[{name}].expect_each no longer names {}: a result from one of them is enough",
+                gone.join(", ")
+            ));
+        }
+        for f in kept {
+            let values = |s: &EventSourceType| {
+                (s.field(f).and_then(|d| d.fixed_values())).unwrap_or_default()
+            };
+            let now = values(n);
+            let fewer: Vec<String> = (values(o).into_iter())
+                .filter(|v| !now.contains(v))
+                .map(|v| v.as_str().map_or(v.to_string(), str::to_string))
+                .collect();
+            if !fewer.is_empty() {
+                out.push(format!(
+                    "event_sources[{name}]: no result is expected any more in runs with {f} {}",
+                    fewer.join(", ")
+                ));
+            }
+        }
+        for e in (old.events.iter()).filter(|e| e.outcome.is_some() && e.from_source(name)) {
+            if (new.event_type(&e.name))
+                .is_some_and(|x| x.outcome.is_some() && !x.from_source(name))
+            {
+                out.push(format!(
+                    "events[{}].sources no longer takes {name}, in each of whose runs a result was expected",
+                    e.name
+                ));
+            }
+        }
+    }
+}
+
 /// The rules of `new` weaker than in `old`, in words: a required link no longer required
 /// or only warned about, a reviewed link type no longer reviewed, a required field no
 /// longer required or gone, a link type with a rule removed, a run's events that need to
@@ -307,6 +358,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
         }
     }
     events_weakened(old, new, &mut out);
+    runs_weakened(old, new, &mut out);
     // Files no longer read: their items are no longer checked.
     for f in &old.files {
         match new.files.iter().find(|n| n.name == f.name) {
@@ -588,5 +640,64 @@ mod tests {
         );
         let gone = super::weakened(&old, &model(types));
         assert_eq!(gone, ["event type 'testrun' was removed, with its outcome"]);
+    }
+
+    /// <tyr-item id="d4395853-756d-4906-9b7c-b073332998ab" type="unittest">
+    /// Fewer runs in which a result is expected are a weaker rule: an event source with
+    /// `expect_each` gone, the key or a field of it dropped, a value fewer of such a field, an
+    /// event type that no longer takes the source. More of them, another order and a source
+    /// without the key name nothing.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn weakened_names_runs_no_longer_expected() {
+        let run = |each: &str, machines: &str, sources: &str| {
+            model(&format!(
+                concat!(
+                    "field_types:\n  - {{name: machine, type: enum, values: [{}]}}\n",
+                    "items:\n  - name: test\nevent_sources:\n  - name: other\n",
+                    "  - name: run\n    expect_each: [{}]\n",
+                    "    fields: [{{name: machine, type: machine}}, {{name: winter, type: bool}}]\n",
+                    "events:\n  - name: testrun\n    sources: [{}]\n    targets: [test]\n",
+                    "    fields: [{{name: status, type: string}}]\n    outcome: {{field: status, pass: [passed]}}\n",
+                ),
+                machines, each, sources
+            ))
+        };
+        let old = run("machine, winter", "a, b", "run");
+        let same = run("winter, machine", "b, a, c", "run, other");
+        assert!(super::weakened(&old, &same).is_empty());
+        assert!(super::weakened(&run("", "a, b", "run"), &old).is_empty());
+        assert!(super::weakened(&run("", "a, b", "run"), &run("", "a", "other")).is_empty());
+        for (new, want) in [
+            (
+                run("machine", "a, b", "run"),
+                "event_sources[run].expect_each no longer names winter: a result from one of them is enough",
+            ),
+            (
+                run("", "a, b", "run"),
+                "event_sources[run].expect_each no longer names machine, winter: a result from one of them is enough",
+            ),
+            (
+                run("machine, winter", "a", "run"),
+                "event_sources[run]: no result is expected any more in runs with machine b",
+            ),
+            (
+                run("machine, winter", "a, b", "other"),
+                "events[testrun].sources no longer takes run, in each of whose runs a result was expected",
+            ),
+        ] {
+            assert_eq!(super::weakened(&old, &new), [want]);
+        }
+        let gone = model(
+            "items:\n  - name: test\nevent_sources:\n  - name: other\nevents:\n  - {name: testrun, targets: [test], fields: [{name: status, type: string}], outcome: {field: status, pass: [passed]}}\n",
+        );
+        assert_eq!(
+            super::weakened(&old, &gone),
+            [
+                "event source 'run' was removed: a result is no longer expected in each machine, winter"
+            ]
+        );
     }
 }

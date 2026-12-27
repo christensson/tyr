@@ -3828,3 +3828,24 @@ Malfunction it reveals: a requirement that was not read, missed because the chec
 <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f65aa295-a4b2-4665-b2b5-e2b3e80aba01" type="case">
+```
+
+### A run that never came could not be named
+
+Fault: `expect_each` names `machine`, a field of type `string`, whose values the model does not know.
+
+Near miss: `events-runs`, where it is an enum.
+
+Expected: Every command fails with the model error, which names the field and asks for an enum type.
+
+Malfunction it reveals: A model that seems to expect every machine, and can miss one without a word.
+
+```xml tyr
+<tyr-field name="case">invalid-expect-each</tyr-field>
+<tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+</tyr-item>
+```

@@ -434,6 +434,17 @@ pub struct FieldDef {
     pub here: Option<Here>,
 }
 
+impl FieldDef {
+    /// Every value it can have, where the model fixes them: of an `enum` or a `bool`.
+    pub fn fixed_values(&self) -> Option<Vec<serde_json::Value>> {
+        match &self.kind {
+            FieldKind::Enum(v) => Some(v.iter().map(|x| x.as_str().into()).collect()),
+            FieldKind::Bool => Some(vec![false.into(), true.into()]),
+            _ => None,
+        }
+    }
+}
+
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
 /// multiple field, `name-=value` removes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -806,6 +817,9 @@ pub struct EventSourceType {
     pub fields: Vec<FieldDef>,
     /// The field marked `role: commit`: the version the events were made on.
     pub commit: Option<String>,
+    /// The fields that make runs different (`expect_each`; ADR 0055): a result is expected in
+    /// the run of each combination of their values. Empty: in one run, whichever.
+    pub expect_each: Vec<String>,
 }
 
 /// An event type (`events:`; ADR 0044): records of a run that annotate an item.
@@ -851,6 +865,18 @@ pub struct Outcome {
 impl EventSourceType {
     pub fn field(&self, name: &str) -> Option<&FieldDef> {
         self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// The runs a result is expected in: each combination of the values of its `expect_each`
+    /// fields, in the model's order; none without the key.
+    pub fn expected_runs(&self) -> Vec<BTreeMap<String, serde_json::Value>> {
+        if self.expect_each.is_empty() {
+            return Vec::new();
+        }
+        let values = (self.expect_each.iter())
+            .filter_map(|n| Some((n.clone(), self.field(n)?.fixed_values()?.into())))
+            .collect();
+        crate::api::list::combinations(&self.expect_each, &values)
     }
 }
 
@@ -2801,6 +2827,82 @@ externals: [{id: c/d}]
         ] {
             let e = refused(extra);
             assert!(e.contains(want), "{extra}: {e}");
+        }
+    }
+
+    /// <tyr-item id="173b6580-17c8-46bd-8e04-c3aeb5a8244c" type="unittest">
+    /// `expect_each` names fields of its event source whose values the model fixes, an enum's
+    /// or a bool's, and gives a run for each combination, in the model's order; `tyr model` says
+    /// so in text and JSON. A string, a field of several values, a name that is no field (with
+    /// the likely one), one given twice and more than 100 runs are refused; 100 are not.
+    /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
+    /// <tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn expected_runs_are_checked() {
+        let big = |n: usize| {
+            (0..n)
+                .map(|k| format!("v{k}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let source = |each: &str| {
+            format!(
+                concat!(
+                    "field_types:\n  - {{name: machine, type: enum, values: [b2, b1]}}\n",
+                    "  - {{name: ten, type: enum, values: [{}]}}\n  - {{name: eleven, type: enum, values: [{}]}}\n",
+                    "items:\n  - name: test\nevent_sources:\n  - name: run\n    expect_each: {}\n    fields:\n",
+                    "      - {{name: machine, type: machine}}\n      - {{name: winter, type: bool}}\n",
+                    "      - {{name: tool, type: string}}\n      - {{name: rigs, type: machine, multiple: true}}\n",
+                    "      - {{name: a, type: ten}}\n      - {{name: b, type: ten}}\n      - {{name: c, type: eleven}}\n",
+                ),
+                big(10),
+                big(11),
+                each
+            )
+        };
+        let m = load(&source("[machine, winter]")).unwrap();
+        let s = m.event_source("run").unwrap();
+        let runs: Vec<String> = (s.expected_runs().iter())
+            .map(|r| format!("{} {}", r["machine"], r["winter"]))
+            .collect();
+        assert_eq!(
+            runs,
+            ["\"b2\" false", "\"b2\" true", "\"b1\" false", "\"b1\" true"]
+        );
+        let says = "    a result is expected in each machine, winter (4 runs)";
+        assert!(m.describe().contains(says), "{}", m.describe());
+        assert_eq!(
+            m.to_json()["event_sources"][0]["expect_each"],
+            serde_json::json!(["machine", "winter"])
+        );
+        assert_eq!(
+            load(&source("[a, b]")).unwrap().event_sources[0]
+                .expected_runs()
+                .len(),
+            100
+        );
+        let without = load(&source("[]")).unwrap();
+        assert!(without.event_sources[0].expected_runs().is_empty());
+        assert!(
+            without.to_json()["event_sources"][0]
+                .get("expect_each")
+                .is_none()
+        );
+        assert!(!without.describe().contains("a result is expected"));
+        for (each, want) in [
+            ("tool", "'tool' is of type string: give it an enum type"),
+            ("[rigs]", "'rigs' holds several values"),
+            ("[machin]", "'machin' is not one of its fields"),
+            ("[machin]", "did you mean 'machine'"),
+            ("[machine, machine]", "'machine' is given twice"),
+            ("[a, c]", "110 runs (a 10 × c 11), 100 at most"),
+        ] {
+            let e = load(&source(each)).unwrap_err().to_string();
+            assert!(
+                e.contains("event_sources 'run': expect_each: ") && e.contains(want),
+                "{each}: {e}"
+            );
         }
     }
 }

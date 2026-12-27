@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: event_sources 'run': expect_each: 'machine' is of type string: give it an enum type, so that a run that never came can be named"
+  }
+}

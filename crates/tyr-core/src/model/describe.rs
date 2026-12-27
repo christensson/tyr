@@ -216,6 +216,13 @@ impl Model {
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
+                if !e.expect_each.is_empty() {
+                    s.push_str(&format!(
+                        "    a result is expected in each {} ({} runs), but for what an out_of_scope rule excuses\n",
+                        e.expect_each.join(", "),
+                        e.expected_runs().len()
+                    ));
+                }
             }
         }
         if !m.events.is_empty() {
@@ -431,6 +438,7 @@ impl Model {
                         &[
                             ("default_event", Value::Null),
                             ("commit", Value::Null),
+                            ("expect_each", json!([])),
                             ("sources", json!([])),
                             ("outcome", Value::Null),
                             ("out_of_scope", json!([])),
@@ -559,6 +567,7 @@ impl Model {
                 "name": e.name,
                 "default_event": e.default_event,
                 "commit": e.commit,
+                "expect_each": e.expect_each,
                 "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
             }))).collect::<Vec<_>>(),
             "events": self.events.iter().map(|e| taken_json(self, Kind::Event, &e.name, json!({

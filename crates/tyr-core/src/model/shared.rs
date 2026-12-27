@@ -617,6 +617,13 @@ impl Resolver<'_> {
                         ev.out_of_scope = add.out_of_scope;
                         ev.out_of_scope.extend(theirs);
                     }
+                    // Which runs it needs is each project's own to say.
+                    (Some(Entry::EventSource(add)), Entry::EventSource(s))
+                        if add.expect_each.is_some() =>
+                    {
+                        base.own.theirs = Some(Entry::EventSource(s.clone()));
+                        s.expect_each = add.expect_each;
+                    }
                     (Some(Entry::Item(add)), Entry::Item(_)) => {
                         self.adapt(at, &d.id, add, &mut base, way)?;
                     }
@@ -1047,7 +1054,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         if s.default_event.is_some() || !s.fields.is_empty() {
             errors.push(err!(
                 Model,
-                "event_sources '{}': taken from {}: give only name and from (an event source is taken as it is)",
+                "event_sources '{}': taken from {}: give only name, from and expect_each (its fields are taken as they are)",
                 s.name,
                 s.from.as_deref().unwrap_or_default()
             ));
