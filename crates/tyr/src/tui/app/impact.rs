@@ -1,4 +1,22 @@
 use super::*;
+use tyr_core::vcs::RefKind;
+
+/// The last row of the base picker `p`: what is typed, compared with as it stands, or the
+/// way to type something.
+pub(super) fn impact_base_typed(p: &mut Picker) {
+    let typed = p.input.trim().to_string();
+    if let Some(last) = p.options.last_mut() {
+        (last.label, last.value) = match typed.is_empty() {
+            true => ("  Type a branch, tag or commit…".into(), TYPE_BASE.into()),
+            false => (format!("  Compare with `{typed}`"), typed),
+        };
+    }
+}
+
+/// The first characters of a commit's id, as lists show it.
+fn short_commit(id: &str) -> &str {
+    &id[..id.len().min(8)]
+}
 
 impl App {
     /// Keys of the Impact pane: `None` for keys it does not use, else what to do.
@@ -52,8 +70,8 @@ impl App {
     }
 
     /// The versions the Impact can compare with: the last commit, the commits that changed
-    /// items in its scope (newest first), and a way to type one; the current one marked
-    /// and selected.
+    /// items in its scope, the tags and the branches (each newest first), and last what is
+    /// typed; the current one marked and selected.
     pub(super) fn base_options(&self) -> tyr_core::Result<Picker> {
         let log = tyr_core::api::history::log(
             &self.ws,
@@ -63,64 +81,121 @@ impl App {
                 ..Default::default()
             },
         )?;
+        let model = &self.ws.project().model;
+        let vcs = tyr_core::vcs::open(model, &model.root)?;
+        let refs = vcs.refs()?;
         let base = self.impact.as_ref().and_then(|r| r.base.clone());
-        let is_base = |id: &str| match &base {
-            None => id.is_empty(),
-            Some(b) => !id.is_empty() && (id.starts_with(b.as_str()) || b.starts_with(id)),
+        let is_base = |id: &str| (base.as_ref()).is_some_and(|b| id.starts_with(b.as_str()));
+        let row = |text: &str, here: bool| match here {
+            true => format!("● {text}  (now)"),
+            false => format!("  {text}"),
         };
-        let mark = |now: bool| if now { "● " } else { "  " };
-        let now = |now: bool| if now { "  (now)" } else { "" };
+        let mut names = Vec::new();
+        let mut headers = Vec::new();
         let mut options = vec![Opt {
             aside: String::new(),
-            label: format!(
-                "{}the last commit{}",
-                mark(base.is_none()),
-                now(base.is_none())
-            ),
-            search: "the last commit".into(),
+            label: row("the last commit", base.is_none()),
+            search: format!("the last commit {}", vcs.head()),
             value: String::new(),
         }];
+        names.push(Named {
+            option: 0,
+            name: vcs.head().into(),
+            said: "the last commit".into(),
+            only_typed: false,
+        });
+        if !log.commits.is_empty() {
+            headers.push((options.len(), "Commits".to_string()));
+        }
         for c in &log.commits {
-            let id = &c.commit.id[..c.commit.id.len().min(8)];
+            let id = short_commit(&c.commit.id);
             let date = &c.commit.date[..c.commit.date.len().min(10)];
             let n = c.changed.len();
-            let here = is_base(&c.commit.id);
             let text = format!(
                 "{id}  {date}  {}  {}  {n} item{}",
                 c.commit.summary,
                 c.commit.author,
                 if n == 1 { "" } else { "s" }
             );
+            names.push(Named {
+                option: options.len(),
+                name: id.to_string(),
+                said: id.to_string(),
+                only_typed: false,
+            });
             options.push(Opt {
                 aside: String::new(),
-                label: format!("{}{text}{}", mark(here), now(here)),
+                label: row(&text, is_base(&c.commit.id)),
                 search: text,
                 value: id.to_string(),
             });
         }
-        options.push(Opt {
-            aside: String::new(),
-            label: "  Type a branch, tag or commit…".into(),
-            search: "type a branch tag or commit".into(),
-            value: TYPE_BASE.into(),
-        });
-        let mut p = Picker::new(BASE_TITLE, options);
-        if let Some(k) = p.options.iter().position(|o| o.label.starts_with('●')) {
-            p.selected = p.filtered.iter().position(|&i| i == k).unwrap_or(0);
+        for (kind, title) in [(RefKind::Tag, "Tags"), (RefKind::Branch, "Branches")] {
+            let of: Vec<_> = refs.iter().filter(|r| r.kind == kind).collect();
+            match of.len() {
+                0 => {}
+                n if n > BASE_REFS => headers.push((
+                    options.len(),
+                    format!("{title}: the newest {BASE_REFS} of {n}, type to find any"),
+                )),
+                _ => headers.push((options.len(), title.to_string())),
+            }
+            for (k, r) in of.into_iter().enumerate() {
+                let (kind, id) = (kind.name(), short_commit(&r.commit));
+                let date = &r.date[..r.date.len().min(10)];
+                names.push(Named {
+                    option: options.len(),
+                    name: r.name.clone(),
+                    said: format!("{} ({kind}, {id})", r.name),
+                    only_typed: k >= BASE_REFS,
+                });
+                options.push(Opt {
+                    aside: String::new(),
+                    label: row(
+                        &format!("{}  {kind}  {date}  {id}", r.name),
+                        base.as_ref() == Some(&r.rev),
+                    ),
+                    search: format!("{} {kind}", r.name),
+                    value: r.rev.clone(),
+                });
+            }
         }
+        options.push(Opt::new("", ""));
+        let mut p = Picker::new(BASE_TITLE, options);
+        (p.headers, p.keep_last) = (headers, true);
+        p.typed.names = names;
+        // A name or an id typed that is none of them is no other one, but the last row's.
+        p.typed.as_typed = true;
+        p.refilter();
+        impact_base_typed(&mut p);
+        let now = |&i: &usize| p.options[i].label.starts_with('●');
+        p.selected = p.filtered.iter().position(now).unwrap_or(0);
         Ok(p)
     }
 
-    /// Use the version chosen in the base picker.
-    pub(super) fn choose_base(&mut self, value: &str) {
-        if value == TYPE_BASE {
+    /// Use the version chosen in the base picker, which stays open with one that is refused.
+    pub(super) fn choose_base(&mut self, p: Picker) {
+        let Some(o) = p.current() else {
+            self.mode = Mode::BasePicker(p);
+            return;
+        };
+        if o.value == TYPE_BASE {
             self.type_base();
             return;
         }
-        let base = Some(value.to_string()).filter(|v| !v.is_empty());
+        let said = (p.filtered.get(p.selected))
+            .and_then(|&i| p.named(i))
+            .map(|n| n.said.clone());
+        let base = Some(o.value.clone()).filter(|v| !v.is_empty());
         self.status = match self.set_impact_base(base) {
-            Ok(msg) => msg,
-            Err(e) => format!("error: {e:#}"),
+            Ok(changed) => match said {
+                Some(name) => format!("{changed} {name}"),
+                None => format!("{changed} {}", o.value),
+            },
+            Err(e) => {
+                self.mode = Mode::BasePicker(p);
+                format!("error: {e:#}")
+            }
         };
     }
 
@@ -141,21 +216,18 @@ impl App {
         self.mode = Mode::Wizard(Box::new(w));
     }
 
-    /// Compare the Impact with `base` (the last commit when `None`). On failure the
-    /// Impact stays as it was.
+    /// Compare the Impact with `base` (the last commit when `None`): `3 items changed
+    /// since`. On failure the Impact stays as it was.
     pub(super) fn set_impact_base(&mut self, base: Option<String>) -> Result<String> {
-        let r = Impact::compute(&self.ws, base.clone(), &self.scope_paths);
+        let r = Impact::compute(&self.ws, base, &self.scope_paths);
         if let Some(e) = &r.error {
             anyhow::bail!("{e}");
         }
         let n = r.changes();
         self.impact = Some(r);
         self.follow_impact();
-        Ok(format!(
-            "{n} item{} changed since {}",
-            if n == 1 { "" } else { "s" },
-            base.as_deref().unwrap_or("the last commit")
-        ))
+        let s = if n == 1 { "" } else { "s" };
+        Ok(format!("{n} item{s} changed since"))
     }
 
     /// Open Impact since `base` with the focused item's row selected; what to say when it

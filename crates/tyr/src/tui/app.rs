@@ -55,6 +55,7 @@ mod app_document;
 mod app_find;
 #[path = "app/impact.rs"]
 mod app_impact;
+use app_impact::impact_base_typed;
 #[path = "app/log.rs"]
 mod app_log;
 #[path = "app/model.rs"]
@@ -78,6 +79,8 @@ const BASE_TITLE: &str = "Impact: changes since";
 const TYPE_BASE: &str = "\u{1}type";
 /// The most commits the base picker lists.
 const BASE_COMMITS: usize = 100;
+/// The most tags, and branches, it lists while nothing is typed.
+const BASE_REFS: usize = 200;
 
 /// How long a write waits for the project's write lock: on the UI thread, so briefly.
 pub(crate) const WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -269,10 +272,25 @@ pub struct Typed {
     pub obsolete: Vec<String>,
     /// How many of those hold what is typed: the last line says so.
     pub hidden: usize,
+    /// The options that have a name, in their order: one typed in full comes first, then
+    /// those that start with what is typed, then the other matches.
+    pub names: Vec<Named>,
     /// What is said below the options, such as why places are left out.
     pub below: Option<String>,
     /// What was chosen before anything was typed, for when it is deleted again.
     untyped: Option<(usize, bool)>,
+}
+
+/// The name of an option, such as a tag's in the versions Impact compares with.
+#[derive(Debug, Clone)]
+pub struct Named {
+    /// Its index among the options.
+    pub option: usize,
+    pub name: String,
+    /// What the status line calls it once it is taken: `v1.2 (tag, bfd50c4e)`.
+    pub said: String,
+    /// Listed only when it is typed: one of too many.
+    pub only_typed: bool,
 }
 
 impl Picker {
@@ -377,9 +395,20 @@ impl Picker {
     pub fn refilter(&mut self) {
         let typed = !self.input.trim().is_empty();
         let n = self.options.len() - usize::from(self.keep_last);
+        let input = self.input.trim();
+        // How well what is typed is an option's name.
+        let as_name = |i: usize| match self.named(i) {
+            Some(o) if typed && o.name == input => 3,
+            Some(o) if typed && o.name.eq_ignore_ascii_case(input) => 2,
+            Some(o) if typed => {
+                i32::from((o.name.to_lowercase()).starts_with(&input.to_lowercase()))
+            }
+            _ => 0,
+        };
         // By score, then for places the one last under a heading (what its words are most
         // often typed for), then in option order.
-        let mut scored: Vec<(i64, bool, usize)> = (self.options[..n].iter().enumerate())
+        let mut scored: Vec<(i32, i64, bool, usize)> = (self.options[..n].iter().enumerate())
+            .filter(|(i, _)| typed || self.named(*i).is_none_or(|o| !o.only_typed))
             .filter(|(_, o)| {
                 (self.places.is_empty() && !self.typed.as_typed)
                     || tyr_core::fuzzy::as_typed(&self.input, &o.search)
@@ -387,13 +416,14 @@ impl Picker {
             .filter_map(|(i, o)| {
                 let last = self.place(i).is_some_and(|r| r.spot.last_under());
                 Some((
+                    as_name(i),
                     tyr_core::fuzzy::score(&self.input, &o.search)?,
                     typed && last,
                     i,
                 ))
             })
             .collect();
-        scored.sort_by_key(|&(score, last, i)| (std::cmp::Reverse((score, last)), i));
+        scored.sort_by_key(|&(name, score, last, i)| (std::cmp::Reverse((name, score, last)), i));
         self.filtered = scored.into_iter().map(|(.., i)| i).collect();
         self.filtered.extend(n..self.options.len());
         self.selected = 0;
@@ -435,6 +465,13 @@ impl Picker {
         (self.typed.left_out.iter())
             .find(|(names, _)| names.iter().any(|n| n == name))
             .map(|(_, why)| why.clone())
+    }
+
+    /// The name option `i` has, if it has one.
+    pub fn named(&self, i: usize) -> Option<&Named> {
+        let names = &self.typed.names;
+        let k = names.binary_search_by_key(&i, |o| o.option).ok()?;
+        Some(&names[k])
     }
 
     /// How many options match, and how many there are.
@@ -1725,15 +1762,11 @@ impl App {
                 match key.code {
                     KeyCode::Esc => {}
                     KeyCode::Enter => {
-                        if let Some(o) = p.current() {
-                            let v = o.value.clone();
-                            self.choose_base(&v);
-                        } else {
-                            self.mode = Mode::BasePicker(p);
-                        }
+                        self.choose_base(p);
                     }
                     _ => {
                         picker_key(&mut p, key);
+                        impact_base_typed(&mut p);
                         self.mode = Mode::BasePicker(p);
                     }
                 }

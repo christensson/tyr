@@ -1054,7 +1054,8 @@ impl App {
             WizardKind::Under => return self.make_under(w),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
-                return self.set_impact_base(base);
+                let name = base.clone().unwrap_or_else(|| "the last commit".into());
+                return Ok(format!("{} {name}", self.set_impact_base(base)?));
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let table = w.kind == WizardKind::RefTable;

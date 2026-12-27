@@ -2824,7 +2824,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             &[
                 ("↑↓", "item"),
                 ("d", "diff"),
-                ("b", "base from the log"),
+                ("b", "another base"),
                 ("enter", "to its links"),
                 ("space", "actions"),
                 ("z", "view"),
@@ -3059,7 +3059,7 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
     let mut outer = block(format!(" {title} {count} "), true);
     // The last row may be far down.
     let last = (p.keep_last.then(|| p.options.last()).flatten())
-        .map(|o| format!("end: {}", o.label.trim_end_matches('…')));
+        .map(|o| format!("end: {}", o.label.trim().trim_end_matches('…')));
     let other = asked.other.map(str::to_string).or(last);
     if other.is_some() || asked.back {
         let enter = match !p.places.is_empty() && !asked.many {
@@ -3935,7 +3935,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                reaches; beside them, the selected item\n",
             "  ↑ ↓  k j      previous / next item (over the headings), focused\n",
             "  g G           first / last item\n",
-            "  b             the version to compare with, from a list of commits or typed\n",
+            "  b             the version to compare with: a commit, tag or branch, or typed\n",
             "                (default: the last commit)\n",
             "  d             what changed in the item since then, in the Log\n",
             "  enter         to the item's links\n",

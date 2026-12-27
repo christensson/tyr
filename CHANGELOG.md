@@ -557,6 +557,10 @@ pre-release and builds from source.
   written now; the question says `its Status was changed meanwhile, to draft: nothing written`,
   shows the new value and keeps your answer, and `Enter` again writes it. A change of another
   field does not stop the write.
+- `b` in Impact of the terminal UI lists tags and branches too. A tag's name typed there offered
+  only commits that mention it, and `Enter` compared with one of those. A name typed in full now
+  comes first, the last row compares with what is typed (`HEAD~3`), and the status line names
+  what was taken: `3 items changed since v1.2 (tag, bfd50c4e)`.
 - "Mark K-1 obsolete?" in the terminal UI brought the item back when somebody else had marked it
   while the question was open, and the other way round. It now does what it asked, or says
   `K-1 is already obsolete: nothing written`.

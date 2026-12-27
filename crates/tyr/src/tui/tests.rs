@@ -4372,8 +4372,8 @@ fn files_changed_anywhere() {
 /// with it the tab counts the changed items, the pane lists them and the items affected
 /// downstream, the selection focuses each item, 5 selects the focused item's row (also
 /// through a Log opened elsewhere; else the row selected last), d shows its diff since
-/// the base and Esc comes back to the same row, b picks another base from the log (the
-/// current one marked, filtered as typed) or lets one be typed, changed items are
+/// the base and Esc comes back to the same row, b picks another base from the log, the tags
+/// and the branches (the current one marked, filtered as typed) or lets one be typed, changed items are
 /// marked ~; with no commit yet it says so.
 /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
 /// </tyr-item>
@@ -4465,12 +4465,13 @@ fn impact_perspective() {
     };
     let p = base_picker(&mut app);
     let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels.len(), 4, "{labels:?}");
+    assert_eq!(labels.len(), 5, "{labels:?}");
     assert_eq!(labels[0], "● the last commit  (now)");
     assert!(labels[1].contains("  Second  tyr  1 item"), "{labels:?}");
     assert!(labels[2].contains("  First  tyr  "), "{labels:?}");
+    assert!(labels[3].contains("  branch  "), "{labels:?}");
     assert!(
-        labels[3].contains("Type a branch, tag or commit"),
+        labels[4].contains("Type a branch, tag or commit"),
         "{labels:?}"
     );
     assert_eq!(p.current().unwrap().value, "");
@@ -4500,7 +4501,7 @@ fn impact_perspective() {
     app.handle_key(key(KeyCode::Esc));
     // A version typed in: a revision the log does not list, or an unknown one.
     base_picker(&mut app);
-    typed(&mut app, "type a");
+    app.handle_key(key(KeyCode::End));
     app.handle_key(key(KeyCode::Enter));
     assert!(matches!(app.mode, Mode::Wizard(_)));
     answer(&mut app, "HEAD~1");
@@ -4510,7 +4511,7 @@ fn impact_perspective() {
         app.status
     );
     base_picker(&mut app);
-    typed(&mut app, "type");
+    app.handle_key(key(KeyCode::End));
     app.handle_key(key(KeyCode::Enter));
     answer(&mut app, "nope");
     let (_, value, error) = question(&app);
@@ -4538,6 +4539,146 @@ fn impact_perspective() {
     let mut app = App::new(ws, None).unwrap();
     app.handle_key(key(KeyCode::Char('6')));
     assert!(screen(&app, 160, 30).contains("no commits yet"));
+}
+
+/// <tyr-item id="b0c080c6-fa0f-4126-a8f1-07031f7d9ece" type="unittest">
+/// The versions Impact compares with name tags and branches: `v0.9` and Enter takes the tag,
+/// not the commit whose subject holds it nor the longer names, which follow; a branch of the
+/// tag's name is a row of its own, its kind beside it, and is compared with; `HEAD~1` works
+/// at once by the last row, which names what is typed; an unknown one is refused with the
+/// list still open. The base taken is named in the status line and marked the next time.
+/// Of more than 200 tags the older ones are listed once typed.
+/// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_compares_with_a_tag_or_branch() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let p = d.path();
+    let out = |args: &[&str]| {
+        let o = tyr_core::vcs::command_outside_repository("git")
+            .arg("-C")
+            .arg(p)
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    };
+    let (first, second) = (out(&["rev-parse", "HEAD~1"]), out(&["rev-parse", "HEAD"]));
+    assert!(git(p, &["tag", "-a", "-m", "Release", "v0.9", "HEAD~1"]));
+    assert!(git(p, &["tag", "v0.9.1", "HEAD~1"]));
+    assert!(git(p, &["branch", "v0.9", "HEAD"]));
+    // A commit that names the tag and changes an item.
+    edit_later(
+        &d,
+        "requirements/system/brake.md",
+        "once the driver",
+        "when a driver",
+    );
+    assert!(git(p, &["commit", "-qam", "Prepare v0.9 notes"]));
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('6'));
+    let open = |app: &mut App| {
+        press(app, KeyCode::Char('b'));
+        app.load();
+        assert!(matches!(app.mode, Mode::BasePicker(_)), "{}", app.status);
+    };
+    let rows = |app: &App| -> Vec<String> {
+        let Mode::BasePicker(p) = &app.mode else {
+            panic!("no list: {}", app.status)
+        };
+        p.filtered
+            .iter()
+            .map(|&i| p.options[i].label.trim().to_string())
+            .collect()
+    };
+    open(&mut app);
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 40);
+        for h in ["── Commits", "── Tags", "── Branches"] {
+            assert!(s.contains(h), "{w} {h}: {s}");
+        }
+    }
+    typed(&mut app, "v0.9");
+    let r = rows(&app);
+    assert!(r[0].starts_with("v0.9  tag  "), "{r:?}");
+    assert!(r[1].starts_with("v0.9  branch  "), "{r:?}");
+    assert!(r[2].starts_with("v0.9.1  tag  "), "{r:?}");
+    assert!(r[3].contains("Prepare v0.9 notes"), "{r:?}");
+    assert_eq!(r[4], "Compare with `v0.9`");
+    assert_eq!(r.len(), 5, "{r:?}");
+    let s = screen(&app, 70, 40);
+    assert!(s.contains("v0.9  tag") && s.contains("v0.9  branch"), "{s}");
+    press(&mut app, KeyCode::Enter);
+    let said = format!("1 item changed since v0.9 (tag, {})", &first[..8]);
+    assert_eq!(app.status, said);
+    // It is marked, and the branch beside it is another version.
+    open(&mut app);
+    let r = rows(&app);
+    let marked: Vec<_> = r.iter().filter(|r| r.starts_with('●')).collect();
+    assert!(
+        marked.len() == 1 && marked[0].contains("v0.9  tag"),
+        "{r:?}"
+    );
+    typed(&mut app, "v0.9");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let said = format!("1 item changed since v0.9 (branch, {})", &second[..8]);
+    assert_eq!(app.status, said);
+
+    open(&mut app);
+    typed(&mut app, "HEAD~1");
+    assert_eq!(rows(&app), ["Compare with `HEAD~1`"]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "1 item changed since HEAD~1");
+    open(&mut app);
+    typed(&mut app, "nope");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains("unknown revision 'nope'"),
+        "{}",
+        app.status
+    );
+    assert_eq!(rows(&app), ["Compare with `nope`"]);
+    assert!(screen(&app, 160, 40).contains("changes since HEAD~1"));
+    press(&mut app, KeyCode::Esc);
+
+    // Too many to list: the older ones are found by typing.
+    let tags: String = (0..205)
+        .map(|n| format!("create refs/tags/t{n:03} {first}\n"))
+        .collect();
+    let list = p.join(".git/tags-to-make");
+    std::fs::write(&list, tags).unwrap();
+    let made = tyr_core::vcs::command_outside_repository("git")
+        .arg("-C")
+        .arg(p)
+        .args(["update-ref", "--stdin"])
+        .stdin(std::fs::File::open(&list).unwrap())
+        .status()
+        .unwrap();
+    assert!(made.success());
+    open(&mut app);
+    let listed = rows(&app).iter().filter(|r| r.contains("  tag  ")).count();
+    assert_eq!(listed, 200);
+    press(&mut app, KeyCode::Home);
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Down);
+    }
+    let s = screen(&app, 160, 40);
+    assert!(
+        s.contains("Tags: the newest 200 of 207, type to find any"),
+        "{s}"
+    );
+    for n in 0..205 {
+        let name = format!("t{n:03}");
+        press_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        );
+        typed(&mut app, &name);
+        assert!(rows(&app)[0].starts_with(&name), "{name}");
+    }
 }
 
 /// <tyr-item id="34e62ab4-168e-4491-bcb8-fe8317caa20c" type="unittest">
