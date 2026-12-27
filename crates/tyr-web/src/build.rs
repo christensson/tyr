@@ -731,27 +731,7 @@ pub fn prose_editor(
         );
     };
     let wrap = NodeRef::<leptos::html::Div>::new();
-    // The editor shown takes the keys: at first, and after a switch.
-    crate::effects::effect(move || {
-        let _ = rich.get();
-        if wrap.get().is_some() {
-            set_timeout(
-                move || {
-                    if let Some(e) = wrap
-                        .try_get_untracked()
-                        .flatten()
-                        .and_then(|w| w.query_selector(".rich, textarea").ok().flatten())
-                        .and_then(|e| {
-                            wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok()
-                        })
-                    {
-                        let _ = e.focus();
-                    }
-                },
-                std::time::Duration::from_millis(0),
-            );
-        }
-    });
+    crate::wysiwyg::takes_keys(rich, wrap);
     let changed = Callback::new(move |md: String| {
         armed.set(false);
         kept(&md);
@@ -792,18 +772,7 @@ pub fn prose_editor(
                 }.into_any(),
             })}
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
-            {crate::edit::mode_switch(rich, Signal::stored(false))}
-            {move || if rich.get() {
-                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels)
-            } else {
-                view! {
-                    <textarea rows=rows aria-label="Text between items" prop:value=move || draft.get()
-                        on:input=move |ev| { armed.set(false); let t = event_target_value(&ev); kept(&t); draft.set(t); }
-                        on:keydown=move |ev| {
-                            if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); save(); }
-                        }></textarea>
-                }.into_any()
-            }}
+            {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
             {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
             <div class="form-actions">
                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>

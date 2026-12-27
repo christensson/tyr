@@ -2241,37 +2241,20 @@ pub fn text_editor(
                     </div>
                 }
             }))}
-            {mode_switch(rich, Signal::derive(move || orig.with(|t| t.contains('\r'))))}
-            {move || if rich.get() {
-                crate::wysiwyg::rich_editor(
-                    text,
-                    label.into(),
-                    Callback::new(move |md: String| {
-                        kept(&md);
-                        text.set(md);
-                    }),
-                    Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
-                    // References are written into an item's text, not into a field.
-                    refs_in.get_value(),
-                    crate::wysiwyg::Headings::One,
-                )
-            } else {
-                view! {
-                    <textarea class="plain" spellcheck="true" aria-label=move || label.get()
-                        prop:value=move || text.get()
-                        on:input=move |ev| {
-                            let t = event_target_value(&ev);
-                            kept(&t);
-                            text.set(t);
-                        }
-                        on:keydown=move |ev: web_sys::KeyboardEvent| {
-                            if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "Enter" {
-                                ev.prevent_default();
-                                if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }
-                            }
-                        }></textarea>
-                }.into_any()
-            }}
+            {crate::wysiwyg::text_box(
+                rich,
+                text,
+                label.into(),
+                Callback::new(move |md: String| {
+                    kept(&md);
+                    text.set(md);
+                }),
+                Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
+                // References are written into an item's text, not into a field.
+                refs_in.get_value(),
+                crate::wysiwyg::Headings::One,
+                (Signal::derive(move || orig.with(|t| t.contains('\r'))), 0),
+            )}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()

@@ -685,6 +685,59 @@ fn editor_number() -> usize {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The editor of `text` with its choice of **Rich text | Markdown** (`rich`): [`rich_editor`],
+/// or a box with the text as written, `rows` high (0: as its style has it). One for every
+/// form, so that the wasm holds it once. `cr`: the text has CR LF, edited as Markdown only.
+#[allow(clippy::too_many_arguments)]
+pub fn text_box(
+    rich: RwSignal<bool>,
+    text: RwSignal<String>,
+    label: Signal<String>,
+    changed: Callback<String>,
+    save: Callback<()>,
+    refs_in: Option<String>,
+    headings: Headings,
+    (cr, rows): (Signal<bool>, usize),
+) -> AnyView {
+    view! {
+        {crate::edit::mode_switch(rich, cr)}
+        {move || if rich.get() {
+            rich_editor(text, label, changed, save, refs_in.clone(), headings)
+        } else {
+            view! {
+                <textarea class="plain" rows=(rows > 0).then_some(rows) spellcheck="true" aria-label=move || label.get()
+                    prop:value=move || text.get()
+                    on:input=move |ev| { changed.try_run(event_target_value(&ev)); }
+                    on:keydown=move |ev| {
+                        if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
+                            ev.prevent_default();
+                            save.try_run(());
+                        }
+                    }></textarea>
+            }.into_any()
+        }}
+    }
+    .into_any()
+}
+
+/// The editor in `wrap` takes the keys: at first, and after a switch of `rich`.
+pub fn takes_keys(rich: RwSignal<bool>, wrap: NodeRef<leptos::html::Div>) {
+    crate::effects::effect(move || {
+        rich.track();
+        if wrap.get().is_none() {
+            return;
+        }
+        let focus = move || {
+            let e = wrap.try_get_untracked().flatten();
+            let e = e.and_then(|w| w.query_selector(".rich, textarea").ok().flatten());
+            if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = e.focus();
+            }
+        };
+        set_timeout(focus, std::time::Duration::from_millis(0));
+    });
+}
+
 /// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
 /// on Ctrl+Enter. `refs`: the file the text is written in, whose references, lists and
 /// tables `check --fix` writes after the save; `/`'s List of items… and Table of items…
@@ -2001,7 +2054,9 @@ mod tests {
         }
         let build = include_str!("build.rs");
         let prose = &build[build.find("pub fn prose_editor(").unwrap()..];
-        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels)"#));
+        assert!(prose.contains(
+            "changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, ("
+        ));
         assert!(prose.contains(r#""assign_ids""#));
         assert!(prose.contains(r#"saved("tyr-editor")"#));
         let css = include_str!("../static/tyr.css");
