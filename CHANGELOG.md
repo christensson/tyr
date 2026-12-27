@@ -462,6 +462,8 @@ pre-release and builds from source.
   circle is no longer at the top as well.
 - The filter of the web UI's tree takes text with brackets, a dot or `&` in it (`Brake (front)`,
   `v1.2`, `R&D`) as text, as Search does; it answered that the query is invalid.
+- The web UI shows an item's status also when the model spells the field otherwise (`Status`),
+  as the terminal UI does.
 - The web UI's tree by trace says where it ends: below its 13th level a row "More below: show
   its trace" shows the trace of the item above it. A longer chain ended there without a word.
 - A list of edits (`tyr doc --from FILE`, MCP `tyr_edit_doc` with `edits`) that named a file

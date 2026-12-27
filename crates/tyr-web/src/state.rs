@@ -1932,8 +1932,8 @@ mod tests {
 
     /// <tyr-item id="55364596-8e24-4ce5-b5e8-7490c4e668e0" type="unittest">
     /// The index reads `list --select` rows (a key that is the short id is no key, links
-    /// as `type ID` with another project's before `:`), asks for `status` only where the
-    /// model has it, and follows a change: the removed items and every item of the files
+    /// as `type ID` with another project's before `:`), asks for the status only where the
+    /// model has it, as its types spell it, and follows a change: the removed items and every item of the files
     /// named left out, those files' items now put in, the roots found again; a change that
     /// skips a revision is not followed.
     /// <tyr-link type="verifies" target="8633f4ef-283a-49ea-aa8e-af513237c834"></tyr-link>
@@ -1978,6 +1978,29 @@ mod tests {
         assert_eq!(
             index_select(&with).last().map(String::as_str),
             Some("status")
+        );
+        // In any case, by each spelling the types have, and never as another name.
+        let any = json!({"items": [
+            {"name": "sw", "fields": [{"name": "Status", "unique": true}, {"name": "ref", "unique": true}]},
+            {"name": "sys", "fields": [{"name": "status"}, {"name": "ref", "unique": true}]},
+            {"name": "stk", "fields": [{"name": "Status"}]},
+        ]});
+        assert_eq!(
+            index_select(&any)[INDEX_COLUMNS.len()..],
+            ["Status", "status", "ref"]
+        );
+        let sel: Selected = serde_json::from_value(json!({
+            "columns": ["id", "Status", "status", "ref"],
+            "rows": [["a", "draft", null, "R1"], ["b", null, "open", "R2"], ["c", null, null, null]],
+        }))
+        .unwrap();
+        let read: Vec<_> = (sel.into_rows().into_iter())
+            .map(|r| (r.status.unwrap_or_default(), r.names.concat()))
+            .collect();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            read,
+            [pair("draft", "R1"), pair("open", "R2"), pair("", "")]
         );
 
         let mut idx = Index::new(rows, Default::default(), 4);

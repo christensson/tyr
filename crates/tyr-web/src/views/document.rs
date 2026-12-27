@@ -380,7 +380,7 @@ fn prose_read(t: &str) -> String {
 /// else as text; a fixed value as the model shows it (ADR 0037).
 fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
     match v.as_str() {
-        Some(st) if name == "status" => crate::words::status_pill(ty, st),
+        Some(st) if crate::state::is_status(name) => crate::words::status_pill(ty, st),
         _ => {
             let title = crate::words::name_text(ty, name);
             view! { <span class="laid-value" title=title>{crate::words::value_view(ty, name, v)}</span> }.into_any()

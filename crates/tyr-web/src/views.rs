@@ -249,7 +249,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
                 {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
                 {move || detail.with(|d| d.as_ref().map(|d| {
                     (d.fields.iter())
-                        .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
+                        .filter(|(k, v)| *k != "key" && !(crate::state::is_status(k) && v.is_string()))
                         .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
                         .map(|(k, v)| view! { <span class="field"><span class="muted">{crate::words::name_view(&ty, k)}</span>{crate::words::value_view(&ty, k, v)}</span> })
                         .collect_view()

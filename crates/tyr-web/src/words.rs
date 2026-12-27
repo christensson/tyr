@@ -59,7 +59,12 @@ pub fn value_view(ty: &str, name: &str, v: &Value) -> AnyView {
 /// model shows it, with the written value as its tooltip where they differ.
 pub fn status_pill(ty: &str, st: &str) -> AnyView {
     let class = format!("status s-{st}");
-    let shown = value_text(ty, "status", &Value::from(st));
+    // The field as the item's type spells it.
+    let name = (crate::edit::type_fields(ty).into_iter())
+        .map(|f| f.name)
+        .find(|n| crate::state::is_status(n))
+        .unwrap_or_default();
+    let shown = value_text(ty, &name, &Value::from(st));
     let title = tip(st, &shown).map_or_else(|| format!("status {st}"), |w| format!("status {w}"));
     view! { <span class=class title=title>{shown}</span> }.into_any()
 }

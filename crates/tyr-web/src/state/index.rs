@@ -12,7 +12,7 @@ pub struct Row {
     pub file: String,
     pub line: usize,
     pub end_line: Option<usize>,
-    /// The `status` field, where the model has one.
+    /// Its status: its field of that name in any case ([`is_status`]), as the TUI takes it.
     pub status: Option<String>,
     pub links: Vec<RowLink>,
     pub hash: String,
@@ -30,20 +30,27 @@ pub struct RowLink {
     pub project: Option<String>,
 }
 
-/// What the index reads of each item, in this order; `status` too where the model has it.
+/// Whether field `name` is an item's status, shown as its pill: `status` in any case.
+pub fn is_status(name: &str) -> bool {
+    name.eq_ignore_ascii_case("status")
+}
+
+/// What the index reads of each item, in this order; its status too where the model has it.
 pub const INDEX_COLUMNS: [&str; 10] = [
     "id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids",
 ];
 
-/// The `select` the index is read with: [`INDEX_COLUMNS`], and `status` when a type of
-/// the model has that field (`select` refuses a field the model lacks).
+/// The `select` the index is read with: [`INDEX_COLUMNS`], and the status as the model's
+/// types spell it (`select` refuses a field the model lacks).
 pub fn index_select(model: &Value) -> Vec<String> {
     let mut c: Vec<String> = INDEX_COLUMNS.iter().map(|c| c.to_string()).collect();
-    let has_status = (model["items"].as_array().into_iter().flatten())
+    let names = (model["items"].as_array().into_iter().flatten())
         .flat_map(|t| t["fields"].as_array().into_iter().flatten())
-        .any(|f| f["name"] == "status");
-    if has_status {
-        c.push("status".into());
+        .filter_map(|f| f["name"].as_str());
+    for n in names.filter(|n| is_status(n)) {
+        if !c.iter().any(|c| c == n) {
+            c.push(n.to_string());
+        }
     }
     c.extend(other_names(model));
     c
@@ -52,7 +59,7 @@ pub fn index_select(model: &Value) -> Vec<String> {
 /// The unique fields the index reads beside the key ([`Row::names`]).
 pub fn other_names(model: &Value) -> Vec<String> {
     let mut names = unique_fields(model);
-    names.retain(|f| f != "status" && !INDEX_COLUMNS.contains(&f.as_str()));
+    names.retain(|f| !is_status(f) && !INDEX_COLUMNS.contains(&f.as_str()));
     names
 }
 
@@ -87,9 +94,9 @@ impl Selected {
     /// The rows as items. `key` is the key, else the short id (no key then).
     pub fn into_rows(self) -> Vec<Row> {
         let at = |name: &str| self.columns.iter().position(|c| c == name);
-        let cols: Vec<Option<usize>> = (INDEX_COLUMNS.iter())
-            .chain(&["status"])
-            .map(|c| at(c))
+        let cols: Vec<Option<usize>> = INDEX_COLUMNS.iter().map(|c| at(c)).collect();
+        let status: Vec<usize> = (0..self.columns.len())
+            .filter(|&i| is_status(&self.columns[i]))
             .collect();
         let text = |r: &[Value], c: usize| -> Option<String> {
             cols[c]
@@ -99,7 +106,7 @@ impl Selected {
         };
         // Every other column is a unique field (see `index_select`).
         let extra: Vec<usize> = (0..self.columns.len())
-            .filter(|i| !cols.contains(&Some(*i)))
+            .filter(|i| !cols.contains(&Some(*i)) && !status.contains(i))
             .collect();
         let num = |r: &[Value], c: usize| -> Option<usize> {
             cols[c]
@@ -139,7 +146,9 @@ impl Selected {
                         .unwrap_or(false),
                     hash: text(r, 8).unwrap_or_default(),
                     links,
-                    status: text(r, 10),
+                    status: (status.iter())
+                        .find_map(|&i| r.get(i)?.as_str())
+                        .map(str::to_string),
                     names: (extra.iter().map(|&i| r.get(i)))
                         .map(|v| match v {
                             None | Some(Value::Null) => String::new(),
