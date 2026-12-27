@@ -2856,9 +2856,9 @@ fn actions_menu() {
 
 /// <tyr-item id="3a30a123-667f-473c-9bef-817a09b41666" type="unittest">
 /// With reviewed links: a link whose target changed is marked (suspect) in the lists,
-/// the actions menu offers to review it with the counts and does so, the quick filter
-/// keeps the items with links to review, a read-only session refuses with the reason,
-/// and a model without `review: true` shows none of it.
+/// the actions menu offers to review it with the counts and opens Review on the item's
+/// link, marking nothing itself, also in a read-only session, the quick filter keeps the
+/// items with links to review, and a model without `review: true` shows none of it.
 /// <tyr-link type="verifies" target="1178dbd6-7103-4b9f-b4cb-70efbe54703e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2911,7 +2911,7 @@ fn review_links() {
     assert!(screen(&app, 160, 30).contains("filter links to review"));
     app.focus_key_for_test("SW-BRK-1");
 
-    // The action, with the counts.
+    // The action, with the counts: Review opens on its link, nothing is marked unseen.
     app.handle_key(key(KeyCode::Char(' ')));
     let item = menu(&app)
         .items
@@ -2921,8 +2921,21 @@ fn review_links() {
         .unwrap();
     assert_eq!(item.label, "review links (1 suspect)");
     assert!(item.blocked.is_none());
-    app.handle_key(key(KeyCode::Char('r')));
-    assert_eq!(app.status, "reviewed 1 link of SW-BRK-1");
+    let sw = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&sw).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.perspective, super::app::Perspective::Review);
+    let l = rev(&app).current().unwrap();
+    assert_eq!(
+        (l.item.name(), l.target.name()),
+        ("SW-BRK-1".into(), "SYS-BRK-1".into())
+    );
+    assert!(screen(&app, 160, 40).contains("within 100 ms"));
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+    press(&mut app, KeyCode::Char('R'));
+    assert_eq!(app.status, "reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left");
+    press(&mut app, KeyCode::Char('1'));
+    app.focus_key_for_test("SW-BRK-1");
     let s = screen(&app, 200, 30);
     let up = s.lines().find(|l| l.contains("SYS-BRK-1")).unwrap();
     assert!(!up.contains("(suspect)"), "{s}");
@@ -2937,7 +2950,7 @@ fn review_links() {
     assert_eq!(item.blocked.as_deref(), Some("its links are reviewed"));
     app.handle_key(key(KeyCode::Esc));
 
-    // Read-only: refused, with the reason.
+    // Read-only: Review opens all the same, and R says why it cannot mark.
     let mut app = open(tyr_core::api::Access::ReadOnly);
     app.focus_key_for_test("1cb97a70");
     app.handle_key(key(KeyCode::Char(' ')));
@@ -2948,8 +2961,10 @@ fn review_links() {
         .cloned()
         .unwrap();
     assert_eq!(item.label, "review links (1 suspect)");
-    assert!(item.blocked.as_deref().unwrap().contains("read-only"));
-    app.handle_key(key(KeyCode::Char('r')));
+    assert!(item.blocked.is_none());
+    press(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.perspective, super::app::Perspective::Review);
+    press(&mut app, KeyCode::Char('R'));
     assert!(app.status.contains("read-only"), "{}", app.status);
 
     // Without review: true, no mark, no action, no filter.

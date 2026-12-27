@@ -205,9 +205,15 @@ impl App {
                 } else {
                     format!("review links ({})", counts.join(", "))
                 },
-                blocked: w(counts
-                    .is_empty()
-                    .then(|| "its links are reviewed".to_string())),
+                // Opens Review, also where nothing may be written: `R` there says why.
+                blocked: match f.is_local() {
+                    true => counts
+                        .is_empty()
+                        .then(|| "its links are reviewed".to_string()),
+                    false => w(Some(
+                        "it is in another project: its links are reviewed there".to_string(),
+                    )),
+                },
             });
         }
         items.extend([
@@ -420,7 +426,7 @@ impl App {
                 _ => self.start(WizardKind::Move),
             },
             'b' => self.turn_back(),
-            'r' => self.review_links(),
+            'r' => return self.review_links(),
             'd' => self.remove_from_doc(),
             'e' => return self.edit_selected(),
             'y' => return self.copy_focused(false),

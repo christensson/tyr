@@ -382,6 +382,8 @@ pre-release and builds from source.
 - The web UI's filter **Changed** is named **New since you looked**: it keeps the items that an
   agent or a change on disk touched since you looked. The terminal UI's **Changed since …**
   keeps those changed since a version, and keeps its name.
+- `space` `r` in the terminal UI opens Review on the focused item's first link that waits; it
+  marked all of the item's links without showing what changed. `tyr review ITEM` still does.
 - A chapter moved with `tyr doc --move` takes the level of its place, its subheadings with it:
   after a heading of level 2 it has level 2, in a new file it is the title. Before, it
   kept its level wherever it went, and a new file had no title. Its items stay as they are; a

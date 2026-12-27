@@ -404,45 +404,36 @@ impl App {
         (suspect, unreviewed)
     }
 
-    /// Mark the focused item's links reviewed, as `tyr review ITEM` does.
-    pub(super) fn review_links(&mut self) {
-        let Some(id) = self.focused_id() else {
-            return;
+    /// Open Review on the first of the focused item's links that waits (`space` `r`), its
+    /// change shown beside it: `R` marks it there.
+    pub(super) fn review_links(&mut self) -> Action {
+        let Some(f) = self.focus else {
+            return Action::None;
         };
-        let args = tyr_core::api::review::ReviewArgs {
-            items: vec![id],
-            ..Default::default()
+        let w = self.ws.snapshot().world();
+        let mut edges: Vec<_> = (w.edges(f).into_iter())
+            .filter(|e| e.outgoing && tyr_core::review::edge_word(&w, f, e).is_some())
+            .collect();
+        edges.sort_by_key(|e| e.link);
+        let Some(e) = edges.first() else {
+            self.status = "nothing to review".into();
+            return Action::None;
         };
-        let done = self.locked(|app| {
-            tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
-        });
-        let msg = match done {
-            Ok(r) => {
-                let n = r.links.len();
-                let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
-                let done = match n {
-                    0 => "nothing to review".to_string(),
-                    1 => format!("reviewed 1 link of {name}"),
-                    n => format!("reviewed {n} links of {name}"),
-                };
-                let told = match r.skipped.first() {
-                    // As `tyr review` says it: the link is retargeted or removed instead.
-                    Some(k) => format!(
-                        "{done}; not reviewed: {} → {}: {}{}",
-                        k.link_type,
-                        k.target.name(),
-                        k.reason,
-                        match r.skipped.len() {
-                            1 => String::new(),
-                            n => format!(", and {} more (`tyr review --list`)", n - 1),
-                        }
-                    ),
-                    None => done,
-                };
-                with_findings(told, &r.findings)
-            }
-            Err(e) => format!("{e:#}"),
-        };
-        self.status = self.after_write(msg);
+        let (ty, target) = (w.link(e).link_type.clone(), self.qualified(e.other));
+        let item = self.qualified(f);
+        let (action, note) = self.open_in_review(&item, &ty, &target);
+        if let Some(note) = note {
+            self.status = note;
+        }
+        action
+    }
+
+    /// Item `r` as arguments name it: its id, with its project for one of another project.
+    fn qualified(&self, r: ItemRef) -> String {
+        let s = self.ws.summary_ref(r);
+        match s.project {
+            Some(p) => format!("{p}:{}", s.id),
+            None => s.id,
+        }
     }
 }

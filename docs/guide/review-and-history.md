@@ -38,7 +38,7 @@ or retargeted.
 
 ### Reviewing
 
-After reviewing, `tyr review ITEM` (in the terminal UI `space` `r`, or `R` in Review) writes
+After reviewing, `tyr review ITEM` (in the UIs `R` in Review, one link at a time) writes
 the current fingerprint on its links. `tyr review` alone lists what needs review: with
 version control, each suspect link with the commit it was reviewed against, and the
 `tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
