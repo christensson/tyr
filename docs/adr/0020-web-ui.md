@@ -78,8 +78,8 @@ The plan is in `docs/plans/web-ui.md`.
   (`Operation::stoppable`), runs for as long as someone waits for it
   (`Hub::reading`): the request of a client that left is dropped, an MCP client cancels its
   call, and the server, told to stop, ends the reads that still run after 2 s, answered
-  as `busy`. How a read stops is ADR 0005. A write goes on, is published and is told to the
-  other windows, whoever left. The browser app drops no request it made: closing or
+  as `busy`. How a read stops is ADR 0005. A write goes on, also one that
+  still waits for its turn, is published and is told to the other windows, whoever left. The browser app drops no request it made: closing or
   reloading the page ends its reads, a newer question doesn't.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an

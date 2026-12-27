@@ -309,10 +309,11 @@ pre-release and builds from source.
 - U2, U3, U5, U7: a query that takes too many steps is refused: 10 million, and 1,000 more
   for each item asked, a step being an element that `exists`, `all`, `filter` or `map` looks
   at. `check` reports `invalid-query` for such a `<tyr-query>`, `except` or `out_of_scope`
-  (the rule then excuses nothing) and `derive-failed` for a derived value of more than 100,000
-  steps, where it computed for minutes before. Only lists inside lists come near it: ask
-  with fewer of them, one inside the other. The limit counts steps, not time, so the verdict
-  is the same on every machine. No case changed, and none is new: one would take a minute.
+  (the rule then excuses nothing), `events` for the `sources` of an `out_of_scope` too, and
+  `derive-failed` for a derived value of more than 100,000 steps, where it computed for
+  minutes before. Only lists inside lists come near it: ask with fewer of them, one inside
+  the other. The limit counts steps, not time, so the verdict is the same on every machine.
+  No case changed, and none is new: one would take a minute.
 
 ### Added
 
@@ -601,7 +602,9 @@ pre-release and builds from source.
 - A read of the web UI or of an MCP client stops when nobody waits for it any more: the page
   was closed or reloaded, or the assistant cancelled its call. Before, it went on to its end,
   for minutes with a query of lists inside lists, and stopping the server waited for it; now
-  the server ends its reads 2 s after it is told to stop. A write is always finished.
+  the server ends its reads 2 s after it is told to stop.
+- A change saved in the web UI while another was being written is made though its page is
+  closed at once; it was lost while it waited for its turn.
 - In the browser an answer that comes late no longer replaces a newer one. When the project
   changed while the tree's filter was being answered, the tree could keep the items of the
   older answer; pins read as another window pinned, or two pins made at once, could hide the

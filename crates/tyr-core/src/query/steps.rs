@@ -21,6 +21,9 @@ const LOOK_EVERY: u64 = 1_000;
 /// How the refusal starts, by which [`refused`] knows it.
 const TOO_MANY: &str = "the query takes too many steps";
 
+/// And of a value.
+pub(super) const TOO_MANY_OF_A_VALUE: &str = "it takes too many steps";
+
 /// The steps left to one query or value, given to each evaluation of it.
 pub(super) struct Steps {
     limit: u64,
@@ -88,7 +91,17 @@ impl cel::Interrupt for Steps {
 
 /// Whether `e` refuses a query for its steps.
 pub(crate) fn refused(e: &Error) -> bool {
-    e.message.starts_with(TOO_MANY)
+    refusal_in(&e.message)
+}
+
+/// Whether `e` refuses a value for its steps.
+pub(crate) fn refused_value(e: &str) -> bool {
+    e.starts_with(TOO_MANY_OF_A_VALUE)
+}
+
+/// [`refused`], of a message.
+pub(super) fn refusal_in(message: &str) -> bool {
+    message.starts_with(TOO_MANY)
 }
 
 /// `n` as people read it: `10.1 million`, `100,000`.
@@ -109,6 +122,9 @@ pub(crate) mod tests {
     use crate::api::events::{EventsArgs, run as events};
     use crate::api::list::{ListArgs, list};
     use crate::api::{Access, Workspace};
+    use crate::exceptions::excepted;
+    use crate::graph::ItemRef;
+    use crate::model::Exception;
 
     thread_local! {
         /// The limit in place of the real ones on this thread, small enough for a test.
@@ -170,6 +186,109 @@ pub(crate) mod tests {
         std::fs::write(d.path().join("run.log"), log).unwrap();
         let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
         (d, ws)
+    }
+
+    /// <tyr-item id="03170712-1a47-4a02-8ed9-bb4c90460cc8" type="unittest">
+    /// A selection with a query refused for its steps is not known: `selected`, and a
+    /// `!selected` that would match all, is refused with the reason, also where the type is
+    /// computed, and an `out_of_scope` rule that asks it excuses nothing and is told by `check`
+    /// and `events`.
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_refused_selection_is_not_known() {
+        let not = "!selected(\"scope\")";
+        let scope = format!(
+            "<tyr-item id=\"0000000a-0000-4000-8000-000000000000\" type=\"scope\">\nS\n<tyr-list>\n<tyr-query q=\"{LOOPS}\"/>\n</tyr-list>\n</tyr-item>"
+        );
+        let (d, _) = project(&scope, "false", "false", "1");
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        let items = "items:\n  - {name: scope, selection: true}\n";
+        let text = text.replacen("items:\n", items, 1);
+        let text = text.replace("'false', reason: O.", &format!("'{not}', reason: O."));
+        std::fs::write(&model, text).unwrap();
+        let open = || Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let why = "the query takes too many steps (over 100): lists inside lists multiply (a query of a selection item, type 'scope')";
+        for q in ["selected(\"scope\")", not, "!selected(\"sc\" + \"ope\")"] {
+            let args = ListArgs {
+                query: Some(q.into()),
+                types: vec!["req".into()],
+                ..ListArgs::default()
+            };
+            let e = limited(100, || list(&open(), &args)).unwrap_err();
+            assert_eq!(e.message, why, "{q}");
+        }
+        let m =
+            format!("events 'result': out_of_scope (a): items: {why}; the rule excuses nothing");
+        assert_eq!(limited(100, || run(&open())), (0, vec![m.clone()]));
+        assert_eq!(run(&open()).0, 3);
+        let told = limited(100, || found(&mut open()));
+        assert!(told.contains(&format!("invalid-query: {m}")), "{told:?}");
+    }
+
+    /// <tyr-item id="66738478-9316-4351-a8d9-d7cc0125cd40" type="unittest">
+    /// An exception refused for its steps over one project's items excuses none of another
+    /// project's either, for which it was answered, and the next exception still may.
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_exception_refused_for_one_project_excuses_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let write = |dir: &str, rest: &str, items: usize| {
+            let dir = d.path().join(dir);
+            std::fs::create_dir(&dir).unwrap();
+            let model = format!(
+                "id: demo/{}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n{rest}",
+                dir.file_name().unwrap().display()
+            );
+            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+            let doc: String = (1..=items)
+                .map(|n| {
+                    format!("<tyr-item id=\"{n:08x}-0000-4000-8000-{items:012x}\" type=\"req\">\nR\n</tyr-item>\n\n")
+                })
+                .collect();
+            std::fs::write(dir.join("r.md"), doc).unwrap();
+        };
+        write("lib", "", 3);
+        write("main", "externals:\n  - {id: demo/lib, path: ../lib}\n", 1);
+        let ws = Workspace::open(&d.path().join("main"), Access::ReadOnly).unwrap();
+        let snap = ws.snapshot();
+        let w = snap.world();
+        let subjects: Vec<ItemRef> = (0..2)
+            .flat_map(|project| {
+                let n = w.member(project).unwrap().project.items.len();
+                (0..n).map(move |item| ItemRef { project, item })
+            })
+            .collect();
+        assert_eq!(subjects.len(), 4);
+        let by = |items: &str| Exception {
+            items: items.into(),
+            reason: "R.".into(),
+        };
+        let except = [by(&format!("!{LOOPS}")), by("title == 'R'")];
+        let count = |limit, except: &[Exception]| {
+            let x = limited(limit, || excepted(&w, except, &subjects));
+            let of = |n| x.by.values().filter(|by| **by == n).count();
+            (of(0), of(1), x.problems.len())
+        };
+        assert_eq!(count(330, &except), (4, 0, 0));
+        assert_eq!(count(200, &except[..1]), (0, 0, 1));
+        assert_eq!(count(200, &except), (0, 4, 1));
+    }
+
+    /// The requirements a run leaves out, and the messages of `events`.
+    fn run(ws: &Workspace) -> (usize, Vec<String>) {
+        let args = EventsArgs {
+            paths: vec!["run.log".into()],
+            ..Default::default()
+        };
+        let r = events(ws, &args).unwrap();
+        let out = (r.types[0].through[0].items.iter())
+            .filter(|i| i.out_of_scope.is_some())
+            .count();
+        let told: Vec<String> = r.diagnostics.iter().map(|d| d.message.clone()).collect();
+        (out, told)
     }
 
     /// The findings of `check` as `CODE: MESSAGE`, but for the links and items missing.
@@ -236,7 +355,7 @@ pub(crate) mod tests {
             [format!("invalid-query: <tyr-query q='{LOOPS}'>: {why}")]
         );
 
-        let excepted = |ws: &Workspace| {
+        let excused = |ws: &Workspace| {
             let c = coverage(ws, &CoverageArgs::default()).unwrap();
             (c.rules[0].total, c.rules[0].excepted())
         };
@@ -245,21 +364,8 @@ pub(crate) mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].starts_with("invalid-query: links 'verifies': require_incoming: except"));
         assert!(told[0].ends_with(why), "{told:?}");
-        assert_eq!(limited(100, || excepted(&ws)), (3, 0));
-        assert_eq!(excepted(&ws), (0, 3));
-
-        let run = |ws: &Workspace| {
-            let args = EventsArgs {
-                paths: vec!["run.log".into()],
-                ..Default::default()
-            };
-            let r = events(ws, &args).unwrap();
-            let out = (r.types[0].through[0].items.iter())
-                .filter(|i| i.out_of_scope.is_some())
-                .count();
-            let told: Vec<String> = r.diagnostics.iter().map(|d| d.message.clone()).collect();
-            (out, told)
-        };
+        assert_eq!(limited(100, || excused(&ws)), (3, 0));
+        assert_eq!(excused(&ws), (0, 3));
         let (_d, mut ws) = project("", "false", &none, "1");
         let m =
             format!("events 'result': out_of_scope (a): items: {why}; the rule excuses nothing");
@@ -268,6 +374,12 @@ pub(crate) mod tests {
             [format!("invalid-query: {m}")]
         );
         assert_eq!(limited(100, || run(&ws)), (0, vec![m]));
+        assert_eq!(run(&ws), (3, vec![]));
+
+        // Its `sources` too, which only a run asks.
+        let (_d, ws) = project("", "false", &format!("true', sources: '{none}"), "1");
+        let m = "events 'result': out_of_scope (a): sources: it takes too many steps (over 100): lists inside lists multiply; the rule excuses nothing";
+        assert_eq!(limited(100, || run(&ws)), (0, vec![m.into()]));
         assert_eq!(run(&ws), (3, vec![]));
 
         let (_d, mut ws) = limited(100, || project("", "false", "false", LOOPS));

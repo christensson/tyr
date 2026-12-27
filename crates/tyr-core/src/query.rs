@@ -25,7 +25,7 @@ use crate::scan::Project;
 
 mod steps;
 use steps::Steps;
-pub(crate) use steps::refused as refused_for_steps;
+pub(crate) use steps::{refused as refused_for_steps, refused_value};
 mod names;
 pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
 mod selection;
@@ -365,9 +365,10 @@ impl Query {
     }
 
     /// Whether the query may look at lists element by element, all that counts as steps
-    /// ([`steps`]): by its words, so also when one stands in a string.
+    /// ([`steps`]), or ask a selection whose queries may: by its words, so also when one
+    /// stands in a string.
     pub(crate) fn loops(&self) -> bool {
-        (["all", "exists", "filter", "map"].iter()).any(|w| self.source.contains(w))
+        (["all", "exists", "filter", "map", "selected"].iter()).any(|w| self.source.contains(w))
     }
 
     /// The selection types the query names in `selected("TYPE")`, as written; `None` for
@@ -513,6 +514,12 @@ impl Query {
                     },
                 ) {
                     return Err(err!(InvalidInput, "query failed: selected: {e}"));
+                }
+            }
+            // Nor is a selection that is not known the empty one.
+            for ty in self.selected_names() {
+                if let Some(e) = s.refused(ty.as_deref()) {
+                    return Err(err!(InvalidInput, "{e}"));
                 }
             }
         }
@@ -1504,7 +1511,7 @@ impl ValueExpr {
         match self.program.execute(&ctx) {
             Ok(v) => cel_to_json(&v),
             Err(ExecutionError::Interrupted) => {
-                Err(format!("it takes too many steps {}", steps.why()))
+                Err(format!("{} {}", steps::TOO_MANY_OF_A_VALUE, steps.why()))
             }
             Err(ExecutionError::UndeclaredReference(_) | ExecutionError::NoSuchKey(_)) => Ok(None),
             Err(ExecutionError::DivisionByZero(_) | ExecutionError::RemainderByZero(_)) => {

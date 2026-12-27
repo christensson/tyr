@@ -1080,6 +1080,90 @@ pub fn http_router(
 
 #[cfg(test)]
 mod tests {
+    /// <tyr-item id="240e559b-83ec-438b-aca6-3c69c91e6b02" type="unittest">
+    /// A read whose client cancels its call (`notifications/cancelled`) stops while the
+    /// connection stays open, on stdio and in the hub that serves MCP over HTTP.
+    /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+    /// </tyr-item>
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_read_stops() {
+        use rmcp::ServiceExt;
+        use serde_json::json;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+        )
+        .unwrap();
+        let item =
+            "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\">\nR\n</tyr-item>\n";
+        std::fs::write(d.path().join("r.md"), item).unwrap();
+        // Up to the limit of steps: many seconds in a test's build.
+        let l = format!("[{}]", vec!["1"; 60].join(","));
+        let q = format!("{l}.all(a, {l}.all(b, {l}.all(c, {l}.all(d, a + b + c + d > 0))))");
+        let root = tyr_core::store::canonical(d.path()).unwrap();
+        let on_stdio = super::TyrServer::new(&root, true, false, false);
+        #[cfg(feature = "mcp-http")]
+        let in_hub = {
+            let hub = tyr_server::Hub::open(&root, true, false, Default::default()).unwrap();
+            super::TyrServer {
+                hub: Some(std::sync::Arc::new(hub)),
+                ..on_stdio.clone()
+            }
+        };
+        #[cfg(feature = "mcp-http")]
+        let servers = [on_stdio, in_hub];
+        #[cfg(not(feature = "mcp-http"))]
+        let servers = [on_stdio];
+        for (n, server) in servers.into_iter().enumerate() {
+            let (ours, theirs) = tokio::io::duplex(1 << 16);
+            let served =
+                tokio::spawn(async move { server.serve(theirs).await.unwrap().waiting().await });
+            let (from, mut to) = tokio::io::split(ours);
+            let mut lines = tokio::io::BufReader::new(from).lines();
+            let call = json!({"name": "tyr_list", "arguments": {"query": q}});
+            for m in [
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call}),
+            ] {
+                to.write_all(format!("{m}\n").as_bytes()).await.unwrap();
+            }
+            assert!(
+                lines
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .contains("\"id\":1")
+            );
+            // Under way: a call cancelled before it reads would show nothing.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(
+                tyr_core::stop::stopped(),
+                n,
+                "stopped before it was cancelled"
+            );
+            let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}});
+            to.write_all(format!("{cancel}\n").as_bytes())
+                .await
+                .unwrap();
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            while tyr_core::stop::stopped() == n {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "the cancelled read goes on"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(!served.is_finished(), "the connection closed");
+            drop((lines, to));
+        }
+    }
+
     /// <tyr-item id="c7a17227-a1df-4b0e-a0a7-c89627f8a3bc" type="unittest">
     /// The sentences file mode replaces are in the instructions, and its text names the root.
     /// <tyr-link type="verifies" target="4936565d-16c7-4fe8-87a7-608f961f8deb"></tyr-link>

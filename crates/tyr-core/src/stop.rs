@@ -13,10 +13,19 @@
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// Set by whoever may stop the read, and never cleared.
 pub type Flag = Arc<AtomicBool>;
+
+/// How many reads of this process were stopped on their way.
+static STOPPED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many reads of this process were stopped on their way, for the front ends' tests.
+#[doc(hidden)]
+pub fn stopped() -> usize {
+    STOPPED.load(Relaxed)
+}
 
 /// Whoever waits for a read's answer: when it goes, the read is to stop.
 #[derive(Default)]
@@ -58,7 +67,10 @@ pub fn with<T>(flag: &Flag, f: impl FnOnce() -> T) -> Option<T> {
     // locks are taken also after a panic.
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(out) => Some(out),
-        Err(e) if e.is::<Stopped>() => None,
+        Err(e) if e.is::<Stopped>() => {
+            STOPPED.fetch_add(1, Relaxed);
+            None
+        }
         Err(e) => resume_unwind(e),
     }
 }
@@ -177,7 +189,7 @@ mod tests {
     /// A read stopped at any of the places where it looks gives nothing, and leaves nothing
     /// in the snapshot: it answers the same read then as one never stopped. So for `check`, `coverage`, `list` with a query and
     /// with words, `doc` with a query's list, `events`, `log`, `diff`, `impact` and
-    /// `review` with `list`, each of which looks at least once.
+    /// `review` with `list`, each of which looks at least once; `find` stops too.
     /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -225,6 +237,15 @@ mod tests {
             }
             assert!(stopped > 0, "{name} never looks");
         }
+        let ws = open();
+        let args = crate::api::wire::FindArgs {
+            words: "version".into(),
+            ..Default::default()
+        };
+        LOOKS.set(2);
+        let found = with(&Flag::default(), || crate::api::find::find(&ws, &args));
+        LOOKS.set(0);
+        assert!(found.is_none(), "find goes on");
     }
 
     /// <tyr-item id="eb50bff6-3bdf-44fd-833f-684e42586133" type="unittest">

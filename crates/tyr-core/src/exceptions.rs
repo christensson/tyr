@@ -39,6 +39,7 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
                 continue;
             }
         };
+        let mut refused = false;
         for (&k, items) in &mut left {
             let Some(m) = w.member(k) else { continue };
             if items.is_empty() {
@@ -59,8 +60,21 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
                     let found: BTreeSet<usize> = found.into_iter().collect();
                     items.retain(|i| !found.contains(i));
                 }
-                Err(e) => out.problems.push((n, e.to_string())),
+                Err(e) => {
+                    refused |= crate::query::refused_for_steps(&e);
+                    out.problems.push((n, e.to_string()));
+                }
             }
+        }
+        // Refused for its steps in one project, it excuses nothing in the others either.
+        if refused {
+            out.by.retain(|r, by| {
+                let kept = *by != n;
+                if !kept {
+                    left.entry(r.project).or_default().push(r.item);
+                }
+                kept
+            });
         }
     }
     out

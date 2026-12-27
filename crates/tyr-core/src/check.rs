@@ -509,6 +509,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         *later.entry(items[i].id.as_str()).or_default() += 1;
     }
     for (i, it) in items.iter().enumerate() {
+        crate::stop::here();
         match &it.raw_id {
             None => out.push(diag(
                 it,
@@ -2067,6 +2068,7 @@ pub fn coverage_with(
                 })
                 .collect();
             for (i, it) in items.iter().enumerate() {
+                crate::stop::here();
                 // A duplicate's copy is reported as `duplicate-id` only: links to its id
                 // reach the first item, so it would lack them all.
                 if !applies(&it.item_type) || !keep(i) || it.obsolete || graph.is_copy(i) {
@@ -2179,6 +2181,7 @@ pub fn coverage_with(
                         continue;
                     }
                     for (i, it) in m.project.items.iter().enumerate() {
+                        crate::stop::here();
                         let r = ItemRef {
                             project: k,
                             item: i,

@@ -206,7 +206,7 @@ pub struct Hub {
     /// Told whenever the gate is let go ([`Gate`]).
     released: Arc<tokio::sync::Notify>,
     /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
-    queued: std::sync::atomic::AtomicUsize,
+    pub(crate) queued: std::sync::atomic::AtomicUsize,
     /// The paths the watcher's events named that no rescan has looked at yet: a read that
     /// looks first looks at them too (a file that gained its first tag).
     pub(crate) pending: Mutex<BTreeSet<PathBuf>>,
@@ -511,29 +511,14 @@ impl Hub {
             );
             return (Err(e), p.revision());
         }
-        let gate = if write {
-            let queued = Queued::new(&self.queued);
-            if tyr_core::lock::tracing() {
-                let _as = tyr_core::lock::trace_as(tag);
-                tyr_core::lock::trace("queue", &queued.0.to_string());
-            }
-            let gate = self.enter().await;
-            drop(queued);
-            Some(gate)
-        } else {
-            if by.look {
-                self.look_before_read(&p).await;
-            }
-            None
-        };
+        if !write && by.look {
+            self.look_before_read(&p).await;
+        }
         let hub = self.clone();
         let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
         let stoppable = op.stoppable(&args);
-        let work = move || {
+        let work = move |gate: Option<Gate>| {
             let _as = tyr_core::lock::trace_as(tag);
-            // The gate is held until the write is published, also when the request that
-            // made it is dropped meanwhile.
-            let gate = gate;
             let (ws, revision) = match p.workspace() {
                 Ok(w) => w,
                 Err(e) => return (Err(e), p.revision()),
@@ -582,13 +567,30 @@ impl Hub {
             (out.map(then), rev)
         };
         if stoppable {
-            return match self.reading(work).await {
+            return match self.reading(move || work(None)).await {
                 Ok(done) => done,
                 Err(e) => (Err(e), 0),
             };
         }
-        // A write, or a look at one, ends though the request that made it is dropped.
-        let done = tokio::task::spawn_blocking(work).await;
+        // A task of its own: a write waits for its turn, is made and published, and holds the
+        // gate until then, also when the request that made it is dropped meanwhile.
+        let hub = self.clone();
+        let done = tokio::spawn(async move {
+            let gate = match write {
+                false => None,
+                true => {
+                    let queued = Queued::new(&hub.queued);
+                    if tyr_core::lock::tracing() {
+                        let _as = tyr_core::lock::trace_as(tag);
+                        tyr_core::lock::trace("queue", &queued.0.to_string());
+                    }
+                    Some(hub.enter().await)
+                }
+            };
+            tokio::task::spawn_blocking(move || work(gate)).await
+        })
+        .await
+        .flatten();
         done.unwrap_or_else(|e| {
             (
                 Err(tyr_core::err!(Internal, "the operation failed: {e}")),

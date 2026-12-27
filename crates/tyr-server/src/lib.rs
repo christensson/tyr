@@ -290,10 +290,13 @@ impl Server {
                 hub.stop_reads();
             });
         };
-        axum::serve(self.listener, self.router)
+        let served = axum::serve(self.listener, self.router)
             .with_graceful_shutdown(stopped)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        // The writes still waiting for their turn, whose clients may be gone, come first.
+        drop(self.hub.enter().await);
+        served
     }
 }
 

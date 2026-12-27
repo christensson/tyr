@@ -14,7 +14,7 @@ use super::{ScopeRule, SourceRow};
 use crate::diagnostic::Severity;
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, ItemType, Model, split_qualified};
-use crate::query::{Query, ValueExpr, refused_for_steps};
+use crate::query::{Query, ValueExpr, refused_for_steps, refused_value};
 
 /// The rules of one event type in one run.
 pub(super) struct Scope {
@@ -22,6 +22,8 @@ pub(super) struct Scope {
     excused: HashMap<ItemRef, usize>,
     /// The rules as the result shows them.
     pub(super) rules: Vec<ScopeRule>,
+    /// The rules whose `sources` was refused for its steps, in words.
+    pub(super) problems: Vec<String>,
 }
 
 impl Scope {
@@ -30,6 +32,7 @@ impl Scope {
         Scope {
             excused: HashMap::new(),
             rules: Vec::new(),
+            problems: Vec::new(),
         }
     }
 
@@ -47,6 +50,7 @@ impl Scope {
         let (members, _) = judged_projects(world, model, def);
         let mut matched: Vec<HashSet<ItemRef>> = Vec::new();
         let mut holds: Vec<Vec<bool>> = Vec::new();
+        let mut problems = Vec::new();
         let mistakes = mistakes(world, def);
         for (r, rule) in def.out_of_scope.iter().enumerate() {
             // A rule with a typo may match the wrong items, and one whose query is refused for
@@ -57,7 +61,14 @@ impl Scope {
             });
             holds.push(match &rule.sources {
                 None => vec![true; sources.len()],
-                Some(x) => holding(model, x, sources),
+                Some(x) => holding(model, x, sources).unwrap_or_else(|e| {
+                    problems.push(format!(
+                        "events '{}': out_of_scope ({}): sources: {e}; the rule excuses nothing",
+                        def.name,
+                        super::letter(r)
+                    ));
+                    vec![false; sources.len()]
+                }),
             });
         }
         let mut excused: HashMap<ItemRef, usize> = HashMap::new();
@@ -86,7 +97,11 @@ impl Scope {
                 items_out: 0,
             })
             .collect();
-        Scope { excused, rules }
+        Scope {
+            excused,
+            rules,
+            problems,
+        }
     }
 
     /// The rule that puts `x` out of scope, if one does.
@@ -257,10 +272,15 @@ fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<Hash
 
 /// Whether the expression `x` holds for each source: true only when it gives `true`. A
 /// field a source does not have is `null` (`[]` for a field its type has several values
-/// of); an expression that fails holds for no source, the safe side.
-fn holding(model: &Model, x: &str, sources: &[(usize, &SourceRow)]) -> Vec<bool> {
+/// of); an expression that fails holds for no source, the safe side. An error when it takes
+/// too many steps.
+fn holding(
+    model: &Model,
+    x: &str,
+    sources: &[(usize, &SourceRow)],
+) -> std::result::Result<Vec<bool>, String> {
     let Ok(expr) = ValueExpr::compile(x, false) else {
-        return vec![false; sources.len()];
+        return Ok(vec![false; sources.len()]);
     };
     (sources.iter())
         .map(|(_, row)| {
@@ -277,7 +297,10 @@ fn holding(model: &Model, x: &str, sources: &[(usize, &SourceRow)]) -> Vec<bool>
                     None => Value::Null,
                 })
             };
-            matches!(expr.eval(&get), Ok(Some(Value::Bool(true))))
+            match expr.eval(&get) {
+                Err(e) if refused_value(&e) => Err(e),
+                v => Ok(matches!(v, Ok(Some(Value::Bool(true))))),
+            }
         })
         .collect()
 }
@@ -456,11 +479,11 @@ mod tests {
         let model = &ws.project().model;
         assert_eq!(
             super::holding(model, "lane != \"web\"", &[(0, &row)]),
-            [true]
+            Ok(vec![true])
         );
         assert_eq!(
             super::holding(model, "lane == \"web\"", &[(0, &row)]),
-            [false]
+            Ok(vec![false])
         );
         // With R6's test failed: fail, never out of scope.
         let failed6 = [windows, &event(0x16, "failed")].concat();

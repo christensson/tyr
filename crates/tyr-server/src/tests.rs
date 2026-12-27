@@ -1409,6 +1409,52 @@ async fn reads_do_not_wait_for_a_publish() {
     assert_eq!(hub.home().revision(), first + 1);
 }
 
+/// <tyr-item id="a1faeab4-b826-426b-a796-4b2652fbf25c" type="unittest">
+/// A write whose request is dropped while it waits for its turn is made and published when
+/// its turn comes.
+/// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_write_outlives_its_client() {
+    let (_d, root) = example();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&root, false, false, Locations::default()).unwrap()).await,
+    );
+    let first = hub.home().revision();
+    let gate = hub.enter().await;
+    let h = hub.clone();
+    let write = tokio::spawn(async move {
+        let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
+        h.run("_", "set", args, Source::Web, &Principal::local())
+            .await
+    });
+    let until = |done: Box<dyn Fn() -> bool + Send>, what: &'static str| {
+        blocking(move || {
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            while !done() {
+                assert!(std::time::Instant::now() < end, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    };
+    let h = hub.clone();
+    until(
+        Box::new(move || h.queued.load(std::sync::atomic::Ordering::SeqCst) == 1),
+        "the write does not wait",
+    )
+    .await;
+    write.abort();
+    assert!(write.await.unwrap_err().is_cancelled());
+    assert_eq!(hub.home().revision(), first);
+    drop(gate);
+    let h = hub.clone();
+    until(
+        Box::new(move || h.home().revision() == first + 1),
+        "the write is lost",
+    )
+    .await;
+}
+
 /// A read that never ends by itself, for [`Hub::reading`]'s hook: lists over and over, and
 /// says on `started` that it began. Gives up after a minute.
 fn endless(root: &Path, started: std::sync::mpsc::Sender<()>) -> Arc<dyn Fn() + Send + Sync> {

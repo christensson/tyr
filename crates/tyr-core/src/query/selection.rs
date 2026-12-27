@@ -9,7 +9,7 @@
 //! depends on another; computing them meets a guard, never a loop.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use cel::common::ast::{Expr, LiteralValue};
@@ -28,6 +28,9 @@ pub struct Selections {
     pub items: Vec<Selecting>,
     /// By selection type: the items its items select.
     sets: HashMap<String, HashSet<ItemRef>>,
+    /// By selection type: why its selection is not known, a query of one of its items being
+    /// refused for its steps.
+    refused: BTreeMap<String, String>,
 }
 
 /// A selection item of the opened project and what it selects.
@@ -67,6 +70,16 @@ impl Selections {
             Some(set) => Ok(set.contains(&r)),
             None => Err(self.unknown(ty)),
         }
+    }
+
+    /// Why `selected(ty)` has no answer for any item: a query of the selection takes too many
+    /// steps. `None` as `ty`: a type not named as such, which may be any.
+    pub(super) fn refused(&self, ty: Option<&str>) -> Option<String> {
+        let (ty, why) = match ty {
+            Some(ty) => self.refused.get_key_value(ty)?,
+            None => self.refused.first_key_value()?,
+        };
+        Some(format!("{why} (a query of a selection item, type '{ty}')"))
     }
 
     /// Why `ty` cannot be named in `selected`.
@@ -124,6 +137,7 @@ fn compute(world: &World) -> Selections {
     let mut sets: HashMap<String, HashSet<ItemRef>> =
         types.iter().map(|t| (t.clone(), HashSet::new())).collect();
     let mut items: Vec<Selecting> = Vec::new();
+    let mut refused = BTreeMap::new();
     if !types.is_empty() {
         for (li, l) in p.lists.iter().enumerate() {
             let Some(i) = l.item else { continue };
@@ -145,10 +159,15 @@ fn compute(world: &World) -> Selections {
                     Child::Query(q) => {
                         let x = &p.queries[q];
                         // One that calls `selected` is refused (`rows_of`).
-                        if x.valid
-                            && let Ok(found) = crate::refs::rows_of(world, 0, x)
-                        {
-                            selected.extend(found);
+                        if !x.valid {
+                            continue;
+                        }
+                        match crate::refs::rows_of(world, 0, x) {
+                            Ok(found) => selected.extend(found),
+                            Err(e) if super::steps::refusal_in(&e.message()) => {
+                                refused.entry(it.item_type.clone()).or_insert(e.message());
+                            }
+                            Err(_) => {}
                         }
                     }
                 }
@@ -169,6 +188,7 @@ fn compute(world: &World) -> Selections {
         types,
         items,
         sets,
+        refused,
     }
 }
 

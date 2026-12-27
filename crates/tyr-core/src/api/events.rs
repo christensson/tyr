@@ -1162,13 +1162,18 @@ impl<'a> Judged<'a> {
         let ws = self.ws;
         let model = &ws.project().model;
         let mut types = Vec::new();
+        let mut refused = Vec::new();
         for (k, def) in model.events.iter().enumerate() {
             let named = asked.contains(&def.name);
             if !named && (!asked.is_empty() || self.read[k] == 0) {
                 continue;
             }
-            types.push(self.section(k, def));
+            types.push(self.section(k, def, &mut refused));
         }
+        self.diagnostics.extend(
+            (refused.into_iter())
+                .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p)),
+        );
         sort_diagnostics(&mut self.diagnostics);
         EventsResult {
             query: None,
@@ -1185,7 +1190,9 @@ impl<'a> Judged<'a> {
         }
     }
 
-    fn section(&self, k: usize, def: &EventType) -> TypeSection {
+    /// The section of event type `def`, the `k`th; what `check` cannot tell of its rules goes
+    /// to `refused`.
+    fn section(&self, k: usize, def: &EventType, refused: &mut Vec<String>) -> TypeSection {
         let mine: Vec<&Ev> = self.events.iter().filter(|e| e.event_type == k).collect();
         // Its sources, numbered in the order first used.
         let mut sources: Vec<SourceRow> = Vec::new();
@@ -1221,6 +1228,7 @@ impl<'a> Judged<'a> {
                 Scope::new(&self.world, model, def, &read)
             }
         };
+        refused.append(&mut scope.problems);
         let mut by_target: BTreeMap<ItemRef, Vec<&Ev>> = BTreeMap::new();
         for e in &mine {
             by_target.entry(e.target).or_default().push(e);

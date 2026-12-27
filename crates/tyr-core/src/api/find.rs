@@ -34,6 +34,7 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
     for k in (0..w.members.len()).filter(|&k| listed.sees(k)) {
         let Some(m) = w.member(k) else { continue };
         for (item, it) in m.project.items.iter().enumerate() {
+            crate::stop::here();
             let r = ItemRef { project: k, item };
             if it.obsolete || k == 0 && args.without.as_deref() == Some(it.id.as_str()) {
                 continue;
