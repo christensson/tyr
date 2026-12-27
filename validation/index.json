@@ -2353,7 +2353,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "18ebdabe4d82cfa0",
+      "hash": "d441e8e98f6f8bc2",
       "id": "758dc8c9-0259-4352-8f5f-27d3e95f270f",
       "key": "SW-CHECK-21",
       "title": "A problem names its remedy",
@@ -2428,7 +2428,7 @@
         "dangling-in-conflict",
         "no-conflict-marker"
       ],
-      "hash": "3840cf7aa13f14a1",
+      "hash": "4b4f6b4b9eeeda42",
       "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
       "key": "SW-CHECK-29",
       "title": "Unresolved merge conflicts",

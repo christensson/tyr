@@ -204,9 +204,9 @@ the item and `check` reports it twice, as below; the empty side would drop its c
 stand twice after a merge without a conflict. `tyr check` reports the second one
 (`duplicate-id`) and says in what the two differ, and which links only one of them has. Carry
 over what you need to the one you keep, in your editor (a command cannot tell the two apart by
-their id), then delete the other with the command it prints: `tyr delete reqs/brakes.md:25` keeps
-the one elsewhere, and the links to the item with it. When several are reported, run `tyr check`
-again after each deletion, since the lines below it move.
+their id). That moves lines, so run `tyr check` again, then delete the other with the command it
+prints now: `tyr delete reqs/brakes.md:25` keeps the one elsewhere, and the links to the item with
+it. When several are reported, run `tyr check` again after each deletion too.
 
 **Already committed.** `tyr diff --base MERGE^1 --head MERGE` compares the merge with the branch
 it was made on, `--base MERGE^2` with the one it joined.

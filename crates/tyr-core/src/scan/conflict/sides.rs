@@ -2,12 +2,13 @@
 //! that both sides have, such as a closing tag, so that "both joined" can make one item of
 //! two or lose what one of them had.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::marker;
 use crate::formats::Format;
 use crate::parse::ItemTag;
-use crate::scan::short_id;
+use crate::scan::{LineIndex, short_id};
 
 /// How many items a message names.
 const NAMED: usize = 6;
@@ -76,9 +77,16 @@ fn parts(text: &str, r: &Range<usize>) -> Option<Parts> {
     })
 }
 
+/// Those of `tags`, which are in order, that start in `r`.
+fn within<'a>(tags: &'a [ItemTag], r: &Range<usize>) -> &'a [ItemTag] {
+    let from = tags.partition_point(|t| t.span.start < r.start);
+    let to = tags.partition_point(|t| t.span.start < r.end);
+    &tags[from..to.max(from)]
+}
+
 fn side(tags: &[ItemTag], r: &Range<usize>) -> Side {
     let mut out = Side::default();
-    for t in tags.iter().filter(|t| r.contains(&t.span.start)) {
+    for t in within(tags, r) {
         match t.closing {
             true if out.items.is_empty() => out.ends_another = true,
             true => out.open = false,
@@ -119,7 +127,11 @@ fn tags_of(
             blank(&mut one, &text[kept.end..r.end]);
         }
         one.push_str(&text[one.len()..]);
-        let of_second = |at: usize| (split.iter().flatten()).any(|p| p.second.contains(&at));
+        let of_second = |at: usize| {
+            holding(all, at)
+                .and_then(|k| split[k].as_ref())
+                .is_some_and(|p| p.second.contains(&at))
+        };
         out.extend(
             crate::parse::item_tags(&format.views(&one).scan)
                 .into_iter()
@@ -128,6 +140,12 @@ fn tags_of(
     }
     out.sort_by_key(|t| t.span.start);
     out
+}
+
+/// Which of the conflicts `all`, in order, holds the offset `at`.
+fn holding(all: &[Range<usize>], at: usize) -> Option<usize> {
+    let k = all.partition_point(|r| r.start <= at).checked_sub(1)?;
+    all[k].contains(&at).then_some(k)
 }
 
 /// Whether `line` opens or closes a code fence.
@@ -173,10 +191,21 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
     let split: Vec<Option<Parts>> = all.iter().map(|r| parts(text, r)).collect();
     let tags = tags_of(text, format, all, &split);
     let source = format.comments().is_some();
-    let line = |at: usize| text[..at].matches('\n').count() + 1;
-    let inside = |at: usize| all.iter().position(|r| r.contains(&at));
+    let index = LineIndex::new(text);
+    let line = |at: usize| index.line(at);
+    let inside = |at: usize| holding(all, at);
+    // Where each item begins, by its id, and the tags outside conflicts.
+    let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
+    for t in tags.iter().filter(|t| !t.closing) {
+        if let Some(id) = &t.id {
+            places.entry(id).or_default().push(t.span.start);
+        }
+    }
+    let outside: Vec<&ItemTag> = (tags.iter())
+        .filter(|t| inside(t.span.start).is_none())
+        .collect();
     // Conflicts within the lines that two items of an earlier one share, with its answer.
-    let mut within: Vec<(usize, String)> = Vec::new();
+    let mut shares: Vec<(usize, String)> = Vec::new();
     for (k, p) in split.iter().enumerate() {
         let Some(p) = p else { continue };
         let (a, b) = (side(&tags, &p.first), side(&tags, &p.second));
@@ -203,15 +232,16 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
         // Items that stand in this file outside the conflict, or in another one's side.
         let elsewhere = |o: &Opened, in_conflict: bool| {
             let id = o.id.as_ref()?;
-            tags.iter()
-                .filter(|t| !t.closing && t.id.as_ref() == Some(id))
-                .map(|t| t.span.start)
-                .find(|&at| match inside(at) {
-                    None => !in_conflict,
-                    Some(j) if j == k => false,
-                    Some(_) => in_conflict,
-                })
+            (places.get(id.as_str())?.iter().copied()).find(|&at| match inside(at) {
+                None => !in_conflict,
+                Some(j) if j == k => false,
+                Some(_) => in_conflict,
+            })
         };
+        // The closing tag that a side goes on to below the conflict, when one is next.
+        let next = outside.partition_point(|t| t.span.start < all[k].end);
+        let below = outside.get(next).copied().filter(|t| t.closing);
+        let part = a.ends_another || b.ends_another;
         let mut once: Vec<Opened> = Vec::new();
         for o in &here {
             if o.id.is_none() || !once.iter().any(|x| x.id == o.id) {
@@ -224,6 +254,19 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
             (rest.into_iter()).partition(|o| elsewhere(o, true).is_some());
         if !(moved.is_empty() && twice.is_empty()) {
             let mut said = Vec::new();
+            // The lines below that go with it, when the other side begins no item they end.
+            let tail = |s: &Side, other: &Side| {
+                (s.items.last()).is_some_and(|o| s.open && !other.open && moved.contains(o))
+            };
+            let tail = below
+                .filter(|_| tail(&a, &b) || tail(&b, &a))
+                .map(|t| {
+                    format!(
+                        ", the last one with its lines below the conflict, to line {}",
+                        line(t.span.start)
+                    )
+                })
+                .unwrap_or_default();
             if let [first, more @ ..] = moved.as_slice() {
                 let at = |o: &Opened| line(elsewhere(o, false).unwrap_or(o.at));
                 let (it, one) = match more {
@@ -235,8 +278,12 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                     false => format!("{} at line {}", name(o), at(o)),
                 });
                 said.push(format!(
-                    "{stand}, where one branch moved {it}: leave {it} out here, after carrying \
-                     over what differs in {one}"
+                    "{stand}, where one branch moved {it}: leave {it} out here{}, after \
+                     carrying over what differs in {one}",
+                    match more {
+                        [] => tail.replace(", the last one with", ", with"),
+                        _ => tail,
+                    }
                 ));
             }
             for o in twice.iter().take(NAMED) {
@@ -256,10 +303,37 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                     named(&rest, with_line)
                 ));
             }
+            if part {
+                said.push(
+                    "of the item above, whose end is in the conflict, keep what each side changed"
+                        .to_string(),
+                );
+            }
             out[k] = Some(format!("{}; then {delete}", said.join("; ")));
             continue;
         }
         if a.items.is_empty() || b.items.is_empty() {
+            // One side ends an item and begins another: what the other side holds is of the
+            // first, and joined it would become part of the second.
+            let (has, other, of) = match b.items.is_empty() {
+                true => (&a, &p.second, "second"),
+                false => (&b, &p.first, "first"),
+            };
+            if has.ends_another && !text[other.clone()].trim().is_empty() {
+                let (one, it) = match has.items.len() {
+                    1 => ("begins", "it"),
+                    _ => ("begin", "them"),
+                };
+                let ends = (within(&tags, if of == "second" { &p.first } else { &p.second }))
+                    .first()
+                    .map_or(0, |t| line(t.span.start));
+                out[k] = Some(format!(
+                    "{} {one} on one side only, and the {of} side is of the item above {it}: \
+                     put its lines into that item, above its `</tyr-item>` at line {ends}, \
+                     keeping what each side changed, and {delete}",
+                    named(&has.items, with_line)
+                ));
+            }
             continue;
         }
 
@@ -269,8 +343,11 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                     .iter()
                     .all(|s| s.items.iter().any(|x| x.id == o.id))
         };
-        let part = a.ends_another || b.ends_another;
-        if rest.iter().all(shared) && !part {
+        let above = match part {
+            true => " and the end of the item above",
+            false => "",
+        };
+        if rest.iter().all(shared) {
             // Nothing but the tag on each side.
             let bare = [(&a, &p.first), (&b, &p.second)].iter().all(|(s, r)| {
                 matches!(s.items.as_slice(), [o] if text[r.start..o.at].trim().is_empty()
@@ -283,10 +360,14 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                     name(one)
                 ),
                 all => format!(
-                    "both sides hold {}: keep {} once, with the values, links and text that \
+                    "both sides hold {}{above}: keep {} once, with the values, links and text that \
                      each side changed, and {delete}",
                     named(all, name),
-                    if all.len() == 1 { "it" } else { "each" }
+                    if all.len() == 1 && !part {
+                        "it"
+                    } else {
+                        "each"
+                    }
                 ),
             });
             continue;
@@ -295,7 +376,7 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
             2 => "two items".to_string(),
             n => format!("{n} items"),
         };
-        let what = format!("its sides are {what}, {}", named(&rest, with_line));
+        let what = format!("its sides are {what}, {}{above}", named(&rest, with_line));
         let whole = format!(
             "{what}: keep each of them once, whole and with what each side changed, to a \
              closing `</tyr-item>` of its own, and {delete}"
@@ -310,7 +391,7 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
         if !a.open {
             // The first side closes the code fence that the line above the conflict opens,
             // and the second begins in it.
-            let ends = (tags.iter()).rfind(|t| t.closing && p.first.contains(&t.span.start));
+            let ends = (within(&tags, &p.first).iter()).rfind(|t| t.closing);
             let above = text[..all[k].start].lines().next_back().unwrap_or("");
             let fence = !source
                 && opens_fence(above)
@@ -342,19 +423,23 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
 
         // Both sides go on below the conflict, to one closing tag.
         let end = all[k].end;
-        let below = (tags.iter()).find(|t| t.span.start >= end && inside(t.span.start).is_none());
-        let Some(closing) = below.filter(|t| t.closing) else {
+        let Some(closing) = below else {
             out[k] = Some(whole);
             continue;
         };
         let between: Vec<usize> = (k + 1..all.len())
-            .filter(|&j| all[j].start < closing.span.start)
+            .take_while(|&j| all[j].start < closing.span.start)
             .collect();
         let from = line(end) + 1;
         let mut to = line(closing.span.start);
         // The first side begins above its item's code fence, so it ends below one.
         let before = &text[p.first.start..a.items[0].at];
-        if !source && before.lines().any(opens_fence) && text.lines().nth(to).is_some_and(is_fence)
+        if !source
+            && before.lines().any(opens_fence)
+            && text[closing.span.end..]
+                .lines()
+                .nth(1)
+                .is_some_and(is_fence)
         {
             to += 1;
         }
@@ -374,7 +459,7 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
                 name(first),
                 name(second)
             );
-            within.extend(between.into_iter().map(|j| (j, says.clone())));
+            shares.extend(between.into_iter().map(|j| (j, says.clone())));
             continue;
         }
         let code = match source {
@@ -394,7 +479,7 @@ pub(super) fn advice(text: &str, format: &dyn Format, all: &[Range<usize>]) -> V
             ),
         });
     }
-    for (j, says) in within {
+    for (j, says) in shares {
         out[j].get_or_insert(says);
     }
     out
@@ -510,6 +595,44 @@ mod tests {
                         .into(),
                 ],
             ),
+            // One side ends an item and begins another; the other is of the first.
+            (
+                "a.md",
+                open(a)
+                    + &conflict(&format!("Ours.\n</tyr-item>\n{}", open(b)), "Theirs.\n")
+                    + "</tyr-item>\n",
+                vec![
+                    "bbbbbbbb (line 6) begins on one side only, and the second side is of the \
+                     item above it: put its lines into that item, above its `</tyr-item>` at \
+                     line 5, keeping what each side changed, and delete the marker lines"
+                        .into(),
+                ],
+            ),
+            (
+                "a.md",
+                open(a)
+                    + &conflict(
+                        &format!("Ours.\n</tyr-item>\n{}", open(b)),
+                        &format!("Theirs.\n</tyr-item>\n{}More.\n", open(b)),
+                    )
+                    + "</tyr-item>\n",
+                vec![
+                    "both sides hold bbbbbbbb and the end of the item above: keep each once, \
+                     with the values, links and text that each side changed, and delete"
+                        .into(),
+                ],
+            ),
+            // Moved, with its end below the conflict.
+            (
+                "a.md",
+                whole(a) + &conflict(&open(a), "") + "More.\n</tyr-item>\n",
+                vec![
+                    "aaaaaaaa also stands at line 1, where one branch moved it: leave it out \
+                     here, with its lines below the conflict, to line 10, after carrying over \
+                     what differs in it; then delete the marker lines"
+                        .into(),
+                ],
+            ),
             // No closing tag to share.
             (
                 "a.md",
@@ -622,5 +745,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// <tyr-item id="2be7c0d4-93f1-4a68-b5e2-71d8f6a40c39" type="unittest">
+    /// The time to say what to do about the conflicts of a file grows with the file, not
+    /// with its square: sixteen times as many, each with two items that share an end.
+    /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_conflicts_take_linear_time() {
+        use crate::growth::{LIMIT, growth};
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("tyr-model.yaml");
+        std::fs::write(&path, "items:\n  - name: req\n    files: [markdown]\n").unwrap();
+        let model = crate::model::Model::load(&path).unwrap();
+        let format = &model.file_type_for(&d.path().join("a.md")).unwrap().format;
+        let open = |n: usize| {
+            format!("<tyr-item id=\"{n:08x}-0000-4000-8000-000000000000\" type=\"req\">\nText.\n")
+        };
+        let text = |n: usize| -> String {
+            (0..n)
+                .map(|i| {
+                    let (a, b) = (open(2 * i), open(2 * i + 1));
+                    format!("<<<<<<< a\n{a}=======\n{b}>>>>>>> b\n</tyr-item>\n\n")
+                })
+                .collect()
+        };
+        let run = |t: &str| {
+            let all = super::super::conflicts(t, None, &**format);
+            let found = super::super::remedies(t, &**format, &all);
+            assert!(
+                found
+                    .iter()
+                    .all(|f| f.contains("keep both. Each needs its own"))
+            );
+        };
+        let (small, large) = (text(100), text(1600));
+        let g = growth(|| run(&small), || run(&large));
+        assert!(g.ratio() < LIMIT, "{g}");
     }
 }

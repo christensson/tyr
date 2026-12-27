@@ -473,7 +473,7 @@ fn three_items_with_one_id() {
         );
         let three = says.contains(&format!(
             "is used by 3 items, first at z.md:2, and the first and this one differ in text: keep one \
-             of them; carry over what it needs from this one, then delete this one (`tyr delete \
+             of them; carry over what it needs from this one, run `tyr check` again, since that moves lines, then delete this one (`tyr delete \
              z.md:{line}`), and run `tyr check` again after each deletion"
         ));
         assert_eq!(three, left == 3, "{says}");
@@ -481,7 +481,11 @@ fn three_items_with_one_id() {
             says.matches("`tyr delete").count(),
             if three { 1 } else { 2 }
         );
-        assert_eq!(says.contains("`tyr check` again"), left > 1, "{says}");
+        assert_eq!(
+            says.contains("`tyr check` again after each deletion"),
+            left > 1,
+            "{says}"
+        );
         ok(&p, &["delete", &format!("{file}:{line}")]);
         left -= 1;
     }
@@ -727,7 +731,7 @@ fn an_item_changed_on_both_branches() {
     let first = number(says, "z.md:");
     let expected = format!(
         ", and the two differ in release and title; only this one has the link 'refines' to \
-         R-3: carry over what you need, then delete one of the two (`tyr delete z.md:{later}` \
+         R-3: carry over what you need, run `tyr check` again, since that moves lines, then delete one of the two (`tyr delete z.md:{later}` \
          or `tyr delete z.md:{first}`), or give"
     );
     assert!(says.contains(&expected), "{expected}\n{says}");
@@ -748,13 +752,13 @@ fn an_item_changed_on_both_branches() {
     let (_, _, says) = found(&p, "duplicate-id").remove(0);
     assert!(says.contains("differ in release: carry over"), "{says}");
     let command = says
-        .split("`tyr ")
+        .split("`tyr delete ")
         .nth(1)
         .unwrap()
         .split('`')
         .next()
         .unwrap();
-    ok(&p, &command.split(' ').collect::<Vec<_>>());
+    ok(&p, &["delete", command]);
     ok(&p, &["check"]);
     let v = items_of(&p)[ID].to_string();
     for says in ["\"First\"", "\"release\":\"5\"", "0003\""] {

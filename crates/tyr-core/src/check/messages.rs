@@ -327,10 +327,14 @@ pub(super) fn duplicate_id(
     };
     let delete = match (differ.is_empty(), more) {
         (true, false) => "delete one of the two",
-        (false, false) => "carry over what you need, then delete one of the two",
+        (false, false) => {
+            "carry over what you need, run `tyr check` again, since that moves lines, then delete one of \
+             the two"
+        }
         (true, true) => "keep one of them; delete this one",
         (false, true) => {
-            "keep one of them; carry over what it needs from this one, then delete this one"
+            "keep one of them; carry over what it needs from this one, run `tyr check` again, since \
+             that moves lines, then delete this one"
         }
     };
     let again = match copies.all > 1 && !deletes.is_empty() {

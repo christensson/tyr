@@ -502,7 +502,7 @@ mod tests {
         };
         let says = format!(
             "id 8aa15014 is also used at a.md:{0}, and the two differ in text: carry over what \
-             you need, then delete one of the two (`tyr delete a.md:{1}` or `tyr delete a.md:{0}`), or give this one an id of its own",
+             you need, run `tyr check` again, since that moves lines, then delete one of the two (`tyr delete a.md:{1}` or `tyr delete a.md:{0}`), or give this one an id of its own",
             copies[0], copies[1]
         );
         assert!(found(&ws)[0].starts_with(&says), "{:?}", found(&ws));
