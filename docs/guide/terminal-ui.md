@@ -538,7 +538,8 @@ also serves an assistant over MCP ([MCP server](mcp-server.md)). Without it, it 
 an agent's write from any other: everything not done in it counts as on disk.
 
 An agent can point you at places with [`tyr point`](mcp-server.md): the header counts the
-requests, and `!` shows them.
+requests, and `!` shows them. A link that was reviewed meanwhile opens its item in Browse, the
+link selected, and the status line says that it no longer waits.
 
 ## Keys
 

@@ -624,7 +624,8 @@ a document, a link to review, an item's changes, the problems in a file). **Star
 **Next** take you to each place in turn and tick it, in every window, an item of another
 project in that project; **Later** keeps the
 request behind the flag and count in the header, **Dismiss** drops it and **Done** closes
-it. A place that changed since, or a link someone already reviewed, says so. Nothing moves
+it. A place that changed since, or a link someone already reviewed, says so; such a link opens
+its item in Browse. Nothing moves
 without your click, and the assistant does not wait for you: it can ask later what you
 did. A terminal UI started with `tyr tui --mcp` gets the same requests beside the web UI,
 and an answer in either counts in both.

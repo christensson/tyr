@@ -2327,6 +2327,15 @@ impl App {
             }
             self.follow_review();
         }
+        if let Some((item, ty, target)) = self.rev.as_mut().and_then(|r| r.missed.take()) {
+            self.link_in_browse(&item, &ty, &target);
+            let note = self.not_waiting(&item, &ty, &target);
+            self.status = match self.status.is_empty() {
+                true => note,
+                false => format!("{} — {note}", self.status),
+            };
+            return;
+        }
         if let Some(r) = &mut self.rev {
             r.read_target(&self.ws);
         }

@@ -555,6 +555,55 @@ mod tests {
         assert_eq!(at(current), None);
     }
 
+    /// <tyr-item id="075ebfcc-7849-43e9-9c81-1c1b58deeca6" type="unittest">
+    /// A link pointed at that is not among those to review opens its item in Browse, saying
+    /// whether it is there still, reviewed, or not any more, a link to another project by that
+    /// project and its name too; until it is found no other link of Review is chosen.
+    /// <tyr-link type="verifies" target="1272fa10-0145-45ed-927c-01ffd8ca78a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_pointed_link_that_waits_no_more() {
+        let link = |ty: &str, target: &str, project: Option<&str>| crate::state::RowLink {
+            ty: ty.into(),
+            target: target.into(),
+            project: project.map(str::to_string),
+        };
+        let row = Row {
+            id: "s1".into(),
+            key: None,
+            ty: "req".into(),
+            title: None,
+            file: "a.md".into(),
+            line: 1,
+            end_line: None,
+            status: None,
+            status_otherwise: false,
+            links: vec![
+                link("refines", "t1", None),
+                link("satisfies", "t2", Some("a/lib")),
+            ],
+            hash: String::new(),
+            obsolete: false,
+            names: Vec::new(),
+        };
+        for (ty, to, there) in [
+            ("refines", "t1", true),
+            ("satisfies", "t2", true),
+            ("satisfies", "a/lib:CUS-1", true),
+            ("satisfies", "a/library:CUS-1", false),
+            ("refines", "t2", false),
+            ("verifies", "t1", false),
+        ] {
+            assert_eq!(has_link(&row, ty, to), there, "{ty} {to}");
+        }
+        let review = include_str!("views/review.rs");
+        let pick = &review[review.find("pub(super) fn review()").unwrap()..];
+        let gone = &pick[pick.find("None => {\n").unwrap()..];
+        assert!(gone.contains("r.persp = Persp::Browse;\n                s.go_replace(r);"));
+        assert!(pick.contains("return chosen.set(None);"));
+        assert!(pick.contains("matches!(s.pick.get(), Some(Pick::Link { .. }))"));
+    }
+
     /// <tyr-item id="99d2e30d-d441-4dc4-b055-97891ec01d88" type="unittest">
     /// The Review card's heading says from the link's state whether its target was not
     /// reviewed yet or changed since the review, also when the reviewed version is not

@@ -3926,6 +3926,85 @@ fn review_marks_only_what_was_shown() {
     );
 }
 
+/// <tyr-item id="7280b5b1-8bd6-44cd-bc40-487238f07ed5" type="unittest">
+/// A link pointed at that was reviewed meanwhile opens the item in Browse with that link
+/// selected and says that it no longer waits, whether Review was read before or not: no other
+/// link is selected in Review, ready for `R`. A link taken out of the item is said to be no
+/// longer there, and one that still waits opens in Review.
+/// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_pointed_link_that_waits_no_more_opens_in_browse() {
+    use super::app::{Pane, Perspective};
+    let to = "7712bd70-d5e9-4d9f-92a2-e1c40e5490e6";
+    let point = |app: &mut App, ty: &str| {
+        let link = Place::Link {
+            item: "SW-BRK-1".into(),
+            link_type: ty.into(),
+            target: to.into(),
+        };
+        app.requests.clear();
+        app.incoming(Incoming::Point(request("t1", 100, vec![link])));
+        press(app, KeyCode::Char('!'));
+        press(app, KeyCode::Enter);
+        if app.pending() {
+            app.load();
+        }
+    };
+    for read_before in [false, true] {
+        let (d, mut app) = example();
+        let sys = "requirements/system/brake.md";
+        edit_later(
+            &d,
+            sys,
+            "when the driver presses",
+            "once the driver presses",
+        );
+        app.reload().unwrap();
+        if read_before {
+            press(&mut app, KeyCode::Char('5'));
+            press(&mut app, KeyCode::Char('1'));
+        }
+        point(&mut app, "refines");
+        assert_eq!(app.perspective, Perspective::Review, "{}", app.status);
+        assert_eq!(rev(&app).current().unwrap().item.name(), "SW-BRK-1");
+        // Reviewed; the latency test's link still waits.
+        press(&mut app, KeyCode::Char('R'));
+        assert_eq!(rev(&app).current().unwrap().item.name(), "1cb97a70");
+        press(&mut app, KeyCode::Char('1'));
+        if !read_before {
+            app.rev = None;
+        }
+        point(&mut app, "refines");
+        assert_eq!(app.perspective, Perspective::Browse, "{}", app.status);
+        assert!(
+            (app.status).contains("SW-BRK-1 refines → SYS-BRK-1 no longer waits for review"),
+            "{}",
+            app.status
+        );
+        assert_eq!(
+            app.focused_id(),
+            Some(
+                app.ws
+                    .item_ref(app.ws.resolve_any("SW-BRK-1").unwrap())
+                    .id
+                    .clone()
+            )
+        );
+        assert_eq!(app.pane, Pane::Lists);
+        let selected = &app.up[app.sel_up];
+        assert_eq!(selected.item, app.ws.resolve_any(to).unwrap());
+        // A link the item does not have.
+        point(&mut app, "satisfies");
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert!(
+            (app.status).contains("SW-BRK-1 satisfies → SYS-BRK-1 is no longer there"),
+            "{}",
+            app.status
+        );
+    }
+}
+
 /// <tyr-item id="cb3d9779-22e8-4251-a336-8524053abdd4" type="unittest">
 /// A file without tags that another program rewrites in place to hold `SW-BRK-3`, with
 /// no walk due, is read before a write: a key `SW-BRK-#` given in the TUI becomes

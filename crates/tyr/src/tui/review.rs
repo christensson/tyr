@@ -51,6 +51,8 @@ pub struct ReviewView {
     /// The link to select once the list is read (an agent pointed at it): item, type,
     /// target, by id.
     pub want_link: Option<(String, String, String)>,
+    /// That link, when the list read does not have it: nothing was chosen in its place.
+    pub missed: Option<(String, String, String)>,
     /// The hash of the selected link's target as it was before what is shown of it was read
     /// (`read_target`): what `R` confirms.
     pub target_hash: Option<String>,
@@ -86,6 +88,7 @@ impl ReviewView {
             loading: true,
             want: None,
             want_link: None,
+            missed: None,
             target_hash: None,
             elsewhere: Vec::new(),
             looked: HashSet::new(),
@@ -150,8 +153,10 @@ impl ReviewView {
         if let Some(id) = self.want.take() {
             self.select_item(&id);
         }
-        if let Some((a, t, b)) = self.want_link.take() {
-            self.select_link(&a, &t, &b);
+        if let Some(l) = self.want_link.take()
+            && !self.select_link(&l.0, &l.1, &l.2)
+        {
+            self.missed = Some(l);
         }
         Ok(())
     }

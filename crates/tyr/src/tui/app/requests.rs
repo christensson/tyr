@@ -289,26 +289,9 @@ impl App {
             } => {
                 if focus(self, item, &mut notes) {
                     if self.reviews_links() {
-                        action = self.set_perspective(Perspective::Review);
-                        let ids = (self.ws.resolve_any(item), self.ws.resolve_any(target));
-                        if let (Ok(a), Ok(b)) = ids {
-                            let (a, b) = (
-                                self.ws.item_ref(a).id.clone(),
-                                self.ws.item_ref(b).id.clone(),
-                            );
-                            if let Some(rv) = &mut self.rev
-                                && rv.loading
-                            {
-                                rv.want_link = Some((a, link_type.clone(), b));
-                            } else if let Some(rv) = &mut self.rev
-                                && !rv.select_link(&a, link_type, &b)
-                            {
-                                notes.push(format!(
-                                    "{} no longer waits for review",
-                                    t.place.label()
-                                ));
-                            }
-                        }
+                        let note;
+                        (action, note) = self.open_in_review(item, link_type, target);
+                        notes.extend(note);
                     } else {
                         notes.push(format!(
                             "{}: this project reviews no links (no link type has `review: true`)",

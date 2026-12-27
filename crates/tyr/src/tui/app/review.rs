@@ -248,6 +248,58 @@ impl App {
             && tyr_core::api::review::waits(&w, a, ty, b) == Some(true)
     }
 
+    /// Show `item` in Browse with its link of type `ty` to `target` selected, where it has
+    /// one: a link pointed at that does not wait for review.
+    pub(super) fn link_in_browse(&mut self, item: &str, ty: &str, target: &str) -> Action {
+        if let Ok(r) = self.ws.resolve_any(item) {
+            self.set_focus_ref(r, true);
+        }
+        let action = self.set_perspective(Perspective::Browse);
+        let Ok(t) = self.ws.resolve_any(target) else {
+            return action;
+        };
+        let at = |l: &[Entry]| (l.iter()).position(|e| e.outgoing && e.link == ty && e.item == t);
+        if let Some(k) = at(&self.up) {
+            (self.active, self.sel_up) = (Side::Up, k);
+        } else if let Some(k) = at(&self.down) {
+            (self.active, self.sel_down) = (Side::Down, k);
+        } else {
+            return action;
+        }
+        self.pane = Pane::Lists;
+        action
+    }
+
+    /// Show the link of type `ty` from `item` to `target` selected in Review; one that is
+    /// not listed there in Browse, with what to say of it. Never another link in its place,
+    /// ready to be marked.
+    pub(super) fn open_in_review(
+        &mut self,
+        item: &str,
+        ty: &str,
+        target: &str,
+    ) -> (Action, Option<String>) {
+        if !self.listed_in_review(item, ty, target) {
+            let note = self.not_waiting(item, ty, target);
+            return (self.link_in_browse(item, ty, target), Some(note));
+        }
+        let id = |app: &App, name: &str| match app.ws.resolve_any(name) {
+            Ok(r) => app.ws.item_ref(r).id.clone(),
+            Err(_) => name.to_string(),
+        };
+        let link = (id(self, item), ty.to_string(), id(self, target));
+        self.set_perspective(Perspective::Review);
+        if let Some(rv) = &mut self.rev {
+            // Read again when the list shown does not have it yet.
+            if rv.loading || !rv.select_link(&link.0, &link.1, &link.2) {
+                rv.loading = true;
+                rv.want_link = Some(link);
+            }
+        }
+        self.follow_review();
+        (Action::Load, None)
+    }
+
     /// Go to the item the selected link is written in, in the Browse perspective (`Enter`).
     fn go_to_reviewed(&mut self) -> Action {
         let Some(l) = self.rev.as_ref().and_then(|r| r.current()) else {

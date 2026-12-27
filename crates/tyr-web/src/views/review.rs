@@ -146,6 +146,17 @@ fn named_there(item: &Value, name: &str) -> bool {
         .is_some_and(|p| name == format!("{p}:{}", name_of(item)))
 }
 
+/// Whether the item of `row` still has a link of type `ty` to `to`: an item's id, or
+/// `PROJECT:NAME` for one of another project, whose name the row does not hold.
+pub fn has_link(row: &Row, ty: &str, to: &str) -> bool {
+    (row.links.iter()).any(|l| {
+        let there = l.project.as_deref();
+        l.ty == ty
+            && (l.target == to
+                || there.is_some_and(|p| to.strip_prefix(p).is_some_and(|k| k.starts_with(':'))))
+    })
+}
+
 /// Review in `project` with `item` focused.
 pub(crate) fn review_at(project: &str, item: String) -> crate::state::Route {
     crate::state::Route {
@@ -266,7 +277,8 @@ pub(super) fn review() -> AnyView {
             .served()
             .is_some_and(|p| s.index.with(|i| i.revision) < p.revision);
         if found.is_none() && behind {
-            return;
+            // No other link meanwhile, ready to be marked.
+            return chosen.set(None);
         }
         s.pick.set(None);
         match found {
@@ -274,10 +286,20 @@ pub(super) fn review() -> AnyView {
                 s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
                 chosen.set(Some(l));
             }
-            None => s.toast(
-                format!("{item} {link_type} → {target} no longer waits for review"),
-                false,
-            ),
+            // The item in Browse, not another link ready to be marked.
+            None => {
+                let there = s.index.with_untracked(|i| {
+                    (i.find(&item)).is_some_and(|r| has_link(r, &link_type, &to))
+                });
+                let name = |n: &String| {
+                    (s.index).with_untracked(|i| i.find(n).map_or_else(|| n.clone(), Row::name))
+                };
+                let mut r = review_at(&s.project(), name(&item));
+                r.persp = Persp::Browse;
+                s.go_replace(r);
+                let link = format!("{} {link_type} → {}", name(&item), name(&target));
+                s.toast(tyr_core::api::review::not_waiting(&link, there), false);
+            }
         }
     });
     // The row of the focused item, else the one that took the place of the row chosen
@@ -291,6 +313,12 @@ pub(super) fn review() -> AnyView {
     });
     crate::effects::effect(move || {
         let Some(Ok(v)) = list.get() else { return };
+        // A link pointed at is chosen above, or leads to Browse.
+        if matches!(s.pick.get(), Some(Pick::Link { .. }))
+            || s.route.with_untracked(|r| r.persp != Persp::Review)
+        {
+            return;
+        }
         let focus = focus();
         if !s.index_here() {
             return;

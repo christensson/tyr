@@ -463,6 +463,9 @@ pre-release and builds from source.
   scan reads. It is now refused, naming the real file: documents, source files, `tyr-model.yaml`
   and `tyr-index.yaml`. A linked `tyr-projects.yml` stays a link, and the file it leads to is
   written.
+- An assistant's request to look at a link that was reviewed meanwhile opened Review with another
+  link selected, ready to be marked. Both UIs now open the link's item in Browse and say that the
+  link no longer waits for review, or is no longer there.
 - `tyr log`, `tyr diff` and `tyr impact`, and with them `tyr report --base`, went through a file
   from its first line for every item in it: about 45 s for the log of nine commits to one file
   of 5,000 items, now one second. A commit that adds or removes an item in a long Markdown file
