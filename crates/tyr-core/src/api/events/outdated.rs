@@ -231,6 +231,8 @@ impl Judged<'_> {
             })
             .collect();
         for n in passed {
+            // A read that is stopped keeps no version half read: `versions` gets whole ones.
+            crate::stop::here();
             let o = &self.others[n];
             let (Ok(commit), Ok(head), Some(m)) = (
                 o.commit.clone(),
@@ -310,6 +312,7 @@ impl Judged<'_> {
         if let Some(known) = self.readings.known.borrow().get(&(n, r)) {
             return *known;
         }
+        crate::stop::here();
         let now = self.world.item(r);
         let read = match then.items.get(&now.id) {
             // Of copies with one id, any: which of them was this one is not known.
@@ -353,6 +356,7 @@ impl Judged<'_> {
                 .filter(|c| c.status != FileStatus::Added)
                 .filter(|c| crate::api::history::in_project(&m.project.model, &c.path))
                 .all(|c| {
+                    crate::stop::here();
                     let text = match c.old.as_deref() {
                         Some(h) => head.vcs.read_content(h),
                         None => head.vcs.read_at(Some(commit), &c.path),

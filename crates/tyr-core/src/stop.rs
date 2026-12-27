@@ -126,7 +126,7 @@ mod tests {
         "  - {name: test}\n",
         "links:\n  - name: verifies\n    from: test\n    to: req\n    review: true\n",
         "    require_incoming: {severity: warn, except: [{items: 'title == \"R3\"', reason: R.}]}\n",
-        "event_sources:\n  - {name: run, default_event: result}\n",
+        "event_sources:\n  - {name: run, default_event: result, fields: [{name: commit, type: string, role: commit}]}\n",
         "events:\n  - name: result\n    targets: test\n",
         "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
         "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
@@ -182,13 +182,22 @@ mod tests {
             ),
         )
         .unwrap();
+        // A run of the version before, whose items are read to compare them.
+        let old = std::fs::read_to_string(dir.join("run.log")).unwrap();
+        let head = crate::vcs::testing::git(dir, &["rev-parse", "HEAD~1"]);
+        let old = old.replace(
+            "\"run\"/>",
+            &format!("\"run\" commit=\"{}\"/>", head.trim()),
+        );
+        std::fs::write(dir.join("old.log"), old).unwrap();
         d
     }
 
     /// <tyr-item id="5da41666-dfed-4371-97d3-b1f4defa5e4b" type="unittest">
     /// A read stopped at any of the places where it looks gives nothing, and leaves nothing
     /// in the snapshot: it answers the same read then as one never stopped. So for `check`, `coverage`, `list` with a query and
-    /// with words, `doc` with a query's list, `events`, `log`, `diff`, `impact` and
+    /// with words, `doc` with a query's list, `events`, also while it reads the version a run was
+    /// made on, `log`, `diff`, `impact` and
     /// `review` with `list`, each of which looks at least once; `find` stops too.
     /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
     /// </tyr-item>
@@ -196,7 +205,7 @@ mod tests {
     fn a_stopped_read_leaves_nothing() {
         let d = project();
         let open = || Workspace::open(d.path(), Access::ReadOnly).unwrap();
-        let reads: [(&str, Value); 11] = [
+        let reads: [(&str, Value); 12] = [
             ("check", json!({})),
             ("coverage", json!({})),
             (
@@ -210,11 +219,13 @@ mod tests {
             ("list", json!({"search": "version"})),
             ("doc", json!({"file": "r.md"})),
             ("events", json!({"paths": ["run.log"]})),
+            ("events", json!({"paths": ["old.log"]})),
             ("log", json!({"patch": true})),
             ("diff", json!({"base": "HEAD~2"})),
             ("impact", json!({"base": "HEAD~1"})),
             ("review", json!({"list": true})),
         ];
+        let mut looks = Vec::new();
         for (name, args) in reads {
             let op = ops::find(name).unwrap();
             assert!(op.stoppable(&args), "{name}");
@@ -236,7 +247,13 @@ mod tests {
                 assert_eq!(ask(&ws, 0).unwrap(), want, "{name} after look {stopped}");
             }
             assert!(stopped > 0, "{name} never looks");
+            if name == "events" {
+                looks.push(stopped);
+            }
         }
+        // Before the version, at its three files that differ (the logs are new), before its
+        // scan, and at each of the two items compared.
+        assert_eq!(looks[1] - looks[0], 7, "the version of a run: {looks:?}");
         let ws = open();
         let args = crate::api::wire::FindArgs {
             words: "version".into(),

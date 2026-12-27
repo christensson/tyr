@@ -244,6 +244,7 @@ pub(crate) fn project_at(
     let mut over: HashMap<String, Option<String>> = HashMap::new();
     let mut extra = Vec::new();
     for c in changes {
+        crate::stop::here();
         let text = || -> Result<Option<String>> {
             match c.old.as_deref() {
                 Some(h) => vcs.read_content(h),
@@ -271,6 +272,7 @@ pub(crate) fn project_at(
     // as added (one it ignores, as `.git/info/exclude` says, and the walk does not): absent
     // there.
     let known = vcs.files_at(rev)?;
+    crate::stop::here();
     Ok(Ok(Project::scan_overlaid(
         at_model,
         &over,
@@ -283,8 +285,10 @@ pub(crate) fn project_at(
 /// there, then given `at_model` (rooted at the project's root, as the version's other
 /// parts are named): for a version whose ignore files differ.
 fn written_out(model: &Model, at_model: Model, vcs: &dyn Vcs, rev: &str) -> Result<Project> {
+    crate::stop::here();
     let dir = crate::store::Scratch::new("tyr-report")?;
     let root = vcs.export(rev, dir.path())?;
+    crate::stop::here();
     let rel = model.rel_path(&model.model_path);
     let text = (crate::store::read_utf8(&root.join(&rel)).ok().flatten()).unwrap_or_default();
     // Its externals are found from the project's own directory, not the copy's.
