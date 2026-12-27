@@ -30,7 +30,10 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
     Some(Moved {
         project: project.to_string(),
         file,
-        new: (asked.kind == Kind::New).then(|| v["line"].as_u64().unwrap_or(0) as usize),
+        new: (asked.kind == Kind::New).then(|| {
+            let line = v["line"].as_u64().unwrap_or(1) as usize;
+            (line, asked.text.trim().to_string())
+        }),
         words: words + ".",
         links: (v["links"].as_array().into_iter().flatten())
             .map(|l| LostLink {
@@ -114,9 +117,10 @@ pub fn settle() {
         return;
     }
     let Some(head) = head else { return };
-    // After the focus, which scrolls too, and the document's own scroll to its item.
+    // After the focus, which scrolls too, and the document's own scroll to its item. In the
+    // middle: the bar above, with the links it lists, may cover more than a heading's margin.
     let o = web_sys::ScrollIntoViewOptions::new();
-    o.set_block(web_sys::ScrollLogicalPosition::Start);
+    o.set_block(web_sys::ScrollLogicalPosition::Center);
     request_animation_frame(move || head.scroll_into_view_with_scroll_into_view_options(&o));
 }
 
@@ -134,7 +138,7 @@ pub fn bar() -> AnyView {
                 format!(
                     "<span>{}</span>{}<button type=\"button\" class=\"sm ghost\" data-close>Close</button>{}",
                     escape(&m.words),
-                    m.new.map_or("", |_| WRITE),
+                    m.new.as_ref().map_or("", |_| WRITE),
                     link_list(&links, true)
                 )
             }
@@ -148,8 +152,14 @@ pub fn bar() -> AnyView {
                     return moved.set(None);
                 }
                 if crate::itemize::target_with(&ev, "data-write").is_some() {
-                    let line = moved.with_untracked(|m| m.as_ref()?.new);
-                    return open(Kind::Text, line.unwrap_or(0), false);
+                    let Some((line, text)) = moved.with_untracked(|m| m.as_ref()?.new.clone()) else { return };
+                    // Where it is now: lines above it may have come or gone.
+                    let heads = crate::itemize::heads_drawn().into_iter();
+                    let it = heads.filter(|h| h.text == text).min_by_key(|h| h.line.abs_diff(line));
+                    return match it {
+                        Some(h) => open(Kind::Text, h.line, false),
+                        None => store().toast(format!("The chapter {text} is not there now"), true),
+                    };
                 }
                 let k = crate::itemize::target_with(&ev, "data-link").and_then(|k| k.parse().ok());
                 let at = |k: usize| moved.with_untracked(|m| m.as_ref()?.links.get(k).cloned());

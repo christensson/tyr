@@ -133,7 +133,12 @@ pub(super) fn look_ahead() {
             // shown first.
             let go_on = SENT.replace(false)
                 && (result.as_ref()).is_ok_and(|l| l.links.is_empty() && !l.unchanged);
-            if let Ok(l) = &result {
+            // A new name's is of the whole file, and says nothing of the chapter.
+            let moves =
+                (state.asking).with_untracked(|m| m.as_ref().is_some_and(|m| m.kind == Kind::Move));
+            if let Ok(l) = &result
+                && moves
+            {
                 let was =
                     (state.asking).with_untracked(|m| m.as_ref().and_then(|m| m.seen.clone()));
                 if was.is_some() && was != l.expected {
@@ -313,9 +318,8 @@ pub(super) fn shown(
         Kind::Move | Kind::Text => String::new(),
         _ => heading_html(&m.text),
     };
-    // Of another chapter it is another box.
-    let whose = format!("{:?}{}", m.kind, m.line);
-    out.parts.push(("heading", whose, heading));
+    out.parts
+        .push(("heading", heading.is_empty().to_string(), heading));
     let path = m.making.as_ref().map(|p| crate::moving::path_html(p));
     out.parts
         .push(("path", path.is_some().to_string(), path.unwrap_or_default()));
@@ -325,6 +329,10 @@ pub(super) fn shown(
 /// Something is chosen in the form.
 pub(super) fn give(f: impl FnOnce(&mut Asking)) {
     let state = st();
+    // Sent: what is given now would be lost with the form.
+    if state.busy.get_untracked() {
+        return;
+    }
     SENT.set(false);
     state.said.set(String::new());
     GIVEN.set(true);
@@ -468,6 +476,7 @@ pub fn form() -> AnyView {
     // The files offered, and what is drawn of each part.
     let files = StoredValue::new(Vec::<String>::new());
     let drawn = StoredValue::new(Vec::<(&'static str, String)>::new());
+    let whose = StoredValue::new(String::new());
     let ready = StoredValue::new(false);
     crate::effects::effect(move || {
         let state = st();
@@ -475,6 +484,12 @@ pub fn form() -> AnyView {
             return;
         };
         let root: &web_sys::Element = &node;
+        // Of another draft, such as another heading's new name, they are other boxes.
+        let name = state.draft.get_untracked();
+        if whose.with_value(|w| *w != name) {
+            whose.set_value(name);
+            drawn.set_value(Vec::new());
+        }
         let part = |name: &str, sel: &str| {
             let sel = format!("[data-part={name}]{sel}");
             root.query_selector(&sel).ok().flatten()
@@ -524,10 +539,7 @@ pub fn form() -> AnyView {
             }
         }
         let busy = state.busy.get();
-        // What is written is what was typed: nothing more is until it is.
-        if let Some(e) = part("text", "") {
-            let _ = e.toggle_attribute_with_force("inert", busy);
-        }
+        let _ = root.set_attribute("aria-busy", if busy { "true" } else { "false" });
         let can = now.ready && !busy;
         ready.set_value(can);
         if let Some(e) = part("go", "") {
@@ -621,6 +633,14 @@ pub fn form() -> AnyView {
     });
     view! {
         <div class="edit-form move-chapter" role="group" node_ref=node
+            // Before the editor's own: what is typed while it is written would be lost.
+            on:beforeinput:capture=move |ev| if st().busy.get_untracked() { ev.prevent_default(); ev.stop_propagation(); }
+            on:keydown:capture=move |ev| {
+                if st().busy.get_untracked() && ev.key() != "Escape" && ev.key() != "Tab" {
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                }
+            }
             on:change=move |ev| {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok());
                 if let Some(e) = e.filter(|e| matches!(e.closest(".asks"), Ok(Some(_)))) {
@@ -659,7 +679,7 @@ pub fn form() -> AnyView {
                     }
                 }
                 // Enter in the box of the heading, which is one line, says it is done.
-                let done = || crate::itemize::target_with(&ev, "data-heading").is_some();
+                let done = || !ev.is_composing() && crate::itemize::target_with(&ev, "data-heading").is_some();
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key() || done()) {
                     ev.prevent_default();
                     go(ready.get_value());

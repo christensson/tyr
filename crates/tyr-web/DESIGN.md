@@ -668,13 +668,14 @@ shows its error and a link to the Source.
   **New chapter…**, **Rename…** and **Write text…** are kinds (`Kind`) of the same form, with its
   draft, its lines of what is not finished and its write. New chapter… shows Place and one box,
   Heading; Rename… the box in place of the heading, which is hidden (`:has`), and the links as
-  Move… does; Enter in the box writes. Write text… has the text editor (`text_box`, shared with an
+  Move… does; the name is selected, Enter in the box writes. While a form is written it takes
+  no more typing and keeps the keyboard. Write text… has the text editor (`text_box`, shared with an
   item's text and **Edit**) between Place and the buttons, as wide as the text. Opened from the
   document's bar the form stands at its end.
   Cancel and Escape close at once, as an item's Move… does, but for what is typed for a new
   chapter or a text, which a second Escape drops; left in another way, what was
   chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
-  the keyboard, its heading on top, and a bar (`.choose-bar`) says what was done, with the links
+  the keyboard, its heading in the middle, clear of the bar (`.choose-bar`) that says what was done, with the links
   to change as buttons (`open_at`); without links it goes with the next document.
 
 ## Behaviour

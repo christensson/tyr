@@ -61,8 +61,8 @@ struct Moved {
     project: String,
     file: String,
     words: String,
-    /// The line of a new chapter, which can be written in.
-    new: Option<usize>,
+    /// The line and heading of a new chapter, which can be written in.
+    new: Option<(usize, String)>,
     links: Vec<LostLink>,
 }
 
@@ -254,6 +254,10 @@ fn show(tries: u32) {
             .or_else(|| find(".move-chapter :is(select, input, button)"))
         {
             let _ = e.focus();
+            // A name to type over.
+            if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
+                i.select();
+            }
         }
         whole(&form);
     });
@@ -309,7 +313,9 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
         return;
     }
     // A text being edited keeps the document from showing the chapter where it goes.
-    if find(".doc-wrap :is(.prose-edit, .doc-item-body.editing, form.builder)").is_some() {
+    if find(".doc-wrap :is(.prose-edit:not([data-part]), .doc-item-body.editing, form.builder)")
+        .is_some()
+    {
         return s.toast("Finish what you are editing in this document first", true);
     }
     let (project, file) = crate::itemize::document_drawn();
@@ -473,14 +479,15 @@ pub fn drawn() {
 }
 
 fn close() {
-    let line = st().stand.get_untracked().and_then(|(part, block)| {
+    let line = st().stand.get_untracked().map(|(part, block)| {
         let heads = crate::itemize::heads_drawn();
         let h = heads
             .into_iter()
             .find(|h| (h.part, Some(h.block)) == (part, block));
-        Some(h.map_or(0, |h| h.line))
+        h.map_or(0, |h| h.line)
     });
-    leave(true);
+    // Being written: kept, should it be refused.
+    leave(!st().busy.get_untracked());
     if let Some(l) = line {
         focus(more(l));
     }

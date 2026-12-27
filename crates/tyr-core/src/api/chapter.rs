@@ -384,7 +384,7 @@ pub struct ChapterLook {
     pub file: String,
     pub line: usize,
     /// Give it back as `expected`: the write is refused when the chapter changed meanwhile.
-    /// Only of a move.
+    /// Of a heading's new name, when anything in the file did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// The document it goes to, and whether that is made for it.
@@ -453,6 +453,7 @@ pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
             to: rel.clone(),
             file: rel,
             line: edited.as_ref().map_or(1, |(_, line)| *line),
+            expected: was.as_deref().map(crate::scan::text_hash),
             links: lost_links(ws, step.as_slice(), false),
             new_file: was.is_none(),
             unchanged: edited.is_none(),
@@ -731,7 +732,8 @@ mod tests {
     /// A look says what the write then does, in the words of before it, and writes nothing: a
     /// move to a new file, with the document it leaves empty, and a heading's new name with the
     /// links it loses. The hash it gives lets the write through, and refuses it once the
-    /// chapter changed; a change beside the chapter does not.
+    /// chapter changed; a change beside the chapter does not, but does for a new name, which
+    /// else could go to an equal heading.
     /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -771,6 +773,24 @@ mod tests {
             let twice = serde_json::json!({"file": "a.md", "replace": "T", "with": with});
             assert!(look(&ws, &args(twice)).is_err());
         }
+        // The first of two equal headings, when a paragraph above it went meanwhile: the
+        // second one, which its line now finds, is not renamed.
+        let put = |ws: &mut Workspace, text: &str| {
+            std::fs::write(d.path().join("a.md"), text).unwrap();
+            ws.refresh().unwrap();
+        };
+        put(&mut ws, "# A\n\nGone.\n\n### T\n\n### T\n");
+        let mut one = args(serde_json::json!(
+            {"file": "a.md", "replace": "### T", "with": "### U", "line": 5}));
+        one.expected = look(&ws, &one).unwrap().expected;
+        put(&mut ws, "# A\n\n### T\n\n### T\n");
+        let e = run_edit_doc(&mut ws, &one).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::Conflict);
+        (one.line, one.expected) = (Some(3), None);
+        one.expected = look(&ws, &one).unwrap().expected;
+        run_edit_doc(&mut ws, &one).unwrap();
+        assert_eq!(read("a.md").unwrap(), "# A\n\n### U\n\n### T\n");
+        put(&mut ws, text);
 
         let write = |ws: &mut Workspace, expected: &Option<String>| {
             let mut a = there.clone();

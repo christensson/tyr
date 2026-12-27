@@ -911,7 +911,7 @@ pub struct EditDocArgs {
     #[serde(default)]
     pub to: Option<String>,
     /// With `replace`: its part's `hash` from `doc`; refused if changed.
-    // Also with `move`, from `chapter::look`, which only the UIs have: not described.
+    // Also with `move`, or of the whole file, from `chapter::look`, which only the UIs have: not described.
     #[serde(default)]
     pub expected: Option<String>,
     /// Several edits, in order, all or nothing; `file` outside applies to each.
@@ -980,7 +980,9 @@ pub(super) fn items_of(p: &Project, rel: &str) -> Vec<(String, usize)> {
 }
 
 /// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
-/// holds the text to replace has that hash any more (ADR 0022).
+/// holds the text to replace has that hash any more (ADR 0022). Of a look
+/// (`chapter::look`) it is the hash of the whole file: a line taken away above one of two
+/// equal headings would have the other one replaced.
 pub(crate) fn check_prose_expected(
     ws: &crate::api::Workspace,
     rel: &str,
@@ -991,6 +993,10 @@ pub(crate) fn check_prose_expected(
     let Some(e) = expected.filter(|e| !e.is_empty()) else {
         return Ok(());
     };
+    let whole = crate::store::read_string(&ws.project().model.root.join(rel));
+    if whole.is_ok_and(|t| crate::scan::text_hash(&t) == e) {
+        return Ok(());
+    }
     let snap = ws.snapshot();
     let world = snap.world();
     let doc = document(&world, 0, rel)?;
