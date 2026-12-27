@@ -326,7 +326,9 @@ impl New {
             // What is above the heading's text, or the item it went before, is gone. Above
             // code that is gone, or once refused, the user says where.
             let asked = matches!(self.at, None | Some(Spot::Line(_)));
-            let asked = asked && same_file && self.gone.is_none();
+            // Not where the file is another one, only read now.
+            let read = self.file.outline.is_some();
+            let asked = asked && same_file && read && self.gone.is_none();
             new.at = first.filter(|_| new.gone.is_none() && !asked);
         }
         new
@@ -1390,7 +1392,13 @@ pub(super) fn follow_changes() {
                 (n.as_ref().filter(|n| n.file.file == was)).map(|n| n.follow(now, there.as_deref()))
             });
             if next.is_some() && new.with_untracked(|n| *n != next) {
+                let asks = |n: &Option<New>| n.as_ref().is_some_and(|n| n.at.is_none());
+                let turned = asks(&next) != new.with_untracked(asks);
                 new.set(next);
+                // The same places, but one is asked for now, or no longer.
+                if turned {
+                    st().placed.update(|n| *n += 1);
+                }
             }
         });
     });
@@ -2021,6 +2029,10 @@ mod tests {
         };
         assert_eq!(refused.follow(source(12), Some("R-1")).at, None);
         assert_eq!(above.follow(source(0), Some("R-1")).at, None);
+        // Another file typed, which had no places until it was read: its end, as ever.
+        let mut other = above.clone();
+        other.file.outline = None;
+        assert_eq!(other.follow(source(0), Some("R-1")).at, Some(Spot::End));
         let later = above.follow(source(12), Some("R-1"));
         assert_eq!(
             later.args(),

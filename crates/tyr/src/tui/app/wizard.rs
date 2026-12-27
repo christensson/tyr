@@ -4,6 +4,7 @@ use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
 use super::seen::{Already, Value, What};
 use super::*;
 use tyr_core::api::place::{At, Place};
+use tyr_core::model::LinkRule;
 
 /// After a change of a key: how many references have the new one, and where the old one
 /// stays.
@@ -335,7 +336,7 @@ impl App {
                 }
             }
             // Not offered any more: nothing else is chosen in its place.
-            p.unchosen |= p.current().is_none_or(|o| o.value != answer);
+            p.unchosen |= p.answer().as_ref() != Some(&answer);
         }
         if let (Prompt::Input(i), Some(Taken { free, .. })) =
             (&mut w.prompt, e.downcast_ref::<Taken>())
@@ -857,10 +858,9 @@ impl App {
                         after: Some((&w.name, &b.links)),
                         may_wait: true,
                     };
-                    let mut asked =
-                        (self.sibling_links(b, &links).into_iter()).skip(k - asked.len());
-                    if let Some((name, mut p)) = asked.next() {
-                        p.title = format!("New {}: {name} link", def.name);
+                    let given = &a[base + 1 + asked.len()..];
+                    let has = |name: &String| b.links.iter().any(|(l, _)| l == name);
+                    if let Some(p) = self.next_link(&links, given, has) {
                         return Ok(Some(Prompt::Pick(p)));
                     }
                 }
@@ -869,15 +869,47 @@ impl App {
         }
     }
 
-    /// The links a new item after `b` is asked for, each with its question: those its type
-    /// must have, and the others that item has. It gets none that was not answered.
-    fn sibling_links(&self, b: &place::Beside, links: &Links) -> Vec<(String, Picker)> {
-        let has = |name: &String| b.links.iter().any(|(l, _)| l == name);
-        (self.ws.project().model.links.iter())
-            .filter(|l| l.allows_from(&b.item_type))
-            .filter(|l| l.require_outgoing.is_some() || has(&l.name))
-            .filter_map(|l| Some((l.name.clone(), self.link_prompt(l, links)?)))
-            .collect()
+    /// The question for the first link a new item is asked for that `given` does not answer:
+    /// those its type must have, and the others that `also` names. It gets none that was not
+    /// answered.
+    pub(super) fn next_link(
+        &self,
+        links: &Links,
+        given: &[String],
+        also: impl Fn(&String) -> bool,
+    ) -> Option<Picker> {
+        let model = &self.ws.project().model;
+        // Rules of one name are one link type, reaching the types of all.
+        let mut rules: Vec<LinkRule> = Vec::new();
+        for l in model
+            .links
+            .iter()
+            .filter(|l| l.allows_from(links.item_type))
+        {
+            let Some(one) = rules.iter_mut().find(|r| r.name == l.name) else {
+                rules.push(l.clone());
+                continue;
+            };
+            let any = || model.items.iter().map(|t| t.name.clone()).collect();
+            let mut to = l.to.clone();
+            match (one.to.is_empty(), to.is_empty()) {
+                (true, false) => one.to = any(),
+                (false, true) => to = any(),
+                _ => {}
+            }
+            one.to.append(&mut to);
+            one.require_outgoing = one.require_outgoing.or(l.require_outgoing);
+        }
+        let mut open = rules.iter().filter(|l| {
+            let answers = |a: &String| a.split_once('=').is_some_and(|(n, _)| n == l.name);
+            (l.require_outgoing.is_some() || also(&l.name)) && !given.iter().any(answers)
+        });
+        open.find_map(|l| {
+            let mut p = self.link_prompt(l, links)?;
+            p.title = format!("New {}: {} link", links.item_type, l.name);
+            p.typed.link = l.name.clone();
+            Some(p)
+        })
     }
 
     /// The question for field `f` of a new item of type `ty` that goes `at`: a list of its
@@ -1267,19 +1299,10 @@ impl App {
                         args.fields.push(format!("{}={v}", f.name));
                     }
                 }
-                if let Some(b) = &w.beside {
-                    let links = Links {
-                        item_type: &args.item_type,
-                        near: &[],
-                        after: None,
-                        may_wait: true,
-                    };
+                if w.beside.is_some() {
                     let given = a.iter().skip(base + 1 + def.asked_fields().len());
-                    let asked = self.sibling_links(b, &links);
-                    for ((name, _), to) in asked.iter().zip(given).filter(|(_, to)| !to.is_empty())
-                    {
-                        args.link.push(format!("{name}={to}"));
-                    }
+                    args.link
+                        .extend(given.filter(|l| !l.ends_with('=')).cloned());
                 }
                 let r = create::run(&self.ws, &args)?;
                 // The item is written: an error from here on is said beside it, not asked

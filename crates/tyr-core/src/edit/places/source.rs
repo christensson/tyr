@@ -36,12 +36,13 @@ impl Code {
 
 impl Outline {
     /// The code of `was` on `line`, where this outline of the same file has it: the line that
-    /// reads the same, else the one of its name; of several the one with as many before it.
+    /// reads the same, of several the one with as many before it; else the one of its name,
+    /// where that is the only one of it: which of two `it(…)` it became cannot be said.
     pub fn same_code(&self, was: &Outline, line: usize) -> Option<usize> {
         // A name leaves out what tells `it('opens')` from `it('closes')`.
         let text = |c: &Code| Some(c.text.clone()).filter(|t| !t.is_empty());
         (self.same_by(was, line, text))
-            .or_else(|| self.same_by(was, line, |c| Some(c.name.clone())))
+            .or_else(|| self.same_by(was, line, |c| (!c.twice).then(|| c.name.clone())))
     }
 
     fn same_by(
@@ -477,7 +478,7 @@ mod tests {
     /// <tyr-item id="0a51545d-776e-46ef-80d8-78e58daad9a7" type="unittest">
     /// A place above code is found again by the line as it was read, which a source file's
     /// places give, also where the names of several are equal (`it("opens")`), and by its
-    /// name once the line reads otherwise.
+    /// name, the only one of it, once the line reads otherwise.
     /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -496,7 +497,11 @@ mod tests {
         let swapped = outline("it('closes', () => {\n});\n\nit('opens', () => {\n});\n");
         assert_eq!(swapped.same_code(&was, 1), Some(4));
         assert_eq!(swapped.same_code(&was, 3), Some(1));
-        let changed = outline("\nit('opens late', () => {\n});\nit('closes', () => {\n});\n");
+        // Gone, and another of its name: neither is it.
+        let other = outline("it('closes', () => {\n});\nit('locks', () => {\n});\n");
+        assert_eq!(other.same_code(&was, 1), None);
+        let was = outline("test('opens', () => {\n});\nit('closes', () => {\n});\n");
+        let changed = outline("\ntest('opens late', () => {\n});\nit('closes', () => {\n});\n");
         assert_eq!(changed.same_code(&was, 1), Some(2));
     }
 }

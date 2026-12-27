@@ -369,7 +369,8 @@ fn an_item_is_deleted_from_the_actions_menu() {
 /// A new item gets no link that nobody chose. After another item (`n`) each link its type
 /// must have, or that item has, is asked for with nothing chosen: what that item links to
 /// first and named as its, Enter alone writing nothing, the last row leaving the link for
-/// later. For items made of a document's text the nearest item's target is likewise only
+/// later; each answer stays with its link when another is no longer asked for by the time
+/// the item is written. For items made of a document's text the nearest item's target is likewise only
 /// first.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
 /// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
@@ -425,6 +426,28 @@ fn no_link_is_written_that_nobody_chose() {
             .iter()
             .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
     );
+    // Two asked for; the model drops the first before the item is written.
+    let one = "  - name: refines\n";
+    assert!(text.contains(one));
+    let asks =
+        "  - {name: asks, from: [sw_req], to: [note], direction: up, require_outgoing: true}\n";
+    write_later(&model, &text.replacen(one, &format!("{asks}{one}"), 1));
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-2");
+    press(&mut app, KeyCode::Char('n'));
+    for a in ["Hill start", "SW-BRK-9", "B"] {
+        answer(&mut app, a);
+    }
+    assert_eq!(question(&app).0, "New sw_req: asks link");
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).0, "New sw_req: refines link");
+    write_later(&model, &text);
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-9"), "{}", app.status);
+    let up: Vec<String> = (app.up.iter().map(|e| focused_key_of(&app, e.item))).collect();
+    assert!(up.contains(&"SYS-BRK-2".to_string()), "{up:?}");
 
     let (d, mut app) = example();
     let file = d.path().join(SW);

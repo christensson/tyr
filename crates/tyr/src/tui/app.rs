@@ -262,6 +262,9 @@ pub struct Typed {
     /// Enter on an item writes to it or links it: an input that looks like a key and is no
     /// offered item's chooses nothing.
     pub by_name: bool,
+    /// The options are targets of a link of this type: the answer is `TYPE=TARGET`, which
+    /// stays its own whatever else is asked by the time it is written. Empty: none.
+    pub link: String,
     /// Options are found by words as typed only, never by scattered letters: a path typed
     /// that is none of them is a file not listed.
     pub as_typed: bool,
@@ -352,6 +355,12 @@ impl Picker {
             }
             return;
         }
+        let answer = match self.typed.link.as_str() {
+            "" => answer,
+            link => (answer.strip_prefix(link))
+                .and_then(|a| a.strip_prefix('='))
+                .unwrap_or(answer),
+        };
         let at = |&i: &usize| self.options[i].value == answer;
         if let Some(k) = self.filtered.iter().position(at) {
             self.selected = k;
@@ -389,7 +398,10 @@ impl Picker {
                     .collect::<Vec<_>>()
                     .join(","),
             ),
-            None => self.current().map(|o| o.value.clone()),
+            None => self.current().map(|o| match self.typed.link.as_str() {
+                "" => o.value.clone(),
+                link => format!("{link}={}", o.value),
+            }),
         }
     }
 

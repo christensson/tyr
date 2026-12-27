@@ -53,8 +53,10 @@ const FORM: &str = ".make-items";
 thread_local! {
     /// The form drawn last, by the number of those let go before it, and the model it asks by.
     static DRAWN_BY: RefCell<Option<(u32, Value)>> = const { RefCell::new(None) };
-    /// Where the keyboard was in that form when the user went elsewhere.
-    static LEFT_AT: RefCell<Option<(u32, crate::keyboard::Held)>> = const { RefCell::new(None) };
+    /// Where the keyboard was in that form when the user went elsewhere, with its text then:
+    /// one changed since is not put back as it was.
+    static LEFT_AT: RefCell<Option<((u32, String), crate::keyboard::Held)>> =
+        const { RefCell::new(None) };
 }
 
 /// The form right after the last chosen block, or where a new item goes: how to split the
@@ -698,7 +700,7 @@ fn body() -> AnyView {
                                     n.at = None;
                                 }
                             });
-                            redraw.update(|n| *n += 1);
+                            st().placed.update(|n| *n += 1);
                         }
                         // The form as it is, saying why; the keyboard where it is about.
                         show_answer(about(&e.message, &untrack(|| file_now.get())));
@@ -807,7 +809,7 @@ fn body() -> AnyView {
             if offered.is_none() {
                 return String::new();
             }
-            redraw.track();
+            st().placed.track();
             crate::keyboard::keep(FORM, true);
             place_row(&offered.unwrap_or_default(), gone)
         };
@@ -1196,7 +1198,7 @@ fn body() -> AnyView {
             on:focusout=move |ev| if ev.related_target().is_some() {
                 let e = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
                 if let Some(at) = e.and_then(|e| crate::keyboard::held(FORM, &e)) {
-                    LEFT_AT.set(Some((st().gone.get_untracked(), at)));
+                    LEFT_AT.set(Some((left_as(), at)));
                 }
             }>
             {head}
@@ -1784,6 +1786,11 @@ fn focus_text() -> bool {
     true
 }
 
+/// The form open now, and its text ([`LEFT_AT`]).
+fn left_as() -> (u32, String) {
+    (st().gone.get_untracked(), st().text.get_untracked())
+}
+
 /// A new item's place: the `offered` ones to choose from (the first is where the form was
 /// opened for), said when there is one; when the heading it was for is `gone`, that is said
 /// and nothing is chosen.
@@ -1862,7 +1869,7 @@ fn show_in(opened: bool, tries: u32) {
             let e = find(sel)?;
             (e.dyn_ref::<web_sys::HtmlInputElement>()?.value().is_empty()).then_some(e)
         };
-        let form = st().gone.get_untracked();
+        let form = left_as();
         let left = LEFT_AT.with_borrow(|l| l.clone().filter(|(f, _)| *f == form));
         if left.is_some_and(|(_, at)| at.give(FORM, true)) {
             f.scroll_into_view_with_scroll_into_view_options(&opts);

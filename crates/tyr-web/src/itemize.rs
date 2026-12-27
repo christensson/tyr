@@ -143,6 +143,8 @@ struct State {
     links: ArcRwSignal<Vec<(String, String)>>,
     /// How to split the text chosen, where the user said.
     split: ArcRwSignal<Option<Split>>,
+    /// Changed when a place is asked for again without a change of the places offered.
+    placed: ArcRwSignal<u32>,
     /// The file was typed: another type leaves it.
     file_typed: ArcRwSignal<bool>,
     /// Counts the forms let go: whether the one a write was sent from is still open.
@@ -184,6 +186,7 @@ fn st() -> State {
             per_item: ArcRwSignal::new(Vec::new()),
             links: ArcRwSignal::new(Vec::new()),
             split: ArcRwSignal::new(None),
+            placed: ArcRwSignal::new(0),
             file_typed: ArcRwSignal::new(false),
             gone: ArcRwSignal::new(0),
             landed: ArcRwSignal::new(false),

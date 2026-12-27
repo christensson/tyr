@@ -1105,6 +1105,15 @@ impl Lines {
             })?;
             at.push(LineOf { n, path, line });
         }
+        // Never taken as read and yet compared with nothing.
+        let compared = args.line.is_some() && !shared && args.under.is_none();
+        let prose = args.items.iter().any(|it| it.prose.is_some());
+        if args.expected.is_some() && !compared && !prose {
+            bail!(
+                InvalidInput,
+                "`expected` beside `items` is the code on the call's own `line`, where its first item goes: give each item its own"
+            );
+        }
         Ok(Lines {
             at,
             old: Vec::new(),

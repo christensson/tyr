@@ -695,19 +695,11 @@ impl App {
             after: None,
             may_wait: true,
         };
-        for rule in
-            (model.links.iter()).filter(|l| l.require_outgoing.is_some() && l.allows_from(&ty))
-        {
-            let Some(mut p) = self.link_prompt(rule, &links) else {
-                continue;
-            };
-            p.title = format!("New {ty}: {} link", rule.name);
-            match answers.next() {
-                Some(to) if to.is_empty() => {}
-                Some(to) => args.link.push(format!("{}={to}", rule.name)),
-                None => return Ok(Step::Ask(Box::new(Prompt::Pick(p)))),
-            }
+        let given = answers.as_slice();
+        if let Some(p) = self.next_link(&links, given, |_| false) {
+            return Ok(Step::Ask(Box::new(Prompt::Pick(p))));
         }
+        (args.link).extend(given.iter().filter(|l| !l.ends_with('=')).cloned());
         Ok(Step::Make(Box::new(args)))
     }
 

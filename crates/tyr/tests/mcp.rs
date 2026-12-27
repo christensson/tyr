@@ -789,6 +789,18 @@ fn create_at_a_line_over_mcp() {
         let text = std::fs::read_to_string(d.path().join("v.py")).unwrap();
         assert_eq!(text, now);
     }
+    // Never taken and compared with nothing.
+    for items in [
+        json!([{"title": "A.", "line": 1}]),
+        json!([{"title": "A."}]),
+    ] {
+        let r = c.call(
+            "tyr_create",
+            json!({"type": "test", "file": "v.py", "expected": "def test_a():", "items": items}),
+        );
+        let said = r["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("give each item its own"), "{r}");
+    }
     // The second line moves with the item written above it.
     let r = c.call(
         "tyr_create",
