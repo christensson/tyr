@@ -171,14 +171,14 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-/// The rustc flags of the app's wasm build: the paths of the sources a panic message
+/// The rustc flags of the app's wasm builds: the paths of the sources a panic message
 /// names cut down to the crate's own (`tachys-0.2.19/src/…`, `crates/tyr-core/src/…`).
 /// Whole, they are long and the machine's own (the cargo home, the checkout): kilobytes
 /// of the wasm, and a different size on CI than here. As `CARGO_ENCODED_RUSTFLAGS`.
 ///
-/// The quick build keeps the checkout's own path (in the messages of `tyr-core` and of
-/// code that build scripts generate): cargo builds every crate again for other flags, so
-/// with it no other checkout's built libraries would fit this one.
+/// The quick build has no flag for the checkout, whose path then stays in its messages
+/// (of `tyr-core` and of generated code): cargo builds every crate again for other flags,
+/// so that flag would keep one checkout's built libraries from serving another.
 pub(crate) fn wasm_rustflags(root: &Path, profile: WebProfile) -> String {
     let home = std::env::var_os("CARGO_HOME")
         .map(PathBuf::from)
