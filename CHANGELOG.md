@@ -400,6 +400,9 @@ pre-release and builds from source.
   with their ids, and a `project` that is no text with what to give.
 - `--readonly` and `--no-mouse`, which go with `--tui`, are refused beside a change (`tyr doc
   --add`, `tyr model --replace`): they were accepted, and the file was written.
+- Flags that did nothing are refused: `--all`, `--plain`, `--rendered` and `--containing`, which
+  choose what `tyr doc` shows, beside a change of its prose (`--replace`, `--add`, `--move`,
+  `--from`), and `tyr model --expected` without a change or `--check`.
 - The `next` that a log cut short gives (`tyr log --next NEXT`) is 43 characters for a project, and
   that plus the item's files for an item, where it was 160 to 380. One from before is refused:
   run `tyr log` again.

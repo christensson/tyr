@@ -452,6 +452,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )
         .into());
     }
+    if let Some(why) = ignored(&cli.command) {
+        return Err(tyr_core::err!(InvalidInput, "{why}").into());
+    }
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
@@ -1552,6 +1555,31 @@ fn for_the_ui(cmd: &Command) -> bool {
     !tui && (readonly || no_mouse)
 }
 
+/// Why a command with a flag it would not look at is refused: one that says what `doc` shows
+/// beside a change, and `model --expected` without the change it is for.
+fn ignored(cmd: &Command) -> Option<&'static str> {
+    match cmd {
+        Command::Doc(a) => {
+            let edits = a.replace.is_some()
+                || a.add.is_some()
+                || a.move_section.is_some()
+                || a.from.is_some();
+            let shows = a.all || a.plain || a.rendered || !a.containing.is_empty();
+            (edits && shows).then_some(
+                "--all, --plain, --rendered and --containing choose what is shown; this command changes files: leave them out",
+            )
+        }
+        Command::Model(a) => {
+            let changes = a.replace.is_some() || a.content.is_some() || a.from.is_some();
+            // `--check` alone looks whether the file is the one read.
+            (a.expected.is_some() && !changes && !a.check).then_some(
+                "--expected goes with a change (--replace, --content or --from) or --check; this command changes nothing: leave it out",
+            )
+        }
+        _ => None,
+    }
+}
+
 /// `--tui` shows text in the terminal: it cannot be combined with `--format json`.
 #[cfg(feature = "tui")]
 fn tui_text_only(f: Format) -> Result<()> {
@@ -1740,7 +1768,7 @@ fn run_project(
             to,
             expected,
             line,
-            // How to show documents: nothing to a write.
+            // How to show documents: refused beside a change (`ignored`, or by clap).
             containing: _,
             tree: _,
             all: _,

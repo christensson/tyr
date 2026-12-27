@@ -1247,6 +1247,78 @@ fn doc_renders_a_markdown_file_without_items() {
     );
 }
 
+/// <tyr-item id="34acd5f3-1650-479d-a4bb-7df469c08e9a" type="integrationtest">
+/// A flag that would do nothing is refused with what to do, and nothing is written: `--all`,
+/// `--plain`, `--rendered` and `--containing`, which choose what `tyr doc` shows, beside each
+/// way to change prose, and `tyr model --expected` without a change. With `--check` alone
+/// `--expected` says whether the file is the one read.
+/// <tyr-link type="verifies" target="e6e3b038-b497-45a8-baea-6dde80a7ddd8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn flags_that_would_do_nothing_are_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = "items:\n  - {name: req, files: [markdown]}\n";
+    write_file(p, "tyr-model.yaml", model);
+    let whole = "# Pump\n\nLow.\n\n## Modes\n\nOn.\n";
+    write_file(p, "a.md", whole);
+    write_file(p, "edits.json", r#"[{"add": "End."}]"#);
+    for change in [
+        &["--replace", "Low.", "--with", "High."][..],
+        &["--add", "End."],
+        &["--move", "Modes", "--to", "b.md"],
+        &["--from", "edits.json"],
+    ] {
+        for flag in ["--all", "--plain", "--rendered"] {
+            let r = tyr(p, &[&["doc", "a.md"], change, &[flag]].concat());
+            assert_eq!(r.code, 2, "{change:?} {flag}: {}", r.stdout);
+            assert!(
+                r.stderr
+                    .contains("this command changes files: leave them out"),
+                "{}",
+                r.stderr
+            );
+            assert_eq!(read(p, "a.md"), whole, "{change:?} {flag}");
+        }
+    }
+    let r = tyr(p, &["doc", "--containing", "R-1", "--from", "edits.json"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("--containing choose what"),
+        "{}",
+        r.stderr
+    );
+
+    let hash = tyr(p, &["model", "--raw", "--format", "json"]).json()["hash"].clone();
+    let hash = hash.as_str().unwrap();
+    let r = tyr(p, &["model", "--expected", hash]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("changes nothing: leave it out"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["model", "--check", "--expected", hash]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["model", "--check", "--expected", "0000"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("changed since it was read"),
+        "{}",
+        r.stderr
+    );
+    let change = [
+        "model",
+        "--replace",
+        "req",
+        "--with",
+        "need",
+        "--expected",
+        hash,
+    ];
+    assert_eq!(tyr(p, &change).code, 0);
+    assert_eq!(read(p, "tyr-model.yaml"), model.replace("req", "need"));
+}
+
 /// <tyr-item id="f9338ed6-e9d3-4788-a6fa-0ffb68182d76" type="integrationtest">
 /// `--readonly` and `--no-mouse` belong to `--tui`: beside a change (`doc --add`,
 /// `model --replace`, `check --fix`, `review ITEM`) they are refused, and no file is written.

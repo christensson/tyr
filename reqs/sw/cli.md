@@ -346,3 +346,17 @@ When an argument shows what was meant, the refusal shall name the command that a
 <tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="e6e3b038-b497-45a8-baea-6dde80a7ddd8" type="sw-req" status="implemented">
+```
+
+### No flag without effect beside a change
+
+A flag that says what `tyr doc` shows (`--all`, `--plain`, `--rendered`, `--containing`) shall be refused beside a change of its prose (`--replace`, `--add`, `--move`, `--from`), and `tyr model --expected` without a change or `--check`, which looks whether the file is the one read. The refusal shall say what the flag goes with and to leave it out, and nothing shall be written.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-25</tyr-field>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
