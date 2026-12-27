@@ -3,6 +3,9 @@
 //! items. Such a box does not grow with what is in it: it is given its height here, which
 //! the style's least and greatest height still limit.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement};
@@ -13,11 +16,20 @@ use super::{document, el};
 /// made it, and when its width changes.
 pub(super) fn follow(root: &HtmlElement) {
     let r = root.clone();
+    // Let go of with the editor: each holds what it calls, which holds the editor.
+    let changes = Rc::new(RefCell::new(None::<web_sys::MutationObserver>));
+    let held = changes.clone();
     let f = Closure::<dyn FnMut(js_sys::Array, web_sys::ResizeObserver)>::new(
-        // Both observers call it with what was seen and themselves.
-        move |_, by: web_sys::ResizeObserver| match r.is_connected() {
-            true => fit(&r),
-            false => by.disconnect(),
+        // Both observers call it with what was seen and themselves; the size also changes,
+        // to none, when the editor is taken off the page.
+        move |_, by: web_sys::ResizeObserver| {
+            if r.is_connected() {
+                return fit(&r);
+            }
+            by.disconnect();
+            if let Some(o) = held.borrow_mut().take() {
+                o.disconnect();
+            }
         },
     )
     .into_js_value();
@@ -34,36 +46,46 @@ pub(super) fn follow(root: &HtmlElement) {
         // A block's source, its box dragged larger.
         init.set_attributes(true);
         let _ = o.observe_with_options(root, &init);
+        *changes.borrow_mut() = Some(o);
     }
 }
 
 /// Gives `root` its content's height, when it has another: only then is the page around it
 /// laid out again.
 fn fit(root: &HtmlElement) {
+    let style = root.style();
     let Some(last) = root.last_child() else {
+        let _ = style.remove_property("height");
         return;
     };
-    let bottom = match el(&last) {
-        Some(e) => e.get_bounding_client_rect().bottom(),
-        // Text of its own, as left when everything was deleted.
+    let (bottom, margin) = match el(&last) {
+        Some(e) => (e.get_bounding_client_rect().bottom(), margin_below(root)),
+        // Text in no block: its box ends a little above its line's end.
         None => {
             let Some(rg) = document().and_then(|d| d.create_range().ok()) else {
                 return;
             };
             let _ = rg.select_node_contents(root);
-            rg.get_bounding_client_rect().bottom()
+            (rg.get_bounding_client_rect().bottom(), 4.0)
         }
     };
-    // From the top of its box to the end of the last block, wherever it is scrolled to, and
-    // what is below that: margin, padding, a scroll bar and the border.
-    let content = bottom - root.get_bounding_client_rect().top() + f64::from(root.scroll_top());
-    let below = root.offset_height() - root.client_height() - root.client_top();
-    let height = content + margin_below(root) + px(root, "padding-bottom") + f64::from(below);
-    let height = format!("{}px", height.ceil());
-    let style = root.style();
+    let height = height_of(
+        bottom - root.get_bounding_client_rect().top(),
+        f64::from(root.scroll_top()),
+        margin + px(root, "padding-bottom"),
+        // Below what is shown: a scroll bar and the border.
+        f64::from(root.offset_height() - root.client_height() - root.client_top()),
+    );
     if style.get_property_value("height").ok().as_deref() != Some(&height) {
         let _ = style.set_property("height", &height);
     }
+}
+
+/// The height of a box whose content ends `end` below its top while it is scrolled down by
+/// `scrolled`, with `space` below the content and `edge` below that; whole pixels, never
+/// less, which would make it scroll.
+fn height_of(end: f64, scrolled: f64, space: f64, edge: f64) -> String {
+    format!("{}px", (end + scrolled + space + edge).ceil())
 }
 
 /// The margin below the last block of `root`, which may be that of a block at its own end
@@ -125,7 +147,8 @@ mod tests {
 
     /// <tyr-item id="8f09182c-c0f4-4700-aea6-0f3f0d0421a8" type="unittest">
     /// The text editor is laid out on its own and given its height, which follows every change
-    /// in it, between the least and the greatest of its style.
+    /// in it, between the least and the greatest of its style, the same wherever it is scrolled to;
+    /// what follows it ends with the editor.
     /// <tyr-link type="verifies" target="946b0c8f-53a2-40c7-993a-00047cdd6a49"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -135,5 +158,9 @@ mod tests {
             assert!(rich.iter().any(|r| r.contains(p)), "{p}: {rich:?}");
         }
         assert!(include_str!("../wysiwyg.rs").contains("height::follow(&r);"));
+        assert_eq!(super::height_of(300.2, 0.0, 18.0, 1.0), "320px");
+        assert_eq!(super::height_of(-99.8, 400.0, 18.0, 1.0), "320px");
+        let code = include_str!("height.rs").split("mod tests").next().unwrap();
+        assert!(code.contains("by.disconnect();") && code.contains("held.borrow_mut().take()"));
     }
 }

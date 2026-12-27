@@ -867,7 +867,7 @@ Where the web UI asks the server again before it is answered (the tree's filter,
 
 ### Work beside a long document
 
-Typing in an editor, or in the filter of the tree, shall not lay out the items of the document shown again, so that a letter comes as fast in a document of a thousand items as in a short one. The editor shall be as high as its text, between its least and its greatest height, whatever changes the text. Lists and menus that open over the document, its outline, Find, printing and the page under 760 px shall work as in a short one.
+Typing in the text editor shall lay out the items of the document around it again only when the text needs another height, and typing in the filter of the tree, in a window of 760 px or more, never, so that a letter comes nearly as fast in a document of a thousand items as in a short one. The editor shall be as high as its text, between its least and its greatest height, whatever changes the text. Lists and menus that open over the document, its outline, Find, printing and the page under 760 px shall work as in a short one.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-61</tyr-field>
