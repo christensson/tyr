@@ -712,7 +712,7 @@ impl Store {
     pub fn reload(&self) {
         self.queue.update_value(|q| q.full = true);
         self.pump();
-        crate::pins::read(self.project());
+        crate::pins::read();
     }
 
     /// Read again all the views show, the history too, after changes no event told of: the
@@ -1382,7 +1382,7 @@ impl Store {
             // The pins changed: in another window, the terminal UI or by `tyr pin`.
             Event::Pins { project, list } => {
                 if project == self.project() {
-                    crate::pins::set(project, list);
+                    crate::pins::told(project, list);
                 }
             }
             Event::Point(r) => {

@@ -3,6 +3,8 @@
 //! core's (`pins`, `pin`, `unpin`), kept in the user's state directory, not here: every
 //! window and the terminal UI show the same one.
 
+use std::cell::Cell;
+
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::json;
@@ -10,6 +12,7 @@ use tyr_core::api::pins::{Pin, PinResult, PinsResult};
 use wasm_bindgen::JsCast;
 
 use crate::icons::{Icon, icon};
+use crate::latest::{Latest, Question};
 use crate::panes::{Pane, Share};
 use crate::state::{Index, Persp, Route, Wait, saved, store};
 
@@ -186,17 +189,70 @@ pub fn current() -> Vec<PinRow> {
     shown()
 }
 
-/// Read the pins of `project`.
-pub fn read(project: String) {
-    spawn_local(async move {
-        if let Ok((list, _)) = crate::api::op_as::<PinsResult>(&project, "pins", json!({})).await {
-            set(project, list);
+/// Which list of pins is the newest: the server's when they change, a write's answer or
+/// one that was read.
+#[derive(Default)]
+struct Order {
+    /// The lists read.
+    reads: Latest,
+    /// The writes made.
+    writes: Cell<u64>,
+}
+
+impl Order {
+    /// A write begins: its number, for [`Order::answered`].
+    fn writes(&self) -> u64 {
+        self.writes.set(self.writes.get() + 1);
+        self.writes.get()
+    }
+
+    /// Whether the list that write `n` answered is the newest: an answer overtaken by a later
+    /// write (J J quickly) would put back an order already left. A list asked for before is
+    /// then outdated.
+    fn answered(&self, n: u64) -> bool {
+        let newest = self.writes.get() == n;
+        if newest {
+            self.reads.forget();
+        }
+        newest
+    }
+
+    /// The server sent a list, as it does after every change: whatever is on its way was
+    /// made before, or is followed by another.
+    fn told(&self) {
+        self.reads.forget();
+        self.writes();
+    }
+}
+
+thread_local! {
+    static ORDER: Order = Order::default();
+}
+
+/// Read the pins of the project shown.
+pub fn read() {
+    let project = store().project();
+    let of = project.clone();
+    let question =
+        Question::new(
+            async move { crate::api::op_as::<PinsResult>(&project, "pins", json!({})).await },
+        );
+    let reads = ORDER.with(|o| o.reads.clone());
+    reads.ask(0, question, move |r| {
+        if let Ok((list, _)) = r {
+            set(of, list);
         }
     });
 }
 
+/// The server says that the pins of the project shown changed.
+pub fn told(project: String, list: PinsResult) {
+    ORDER.with(Order::told);
+    set(project, list);
+}
+
 /// Keep `list` as the pins of `project`, when it is the one shown.
-pub fn set(project: String, list: PinsResult) {
+fn set(project: String, list: PinsResult) {
     let s = store();
     if s.project() != project {
         return;
@@ -310,11 +366,6 @@ pub fn said(r: &PinResult, op: &str, moved: bool) -> String {
     }
 }
 
-thread_local! {
-    /// The writes made: only the last one's answer replaces the list.
-    static WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
 /// Run `pin` or `unpin` with `args` in the project shown; see [`write_in`].
 pub fn write(op: &'static str, args: serde_json::Value, moved: bool) {
     write_in(store().project(), op, args, moved);
@@ -325,16 +376,14 @@ pub fn write(op: &'static str, args: serde_json::Value, moved: bool) {
 /// which the list shows).
 pub fn write_in(project: String, op: &'static str, args: serde_json::Value, moved: bool) {
     let s = store();
-    let n = WRITES.with(|w| w.get() + 1);
-    WRITES.with(|w| w.set(n));
+    let n = ORDER.with(Order::writes);
     spawn_local(async move {
         match crate::api::op_as::<PinResult>(&project, op, args).await {
             Ok((r, _)) => {
                 let text = said(&r, op, moved);
                 let note = r.list.note.is_some();
-                // An answer overtaken by a later write (J J quickly) would put back an
-                // order already left: the later answer, or the server's event, tells.
-                if WRITES.with(std::cell::Cell::get) == n {
+                // Another project's list, which is not shown, outdates none read here.
+                if s.project() == project && ORDER.with(|o| o.answered(n)) {
                     set(project, r.list);
                 }
                 if !moved || note {
@@ -344,7 +393,7 @@ pub fn write_in(project: String, op: &'static str, args: serde_json::Value, move
             Err(e) => {
                 s.toast(e.message, true);
                 // What is shown may be ahead of the file: read it again.
-                read(s.project());
+                read();
             }
         }
     });
@@ -989,5 +1038,32 @@ mod tests {
         let code = include_str!("pins.rs");
         assert!(code.contains("let q = crate::search::id_query(&ids);"));
         assert!(code.contains("st.selected.set(ids.into_iter().collect());"));
+    }
+
+    /// <tyr-item id="1e24b2fa-d7bb-4ffe-9421-a770d94f6171" type="unittest">
+    /// The newest list of pins stays: a list read is outdated by the answer to a write and by
+    /// what the server sends, a write's answer by a later write and by what the server sends.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_older_list_of_pins_never_replaces_a_newer_one() {
+        // A list asked for, seen through whether its answer would still be taken.
+        let read = |o: &Order| o.reads.asked();
+        let o = Order::default();
+        let r = read(&o);
+        assert!(r());
+        o.told();
+        assert!(!r(), "read before the server's list");
+        let r = read(&o);
+        let first = o.writes();
+        let second = o.writes();
+        assert!(!o.answered(first) && r(), "overtaken by the second");
+        assert!(o.answered(second) && !r());
+        let third = o.writes();
+        o.told();
+        assert!(!o.answered(third), "the server's list came after it");
+        let state = include_str!("state.rs");
+        assert!(state.contains("crate::pins::told(project, list);"));
     }
 }

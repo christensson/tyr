@@ -68,6 +68,14 @@ impl Latest {
         self.ask(wait, question, then);
     }
 
+    /// Whether what is asked now is still waited for, for the tests of a place.
+    #[cfg(test)]
+    pub fn asked(&self) -> impl Fn() -> bool + use<> {
+        self.forget();
+        let (all, mine) = (self.0.clone(), self.0.load(Relaxed));
+        move || all.load(Relaxed) == mine
+    }
+
     /// The rule, apart from the browser: `shown` is the project shown.
     fn gate<A: 'static>(
         &self,
@@ -274,7 +282,7 @@ edit.rs 2
 finder.rs 1
 itemize/new_item.rs 1
 model.rs 6
-pins.rs 2
+pins.rs 1
 search.rs 9
 shell/inspector.rs 2
 shell/palette.rs 1
