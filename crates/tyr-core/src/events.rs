@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use crate::diagnostic::Code;
-use crate::parse::{AttrSpan, decode_entities, parse_attrs};
+use crate::parse::{AttrSpan, EVENT as NAME, EVENT_SOURCE as SOURCE, decode_entities, parse_attrs};
 
 /// A `<tyr-event-source>` as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,9 +71,6 @@ impl Read {
             })
     }
 }
-
-const NAME: &str = "tyr-event";
-const SOURCE: &str = "tyr-event-source";
 
 /// Line starts, for turning an offset into a line and column.
 struct Lines<'a> {

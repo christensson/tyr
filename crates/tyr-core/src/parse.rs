@@ -267,6 +267,31 @@ enum TagName {
     Table,
 }
 
+/// An event of a run, in the files `tyr events` reads (`events.rs`).
+pub(crate) const EVENT: &str = "tyr-event";
+/// What the events of a run have in common.
+pub(crate) const EVENT_SOURCE: &str = "tyr-event-source";
+
+/// The names of tyr's tags, every one. The two of events mean nothing in a scanned file,
+/// which may hold them as an example: they are passed over there.
+const TAGS: [(&str, Option<TagName>); 10] = [
+    ("tyr-item", Some(TagName::Item)),
+    ("tyr-link", Some(TagName::Link)),
+    ("tyr-field", Some(TagName::Field)),
+    ("tyr-doc", Some(TagName::Doc)),
+    ("tyr-ref", Some(TagName::Ref)),
+    ("tyr-list", Some(TagName::List)),
+    ("tyr-query", Some(TagName::Query)),
+    ("tyr-table", Some(TagName::Table)),
+    (EVENT, None),
+    (EVENT_SOURCE, None),
+];
+
+/// What may follow a tag's name.
+fn ends_name(c: char) -> bool {
+    c.is_ascii_whitespace() || c == '>' || c == '/'
+}
+
 #[derive(Debug)]
 struct Tag {
     name: TagName,
@@ -302,43 +327,22 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             (false, start + 1)
         };
         let rest = &s[name_at..];
-        let name = if rest.starts_with("tyr-item") {
-            Some((TagName::Item, 8))
-        } else if rest.starts_with("tyr-link") {
-            Some((TagName::Link, 8))
-        } else if rest.starts_with("tyr-field") {
-            Some((TagName::Field, 9))
-        } else if rest.starts_with("tyr-doc") {
-            Some((TagName::Doc, 7))
-        } else if rest.starts_with("tyr-ref") {
-            Some((TagName::Ref, 7))
-        } else if rest.starts_with("tyr-list") {
-            Some((TagName::List, 8))
-        } else if rest.starts_with("tyr-query") {
-            Some((TagName::Query, 9))
-        } else if rest.starts_with("tyr-table") {
-            Some((TagName::Table, 9))
-        } else {
-            None
-        };
-        let Some((name, len)) = name else {
+        if !rest.starts_with("tyr-") {
             i = start + 1;
             continue;
-        };
-        let after = name_at + len;
-        // The name must end here: `<tyr-items>` is not a tyr tag.
-        match b.get(after) {
-            Some(c) if c.is_ascii_whitespace() || *c == b'>' || *c == b'/' => {}
-            None => {}
-            _ => {
-                i = after;
-                continue;
-            }
         }
+        // The whole name: `<tyr-items>` is not `<tyr-item>`.
+        let len = rest.find(|c| ends_name(c) || c == '<');
+        let after = name_at + len.unwrap_or(rest.len());
+        let known = TAGS.iter().find(|(n, _)| *n == &s[name_at..after]);
+        let Some((_, Some(name))) = known.filter(|_| b.get(after) != Some(&b'<')) else {
+            i = after;
+            continue;
+        };
         match parse_tag_rest(s, after, closing) {
             Ok((attrs, self_closing, end)) => {
                 return Some(Tag {
-                    name,
+                    name: *name,
                     closing,
                     self_closing,
                     attrs,
@@ -1075,6 +1079,22 @@ Some text with <b>html</b> and a < b.
         let r = p("markdown", t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert_eq!(r.items[0].data, "Map<K, List<V>>");
+    }
+
+    /// <tyr-item id="efbed807-ed50-4d91-b53b-53b18deb31ac" type="unittest">
+    /// Every tag name tyr knows is read: by the scan, or in events files, never by both.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_tag_name_is_read_somewhere() {
+        for (name, tag) in TAGS {
+            let text = format!("<{name} target=\"a\"/>");
+            let found = next_tag(&text, 0, &mut Vec::new()).map(|t| t.name);
+            assert_eq!(found, tag, "{name}");
+            let read = crate::events::read(&text, false);
+            let event = !read.events.is_empty() || !read.sources.is_empty();
+            assert_eq!(event, tag.is_none(), "{name}");
+        }
     }
 
     /// <tyr-item id="88431bc0-565f-4199-9c15-b95c7a1ce76d" type="unittest">
