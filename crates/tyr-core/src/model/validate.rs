@@ -1008,9 +1008,19 @@ impl Model {
                 if path.as_deref() == Some("") {
                     bail!(Model, "externals '{eid}': 'path' is empty");
                 }
+                let url = e.url.map(|u| u.trim().to_string());
+                if let Some(u) = &url
+                    && (u.is_empty() || u.contains(char::is_control))
+                {
+                    bail!(
+                        Model,
+                        "externals '{eid}': 'url' must be one line that says where to get the project"
+                    );
+                }
                 externals.push(ExternalDecl {
                     id: eid,
                     path,
+                    url,
                     readonly: e.readonly,
                 });
                 Ok(())

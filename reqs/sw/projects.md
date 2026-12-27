@@ -6,7 +6,7 @@
 
 ### Project id and externals
 
-The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model, and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show both.
+The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model and an optional `url` that says in one line where to get the project, and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show all of them. The `url` is text for people: tyr shall show it where the project is missing (`tyr projects`, the error of SW-MODEL-22), and never open it.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-1</tyr-field>

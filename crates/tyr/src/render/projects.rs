@@ -25,6 +25,10 @@ impl Text for ProjectsResult {
                             }
                             _ => why.clone(),
                         };
+                        let what = match &p.url {
+                            Some(u) => format!("get it from {u}; {what}"),
+                            None => what,
+                        };
                         match &p.takes {
                             Some(t) => format!("needed for {t}; {what}"),
                             None => what,

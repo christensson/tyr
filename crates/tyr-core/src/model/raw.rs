@@ -155,6 +155,9 @@ pub(super) struct RawExternal {
     pub(super) id: String,
     /// Where the project is, relative to this model's directory (a mono repo, a submodule).
     pub(super) path: Option<String>,
+    /// Where to get a copy of the project, such as the address of its repository: shown when
+    /// it is missing. tyr never opens it.
+    pub(super) url: Option<String>,
     /// tyr does not change the project from here, in any front end: it is maintained
     /// elsewhere and changed in its own directory (`tyr -C DIR …`). Counts only in the
     /// opened project's model.

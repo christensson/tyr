@@ -11,7 +11,7 @@ You cloned a project, and its first command says:
 ```
 $ tyr check
 error: this project needs the project demo/lib, which tyr can't find on this machine
-Get a copy of it, then say where it is: `tyr projects add demo/lib PATH`
+Get a copy of it from https://example.com/demo/lib.git, then say where it is: `tyr projects add demo/lib PATH`
 For one run: `--project-path demo/lib=PATH`. Needed because /home/me/app/tyr-model.yaml takes definitions from it: field types verdict
 Looked for it: not given for this run (--project-path, TYR_PROJECTS); no tyr-projects.yml in /home/me/app or above; the model gives no `path:`; not in /home/me/.config/tyr/tyr-projects.yml
 ```
@@ -30,7 +30,16 @@ found, and what to run for one that is missing:
 
 ```
 demo/app  ~/app      this project  not read until the projects it needs are found
-demo/lib  not found                needed for field types verdict; record it with: tyr projects add demo/lib PATH
+demo/lib  not found                needed for field types verdict; get it from https://example.com/demo/lib.git; record it with: tyr projects add demo/lib PATH
+```
+
+The address stands in the model, where the project's owner gave one:
+
+```yaml
+externals:
+  - id: demo/lib
+    url: https://example.com/demo/lib.git   # where to get it; tyr never opens it
+    uses: {field_types: [verdict]}
 ```
 
 Where the place is known but wrong, the first line says what is wrong with it, and the command
@@ -47,6 +56,7 @@ externals:
   - id: acme/customer-reqs
     path: ../customer-reqs       # optional: a project in the same repository
   - id: acme/hw-reqs             # in another repository: found as described below
+    url: https://example.com/hw-reqs.git   # optional: where to get a copy, shown when it is missing
     readonly: true               # maintained elsewhere: not changed from here
 ```
 

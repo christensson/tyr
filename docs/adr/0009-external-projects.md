@@ -21,6 +21,10 @@ and several checkouts of the same project exist at once (git worktrees, one per 
   nearest first; `path:` in the model; the user's `tyr-projects.yml`. Narrow scopes win
   over wide ones, so a checkout can differ from the machine's default, which is what
   worktrees and parallel agents need.
+- The model may say where to **get** a project (`url:`), such as the address of its
+  repository. An address is the same for everybody, unlike a path. It is text for people:
+  shown when the project is missing (`tyr projects`, the error of ADR 0048), never opened,
+  cloned or compared.
 - The location files have one format and are written by `tyr projects add`. The user's
   hand-written `tyr-config.yml` is never rewritten.
 - A location is accepted only if the model there has the expected id. An external that is

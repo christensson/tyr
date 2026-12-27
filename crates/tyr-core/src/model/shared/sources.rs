@@ -78,7 +78,7 @@ impl Sources for Live {
             return Err(Why::NotFound(looked(declaring_root, decl, &self.locations)));
         };
         let (file, text) = model_text(&at.path, &self.texts)
-            .map_err(|why| Why::Wrong(format!("{why} (found through {})", at.source.describe())))?;
+            .map_err(|why| Why::Wrong(format!("{why}{FOUND_THROUGH}{})", at.source.describe())))?;
         Ok(SourceText {
             dir: at.path,
             file,
@@ -263,6 +263,8 @@ pub struct Missing {
     pub why: Why,
     /// What says where it is, in words: the command, or the flag of the run.
     pub command: String,
+    /// Where to get it, when that model says so.
+    pub url: Option<String>,
     /// The model that takes from it: the opened project's, or one it takes from in turn.
     pub by: PathBuf,
     /// What that model takes: `field types verdict; event types testrun`.
@@ -293,6 +295,7 @@ impl Missing {
             id: id.clone(),
             why,
             command,
+            url: decl.url.clone(),
             by: resolver::model_file_at(by_dir).unwrap_or_else(|_| by_dir.join(MODEL_NAMES[0])),
             takes,
         }
@@ -308,7 +311,11 @@ impl Missing {
     pub fn problem(&self) -> String {
         match &self.why {
             Why::NotFound(_) => crate::api::NOT_FOUND.to_string(),
-            Why::Wrong(w) => format!("{w}; say where a copy of it is: `{}`", self.command),
+            Why::Wrong(w) => {
+                // The list has a column for what says where it is.
+                let w = w.split(FOUND_THROUGH).next().unwrap_or(w);
+                format!("{w}; say where a copy of it is: `{}`", self.command)
+            }
             why => why.words().to_string(),
         }
     }
@@ -327,9 +334,16 @@ impl Missing {
             ),
         };
         let next = match &self.why {
-            Why::NotFound(_) => format!("{GET}, then say where it is: `{command}`"),
+            Why::NotFound(_) => {
+                let from = (self.url.as_ref()).map_or(String::new(), |u| format!(" from {u}"));
+                format!("{GET}{from}, then say where it is: `{command}`")
+            }
             Why::Wrong(_) if for_the_run => format!("{GIVE}: `{command}` (or in TYR_PROJECTS)"),
-            Why::Wrong(_) => format!("{SAY}: `{command}`"),
+            Why::Wrong(_) => {
+                let get =
+                    (self.url.as_ref()).map_or(String::new(), |u| format!(" (get one from {u})"));
+                format!("{SAY}: `{command}`{get}")
+            }
             Why::Broken(_) => {
                 format!("{REPAIR} that model, or get a copy of the project that is right")
             }
@@ -366,6 +380,9 @@ const NEEDED: &str = "Needed because";
 const LOOKED: &str = "Looked for it";
 const EACH: &str = "Say where each of them is";
 
+/// Before what says where a wrong place was learnt.
+const FOUND_THROUGH: &str = " (found through ";
+
 /// How many missing projects the error names one by one.
 const NAMED: usize = 5;
 
@@ -379,9 +396,10 @@ pub(in crate::model) fn missing_error(missing: Vec<Missing>) -> Error {
                 "this project needs {} projects that tyr can't find or read on this machine:",
                 many.len()
             )];
-            lines.extend(
-                (many.iter().take(NAMED)).map(|m| format!("- {}: {}", m.id, m.why.words())),
-            );
+            lines.extend((many.iter().take(NAMED)).map(|m| {
+                let from = (m.url.as_ref()).map_or(String::new(), |u| format!("; get it from {u}"));
+                format!("- {}: {}{from}", m.id, m.why.words())
+            }));
             if many.len() > NAMED {
                 lines.push(format!("- and {} more", many.len() - NAMED));
             }
@@ -405,10 +423,14 @@ pub(in crate::model) fn beside_missing(mut error: Error, file: &Path, own: &[Err
         1 => "a problem of its own".to_string(),
         n => format!("{n} problems of its own"),
     };
+    // The message of several sends to `tyr projects`, which trusts no model with a fault.
+    let first = match error.missing.len() {
+        1 => "",
+        _ => ", to repair before `tyr projects` answers",
+    };
     error.kind = crate::ErrorKind::Model;
-    error
-        .message
-        .push_str(&format!("\nThe model {} has {what}:", file.display()));
+    let file = file.display();
+    (error.message).push_str(&format!("\nThe model {file} has {what}{first}:"));
     for e in own {
         error.message.push_str(&format!("\n- {}", e.message));
     }

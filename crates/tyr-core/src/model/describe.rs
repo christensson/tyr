@@ -47,6 +47,9 @@ impl Model {
                 if let Some(p) = &e.path {
                     s.push_str(&format!("  at {p}"));
                 }
+                if let Some(u) = &e.url {
+                    s.push_str(&format!("  from {u}"));
+                }
                 if e.readonly {
                     s.push_str("  read-only from here");
                 }
@@ -467,6 +470,9 @@ impl Model {
             "id": self.id,
             "externals": self.externals.iter().map(|e| {
                 let mut x = json!({"id": e.id, "path": e.path, "readonly": e.readonly});
+                if let Some(u) = &e.url {
+                    x["url"] = json!(u);
+                }
                 let takes = self.takes(&e.id);
                 if !takes.is_empty() {
                     x["takes"] = takes

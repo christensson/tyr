@@ -54,6 +54,9 @@ pub struct ProjectInfo {
     /// Why it is not available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Where to get a copy, as the model that lists it says (`url:`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     /// The opened project cannot be read without it: what is taken from it, such as
     /// `field types verdict`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,6 +86,7 @@ impl ProjectInfo {
             source: None,
             items: None,
             problem: None,
+            url: None,
             takes: None,
             readonly: false,
             vcs: None,
@@ -137,6 +141,13 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
         ..ProjectInfo::new(model.id.clone(), Role::This)
     };
     let mut projects = vec![this.at(ws.home_vcs, model)];
+    let loaded = || snap.externals.iter().filter_map(|e| e.loaded());
+    let url = |id: &str| {
+        (std::iter::once(model).chain(loaded().map(|l| &l.project.model)))
+            .flat_map(|m| &m.externals)
+            .filter(|d| d.id == id)
+            .find_map(|d| d.url.clone())
+    };
     for e in &snap.externals {
         let (loaded, problem) = match &e.state {
             ExternalState::Loaded(l) => (Some(l), None),
@@ -154,6 +165,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             items: loaded.map(|l| l.project.items.len()),
             problem,
             readonly: model.readonly_external(&e.id),
+            url: url(&e.id),
             ..ProjectInfo::new(Some(e.id.clone()), role)
         };
         projects.push(match loaded {
@@ -267,6 +279,7 @@ pub fn without_the_needed(
         }
         let info = ProjectInfo {
             readonly: readonly.contains(&decl.id.as_str()),
+            url: decl.url.clone(),
             ..ProjectInfo::new(Some(decl.id.clone()), role)
         };
         // Its own model is taken from, so where it is was looked for with `--no-externals` too.
@@ -313,6 +326,7 @@ pub fn without_the_needed(
             projects.push(ProjectInfo {
                 problem: Some(m.problem()),
                 takes: Some(m.takes.clone()),
+                url: m.url.clone(),
                 ..ProjectInfo::new(Some(m.id.clone()), Role::Indirect)
             });
         }

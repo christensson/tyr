@@ -304,6 +304,10 @@ fn decl_of(e: &RawExternal) -> (ExternalDecl, Option<super::raw::RawUses>) {
         ExternalDecl {
             id: e.id.trim().to_string(),
             path: e.path.as_ref().map(|p| p.trim().to_string()),
+            // Written into messages: one line, whatever else is wrong with the model.
+            url: (e.url.as_ref())
+                .map(|u| u.trim().replace(char::is_control, " "))
+                .filter(|u| !u.is_empty()),
             readonly: e.readonly,
         },
         e.uses.clone(),
@@ -1176,6 +1180,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     .unwrap_or_else(|| ExternalDecl {
                         id: from.clone(),
                         path: None,
+                        url: None,
                         readonly: false,
                     });
                 way.push(Step {

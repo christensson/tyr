@@ -894,6 +894,8 @@ pub struct ExternalDecl {
     pub id: String,
     /// Its directory relative to this model's, when the model gives one.
     pub path: Option<String>,
+    /// Where to get a copy of it, for people: tyr never opens it.
+    pub url: Option<String>,
     /// `readonly: true`: not changed from this project, only in its own directory.
     pub readonly: bool,
 }
@@ -2134,7 +2136,7 @@ items:
         let m = load("items:\n  - name: a\n").unwrap();
         assert_eq!((m.id.as_deref(), m.externals.len()), (None, 0));
         let m = load(
-            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n  - {id: other.one, readonly: true}\nitems:\n  - name: a\n",
+            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n    url: https://example.com/cust.git\n  - {id: other.one, readonly: true}\nitems:\n  - name: a\n",
         )
         .unwrap();
         assert_eq!(m.id.as_deref(), Some("org/prod"));
@@ -2144,11 +2146,13 @@ items:
                 ExternalDecl {
                     id: "org/cust-reqs".into(),
                     path: Some("../cust".into()),
+                    url: Some("https://example.com/cust.git".into()),
                     readonly: false,
                 },
                 ExternalDecl {
                     id: "other.one".into(),
                     path: None,
+                    url: None,
                     readonly: true,
                 },
             ]
@@ -2156,12 +2160,23 @@ items:
         assert_eq!(m.to_json()["id"], "org/prod");
         assert_eq!(m.to_json()["externals"][0]["path"], "../cust");
         assert_eq!(m.to_json()["externals"][0]["readonly"], false);
+        assert_eq!(
+            m.to_json()["externals"][0]["url"],
+            "https://example.com/cust.git"
+        );
+        assert!(m.to_json()["externals"][1].get("url").is_none());
+        for bad in ["''", "'two\\nlines'", "\"two\\nlines\""] {
+            let r = load(&format!(
+                "id: a\nexternals:\n  - {{id: b, url: {bad}}}\nitems:\n  - name: a\n"
+            ));
+            assert_eq!(r.is_err(), bad != "'two\\nlines'", "{bad}");
+        }
         assert_eq!(m.to_json()["externals"][1]["readonly"], true);
         assert!(m.readonly_external("other.one") && !m.readonly_external("org/cust-reqs"));
         let d = m.describe();
         assert!(
             d.contains("id: org/prod")
-                && d.contains("org/cust-reqs  at ../cust\n")
+                && d.contains("org/cust-reqs  at ../cust  from https://example.com/cust.git\n")
                 && d.contains("other.one  read-only from here\n"),
             "{d}"
         );

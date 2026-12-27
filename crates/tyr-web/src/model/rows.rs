@@ -704,6 +704,8 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
 pub struct ExternalRow {
     pub id: String,
     pub path: String,
+    /// Where to get it, as the model says; empty when it does not.
+    pub url: String,
     pub readonly: bool,
     pub available: bool,
     pub items: Option<u64>,
@@ -743,6 +745,7 @@ pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
                 .and_then(|a| a.iter().find(|x| x["id"] == id.as_str()));
             ExternalRow {
                 path: e["path"].as_str().unwrap_or("").to_string(),
+                url: e["url"].as_str().unwrap_or("").to_string(),
                 readonly: e["readonly"] == true,
                 available: i.is_none_or(|i| i["available"] != false),
                 items: i.and_then(|i| i["items"].as_u64()),

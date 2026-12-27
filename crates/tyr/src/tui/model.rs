@@ -651,6 +651,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     if e.readonly {
                         marks.push("read-only from here".to_string());
                     }
+                    if let Some(u) = &e.url {
+                        marks.push(format!("from {u}"));
+                    }
                     let takes = m.takes_words(&e.id);
                     if !takes.is_empty() {
                         marks.push(format!("takes {takes}"));

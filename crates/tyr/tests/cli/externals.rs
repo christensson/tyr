@@ -1339,10 +1339,12 @@ fn retiring_and_deleting_name_the_users_links() {
 /// it is, while `projects` answers, with exit status 0: what is taken from the missing one and
 /// the command to record it, the others with their places, one that another external needs in
 /// turn, and with `--all` those not used. `projects add` as the message has it, then a clean
-/// check. A fault of the model itself is told after the missing project, and `projects` then
+/// check. Where the model says where to get the missing one (`url:`), the message and
+/// `projects` say it. A fault of the model itself is told after the missing project, and `projects` then
 /// fails too.
 /// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
 /// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"></tyr-link>
 /// </tyr-item>
 #[test]
 fn the_first_minutes_without_a_needed_project() {
@@ -1359,7 +1361,7 @@ fn the_first_minutes_without_a_needed_project() {
     let items = "items:\n  - name: req\n";
     let app = format!(
         "id: demo/app\nname: The app\nexternals:\n  \
-         - {{id: demo/lib, uses: {{field_types: [verdict]}}}}\n  \
+         - {{id: demo/lib, url: https://example.com/lib.git, uses: {{field_types: [verdict]}}}}\n  \
          - {{id: demo/near, path: ../near}}\n  \
          - {{id: demo/mid, path: ../mid}}\n{items}    fields: [{{name: v, type: verdict}}]\n"
     );
@@ -1387,7 +1389,7 @@ fn the_first_minutes_without_a_needed_project() {
         assert!(
             r.stderr.starts_with(
                 "error: this project needs the project demo/lib, which tyr can't find on this \
-                 machine\nGet a copy of it, then say where it is: `tyr projects add demo/lib PATH`\n\
+                 machine\nGet a copy of it from https://example.com/lib.git, then say where it is: `tyr projects add demo/lib PATH`\n\
                  For one run: `--project-path demo/lib=PATH`. Needed because "
             ),
             "{args:?}: {}",
@@ -1411,8 +1413,8 @@ fn the_first_minutes_without_a_needed_project() {
     );
     assert_eq!(
         row("demo/lib"),
-        "demo/lib not found needed for field types verdict; record it with: tyr projects add \
-         demo/lib PATH"
+        "demo/lib not found needed for field types verdict; get it from \
+         https://example.com/lib.git; record it with: tyr projects add demo/lib PATH"
     );
     assert!(
         row("demo/near").ends_with("near model path"),
@@ -1431,6 +1433,7 @@ fn the_first_minutes_without_a_needed_project() {
     let lib = &j["projects"][1];
     assert_eq!(lib["available"], false);
     assert_eq!(lib["takes"], "field types verdict");
+    assert_eq!(lib["url"], "https://example.com/lib.git");
     assert_eq!(lib["problem"], "not found");
     assert_eq!(j["projects"][0]["name"], "The app");
     assert!(j["projects"][0].get("items").is_none(), "{j}");
@@ -1468,6 +1471,13 @@ fn the_first_minutes_without_a_needed_project() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let r = run(&["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    // Found: where to get it is said by the model alone.
+    assert!(!run(&["projects"]).stdout.contains("example.com"));
+    assert!(
+        (run(&["model"]).stdout).contains("demo/lib  from https://example.com/lib.git  takes "),
+        "{}",
+        run(&["model"]).stdout
+    );
 }
 
 /// <tyr-item id="073f0fb5-65c0-4e31-8d72-fd1226b7a795" type="integrationtest">

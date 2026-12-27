@@ -372,6 +372,8 @@ pre-release and builds from source.
 
 ### Added
 
+- `url:` on an entry under `externals` says where to get a copy of that project. tyr shows it where the
+  project is missing and never opens it.
 - In the browser a line over Browse and Document names the texts and fields you typed and did not
   save ("Text of SW-7: not saved."), with **Continue** and **Drop it**, also after a reload.
 - `tyr doc --move` and `--add` take `--under HEADING` (MCP `under`): a chapter becomes that

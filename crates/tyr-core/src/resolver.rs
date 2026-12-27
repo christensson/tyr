@@ -360,6 +360,7 @@ mod tests {
         ExternalDecl {
             id: id.into(),
             path: path.map(str::to_string),
+            url: None,
             readonly: false,
         }
     }

@@ -407,6 +407,8 @@ ProjectInfo@projects.name
 ProjectInfo@projects.path
 ProjectInfo@projects.readonly
 ProjectInfo@projects.source
+ProjectInfo@projects.takes
+ProjectInfo@projects.url
 ProjectInfo@projects.vcs
 ProjectsResult.projects
 Prose.added
