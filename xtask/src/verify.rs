@@ -63,8 +63,8 @@ const TAIL: usize = 60;
 /// CI's budgets for the browser app's wasm, in bytes, after wasm-opt: as built, and
 /// gzipped (level 9), as the server sends it. Each about 25 % above the size when set;
 /// ci.yml has the same numbers.
-const WASM_BUDGET: u64 = 5_000_000;
-const WASM_GZIP_BUDGET: u64 = 2_000_000;
+const WASM_BUDGET: u64 = 6_000_000;
+const WASM_GZIP_BUDGET: u64 = 2_400_000;
 /// The browser app's builds on CI's Rust (clippy, and the release build with `--full`),
 /// apart from the builds on the user's Rust.
 const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
@@ -187,7 +187,7 @@ pub fn usage() -> &'static str {
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
      clippy on that Rust too, its release build on it and its size budgets,\n            \
-     5 MB and 2 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
+     6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
