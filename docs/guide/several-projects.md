@@ -133,7 +133,8 @@ written in a project that uses this one's types count for the items here
 ([below](#coverage-in-the-project-that-others-use)).
 
 When a project is not available, `check` gives one `external-unavailable` warning with the
-number of links it could not check (`--strict` fails on it). `coverage` and `info` do not
+number of links it could not check (`--strict` fails on it); more than four are told in one
+line, and counted one by one. `coverage` and `info` do not
 count what lies there as covered: a rule on that project's item types reads `not checked`,
 items whose link goes into it are left out of the counts, and each such rule and the last
 line say `not checked: links into PROJECT (not available)`. An item here that lacks a link

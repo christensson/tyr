@@ -22,7 +22,7 @@ pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
         <div class="mt-summary" on:click=follow>
             {move || match structured.get() {
                 None => crate::shell::loading_block("Loading…"),
-                Some(Err(e)) => broken(e.message),
+                Some(Err(e)) => broken(e),
                 Some(Ok(m)) => sections(m, info),
             }}
         </div>
@@ -31,13 +31,18 @@ pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
 }
 
 /// A model that does not load: why, and the way to the Source to repair it.
-fn broken(message: String) -> AnyView {
+fn broken(e: ApiError) -> AnyView {
     let s = store();
     let mut to = s.route.get_untracked();
     to.view = Some("source".into());
+    // A project it needs is missing: there is nothing to repair in it.
+    let open = match e.kind == "unavailable" {
+        true => "Open the source",
+        false => "Open the source to repair it",
+    };
     view! {
-        <pre class="verdict error-text">{crate::shell::said(&message)}</pre>
-        <p><a href=to.url() data-view="source">"Open the source to repair it"</a></p>
+        <pre class="verdict error-text">{crate::shell::said(&e.message)}</pre>
+        <p><a href=to.url() data-view="source">{open}</a></p>
     }
     .into_any()
 }
