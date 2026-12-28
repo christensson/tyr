@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 
 use super::*;
 use tyr_core::api::ItemSummary;
+use tyr_core::api::events::words::first_names;
+pub use tyr_core::api::events::words::{linking_words, qualified, target_words};
 use tyr_core::api::events::{
-    CountGroup, EventsResult, Linking, Overall, RunRow, ScopeRule, SourceRow, Status, StatusRow,
-    TargetRow, Through, TypeSection, Verdict, letter,
+    CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RunRow, ScopeRule, SourceRow, Status,
+    StatusRow, Through, TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -56,51 +58,6 @@ fn status_word(s: &Styles, i: &StatusRow) -> String {
         Some(r) => format!("{} ({})", status(s, i.status), letter(r)),
         None => status(s, i.status),
     }
-}
-
-/// A target linking to an item, with its outcome, the expected runs it has no result in, and
-/// why its pass is outdated: "T-1 pass (link suspect)"; `name` as the output writes it.
-pub fn linking_words(l: &Linking, name: &str) -> String {
-    let said = match l.out_of_scope {
-        Some(r) => format!("{name} out of scope ({})", letter(r)),
-        None => format!("{name} {}", l.outcome.word()),
-    };
-    let mut why = Vec::new();
-    why.extend(missing_words(&l.missing_in));
-    if l.suspect {
-        why.push("link suspect".to_string());
-    }
-    if !l.changed_since.is_empty() {
-        let changed = l.changed.join(" and ");
-        why.push(format!("{changed} {}", since_words(&l.changed_since)));
-    }
-    match why.is_empty() {
-        true => said,
-        false => format!("{said} ({})", why.join("; ")),
-    }
-}
-
-/// "missing in bench-2 pro": the expected runs without a result, if any.
-fn missing_words(runs: &[String]) -> Option<String> {
-    (!runs.is_empty()).then(|| format!("missing in {}", first_names(runs)))
-}
-
-/// What is wrong with a target beside its outcome, in brackets: where it has no result, and
-/// what changed since it passed.
-pub fn target_words(t: &TargetRow) -> Option<String> {
-    let since = (!t.changed_since.is_empty()).then(|| since_words(&t.changed_since));
-    let why: Vec<String> = missing_words(&t.missing_in)
-        .into_iter()
-        .chain(since)
-        .collect();
-    (!why.is_empty()).then(|| format!("({})", why.join("; ")))
-}
-
-/// "changed since the run, 1f731a1", or of several commits "since the runs, …".
-pub fn since_words(commits: &[String]) -> String {
-    let short: Vec<&str> = (commits.iter()).map(|c| c.get(..7).unwrap_or(c)).collect();
-    let runs = if short.len() == 1 { "run" } else { "runs" };
-    format!("changed since the {runs}, {}", short.join(", "))
 }
 
 /// What to do about the outdated passes listed: a line per reason, the first one named.
@@ -430,24 +387,6 @@ pub fn source_counts(src: &SourceRow) -> String {
     )
 }
 
-/// An item's name, with its project's id for an external project's item.
-pub fn qualified(it: &ItemSummary) -> String {
-    match &it.project {
-        Some(p) => format!("{p}:{}", it.name()),
-        None => it.name(),
-    }
-}
-
-/// The first of `names`, and how many more there are.
-fn first_names(names: &[String]) -> String {
-    const SHOWN: usize = 5;
-    let mut out = names[..names.len().min(SHOWN)].join(", ");
-    if names.len() > SHOWN {
-        out.push_str(&format!(" and {} more", names.len() - SHOWN));
-    }
-    out
-}
-
 /// The targets without an event: "4 without a result, 1 of them linked to nothing: T-4".
 fn without_result(t: &TypeSection) -> Option<String> {
     let w = t.without_result.as_ref()?;
@@ -549,7 +488,7 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
     ])
 }
 
-fn section_text(s: &Styles, t: &TypeSection, by: &[String], summary: bool, out: &mut String) {
+fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
     out.push_str(&format!(
         "{} ({}, {})\n",
         s.bold(&t.label),
@@ -573,26 +512,8 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], summary: bool, out: 
     }
     if !t.out_of_scope.is_empty() {
         out.push_str("  out of scope:\n");
-        // One that a warning names is shown, with its letter.
-        let idle = |r: &ScopeRule| summary && r.items_out == 0 && !r.warned;
-        for (k, r) in t.out_of_scope.iter().enumerate().filter(|(_, r)| !idle(r)) {
+        for (k, r) in t.out_of_scope.iter().enumerate() {
             rule_text(s, k, r, out);
-        }
-        let left = t.out_of_scope.iter().filter(|r| idle(r)).count();
-        if left > 0 {
-            let more = if left < t.out_of_scope.len() {
-                " more"
-            } else {
-                ""
-            };
-            let (rules, put) = match left {
-                1 => ("rule", "puts"),
-                _ => ("rules", "put"),
-            };
-            out.push_str(&format!(
-                "    {}\n",
-                s.dim(&format!("{left}{more} {rules} {put} nothing out of scope"))
-            ));
         }
     }
     if !t.sources.is_empty() {
@@ -712,6 +633,11 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], summary: bool, out: 
             out.push_str(&format!("    {word}  {line}{from}\n"));
         }
     }
+    totals_text(s, t, out);
+}
+
+/// What a section ends in: its counts, and what to do about its outdated passes.
+fn totals_text(s: &Styles, t: &TypeSection, out: &mut String) {
     match view_counts(t) {
         Some(lines) => {
             (lines.iter()).for_each(|l| out.push_str(&format!("  {l}\n")));
@@ -724,6 +650,251 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], summary: bool, out: 
     for l in outdated_lines(t) {
         out.push_str(&format!("  {}\n", s.warn(&s.cmd(&l))));
     }
+}
+
+/// What stands below an item in [`tyr_core::api::events::open`]'s rows, as parts of one line:
+/// "T-1, T-2 partly (missing in bench-2 pro)", those of one outcome and reason together. A
+/// failed one is always named.
+pub fn below_words(rows: &[&OpenRow], cell: impl Fn(&str) -> String) -> Vec<String> {
+    let mut groups: Vec<(&str, &str, Vec<String>)> = Vec::new();
+    for r in rows {
+        let at = (groups.iter_mut()).find(|g| g.0 == r.word && g.1 == r.text);
+        match at {
+            Some(g) => g.2.push(cell(&r.name)),
+            None => groups.push((&r.word, &r.text, vec![cell(&r.name)])),
+        }
+    }
+    (groups.into_iter())
+        .map(|(word, text, names)| {
+            let names = match word == Verdict::Fail.word() {
+                true => names.join(", "),
+                false => first_names(&names),
+            };
+            match text.is_empty() {
+                true => format!("{names} {word}"),
+                false => format!("{names} {word} ({})", cell(text)),
+            }
+        })
+        .collect()
+}
+
+/// A line of the open rows: `name  title  tail`, the title cut first to fit the terminal,
+/// then the tail.
+fn open_line(
+    s: &Styles,
+    indent: &str,
+    (name, plain): (String, usize),
+    title: &str,
+    tail: &str,
+    out: &mut String,
+) {
+    let used = indent.len() + plain;
+    let gap = |t: &str| if t.is_empty() { 0 } else { 2 };
+    let width = tail.chars().count().min(30);
+    let title = fit(title, used + gap(title) + gap(tail) + width);
+    let tail = fit(tail, used + gap(&title) + title.chars().count() + gap(tail));
+    out.push_str(&format!("{indent}{name}"));
+    if !title.is_empty() {
+        out.push_str(&format!("  {title}"));
+    }
+    if !tail.is_empty() {
+        out.push_str(&format!("  {}", s.dim(&tail)));
+    }
+    out.push('\n');
+}
+
+/// The rows of [`tyr_core::api::events::open`], line by line: a target without results listed
+/// below it stands on its item's line.
+fn open_text(s: &Styles, rows: &[OpenRow], out: &mut String) {
+    let said = |r: &OpenRow| match r.text.is_empty() {
+        true => String::new(),
+        false => format!("({})", r.text),
+    };
+    let coloured = |word: &str| match word {
+        w if w.starts_with(Verdict::Fail.word()) => s.err(w),
+        w => s.warn(w),
+    };
+    let mut indent = "";
+    let mut headed = false;
+    let mut item = false;
+    for (k, r) in rows.iter().enumerate() {
+        match r.level {
+            0 => {
+                item = false;
+                indent = if r.word == EXCUSED { "" } else { "  " };
+                if !indent.is_empty() && !headed {
+                    headed = true;
+                    out.push_str("open, and why:\n");
+                }
+                let of = match r.title.is_empty() {
+                    true => String::new(),
+                    false => format!(", {}", r.title),
+                };
+                let word = match indent.is_empty() {
+                    true => r.word.clone(),
+                    false => coloured(&r.word),
+                };
+                out.push_str(&format!("{indent}{word} ({}){of}:\n", r.text));
+            }
+            1 => {
+                item = true;
+                let below: Vec<&OpenRow> =
+                    rows[k + 1..].iter().take_while(|r| r.level > 1).collect();
+                let alone: Vec<&OpenRow> = (below.iter().enumerate())
+                    .filter(|(n, r)| r.level == 2 && below.get(n + 1).is_none_or(|x| x.level < 3))
+                    .map(|(_, r)| *r)
+                    .collect();
+                let mut parts = below_words(&alone, str::to_string);
+                let tail = match parts.is_empty() {
+                    true => said(r),
+                    false => {
+                        parts.extend((!r.text.is_empty()).then(|| r.text.clone()));
+                        format!("← {}", parts.join("; "))
+                    }
+                };
+                let (name, tail) = match r.file.is_empty() {
+                    true => (r.name.clone(), tail),
+                    false => (format!("{}:{}", r.file, r.line), r.text.clone()),
+                };
+                let plain = name.chars().count();
+                let indent = format!("{indent}  ");
+                open_line(s, &indent, (s.key(&name), plain), &r.title, &tail, out);
+            }
+            2 if item && rows.get(k + 1).is_none_or(|x| x.level < 3) => {}
+            2 => {
+                let deeper = if item { "    " } else { "  " };
+                let plain = r.name.chars().count() + 1 + r.word.chars().count();
+                let name = format!("{} {}", r.name, coloured(&r.word));
+                let indent = format!("{indent}{deeper}");
+                // Enough of a test's sentence to know it by; the id and the place are whole.
+                let title = truncate(&r.title, 100);
+                open_line(s, &indent, (name, plain), &title, &said(r), out);
+            }
+            _ => {
+                let deeper = if item { "      " } else { "    " };
+                let run = match r.name.is_empty() {
+                    true => String::new(),
+                    false => format!("{}  ", r.name),
+                };
+                let place = format!("{}:{}", r.file, r.line);
+                let used = indent.len() + deeper.len() + 2;
+                let used = used + run.chars().count() + r.word.chars().count();
+                let text = match r.text.is_empty() {
+                    true => String::new(),
+                    false => format!("  {}", fit(&r.text, used + 2 + place.chars().count())),
+                };
+                out.push_str(&format!(
+                    "{indent}{deeper}{run}{}{text}  {}\n",
+                    coloured(&r.word),
+                    s.dim(&place)
+                ));
+            }
+        }
+    }
+}
+
+/// The sources of a section in one line: how many of each type, how many events each holds,
+/// which hold the fewest or none, since a run cut short has fewer than the others, and how many
+/// are of another commit.
+fn sources_line(t: &TypeSection) -> Option<String> {
+    let mut types: BTreeMap<&str, usize> = BTreeMap::new();
+    for src in &t.sources {
+        *types.entry(&src.source_type).or_default() += 1;
+    }
+    let place = |src: &SourceRow| format!("{}:{}", src.file, src.line);
+    let mut parts = match (t.sources.as_slice(), types.len()) {
+        ([], _) => return None,
+        ([one], _) => {
+            let said = format!("1 source: {}, {}", one.source_type, source_counts(one));
+            vec![format!("{said}, {}", place(one))]
+        }
+        (all, 1) => vec![format!("{} sources: {}", all.len(), all[0].source_type)],
+        (all, _) => {
+            let per: Vec<String> = types.iter().map(|(k, n)| format!("{n} {k}")).collect();
+            vec![format!("{} sources: {}", all.len(), per.join(", "))]
+        }
+    };
+    if t.sources.len() > 1 {
+        let events = || t.sources.iter().map(|s| s.events);
+        let (min, max) = (events().min().unwrap_or(0), events().max().unwrap_or(0));
+        let fewest: Vec<String> = (t.sources.iter())
+            .filter(|s| s.events == min)
+            .map(place)
+            .collect();
+        parts.push(match (min == max, min) {
+            (true, n) => format!("{} each", count_of(n, "event")),
+            (_, 0) => format!(
+                "up to {} each, {} without any: {}",
+                count_of(max, "event"),
+                fewest.len(),
+                first_names(&fewest)
+            ),
+            _ => format!(
+                "{min} to {max} events each, the fewest: {}",
+                first_names(&fewest)
+            ),
+        });
+    }
+    let other = t.sources.iter().filter(|s| s.other_commit).count();
+    if other > 0 {
+        parts.push(format!("{other} of another commit"));
+    }
+    Some(parts.join("; "))
+}
+
+/// A section with `summary`, whose open rows stand above: what counts the rest.
+fn section_in_short(s: &Styles, t: &TypeSection, out: &mut String) {
+    out.push_str(&format!(
+        "{} ({}, {})\n",
+        s.bold(&t.label),
+        t.event_type,
+        count_of(t.events, "event")
+    ));
+    if let Some(line) = sources_line(t) {
+        out.push_str(&format!("  {line}\n"));
+    }
+    let idle = (t.out_of_scope.iter())
+        .filter(|r| r.items_out == 0 && !r.warned)
+        .count();
+    if idle > 0 {
+        let more = if idle < t.out_of_scope.len() {
+            " more"
+        } else {
+            ""
+        };
+        let (rules, put) = match idle {
+            1 => ("rule", "puts"),
+            _ => ("rules", "put"),
+        };
+        let line = format!("{idle}{more} {rules} {put} nothing out of scope");
+        out.push_str(&format!("  {}\n", s.dim(&line)));
+    }
+    for r in run_tables(t) {
+        r.text(s, "  ", out);
+    }
+    for x in &t.through {
+        if let Some(line) = tyr_core::api::coverage::may_be_in_line(&x.may_be_in) {
+            out.push_str(&format!("  through {}: {}\n", x.link, s.warn(&line)));
+        }
+    }
+    totals_text(s, t, out);
+}
+
+/// The files that hold no event of any type, when others do: a run that stopped at once leaves
+/// such a file, and nothing else says so.
+fn without_events(r: &EventsResult) -> Option<String> {
+    let names: Vec<String> = (r.files.iter())
+        .filter(|f| f.events == 0)
+        .map(|f| f.file.clone())
+        .collect();
+    (!names.is_empty() && names.len() < r.files.len()).then(|| {
+        format!(
+            "no event in {} of {}: {}",
+            names.len(),
+            count_of(r.files.len(), "file"),
+            first_names(&names)
+        )
+    })
 }
 
 impl Text for EventsResult {
@@ -744,8 +915,14 @@ impl Text for EventsResult {
                 p.error
             ));
         }
+        if let Some(rows) = &self.open {
+            open_text(s, rows, &mut out);
+        }
         for t in &self.types {
-            section_text(s, t, &self.group_by, self.summary, &mut out);
+            match self.open {
+                Some(_) => section_in_short(s, t, &mut out),
+                None => section_text(s, t, &self.group_by, &mut out),
+            }
         }
         if self.types.is_empty() {
             out.push_str(&format!(
@@ -768,6 +945,9 @@ impl Text for EventsResult {
                 d.col,
                 s.cmd(&d.message)
             ));
+        }
+        if let Some(line) = without_events(self) {
+            out.push_str(&format!("{}\n", s.warn(&line)));
         }
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.dim(&format!("note: {n}"))));

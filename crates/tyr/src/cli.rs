@@ -840,8 +840,8 @@ pub struct EventsCli {
     /// pass (or out of scope, or no link needed): a gate for CI.
     #[arg(long)]
     pub strict: bool,
-    /// The counts, and only the targets and items that do not pass (nor are out of scope
-    /// or need no link).
+    /// Say first what does not pass and why, by test, run and line; count the rest (what
+    /// passes, is out of scope or needs no link, and the sources).
     #[arg(long)]
     pub summary: bool,
     /// Show only the items matching this CEL query (see `tyr list --help`) and the targets
@@ -863,7 +863,7 @@ const EVENTS_HELP: &str = "\
 Examples:
   tyr events build/test-results/*.log          test results of a CI run
   tyr events run.log hil.xml --strict          fail unless everything passed
-  tyr events 'logs/*.log' --strict --summary   the same gate, the failures only
+  tyr events 'logs/*.log' --strict --summary   the same gate, in short: what fails, and why
   tyr events run.log -q 'asil == \"D\"'        only these requirements; judged as a whole
   tyr events run.log --group-by asil           how many pass, fail, … per level
   tyr events run.log --format json             the same as data

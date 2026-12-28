@@ -276,11 +276,45 @@ no events at all; 0 otherwise. The last line then starts with `ok:`, or, where `
 would fail, with `not all pass:` or, for files without any event, `no events:`. An error, such as a query it refuses or
 a file that is not there, exits 2.
 
-**`--summary`** keeps the sources, the runs and the counts of everything but lists only the
-targets and items that neither pass nor are excused (`out of scope`, `no link needed`; JSON
-counts the others as `left_out`), and of the `out_of_scope` rules only those that put something
-out of scope or that a warning names, with the number of the others: a gate over a run of a thousand tests then shows its
-failures in a few lines, with the same exit status.
+### What a run leaves open, first
+
+**`--summary`** answers what a reader asks first: what does not pass, by which test, in which
+run and on which line. The rest is counted, and the last line and the exit status stay the
+same, so it suits a gate over thousands of tests and an assistant that pays for each line:
+
+```text
+$ tyr events 'test-results/*' --summary
+open, and why:
+  fail (1):
+    SW-BRK-2  Brake light output
+      4a31d54d fail  The brake light output follows the actuator command.  (1 of 2 results failed, 1 not concluded)
+        linux-x86_64, simulated pedal  fail (failed)  note=light off 30 ms …  test-results/run.log:11
+        hil-rig-2  not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
+Test results (testrun, 5 events)
+  2 sources: ci-run; 2 to 3 events each, the fewest: test-results/hil.xml:3; 2 of another commit
+  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
+…
+not all pass: 5 events in 2 files; 0 errors, 1 warning; --strict fails on it
+```
+
+- **The groups**, those that hold nothing left out: files with an error (`cannot be relied on`,
+  such as a log cut short), then the items of each status `--strict` does not accept, the worst
+  first, then targets that do not pass and are at no item above. Everything that does not pass
+  is in one of them.
+- **Below a failed or not concluded test** stand its results that do not pass, once: at its next
+  item it reads `results above`. The results that pass are counted. A test whose result is
+  missing or outdated stands on its item's line: `← T-11 partly (missing in bench-2 pro)`.
+- **A run is named** by its `expect_each` fields ([A result in each run](#a-result-in-each-run)),
+  else by the values that tell the runs apart, such as the environment here.
+- **`passed in a file with an error`** is a result that may well be right, in a file that can't
+  be relied on. Mend the file first.
+- **What the model excuses** follows, a line for each rule or exception that did something, with
+  its reason. Rules that put nothing out of scope are counted.
+- **The sources are counted**, with those that hold the fewest events, since a run cut short has
+  fewer than the others, and files without any event are named.
+
+JSON holds the same fields as without it, with the rows that pass or are excused counted as
+`left_out`. For the evidence, use the whole output, or `tyr report --events`.
 
 ## The model
 

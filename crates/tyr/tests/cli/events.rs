@@ -348,10 +348,12 @@ fn report_ends_with_the_worst_verdict() {
 }
 
 /// <tyr-item id="cd647d8f-9be1-4b10-99a9-c21c789897af" type="integrationtest">
-/// `--summary` on the example's run keeps the sources, the counts and the exit status,
-/// and lists only the target and the requirement that fail; in JSON the passing ones are
-/// counted as `left_out`.
+/// `--summary` on the example's run starts with the requirement that fails, below it its test
+/// and the results of it that do not pass, each with its run, its note and its place; then it
+/// counts the sources and the rest, and ends in the same last line and exit status as without
+/// it; in JSON the passing ones are counted as `left_out`.
 /// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
+/// <tyr-link type="verifies" target="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn events_summary() {
@@ -360,16 +362,28 @@ fn events_summary() {
     let r = tyr(p, &["events", "test-results/*", "--strict", "--summary"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
     let out = &r.stdout;
-    for want in [
-        "  sources:\n    [1] ci-run  ",
-        "  targets:\n    fail  4a31d54d test  The brake light output follows the actuator command.\n",
-        "  through verifies:\n    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail\n",
+    let start = concat!(
+        "open, and why:\n",
+        "  fail (1):\n",
+        "    SW-BRK-2  Brake light output\n",
+        "      4a31d54d fail  The brake light output follows the actuator command.  (1 of 2 results failed, 1 not concluded)\n",
+        "        linux-x86_64, simulated pedal  fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11\n",
+        "        hil-rig-2  not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
+        "Test results (testrun, 5 events)\n",
+        "  2 sources: ci-run; 2 to 3 events each, the fewest: test-results/hil.xml:3\n",
         "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
-        "failed: 5 events in 2 files; 0 errors, 0 warnings; not all pass\n",
-    ] {
-        assert!(out.contains(want), "{want}\n{out}");
+    );
+    assert!(out.starts_with(start), "{out}");
+    let last = |t: &str| t.lines().last().unwrap().to_string();
+    assert_eq!(
+        last(out),
+        "failed: 5 events in 2 files; 0 errors, 0 warnings; not all pass"
+    );
+    let whole = tyr(p, &["events", "test-results/*", "--strict"]);
+    assert_eq!((last(&whole.stdout), whole.code), (last(out), 1));
+    for item in ["SW-BRK-1", "1cb97a70"] {
+        assert!(whole.stdout.contains(item) && !out.contains(item), "{out}");
     }
-    assert!(!out.contains("    pass  "), "{out}");
     let j = tyr(
         p,
         &["events", "test-results/*", "--summary", "--format", "json"],
@@ -821,7 +835,8 @@ fn part_of_a_run() {
         "--summary",
     ]);
     assert_eq!(r.code, 1, "{}", r.stdout);
-    assert!(r.stdout.contains("    fail  PRD-WIPE-1 "), "{}", r.stdout);
+    let failing = "  fail (1):\n    tyr/wiper-platform:PRD-WIPE-1  Two speeds\n";
+    assert!(r.stdout.contains(failing), "{}", r.stdout);
     assert!(!r.stdout.contains("PRD-WIPE-2") && !r.stdout.contains("PRD-WIPE-3"));
     assert!(
         r.stdout.contains("4 items through tyr/wiper-platform:verifies: 1 fail, 1 out of scope (not listed), 2 pass"),
@@ -1129,8 +1144,14 @@ fn events_per_expected_run() {
     for files in [&["*.log"][..], &["build-1.log"]] {
         let r = gate(files);
         assert_eq!(r.code, 1, "{}", r.stdout);
-        assert!(r.stdout.contains("(missing in bench-1)"), "{}", r.stdout);
+        assert!(
+            r.stdout.contains(" partly (missing in bench-1)"),
+            "{}",
+            r.stdout
+        );
         assert!(r.stdout.contains("    bench-1  no source"), "{}", r.stdout);
+        let named = r.stdout.contains("no event in 1 of 2 files: bench-1.log\n");
+        assert_eq!(named, files == ["*.log"], "{}", r.stdout);
     }
     let model = read(p, "tyr-model.yaml");
     let without: String = (model.split_inclusive('\n'))
@@ -1141,6 +1162,9 @@ fn events_per_expected_run() {
     let r = gate(&["*.log"]);
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert!(!r.stdout.contains("runs by"), "{}", r.stdout);
+    // It passes there: that a file held nothing is still said.
+    let empty = "no event in 1 of 2 files: bench-1.log\n";
+    assert!(r.stdout.contains(empty), "{}", r.stdout);
     let r = tyr(p, &["events", "*.log", "--group-by", "machine"]);
     assert!(
         r.stderr.contains("name in the model's `expect_each`"),
@@ -1149,9 +1173,90 @@ fn events_per_expected_run() {
     );
 }
 
+/// <tyr-item id="5e9c1b7a-84d2-4f36-a1be-6c0d7f3e2a95" type="integrationtest">
+/// The short answer hides nothing, over every case with a run's results: beside `--summary` the
+/// text has each error and warning, each note, each item and failed result that the JSON has as
+/// not passing, each source without an event and each file without one, and the same last line
+/// and exit status as without it.
+/// <tyr-link type="verifies" target="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f"></tyr-link>
+/// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_short_answer_hides_nothing() {
+    let cases = crate::docs::repo().join("validation/cases");
+    let mut judged = 0;
+    for e in std::fs::read_dir(&cases).unwrap() {
+        let p = &e.unwrap().path();
+        let Ok(text) = std::fs::read_to_string(p.join("expected.json")) else {
+            continue;
+        };
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let args: Vec<String> = serde_json::from_value(v["args"].clone()).unwrap_or_default();
+        let mut run = vec!["events"];
+        for w in args.windows(2).filter(|w| w[0] == "--events") {
+            run.push(&w[1]);
+        }
+        if run.len() == 1 {
+            continue;
+        }
+        run.extend(args.iter().filter(|a| *a == "--strict").map(|a| a.as_str()));
+        let with = |more: &[&str]| tyr(p, &[&run[..], more].concat());
+        let whole = with(&[]);
+        if whole.code > 1 {
+            continue;
+        }
+        judged += 1;
+        let short = with(&["--summary"]);
+        let out = &short.stdout;
+        let last = |t: &str| t.lines().last().unwrap().to_string();
+        assert_eq!(
+            (short.code, last(out)),
+            (whole.code, last(&whole.stdout)),
+            "{p:?}"
+        );
+        let j = with(&["--format", "json"]).json();
+        let has = |what: &str| assert!(out.contains(what), "{p:?}: {what}\n{out}");
+        let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+        let text = |v: &serde_json::Value| v.as_str().unwrap().to_string();
+        for d in list(&j["diagnostics"]) {
+            has(&format!("[{}]", text(&d["code"])));
+            has(&text(&d["message"]));
+        }
+        for n in list(&j["notes"]) {
+            has(&text(&n));
+        }
+        let place = |e: &serde_json::Value| format!("{}:{}", text(&e["file"]), e["line"]);
+        for t in list(&j["types"]) {
+            for x in list(&t["through"]) {
+                for i in list(&x["items"]) {
+                    let excused = ["pass", "out_of_scope", "no_link_needed"];
+                    if !excused.contains(&text(&i["status"]).as_str()) {
+                        has(&format!("  {}", text(&i["item"]["title"])));
+                    }
+                }
+            }
+            for e in list(&t["targets"]).iter().flat_map(|t| list(&t["events"])) {
+                if e["outcome"] == "fail" {
+                    has(&place(&e));
+                }
+            }
+            for s in list(&t["sources"]).iter().filter(|s| s["events"] == 0) {
+                has(&place(s));
+            }
+        }
+        let files = list(&j["files"]);
+        if files.iter().any(|f| f["events"] != 0) {
+            for f in files.iter().filter(|f| f["events"] == 0) {
+                has(&text(&f["file"]));
+            }
+        }
+    }
+    assert!(judged > 30, "{judged}");
+}
+
 /// <tyr-item id="29ec5225-b95e-4444-95c8-0d98acf1b437" type="integrationtest">
 /// With `--summary` a rule that puts nothing out of scope and that no warning names is only
-/// counted; one that a warning names is shown, with its reason; without the flag each is shown.
+/// counted; one that a warning names is shown, with its letter and reason; without the flag each is shown.
 /// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
 /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
 /// </tyr-item>
@@ -1182,7 +1287,7 @@ fn summary_counts_idle_rules() {
     assert!(!r.stdout.contains("Idle"), "{}", r.stdout);
     assert!(
         r.stdout
-            .contains("    2 more rules put nothing out of scope\n"),
+            .contains("  2 more rules put nothing out of scope\n"),
         "{}",
         r.stdout
     );
@@ -1207,5 +1312,10 @@ fn summary_counts_idle_rules() {
         "{}",
         r.stdout
     );
-    assert!(r.stdout.contains("        Not there.\n"), "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("  (a)  Not there.  (0 items out of scope)\n"),
+        "{}",
+        r.stdout
+    );
 }

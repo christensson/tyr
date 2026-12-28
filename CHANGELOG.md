@@ -406,6 +406,11 @@ pre-release and builds from source.
 - U2: `invalid-field-value` says whose type refused the value when the field type is taken from
   another project: "(values from demo/lib as found here)", since that copy may be older than the
   value. Only the words changed. Case `shared-field-type` changed accordingly.
+- U7: words only. `tyr events --summary` starts with what the run leaves open, in groups, each
+  item with its failing tests and their results by run, place and note, and counts the rest: the
+  sources too, with those that hold the fewest events. Files without an event are named, with
+  and without `--summary`. Every verdict, exit status, last line and JSON value is as before. No
+  case changed.
 
 ### Added
 

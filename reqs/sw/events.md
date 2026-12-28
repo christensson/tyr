@@ -92,7 +92,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### The counts and what does not pass
 
-`tyr events --summary` and `summary` of `tyr_events` shall give the same sources, counts and exit status as without it, but of the targets only those whose outcome is not pass (none of an event type without an outcome) and of the items through each link only those whose status is neither pass nor out of scope, saying in JSON how many were left out (`left_out`), and name in the text only the `out_of_scope` rules that put something out of scope or that a warning names, with how many more there are, so that a gate over a large run shows its failures and counts in a few lines.
+`tyr events --summary` and `summary` of `tyr_events` shall give the same judgement, counts, problems, last line and exit status as without it, and in JSON the same sources, but of the targets only those whose outcome is not pass (none of an event type without an outcome) and of the items through each link only those whose status is neither pass nor out of scope, saying in JSON how many were left out (`left_out`). The text shall say first what the run leaves open (SW-EVT-18), name only the `out_of_scope` rules that put something out of scope or that a warning names, with how many more there are, and count the sources, so that a gate over a large run shows its failures and counts in a few lines.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-8</tyr-field>
@@ -233,6 +233,22 @@ With `vcs: git`, a run on another commit than the last one of the project shall 
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-17</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f" type="sw-req" status="implemented">
+```
+
+### What a run leaves open, first
+
+With `--summary` (`summary` of `tyr_events`), the text shall start, after the line that says it is filtered, with what the run leaves open, in groups with their counts, those that hold nothing left out: the files with an error, one never closed said to be cut short; the items of each status that `--strict` does not accept, the worst first, each with the targets that keep it from passing; and the other targets that do not pass, with, where a result is expected in each run (SW-EVT-16), those without any that link to nothing. Below a failed target and one not concluded shall stand each of its results that failed or is not concluded, with its run, its fields and its place, once, at the first item of that target; its results that pass, and those with a passing value in a file with an error, shall be counted, and so shall the targets of an item that pass or are out of scope. A target with another outcome shall stand on its item's line with why, those of one outcome and reason together, the first five of them named and the others counted. A run shall be named by the values of its `expect_each` fields, else by the values that tell the sources of its type apart, at most three. No item, failed target, warning or error shall be left out.
+
+After it, the text shall give the `out_of_scope` rules and the exceptions of a link that excuse something, or that a warning names, with their reason and how many items each excuses; and per event type how many sources there are, how many events they hold with the sources that hold the fewest, how many are of another commit, the counts of SW-EVT-6 and what to do about outdated passes; then the problems, the files without any event where others have some, the notes and last the verdict. The order, the groups and the words shall come from one function of the core for every front end; JSON shall be as without this requirement.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-18</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```

@@ -25,12 +25,15 @@ use crate::model::{EventType, FieldDef};
 use crate::{Result, bail, err};
 
 mod external;
+mod open;
 pub(crate) mod outdated;
 mod runs;
 pub(crate) mod scope;
 mod stale;
 mod through;
 mod view;
+pub mod words;
+pub use open::{EXCUSED, OpenRow, open};
 use outdated::{Head, Other, Readings, Run, Versions};
 use runs::Runs;
 use scope::Scope;
@@ -47,7 +50,7 @@ pub struct EventsArgs {
     /// Fail on warnings too, and unless all pass.
     #[serde(default)]
     pub strict: bool,
-    /// The counts, and only the targets and items that do not pass.
+    /// In short: what does not pass and why, first; the rest counted.
     #[serde(default)]
     pub summary: bool,
     /// Show only items matching this CEL query, and targets linking to them; `ok` and
@@ -594,9 +597,10 @@ pub struct EventsResult {
     pub all_pass: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
-    /// Asked with `summary`: text names only the rules that did something.
+    /// Asked with `summary`: what the run leaves open, for text output (every row stands in the
+    /// fields above).
     #[serde(skip)]
-    pub summary: bool,
+    pub open: Option<Vec<OpenRow>>,
 }
 
 /// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
@@ -681,7 +685,7 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
         view::leave_out_of_scope(&mut result);
     }
     if args.summary {
-        result.summary = true;
+        result.open = Some(open(ws, &result));
         result.types.iter_mut().for_each(TypeSection::summarized);
     }
     Ok(result)
@@ -1323,7 +1327,7 @@ impl<'a> Judged<'a> {
             all_pass: false,
             ok: false,
             strict: false,
-            summary: false,
+            open: None,
         }
     }
 
