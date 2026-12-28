@@ -54,7 +54,7 @@ the command's summary from the help.
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
 | `tyr unlink FROM [LINKTYPE] TO…` | Remove links: FROM [LINKTYPE] TO…. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
-| `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released; one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
+| `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
@@ -410,14 +410,30 @@ file: then its text outside items. A reference is not a link: it counts for no c
 
 ### `tyr delete`
 
-Markdown items only: an item in a source file is deleted by editing its comment. Several go
-all or nothing, in any order. It is refused:
+For samples and drafts, and for the item of a test that goes. Several go all or nothing, in any
+order. It is refused:
 
 - while other items link in, naming them (another project's as `PROJECT:KEY`), also with
   `--force`: unlink those first;
 - while a reference, list or table names one, naming the places (`--force` deletes anyway,
   leaving those dangling);
-- while its tags share a line with other tags or text.
+- while its tags share a line with other tags or text, or in a source file with code (below).
+
+The answer says for each link of the item how many other items still link so to the same one: a
+requirement that lost its last test is named there.
+
+In a source file only the item's own comment lines go, never code. The test function stays, and the
+answer names it with its line now; delete it yourself where the test goes too:
+
+```
+$ tyr delete 11111111
+deleted: 11111111 unittest  Warns above the limit.
+  its comment is gone, lines 3-6; void test_alarm_high stays, now on line 3, without a test item
+  verifies → SW-ALARM-1 went with it; 1 other item still verifies SW-ALARM-1
+```
+
+What goes, and when it is refused, naming the line, is as for [`tyr move`](#tyr-move) out of a
+source file; the message ends with the lines to edit. A file left empty stays.
 
 Of two items with the same id, an id or a key names neither: give the place of the one to
 delete, `tyr delete FILE:LINE`, by any line of it. `tyr check` says in what the two differ and
@@ -429,7 +445,7 @@ While a project the model lists is not available, the items are deleted, and a f
 that links to them may be there.
 
 `--keep-text` keeps each item's text in its place as the document's prose: only its tags,
-fields and links go (it turns an item made with `--prose` back into text).
+fields and links go (it turns an item made with `--prose` back into text). It is for Markdown.
 
 ### `tyr move`
 
@@ -458,7 +474,7 @@ the terminal UI: `m` in the actions menu.
 
 Out of a source file only comment lines and blank lines go, never code. Where more than the item
 stands on its lines (code or other text beside its tags or between them, another item), below a
-line that ends in `\`, and in a text of a YAML file (`run: |`, or quotes over several lines), the move is refused, and the message
+line that ends in `\`, and in a text of a YAML file (`run: |`, or quotes over several lines), the move (or `tyr delete`) is refused, and the message
 names the line and the lines to edit. A comment that a tool reads (`eslint-disable-next-line`)
 above the item stays, and then stands above the code. What is a comment is read by the language's
 format: for a YAML-like file, set `syntax: yaml`, since `comments:` of your own knows no such texts.

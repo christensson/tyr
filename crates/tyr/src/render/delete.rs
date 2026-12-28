@@ -22,8 +22,30 @@ impl Text for DeleteResult {
             let name = d.key.as_ref().unwrap_or(&d.short_id);
             self.kept.iter().any(|k| &k.item == name)
         };
-        for d in self.deleted.iter().filter(|d| !kept(d)) {
-            out.push_str(&format!("deleted: {}\n", d.one_line(s)));
+        // Each in the order of the items: two copies of one item have one name.
+        let mut code = self.code_left.iter().peekable();
+        let mut links = self.links_gone.iter().peekable();
+        for (k, d) in self.deleted.iter().enumerate() {
+            let name = d.key.as_ref().unwrap_or(&d.short_id);
+            if !kept(&d) {
+                out.push_str(&format!("deleted: {}\n", d.one_line(s)));
+            }
+            let code = code.next_if(|c| c.item == *name);
+            if self.from_comments.contains(&k) {
+                let (word, at) = match d.line == d.end_line {
+                    true => ("line", d.line.to_string()),
+                    false => ("lines", format!("{}-{}", d.line, d.end_line)),
+                };
+                let left = code.map_or_else(String::new, |c| {
+                    let (name, line) = (&c.name, c.line);
+                    format!("; {name} stays, now on line {line}, without a test item")
+                });
+                out.push_str(&format!("  its comment is gone, {word} {at}{left}\n"));
+            }
+            while let Some(l) = links.next_if(|l| l.item == *name) {
+                let (ty, to) = (&l.link_type, &l.target);
+                out.push_str(&format!("  {ty} → {to} went with it; {}\n", l.others()));
+            }
         }
         for k in &self.stays {
             out.push_str(&format!(
@@ -33,6 +55,9 @@ impl Text for DeleteResult {
         }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
+        }
+        for f in &self.files_empty {
+            out.push_str(&format!("{f} is empty now; it stays\n"));
         }
         out.push_str(&findings_text(s, &self.findings));
         out

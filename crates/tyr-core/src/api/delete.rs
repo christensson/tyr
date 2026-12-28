@@ -1,5 +1,7 @@
 //! `tyr delete`: remove items that nothing refers to, such as samples or drafts that were
-//! never released.
+//! never released, and that of a test which goes. In a source file only the item's own comment
+//! lines go, never code; the answer names the test that is left without an item, and for every
+//! item how many others still link so to what it linked to.
 //!
 //! A released item is retired with `obsolete` instead, so that its key is not handed out
 //! again and its history stays readable. `delete` refuses an item that any item of a loaded
@@ -67,16 +69,66 @@ pub struct Stays {
     pub line: usize,
 }
 
+/// A test in a source file that has no item any more.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct CodeLeft {
+    /// The deleted item that stood above it: key, else short id.
+    pub item: String,
+    /// The test as its line names it: `fn too_hot`.
+    pub name: String,
+    pub file: String,
+    /// Its line now.
+    pub line: usize,
+}
+
+/// A link that went with the item it was written in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct LinkGone {
+    /// The deleted item: key, else short id.
+    pub item: String,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    /// What it linked to.
+    pub target: String,
+    /// How many other items, obsolete ones aside, have such a link to it.
+    pub left: usize,
+}
+
+impl LinkGone {
+    /// `no other item verifies SW-1`: what is left of such links to its target.
+    pub fn others(&self) -> String {
+        let (link, to) = (&self.link_type, &self.target);
+        match self.left {
+            0 => format!("no other item {link} {to}"),
+            1 => format!("1 other item still {link} {to}"),
+            n => format!("{n} other items still link so to {to}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct DeleteResult {
     /// The items as they were.
     pub deleted: Vec<ItemSummary>,
+    /// Which of them, by their place in `deleted`, went out of a comment of a source file.
+    /// Not in the JSON.
+    #[serde(skip)]
+    pub from_comments: Vec<usize>,
+    /// The tests in source files left without an item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code_left: Vec<CodeLeft>,
+    /// The links that went with the items, but those between them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links_gone: Vec<LinkGone>,
     /// For one of several items with the same id: the one that stays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stays: Vec<Stays>,
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
+    /// Source files that hold nothing now; they stay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_empty: Vec<String>,
     /// With `keep_text`: each item's text, where it stays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptText>,
@@ -87,13 +139,171 @@ pub struct DeleteResult {
     pub findings: Vec<String>,
 }
 
-/// Whether `it` is in a source file, whose items `delete` leaves to who edits the code.
+/// What deleting an item would do, for the question a UI asks first ([`look`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct DeleteLook {
+    /// The item's hash: `expected` of the delete that is asked about.
+    pub hash: String,
+    /// In sentences: what goes, what stays, and what is then missing or dangles.
+    pub says: Vec<Say>,
+    /// Where references, lists and tables name it, `FILE:LINE (KEY)`: the delete needs `force`
+    /// while there are any.
+    pub named: Vec<String>,
+}
+
+/// A sentence of a [`DeleteLook`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Say {
+    pub text: String,
+    /// It says what would be missing or dangle then.
+    pub warns: bool,
+}
+
+/// What deleting `item` would do, the project staying as it is. Refused as [`run`] refuses it,
+/// but for what names it, which the answer says.
+pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
+    let args = DeleteArgs {
+        items: vec![item.to_string()],
+        expected: Vec::new(),
+        force: true,
+        keep_text: false,
+    };
+    let asked = asked(ws, &args)?;
+    let i = asked.set[0];
+    let it = ws.item(i);
+    let s = ws.summary(i);
+    let model = &ws.project().model;
+    let which = Which {
+        id: &it.id,
+        nth: ws.place_in_file(i),
+    };
+    let mut says = Vec::new();
+    let mut say = |text: String, warns| says.push(Say { text, warns });
+    if in_source(ws, it) {
+        let lines = lines(s.line, s.end_line);
+        say(format!("Its comment goes from {}:{lines}.", it.file), false);
+        for (_, name, _) in crate::edit::places::tests_left(model, &it.path, &[which])? {
+            say(format!("{name} stays, without a test item."), false);
+        }
+    } else {
+        crate::edit::check_deletable(model, &it.path, which, false)?;
+        let gone = format!("Its text, fields and links go from {}.", it.file);
+        say(gone, false);
+    }
+    for l in links_gone(ws, &asked.set).iter().filter(|l| l.left == 0) {
+        let others = l.others();
+        say(format!("N{}.", &others[1..]), true);
+    }
+    let w = ws.snapshot().world();
+    let at = |file: &str, line: usize, host: Option<usize>| match host {
+        Some(h) => format!("{file}:{line} ({})", name(ws.summary(h))),
+        None => format!("{file}:{line}"),
+    };
+    let mut named: Vec<String> = Vec::new();
+    // Those to the id of a copy lead to the other then.
+    if asked.kept_ids.is_empty() {
+        for r in crate::refs::referrers(&w, ItemRef::local(i)) {
+            let p = at(&r.file, r.line, r.item);
+            if r.item != Some(i) && !named.contains(&p) {
+                named.push(p);
+            }
+        }
+    }
+    if !named.is_empty() {
+        let then = match named.len() {
+            1 => "that reference would",
+            _ => "those references would",
+        };
+        let at = named.join(", ");
+        say(format!("Named at {at}; {then} then dangle."), true);
+    }
+    let listed: Vec<String> = (crate::refs::listing_queries(&w, ItemRef::local(i)).iter())
+        .filter(|q| q.item != Some(i))
+        .map(|q| at(&q.file, q.line, q.item))
+        .collect();
+    if !listed.is_empty() {
+        let (y, s) = match listed.len() {
+            1 => ("y", "s"),
+            _ => ("ies", ""),
+        };
+        let at = listed.join(", ");
+        say(format!("The quer{y} at {at} then leave{s} it out."), false);
+    }
+    Ok(DeleteLook {
+        hash: it.hash(),
+        says,
+        named,
+    })
+}
+
+/// Why item `i` cannot be taken out of the source file it is in, if it cannot.
+pub fn kept_by_its_comment(ws: &Workspace, i: usize) -> Option<crate::Error> {
+    let it = ws.item(i);
+    if !in_source(ws, it) {
+        return None;
+    }
+    let which = Which {
+        id: &it.id,
+        nth: ws.place_in_file(i),
+    };
+    crate::edit::check_deletable(&ws.project().model, &it.path, which, false).err()
+}
+
+/// The links written in the items `set` to others, and how many items outside it still link
+/// so to each target.
+fn links_gone(ws: &Workspace, set: &[usize]) -> Vec<LinkGone> {
+    let w = ws.snapshot().world();
+    let mut out: Vec<LinkGone> = Vec::new();
+    for &i in set {
+        for e in w.edges(ItemRef::local(i)).iter().filter(|e| e.outgoing) {
+            if e.other.is_local() && set.contains(&e.other.item) {
+                continue;
+            }
+            let link_type = &w.link(e).link_type;
+            let mut others: Vec<ItemRef> = (w.edges(e.other).iter())
+                .filter(|o| !o.outgoing && w.link(o).link_type == *link_type)
+                .map(|o| o.other)
+                .filter(|o| !(o.is_local() && set.contains(&o.item)) && !w.item(*o).obsolete)
+                .collect();
+            others.sort_unstable_by_key(|o| (o.project, o.item));
+            others.dedup();
+            let gone = LinkGone {
+                item: name(ws.summary(i)),
+                link_type: link_type.clone(),
+                target: ws.name_across(e.other),
+                left: others.len(),
+            };
+            if !out.contains(&gone) {
+                out.push(gone);
+            }
+        }
+    }
+    out
+}
+
+/// `3-6`, or `3` for one line.
+fn lines(line: usize, end_line: usize) -> String {
+    match line == end_line {
+        true => line.to_string(),
+        false => format!("{line}-{end_line}"),
+    }
+}
+
+/// What a call is about, once nothing refuses it.
+struct Asked {
+    /// The items, each once.
+    set: Vec<usize>,
+    /// The ids that another item keeps, with the place of the one deleted.
+    kept_ids: Vec<(String, String)>,
+}
+
+/// Whether `it` is in a source file, where only its comment goes.
 fn in_source(ws: &Workspace, it: &crate::scan::Item) -> bool {
     !(ws.project().model.file_type_for(&it.path)).is_some_and(|ft| ft.is_markdown())
 }
 
-pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
-    ws.require_write("delete items")?;
+/// The items of `args`, refused where one of them cannot be deleted.
+fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
     if args.items.is_empty() {
         bail!(InvalidInput, "name the items to delete");
     }
@@ -116,11 +326,14 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             bail!(InvalidInput, "{r} has no id; assign ids first");
         }
         // Said before anything else: no `--force` gets such an item deleted.
-        if in_source(ws, ws.item(i)) {
+        if args.keep_text && in_source(ws, ws.item(i)) {
             bail!(
                 InvalidInput,
-                "{r} is in a source file: items in source files are deleted by editing the comment; delete removes Markdown items"
+                "{r} is in a source file: --keep-text is for Markdown, where the text can stay as prose"
             );
+        }
+        if let Some(e) = kept_by_its_comment(ws, i) {
+            return Err(e);
         }
         if !set.contains(&i) {
             set.push(i);
@@ -157,11 +370,9 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
                     return name;
                 }
                 let it = ws.item(e.other.item);
+                together &= kept_by_its_comment(ws, e.other.item).is_none();
                 match in_source(ws, it) {
-                    true => {
-                        together = false;
-                        format!("{name} in the source file {}", it.file)
-                    }
+                    true => format!("{name} in the source file {}", it.file),
                     false => name,
                 }
             })
@@ -185,7 +396,6 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             refused.join("; ")
         );
     }
-    let ids: Vec<&str> = set.iter().map(|&i| ws.item(i).id.as_str()).collect();
     if !args.force {
         let mut named: Vec<String> = Vec::new();
         let mut removes: Vec<String> = Vec::new();
@@ -223,6 +433,13 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             );
         }
     }
+    Ok(Asked { set, kept_ids })
+}
+
+pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
+    ws.require_write("delete items")?;
+    let Asked { set, kept_ids } = asked(ws, args)?;
+    let ids: Vec<&str> = set.iter().map(|&i| ws.item(i).id.as_str()).collect();
     // The items and documents around the deleted ones, whose check the write changes.
     let mut around: Vec<String> = kept_ids.iter().map(|(id, _)| id.clone()).collect();
     let mut files: Vec<String> = Vec::new();
@@ -275,7 +492,36 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             crate::edit::check_deletable(&model, path, which, args.keep_text)?;
         }
     }
+    let links_gone = links_gone(ws, &set);
+    let from_comments: Vec<usize> = (0..set.len())
+        .filter(|&k| in_source(ws, ws.item(set[k])))
+        .collect();
+    let mut code_left = Vec::new();
+    for path in targets
+        .iter()
+        .map(|(path, ..)| path)
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let here: Vec<usize> = (0..targets.len())
+            .filter(|&k| targets[k].0 == *path)
+            .collect();
+        let which = |&k: &usize| Which {
+            id: &targets[k].1,
+            nth: targets[k].3,
+        };
+        let gone: Vec<Which> = here.iter().map(which).collect();
+        for (n, test, line) in crate::edit::places::tests_left(&model, path, &gone)? {
+            let of = &deleted[here[n]];
+            code_left.push(CodeLeft {
+                item: name(of.clone()),
+                name: test,
+                file: of.file.clone(),
+                line,
+            });
+        }
+    }
     let mut files_removed = Vec::new();
+    let mut files_empty: Vec<String> = Vec::new();
     let mut kept = Vec::new();
     // Top down in each file, so that each kept text's lines are where it ends up.
     let mut order: Vec<usize> = (0..targets.len()).collect();
@@ -301,13 +547,25 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
                             heading,
                         });
                     }
-                    false
+                    None
                 })
             } else {
-                crate::edit::delete_item(&model, path, which)
+                crate::edit::delete_item(&model, path, which).map(Some)
             };
-            if done? {
+            let Some(done) = done? else { continue };
+            if done.file {
                 files_removed.push(file.clone());
+            }
+            for c in code_left.iter_mut().filter(|c| c.file == *file) {
+                if c.line > done.line {
+                    c.line -= done.lines;
+                }
+            }
+        }
+        for &k in &from_comments {
+            let (path, _, file, _) = &targets[k];
+            if crate::edit::is_empty(path) && !files_empty.contains(file) {
+                files_empty.push(file.clone());
             }
         }
         crate::edit::written();
@@ -335,8 +593,12 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         .collect();
     Ok(DeleteResult {
         deleted,
+        from_comments,
+        code_left,
+        links_gone,
         stays,
         files_removed,
+        files_empty,
         kept,
         findings,
     })
@@ -384,7 +646,7 @@ mod tests {
 
     /// <tyr-item id="20b62f35-90a7-4a29-aba2-b1e5e0c09cf6" type="unittest">
     /// A refusal offers to delete the linking items along only where all of them can be: one in a
-    /// source file is named with its file instead.
+    /// source file is named with its file, and none is offered while its comment holds code.
     /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -413,16 +675,19 @@ mod tests {
             delete(&mut ws, &[&id(1)], false).unwrap_err().message
         };
         assert!(refused().contains("delete them together"), "{}", refused());
-        write(
-            "t.rs",
-            &format!(
-                "/// <tyr-item id=\"{}\" type=\"req\">\n/// Three\n/// {link}\n/// </tyr-item>\nfn t() {{}}\n",
-                id(3)
-            ),
-        );
-        let said = refused();
-        assert!(said.contains(" in the source file t.rs"), "{said}");
-        assert!(!said.contains("delete them together"), "{said}");
+        for code in ["", "fn a() {}\n"] {
+            write(
+                "t.rs",
+                &format!(
+                    "/// <tyr-item id=\"{}\" type=\"req\">\n/// Three\n/// {link}\n{code}/// </tyr-item>\nfn t() {{}}\n",
+                    id(3)
+                ),
+            );
+            let said = refused();
+            assert!(said.contains(" in the source file t.rs"), "{said}");
+            let offered = said.contains("delete them together");
+            assert_eq!(offered, code.is_empty(), "{said}");
+        }
     }
 
     /// <tyr-item id="3f7d81c6-9b25-4e0a-a6d4-52c0e8b1974a" type="unittest">
@@ -526,9 +791,9 @@ mod tests {
     /// <tyr-item id="b81e6d42-07fa-4c93-8d1b-6e5f29a3c70d" type="unittest">
     /// What a place names: a line with the tags of two items is refused with the lines of
     /// each, copies that share a tag block come apart, a line without an item is not found,
-    /// an item in a source file stays refused, the hash expected is the copy's own, and the
-    /// check names the command for each of the two that can be deleted, saying in what they
-    /// differ.
+    /// a copy in a source file goes without the code below it, the hash expected is the copy's
+    /// own, and the check names the command for each of two that can be deleted, saying in what
+    /// they differ.
     /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
     /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
     /// </tyr-item>
@@ -595,14 +860,152 @@ mod tests {
 
         let code = "// <tyr-item id=\"8aa15014-0a1b-4c2d-8e3f-000000000001\" type=\"req\" key=\"R-1\">\n// In code.\n// </tyr-item>\nfn a() {}\n";
         let (_d, mut ws) = project(&[("a.md", &item(1, 1, "A.")), ("b.rs", code)]);
-        let e = delete(&mut ws, &["b.rs:1"], false).unwrap_err();
-        assert!(e.message.contains("is in a source file"), "{}", e.message);
-        assert!(
-            found(&ws)[0].contains("then delete the other (`tyr delete a.md:2`), or"),
-            "{:?}",
-            found(&ws)
-        );
         let r = delete(&mut ws, &["a.md:2"], false).unwrap();
         assert_eq!(r.files_removed, ["a.md"]);
+        let (d, mut ws) = project(&[("a.rs", code), ("b.rs", &code.replace("fn a", "fn b"))]);
+        let r = delete(&mut ws, &["b.rs:2"], false).unwrap();
+        assert_eq!((r.stays[0].file.as_str(), r.stays[0].line), ("a.rs", 1));
+        let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+        assert_eq!(
+            (read("a.rs").as_str(), read("b.rs").as_str()),
+            (code, "fn b() {}\n")
+        );
+    }
+
+    /// <tyr-item id="c5f37717-3d55-43e5-a621-9b68a644fd22" type="unittest">
+    /// Test items leave their source file without a byte of code: one alone, two of one comment,
+    /// the last of a file, by id and by place. The answer names the test left without an item
+    /// with its line as the file is then, and none that keeps another item or is no test; it says
+    /// for each link how many items still link so, obsolete ones and those deleted along not
+    /// counted; and it names a source file that is empty now, which stays. What a UI asks first
+    /// says the same.
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_test_item_leaves_the_code() {
+        let id = |n: u32| format!("0000000{n}-0a1b-4c2d-8e3f-000000000000");
+        let tag = |n: u32, more: &str| {
+            format!(
+                "/// <tyr-item id=\"{}\" type=\"req\"{more}>\n/// Checks {n}.\n/// <tyr-link type=\"refines\" target=\"8aa15014-0a1b-4c2d-8e3f-000000000001\"></tyr-link>\n/// </tyr-item>\n",
+                id(n)
+            )
+        };
+        let text = format!(
+            "//! Tests.\n\n{}///\n{}#[test]\nfn one() {{}}\n\n{}#[test]\nfn two() {{}}\n\n{}fn helper() {{}}\n",
+            tag(2, ""),
+            tag(3, ""),
+            tag(4, ""),
+            tag(5, " obsolete=\"true\"")
+        );
+        let files = [
+            ("a.md", item(1, 1, "A.")),
+            ("t.rs", text.clone()),
+            ("u.rs", tag(6, "")),
+        ];
+        let files = files.each_ref().map(|(f, t)| (*f, t.as_str()));
+        let go = |items: &[&str]| {
+            let (d, mut ws) = project(&files);
+            let r = delete(&mut ws, items, false).unwrap();
+            let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+            let left = (r.code_left.iter()).map(|c| format!("{} {}:{}", c.name, c.file, c.line));
+            let links = r.links_gone.iter().map(LinkGone::others);
+            let said: (Vec<String>, Vec<String>) = (left.collect(), links.collect());
+            (read("t.rs"), read("u.rs"), said, r)
+        };
+        // One of two items of a test: the other keeps it.
+        let (t, _, (left, links), r) = go(&[&id(2)]);
+        assert_eq!(t, text.replace(&format!("{}///\n", tag(2, "")), ""));
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(links, ["3 other items still link so to R-1"]);
+        assert_eq!(r.from_comments, [0]);
+        // Both, in any order, and the one below by its place.
+        let (t, _, (left, links), _) = go(&["t.rs:16", &id(3), &id(2)]);
+        let none = format!("{}///\n{}", tag(2, ""), tag(3, ""));
+        assert_eq!(t, text.replace(&none, "").replace(&tag(4, ""), ""));
+        assert_eq!(left, ["fn two t.rs:7", "fn one t.rs:4"]);
+        assert_eq!(links, ["1 other item still refines R-1"; 3]);
+        // No test, and a file with nothing else.
+        let (_, u, (left, _), r) = go(&[&id(5), &id(6)]);
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!((u.as_str(), r.files_empty), ("", vec!["u.rs".to_string()]));
+        let (_, _, (_, links), _) = go(&[&id(2), &id(3), &id(4), &id(6)]);
+        assert_eq!(links, ["no other item refines R-1"; 4]);
+
+        let (_d, ws) = project(&files[..2]);
+        let l = look(&ws, &id(4)).unwrap();
+        let says: Vec<_> = l.says.iter().map(|s| s.text.as_str()).collect();
+        let all = [
+            "Its comment goes from t.rs:15-18.",
+            "fn two stays, without a test item.",
+        ];
+        assert_eq!(says, all);
+        assert_eq!(l.hash, ws.item(ws.resolve(&id(4)).unwrap()).hash());
+        let one = [
+            ("a.md", item(1, 1, "A.")),
+            ("t.rs", tag(2, "") + "#[test]\nfn one() {}\n"),
+        ];
+        let (_d, ws) = project(&one.each_ref().map(|(f, t)| (*f, t.as_str())));
+        let l = look(&ws, &id(2)).unwrap();
+        let last = Say {
+            text: "No other item refines R-1.".into(),
+            warns: true,
+        };
+        assert_eq!(l.says.last(), Some(&last));
+        assert!(
+            look(&ws, "R-1")
+                .unwrap_err()
+                .message
+                .contains("is linked from")
+        );
+    }
+
+    /// <tyr-item id="3d4a9563-af18-4917-9fde-c89fa15707d1" type="unittest">
+    /// Where a comment holds more than the item, `delete` names the line and writes nothing,
+    /// `force` or not, before it says what links to or names the item: alone, and as the second
+    /// of two, the first staying too. `keep_text` is refused in a source file, and so is another
+    /// `expected` than the item's hash.
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+    /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+    /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_test_item_in_the_way_of_code_stays() {
+        let good = "/// <tyr-item id=\"00000002-0a1b-4c2d-8e3f-000000000000\" type=\"req\">\n/// Two.\n/// </tyr-item>\nfn t() {}\n";
+        let bad = "/// <tyr-item id=\"00000003-0a1b-4c2d-8e3f-000000000000\" type=\"req\">\nfn u() {}\n/// </tyr-item>\n";
+        let user = item(
+            1,
+            1,
+            "See <tyr-ref target=\"00000003-0a1b-4c2d-8e3f-000000000000\">x</tyr-ref>.",
+        );
+        let files = [("a.md", user.as_str()), ("g.rs", good), ("t.rs", bad)];
+        let (d, mut ws) = project(&files);
+        let why = "00000003 cannot be deleted from its comment: code stands between its tags, on line 2; edit t.rs:1-3 (`tyr edit 00000003`)";
+        for (items, force) in [
+            (vec!["00000003"], false),
+            (vec!["00000003"], true),
+            (vec!["00000002", "00000003"], true),
+        ] {
+            let args = DeleteArgs {
+                items: items.iter().map(|s| s.to_string()).collect(),
+                expected: Vec::new(),
+                force,
+                keep_text: false,
+            };
+            assert_eq!(run(&mut ws, &args).unwrap_err().message, why);
+        }
+        assert_eq!(look(&ws, "00000003").unwrap_err().message, why);
+        let e = delete(&mut ws, &["00000002"], true).unwrap_err();
+        assert!(e.message.contains("is for Markdown"), "{}", e.message);
+        let args = DeleteArgs {
+            items: vec!["00000002".into()],
+            expected: vec!["0".into()],
+            force: false,
+            keep_text: false,
+        };
+        let e = run(&mut ws, &args).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::Conflict);
+        for (f, t) in files {
+            assert_eq!(std::fs::read_to_string(d.path().join(f)).unwrap(), t);
+        }
     }
 }

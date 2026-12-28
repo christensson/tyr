@@ -1383,6 +1383,10 @@ pub struct QueryView {
 pub struct ShowResult {
     #[serde(flatten)]
     pub summary: ItemSummary,
+    /// In a source file, the code its comment stands above, without arguments or body
+    /// (`fn show_and_trace`), as `create` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_below: Option<String>,
     /// The title as written, where its Markdown makes it differ from `title`: what `set`
     /// takes as `title` to keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1509,7 +1513,12 @@ impl DocView {
 
 pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
     let r = ws.resolve_any(&args.item)?;
-    Ok(show_ref(ws, r))
+    let mut out = show_ref(ws, r);
+    let (w, it) = (ws.snapshot().world(), ws.item_ref(r));
+    // A file that changed or went since it was read has no code to name.
+    out.code_below = (w.member(r.project))
+        .and_then(|m| crate::edit::code_below(&m.project.model, &it.path, &it.id).ok()?);
+    Ok(out)
 }
 
 pub fn show_index(ws: &Workspace, i: usize) -> ShowResult {
@@ -1681,6 +1690,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         .filter(|t| *t != it.title);
     ShowResult {
         summary: ws.summary_ref(r),
+        code_below: None,
         title_source,
         doc,
         fields: it.fields.clone(),

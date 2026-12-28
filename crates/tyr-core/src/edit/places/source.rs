@@ -3,8 +3,8 @@
 //! Markdown document's, a [`Chapter`] being the code its items stand above.
 
 use super::super::item::{
-    after_arguments, after_attributes, attributes_of, attributes_over, code_below_tag, code_name,
-    code_top, comment_line, line_at, line_starts,
+    Attribute, after_arguments, after_attributes, attributes_of, attributes_over, code_below_tag,
+    code_name, code_top, comment_line, line_at, line_starts,
 };
 use super::*;
 
@@ -111,11 +111,80 @@ fn is_test(t: &str, above: &[&str]) -> bool {
     }
 }
 
+/// Whether the line `k` (0-based) of the source file `doc` is the code of a test
+/// ([`is_test`]).
+fn test_on(doc: &Doc, starts: &[usize], attributes: &[Attribute], k: usize) -> bool {
+    let (text, ls) = (&doc.text, starts[k]);
+    // Cheap first: most lines are no test.
+    if line_at(text, ls).trim().is_empty() {
+        return false;
+    }
+    // One that has no code on its line, or an argument of one.
+    let n = attributes.partition_point(|a| a.first <= k);
+    if (n.checked_sub(1)).is_some_and(|n| k < attributes[n].last + usize::from(!attributes[n].code))
+    {
+        return false;
+    }
+    let above: Vec<&str> = (attributes_over(attributes, k).iter())
+        .filter(|a| a.first < k)
+        .map(|a| line_at(text, starts[a.first]))
+        .collect();
+    let (comments, strings) = doc.comments();
+    // A line of a string, that starts with one, or that names something in one only, is no
+    // function.
+    let named_in = |r: &Range<usize>| {
+        let bracket = line_at(text, ls).find('(').map(|p| ls + p);
+        bracket.is_some_and(|b| r.contains(&b))
+    };
+    is_test(line_at(text, ls), &above)
+        && !comment_line(text, comments, ls)
+        && !comment_line(text, strings, ls)
+        && !strings.iter().any(named_in)
+}
+
+/// The tests of the source file at `path` that have no item left once the items `gone` are
+/// deleted: for each the place in `gone` of the first item above it, its name, and its line as
+/// the file is now (1-based). None in Markdown.
+pub fn tests_left(
+    model: &Model,
+    path: &Path,
+    gone: &[Which],
+) -> Result<Vec<(usize, String, usize)>> {
+    if (model.file_type_for(path)).is_some_and(|ft| ft.is_markdown()) {
+        return Ok(Vec::new());
+    }
+    let mut doc = Doc::load(model, path)?;
+    let mut at = Vec::new();
+    for w in gone {
+        doc.nth = w.nth;
+        at.push(doc.position(w.id)?);
+    }
+    let starts = line_starts(&doc.text);
+    let attributes = attributes_of(&doc, &starts);
+    let below: Vec<Option<usize>> = (doc.parsed.raw.iter())
+        .map(|r| code_below_tag(&doc, &starts, &attributes, r.close.as_ref()?))
+        .collect();
+    let mut out: Vec<(usize, String, usize)> = Vec::new();
+    for (n, &i) in at.iter().enumerate() {
+        let Some(ls) = below[i] else { continue };
+        let k = starts.partition_point(|&s| s <= ls) - 1;
+        let keeps_one = |(j, b): (usize, &Option<usize>)| *b == Some(ls) && !at.contains(&j);
+        if out.iter().any(|(.., line)| *line == k + 1)
+            || below.iter().enumerate().any(keeps_one)
+            || !test_on(&doc, &starts, &attributes, k)
+        {
+            continue;
+        }
+        out.push((n, code_name(line_at(&doc.text, ls)), k + 1));
+    }
+    Ok(out)
+}
+
 /// The source file `doc` as places.
 pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let text = &doc.text;
     let starts = line_starts(text);
-    let (comments, strings) = doc.comments();
+    let comments = &doc.comments().0;
     let attributes = attributes_of(doc, &starts);
     let line_no = |at: usize| starts.partition_point(|&s| s <= at);
     let code = |ls: usize| {
@@ -169,32 +238,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         .filter_map(|(_, c)| c.code.as_ref().map(|c| c.line))
         .collect();
     for (k, &ls) in starts.iter().enumerate() {
-        // Cheap first: most lines are no test.
-        if line_at(text, ls).trim().is_empty() || taken.contains(&(k + 1)) {
-            continue;
-        }
-        // One that has no code on its line, or an argument of one.
-        let n = attributes.partition_point(|a| a.first <= k);
-        if (n.checked_sub(1))
-            .is_some_and(|n| k < attributes[n].last + usize::from(!attributes[n].code))
-        {
-            continue;
-        }
-        let above: Vec<&str> = (attributes_over(&attributes, k).iter())
-            .filter(|a| a.first < k)
-            .map(|a| line_at(text, starts[a.first]))
-            .collect();
-        // A line of a string, that starts with one, or that names something in one only, is no
-        // function.
-        let named_in = |r: &Range<usize>| {
-            let bracket = line_at(text, ls).find('(').map(|p| ls + p);
-            bracket.is_some_and(|b| r.contains(&b))
-        };
-        if is_test(line_at(text, ls), &above)
-            && !comment_line(text, comments, ls)
-            && !comment_line(text, strings, ls)
-            && !strings.iter().any(named_in)
-        {
+        if !taken.contains(&(k + 1)) && test_on(doc, &starts, &attributes, k) {
             let c = Chapter {
                 heading: None,
                 code: Some(code(ls)),

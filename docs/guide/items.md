@@ -125,6 +125,9 @@ block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with 
 (`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
 the file, and in a new file the language's first line comment.
 
+When a test goes, delete its item too, with `tyr delete`, before or after the function: only the
+item's own comment lines go, never code ([`tyr delete`](commands.md#tyr-delete)).
+
 In a documentation comment (`///`, `//!`, `/**`, `/*!`) tyr writes tags without content
 paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it does not know
 (`invalid_html_tags`). `tyr check` warns about a self-closing tag there

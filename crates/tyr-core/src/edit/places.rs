@@ -14,7 +14,7 @@ pub(crate) use chapters::Beside;
 pub use chapters::{
     ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays, is_title,
 };
-pub use source::Code;
+pub use source::{Code, tests_left};
 
 /// Where an item is or would go: in words, and as data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

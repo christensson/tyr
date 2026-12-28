@@ -307,8 +307,10 @@ fn edits_round_trip_in_every_format() {
 /// <tyr-item id="2541ee63-ef9b-47b5-b8d4-052b962163ff" type="unittest">
 /// In every format and every comment style it offers, an item moved out of a source file
 /// leaves its bytes as they were without it, CRLF kept, and moved back it stands as before;
-/// one with code between its tags stays, and nothing is written.
+/// deleted it leaves them so too. One with code between its tags stays in both, and nothing is
+/// written.
 /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_move_keeps_the_code_in_every_format() {
@@ -334,6 +336,10 @@ fn a_move_keeps_the_code_in_every_format() {
         let back = go(&file).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert_eq!(read(), with_item, "{what}");
         assert_eq!(back["files_empty"], json!([other]), "{what}: {back}");
+        let delete = || op(d.path(), "delete", json!({"items": [id]}));
+        delete().unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(read(), bare, "{what}");
+        std::fs::write(&path, &with_item).unwrap();
 
         let id = id.as_str().unwrap();
         let line = |t: &str| match &style {
@@ -348,6 +354,8 @@ fn a_move_keeps_the_code_in_every_format() {
             .unwrap_err()
             .to_string();
         let why = "code stands between its tags, on line 3";
+        assert!(e.contains(why), "{what}: {e}");
+        let e = delete().unwrap_err().to_string();
         assert!(e.contains(why), "{what}: {e}");
         assert_eq!(read(), text, "{what}");
         assert_eq!(std::fs::read(d.path().join(&other)).unwrap(), b"", "{what}");

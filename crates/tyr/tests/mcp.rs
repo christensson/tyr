@@ -1757,7 +1757,9 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
 /// <tyr-item id="3f7c1a9e-6b2d-4e85-9a0c-8d4e2b7f1c36" type="integrationtest">
 /// `tyr_delete` with several items: refused, naming the link, while an item outside the set
 /// links in, and nothing is deleted; with that item included, all go in one call whatever
-/// their order, and the emptied file with them. One item as a string still works.
+/// their order, and the emptied file with them. One item as a string still works, also in a
+/// source file, whose code is named as left without an item, with the links gone; where code is
+/// in the way, the refusal names the line.
 /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1807,6 +1809,42 @@ fn delete_several_in_one_call() {
         "{r}"
     );
     assert!(!d.path().join("r.md").exists());
+
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    files: [markdown, c]\nlinks:\n  - {name: refines, from: req, to: req}\n",
+    )
+    .unwrap();
+    let one = "11111111-0000-4000-8000-000000000000";
+    let two = "22222222-0000-4000-8000-000000000000";
+    std::fs::write(
+        d.path().join("r.md"),
+        format!("<tyr-item id=\"{one}\" type=\"req\">\nOne\n</tyr-item>\n"),
+    )
+    .unwrap();
+    let test = |code: &str| {
+        let t = format!(
+            "/**\n * Alarm.\n *\n * <tyr-item id=\"{two}\" type=\"req\">\n * Two.\n * <tyr-link type=\"refines\" target=\"{one}\"></tyr-link>\n{code} * </tyr-item>\n */\nvoid test_high(void) {{}}\n"
+        );
+        std::fs::write(d.path().join("t.c"), t).unwrap();
+    };
+    test(" */ int x; /*\n");
+    let r = c.call("tyr_delete", json!({"item": "22222222"}));
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    let why = "22222222 cannot be deleted from its comment: code stands between its tags, on line 7; edit t.c:4-8";
+    assert!(r["isError"] == true && msg.contains(why), "{r}");
+    test("");
+    let r = c.call("tyr_delete", json!({"item": "22222222"}));
+    let s = &r["structuredContent"];
+    assert_eq!(
+        s["code_left"],
+        json!([{"item": "22222222", "name": "void test_high", "file": "t.c", "line": 4}]),
+        "{r}"
+    );
+    let gone = json!([{"item": "22222222", "type": "refines", "target": "11111111", "left": 0}]);
+    assert_eq!(s["links_gone"], gone, "{r}");
+    let now = std::fs::read_to_string(d.path().join("t.c")).unwrap();
+    assert_eq!(now, "/**\n * Alarm.\n */\nvoid test_high(void) {}\n");
 }
 
 /// <tyr-item id="d8ba73a1-9dae-45e3-85a4-f6794f82f5b1" type="integrationtest">

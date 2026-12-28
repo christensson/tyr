@@ -166,7 +166,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `fields`, all or nothing; call it with `check: true` first, tell the user what would
   change and how many links would turn suspect, then without. `tyr_link` likewise takes several
   `from` (or a `query`) and `to`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
-  nothing else links to, several in one call. Two items with one id (`duplicate-id`): delete
+  nothing else links to, several in one call. A test goes with its function: when you delete the
+  function, delete its item too (only its comment goes, never code), and look at `links_gone` for a
+  requirement with `left: 0`. Two items with one id (`duplicate-id`): delete
   one by its place, `FILE:LINE`, after asking which when the two differ and carrying over, in the
   file, what the message says only the other has; then check again, as that moves lines. After a git merge, look at `tyr_diff {base: "HEAD"}` and
   `{base: "MERGE_HEAD"}` before it is committed: values, links or items may be gone though the

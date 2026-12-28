@@ -665,6 +665,14 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr delete` removes the item of a test from its source file: only the item's own comment lines,
+  never code. It names the test function that stays without an item, and for every deleted item says
+  how many others still link so to what it linked to (`code_left`, `links_gone`, `files_empty` in
+  JSON). Where the item shares its lines with code or other text it is refused, naming the line, as
+  `tyr move` does. Before, it refused every item in a source file. The terminal and web UIs show all
+  this before they delete, and why where it cannot be. `duplicate-id` gives the command for copies
+  in source files too, and for two of them says first to give one an id of its own.
+- `tyr show` of an item in a source file names the code it stands above (`code_below` in JSON).
 - Searching for words also looks in text fields such as acceptance criteria: `tyr list --search`,
   `tyr_list`, and Search in both UIs. Such items come after those with the words in the title, key
   or text, and say where: a row ends with `in acceptance`, JSON has `found_in`, and the UIs count

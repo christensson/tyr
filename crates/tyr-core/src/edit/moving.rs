@@ -2,28 +2,43 @@ use super::*;
 use crate::lock::cut_off::{self, Planned};
 use crate::parse::{RawField, RawLink};
 
-/// Remove an item from its Markdown file: its tags, its text and one blank line. An item
-/// that shares a tag block with another gets blocks of its own first, so that the other
-/// keeps its tags. A file left with nothing but blank lines is removed too, and the
-/// result says so.
-pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) -> Result<bool> {
+/// What [`delete_item`] took out of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gone {
+    /// The document held nothing else and was removed.
+    pub file: bool,
+    /// The first line that went (1-based), and how many.
+    pub line: usize,
+    pub lines: usize,
+}
+
+/// Remove an item from its file. From a Markdown document its tags, its text and one blank
+/// line: an item that shares a tag block with another gets blocks of its own first, so that
+/// the other keeps its tags, and a document left with nothing but blank lines is removed too.
+/// From a source file its own comment lines ([`leaving::out_of_source`]), never code; the file
+/// stays, also when it is empty then.
+pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) -> Result<Gone> {
     let which @ Which { id, .. } = which.into();
     let doc = Doc::load_for(model, path, which)?;
     if doc.editable(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
-    if !doc.layout.markdown {
-        bail!(
-            InvalidInput,
-            "items in source files are deleted by editing the comment; delete removes Markdown items"
-        );
-    }
-    let doc = on_its_own(model, doc, id)?;
-    let span = removal_span(model, &doc, doc.item(id)?, "deleted from")?;
-    let gap = if joins_prose(&doc.text, &span) {
+    let markdown = doc.layout.markdown;
+    let doc = match markdown {
+        true => on_its_own(model, doc, id)?,
+        false => doc,
+    };
+    let span = removal_span(model, &doc, doc.item(id)?, DELETED)?;
+    let gap = if markdown && joins_prose(&doc.text, &span) {
         doc.nl
     } else {
         ""
+    };
+    let lines = |t: &str| t.matches('\n').count();
+    let mut gone = Gone {
+        file: false,
+        line: lines(&doc.text[..span.start]) + 1,
+        lines: lines(&doc.text[span.clone()]),
     };
     let mut out = doc.text.clone();
     out.replace_range(span, gap);
@@ -36,12 +51,9 @@ pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) 
             path.display()
         );
     }
-    if out.trim_start_matches('\u{feff}').trim().is_empty() {
-        remove_file(model, path, doc.text_read()?)?;
-        return Ok(true);
-    }
-    doc.save_checked(&out, model, check)?;
-    Ok(false)
+    gone.file = markdown && blank(&out);
+    write_source(&doc, &out, model, Some(check))?;
+    Ok(gone)
 }
 
 /// Refuse what [`delete_item`] (with `keep_text`: [`unwrap_item`]) refuses for how the item
@@ -55,6 +67,9 @@ pub fn check_deletable(
 ) -> Result<()> {
     let doc = Doc::load_for(model, path, which)?;
     let raw = doc.editable(id)?;
+    if !doc.layout.markdown {
+        return leaving::out_of_source(model, &doc, raw, DELETED).map(drop);
+    }
     let text = match keep_text && raw.close.is_some() {
         true => text_range(&doc, raw).map(|_| ()),
         false => Ok(()),
@@ -179,7 +194,10 @@ pub enum MoveTo {
 /// How a moved item leaves its comment, in the words of a refusal.
 const MOVED: &str = "moved out of";
 
-/// What [`move_item`] removes of an item from its file: in Markdown its span with one
+/// How a deleted one does.
+const DELETED: &str = "deleted from";
+
+/// What [`move_item`] and [`delete_item`] remove of an item from its file: in Markdown its span with one
 /// blank line, so that no gap is left; in a source file what [`leaving::out_of_source`]
 /// says, `how` being the words for it there.
 fn removal_span(model: &Model, doc: &Doc, raw: &RawItem, how: &str) -> Result<Range<usize>> {

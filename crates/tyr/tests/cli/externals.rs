@@ -1263,7 +1263,8 @@ fn report_tells_rules_apart_whatever_the_key() {
 /// In a product, retiring a requirement names the active items of the customers' projects
 /// that link to it, in the list and in a finding per project, and deleting one is refused
 /// with them by `PROJECT:KEY`. With a customer not available both say that links may be
-/// there and still write; `--undo` says nothing. Opened from a customer, the product's
+/// there and still write; `--undo` says nothing. What a deleted item linked to is named, also
+/// in the product, with how many still link so. Opened from a customer, the product's
 /// requirement is retired without saying the customer's links twice, and a customer sees
 /// nothing of another one.
 /// <tyr-link type="verifies" target="803d1769-bff0-490f-82c4-0a05fcdd82a3"></tyr-link>
@@ -1330,7 +1331,13 @@ fn retiring_and_deleting_name_the_users_links() {
     assert!(!r.stdout.contains("external-unavailable"), "{}", r.stdout);
     let r = tyr(&pump, &["delete", "T-1"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
+    let left = "  verifies → PRD-1 went with it; no other item verifies PRD-1\n";
+    assert!(r.stdout.contains(left), "{}", r.stdout);
     assert!(r.stdout.contains(&may("T-1")), "{}", r.stdout);
+    let r = tyr(&a, &["delete", "A-3"]);
+    let left =
+        "  satisfies → demo/pump:PRD-3 went with it; no other item satisfies demo/pump:PRD-3\n";
+    assert!(r.stdout.contains(left), "{}", r.stdout);
 }
 
 /// <tyr-item id="5d540c34-2dbc-467e-bee5-699af4998476" type="integrationtest">

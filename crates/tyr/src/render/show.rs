@@ -137,7 +137,9 @@ impl ShowText for ShowResult {
                 String::new()
             }
         ));
-        out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
+        let above = (self.code_below.as_ref()).map_or_else(String::new, |c| format!(", above {c}"));
+        let place = format!("{}:{}{above}", m.file, m.line);
+        out.push_str(&format!("{}\n", s.dim(&place)));
         // The document's own fields, when it has any: they hold for the item too.
         // Rendered, names and fixed values read as the model shows them (ADR 0037).
         let shown = |k: &str, v: &serde_json::Value, values: &BTreeMap<String, String>| match values

@@ -519,9 +519,11 @@ pub enum Command {
 
     /// Delete items that nothing else links to.
     ///
-    /// For samples or drafts that were never released: their tags and text are removed from
-    /// their Markdown files, all or nothing. An item in a source file is deleted by editing
-    /// its comment. Links and references between the items deleted
+    /// For samples or drafts that were never released, and for the item of a test that goes: tags
+    /// and text are removed from their files, all or nothing. In a source file only the item's own
+    /// comment lines go, never code: the answer names the test that stays without an item, and
+    /// an item that shares its lines with code or other text is refused, naming the line. Links and
+    /// references between the items deleted
     /// together do not count. An item that a reference, list or table names is refused,
     /// saying where, unless --force; one whose tags share a line with other tags or text
     /// always. With --keep-text only the tags, fields and links go and

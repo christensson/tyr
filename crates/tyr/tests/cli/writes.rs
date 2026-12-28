@@ -1523,9 +1523,11 @@ fn expected_hash_refuses_stale_writes() {
 /// `obsolete`, `delete` and `doc --replace` answer what they changed in the check: a
 /// reference to the item now obsolete, the reference a forced delete left dangling, a
 /// reference written by key; `delete` without `--force` is refused, naming the reference
-/// and the command that removes it, and an item in a source file is refused before that.
+/// and the command that removes it, and one that its comment does not let go before that. The
+/// item of a test then goes, forced, and its function is named.
 /// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
 /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
 /// </tyr-item>
 #[test]
 fn every_write_answers_findings() {
@@ -1586,12 +1588,39 @@ fn every_write_answers_findings() {
         &["ref", "requirements/overview.md", "a40ea637", "--list"],
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
+    let lib = read(p, "src/lib.rs");
+    let in_the_way = lib.replacen(
+        "    /// </tyr-item>",
+        "    const A: u8 = 1; /// </tyr-item>",
+        1,
+    );
+    std::fs::write(p.join("src/lib.rs"), &in_the_way).unwrap();
     let r = tyr(p, &["delete", "a40ea637"]);
     assert!(
-        r.stderr.contains("a40ea637 is in a source file") && !r.stderr.contains("--force"),
+        r.stderr.contains(
+            "code stands between its tags, on line 13; edit src/lib.rs:10-13 (`tyr edit a40ea637`)"
+        ) && !r.stderr.contains("--force"),
         "{}",
         r.stderr
     );
+    assert_eq!(read(p, "src/lib.rs"), in_the_way);
+    std::fs::write(p.join("src/lib.rs"), &lib).unwrap();
+    let r = tyr(p, &["delete", "a40ea637"]);
+    assert!(r.stderr.contains("--force"), "{}", r.stderr);
+    let r = tyr(p, &["show", "a40ea637"]);
+    let above = "src/lib.rs:10, above fn light_on_while_braking\n";
+    assert!(r.stdout.contains(above), "{}", r.stdout);
+    let r = tyr(p, &["delete", "a40ea637", "--force"]);
+    for said in [
+        "  its comment is gone, lines 10-13; fn light_on_while_braking stays, now on line 11, without a test item\n",
+        "  verifies → SYS-BRK-2 went with it; no other item verifies SYS-BRK-2\n",
+        "  error[missing-incoming-link]: ",
+        "  error[dangling-ref]: ",
+    ] {
+        assert!(r.stdout.contains(said), "{said}: {}", r.stdout);
+    }
+    let kept: Vec<&str> = lib.lines().filter(|l| !l.starts_with("    /// ")).collect();
+    assert_eq!(read(p, "src/lib.rs").lines().collect::<Vec<_>>(), kept);
 
     // Prose: a reference written by key.
     let j = tyr(

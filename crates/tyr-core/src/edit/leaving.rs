@@ -897,8 +897,10 @@ mod tests {
 
     /// <tyr-item id="89597ce9-4d01-4a39-8351-9a2a863eab43" type="unittest">
     /// Every item in the source files of this repository and of the examples can be moved out
-    /// of its file. Of one in ten what goes is looked at: comment lines and blank lines only.
+    /// of its file or deleted from it, and what goes are comment lines and blank lines only:
+    /// without all of a file's items, or one in ten of them alone, its code is the same.
     /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
     /// </tyr-item>
     #[test]
     fn every_item_here_can_leave() {
@@ -907,19 +909,28 @@ mod tests {
             let (m, files) = sources(&root);
             for (path, text, ids) in files {
                 let doc = Doc::from_text(&m, &path, text).unwrap();
+                let mut gone = vec![false; doc.text.len()];
                 for id in ids {
                     let raw = doc.item(&id).unwrap();
-                    may_leave(&m, &doc, raw, "moved out of").unwrap();
-                    n += 1;
-                    if n % 10 != 0 {
-                        continue;
-                    }
-                    let span = out_of_source(&m, &doc, raw, "moved out of").unwrap();
-                    for l in doc.text[span].lines().map(str::trim) {
+                    let leaving = Leaving::new(&m, &doc, raw, "deleted from").unwrap();
+                    let span = leaving.lines().unwrap();
+                    for l in doc.text[span.clone()].lines().map(str::trim) {
                         let comment = ["//", "#", "*", "/*"].iter().any(|c| l.starts_with(c));
                         assert!(l.is_empty() || comment, "{}: {l}", path.display());
                     }
+                    gone[span.clone()].fill(true);
+                    n += 1;
+                    if n % 10 == 0 {
+                        assert_eq!(out_of_source(&m, &doc, raw, "deleted from").unwrap(), span);
+                    }
                 }
+                // Whole lines go, so no character is cut.
+                let left: Vec<u8> = (doc.text.bytes().zip(&gone))
+                    .filter_map(|(b, gone)| (!gone).then_some(b))
+                    .collect();
+                let left = String::from_utf8(left).unwrap();
+                let differs = code_differs(&*doc.format, &doc.text, &left);
+                assert_eq!(differs, None, "{}", path.display());
             }
         }
         assert!(n > 1500, "{n}");

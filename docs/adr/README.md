@@ -67,5 +67,6 @@ whether it holds and which later decision amends or replaces it.
 - [0059: A run judged at a version](0059-a-run-judged-at-a-version.md)
 - [0060: Results in the UIs](0060-results-in-the-uis.md)
 - [0061: What git was told not to look at](0061-what-git-was-told-not-to-look-at.md)
+- [0062: Test items leave their comment, never code](0062-test-items-leave-their-comment.md)
 
 <!-- End of the generated list -->

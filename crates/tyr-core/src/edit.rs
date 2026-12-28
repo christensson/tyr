@@ -1366,7 +1366,7 @@ mod tests {
         let (p, q) = (d.path().join("a.md"), d.path().join("b.md"));
         insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
         let (gone, written) = recording_writes(|| delete_item(&m, &p, A).unwrap());
-        assert!(gone && !p.exists());
+        assert!(gone.file && !p.exists());
         assert_eq!(written, std::slice::from_ref(&p));
         insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
         std::fs::write(&q, "# B\n").unwrap();
