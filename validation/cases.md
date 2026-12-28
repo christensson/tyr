@@ -3382,6 +3382,26 @@ Malfunction it reveals: A tag rustdoc warns about going unnoticed, or plain comm
 ```
 
 ```xml tyr
+<tyr-item id="123a3972-bc13-412b-a392-7796c8e2eefc" type="case">
+```
+
+### A test item whose test is gone
+
+Fault: In `valve_test.c` an item of a type marked `test_function: true` stands above `int main`, and another above the end of the file; in `test_valve.py` one is parted by a blank line from the test below it. All three link to `R-2`.
+
+Near miss: Two items above one test with an `#ifdef` between, one above a decorator over several lines and a comment, one first in its test's body, one in Markdown, one obsolete, and one of a type without the key.
+
+Expected: `check` gives three `no-test-function` warnings: naming `int main`; naming no code; and naming `def test_closes` with its line. `coverage` is as without the key: `R-2` counts as linked.
+
+Malfunction it reveals: A requirement shown as tested by a test that was deleted, or a test that is there reported as gone.
+
+```xml tyr
+<tyr-field name="case">no-test-function</tyr-field>
+<tyr-link type="verifies" target="b990cfdc-ef20-4470-84eb-b647c0d39300"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="04018d4c-b419-4405-8849-c6b9d3f3506c" type="case">
 ```
 

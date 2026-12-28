@@ -30,6 +30,12 @@ pre-release and builds from source.
   such as a closing tag below the test function, a move deleted it without a word, and the item
   went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of
   `check` or `coverage` changed, and no case.
+- U2: a new warning `no-test-function` (SW-CHECK-38), only for item types that the model marks
+  `test_function: true`: an item in source code that stands at no test function, such as one whose
+  test was deleted, so that its requirement still counted as tested. It fails `check --strict`.
+  `tyr report --base` names a type that no longer asks for it among the weakened rules. New case
+  `no-test-function`; without the key no verdict of `check`, `coverage` or `events` changed, and
+  no other case.
 - U5, U7: a change in a file that git was told not to look at is seen: one marked `assume-unchanged`
   or `skip-worktree`, marked as binary by an attribute, or hidden by a setting of git
   (KI-28, found and fixed in 0.2.0). A pass from before such a change was a `pass` and is an
@@ -512,6 +518,11 @@ pre-release and builds from source.
 
 ### Added
 
+- A test that is gone from the code is told: mark an item type `test_function: true` in the model,
+  and `tyr check` warns (`no-test-function`) of its items in source code that stand neither above a
+  test function nor first in its body, with the commands that move or delete the item. Looked for
+  in Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript; the guide says
+  what it does not see. `tyr model` and both UIs' Model show the key.
 - The Model in both UIs shows the model's event types and event sources, in the words of `tyr
   model`: what is judged, which values pass and fail, where a result counts and what is out of
   scope. In the web UI the diagram has a rounded box for each event type, with dotted lines to the

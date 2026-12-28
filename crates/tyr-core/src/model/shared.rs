@@ -1060,11 +1060,12 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             || i.forbidden_words.is_some()
             || i.required_paragraphs.is_some()
             || i.one_requirement
-            || i.selection;
+            || i.selection
+            || i.test_function;
         if extra {
             errors.push(err!(
                 Model,
-                "items '{}': taken from {}: give only name, from, fields, files, paths, template and autolinks (its title, wording rules and selection are taken as they are)",
+                "items '{}': taken from {}: give only name, from, fields, files, paths, template and autolinks (its title, wording rules, selection and test_function are taken as they are)",
                 i.name,
                 i.from.as_deref().unwrap_or_default()
             ));

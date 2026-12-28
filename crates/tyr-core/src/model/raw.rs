@@ -534,7 +534,7 @@ pub(super) struct RawItem {
     /// The type's name, as written in `type="…"` on items.
     pub(super) name: String,
     /// Take the type from this external project (ADR 0048), with its fields, title, wording
-    /// rules and `selection`. This entry then gives `files`, `paths`, `template` and
+    /// rules, `selection` and `test_function`. This entry then gives `files`, `paths`, `template` and
     /// `autolinks`, which are never taken, adds `fields` with new names, and may give the
     /// `type` of the type's key field, such as a pattern with this project's prefix.
     pub(super) from: Option<String>,
@@ -572,6 +572,12 @@ pub(super) struct RawItem {
     /// selection, which `selected("TYPE")` in a query reads (ADR 0047).
     #[serde(default)]
     pub(super) selection: bool,
+    /// In source code its items stand at a test function: above it, or first in its body.
+    /// `tyr check` warns of one that does not (`no-test-function`), as when the test was
+    /// deleted and its comment stayed. Not looked at in documents, scripts, data files and
+    /// languages declared in the model, nor for an obsolete item.
+    #[serde(default)]
+    pub(super) test_function: bool,
     /// The names of the model's `autolinks` that apply to the item's text, in order of
     /// precedence; `[]` for none. Absent: every rule.
     pub(super) autolinks: Option<Vec<String>>,

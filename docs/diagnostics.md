@@ -34,6 +34,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `file-type-not-allowed` | The model does not allow this item type in this kind of file. |
 | `path-not-allowed` | The model does not allow this item type at this path. |
 | `invalid-obsolete` | An item's obsolete attribute is neither "true" nor "false". |
+| `no-test-function` | An item in source code stands at no test function, though its type asks for it (`test_function: true` in the model): neither above one nor first in its body. The test may be gone, and the item still counts as one that verifies its requirement: move the item to its test, or delete it (a warning). Looked for in Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript. A test is told by its attribute (`#[test]`, `@Test`, `[Fact]`), its macro or call (`TEST_F(…)`, `it(…)`) or the word test in its name, so when another function so named moved up to the comment, nothing is said, nor of an obsolete item. Leave the key out for a framework whose tests tyr does not know. |
 | `duplicate-field` | A field is given more than once on an item. |
 | `unknown-field` | A field is not defined for the item's type. |
 | `unknown-attribute` | A &lt;tyr-link>, &lt;tyr-field>, &lt;tyr-ref>, &lt;tyr-list> or &lt;tyr-table> has an attribute it does not take, such as a misspelt `reviewd`; it is kept as it is but means nothing to tyr (a warning: another tool may have written it). |

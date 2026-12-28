@@ -603,6 +603,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         if t.selection {
             detail.push("selection: the items its lists and tables name".into());
         }
+        if t.test_function {
+            detail.push("test_function: in source code each stands at a test function".into());
+        }
         detail.extend(m.taken_words(Kind::Item, &t.name));
         for line in detail {
             push(

@@ -214,6 +214,43 @@ tyr link -q 'type == "test" && !links_to("verifies")' SW-BRK-1                  
 The link is written into the test's item: the requirement's file does not change. `tyr check`
 then no longer reports the requirement's missing link, and `tyr coverage` counts it.
 
+### A test that is gone
+
+When a test is deleted and its comment stays, the item still counts as a test of its requirement.
+Mark the item type in the model and `tyr check` warns of it:
+
+```yaml
+items:
+  - name: unittest
+    test_function: true
+```
+
+```
+warning[no-test-function]: 11111111 stands above no test function, but above int main: move it above its test (`tyr move 11111111 --line N`) or, if the test is gone, delete it (`tyr delete 11111111`)
+```
+
+An item is at its test when it stands above it, with only comments, attributes, decorators,
+conditions such as `#ifdef` and other items between, or first in its body. A blank line parts the
+two: the warning then names the test below it. A warning fails `tyr check --strict`.
+
+tyr reads no code beyond that. It tells a test by
+
+- its attribute: `#[test]`, `@Test`, `[Fact]`, `[Theory]`, `@Property` or any with `test` in its name;
+- its macro or call: `TEST_F(…)`, `SCENARIO(…)`, `it(…)`, `test.each(…)`;
+- the word `test` in the name of the function or macro: `def test_opens`, `void opens_test`,
+  `func TestOpens`; in Go also `Benchmark…`, `Example…` and `Fuzz…`.
+
+**What it does not see:**
+
+- When the next function moved up to the comment and is, or looks like, a test, nothing is said:
+  two items on one test are allowed, and a helper called `make_test_dir` has the word in its name.
+- Only Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript are looked at. In
+  Markdown, scripts, data files and languages declared in the model nothing is said, nor of an
+  obsolete item.
+- A class, a `describe(…)` block or a step in the middle of a test is no test function. Leave
+  the key out for a type whose items stand there, and for a framework whose tests are named
+  otherwise.
+
 ## Changing a key
 
 An item's id never changes, so its key may: links name the id, and stay. From giving

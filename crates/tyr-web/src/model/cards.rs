@@ -191,6 +191,11 @@ fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
             o.push_str("the items its lists and tables name")
         });
     }
+    if t.test_function {
+        fact("Test function", &|o| {
+            o.push_str("in source code each stands at one")
+        });
+    }
     if !t.taken.is_empty() {
         fact("Taken from", &|o| code(o, "", &t.taken));
     }
@@ -620,7 +625,8 @@ mod tests {
     /// <tyr-item id="6e2f4b9a-3c71-4d08-8a5e-0b9d1c7f2e64" type="unittest">
     /// The item type cards and the tables after them escape every name the model gives,
     /// link each type to its card and its items to Search with their query (with "no
-    /// items yet" for none), and show an external project's counts, state and version named.
+    /// items yet" for none), and show an external project's counts, state and version named, and say once
+    /// for a type with `test_function` that its items stand at a test function.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -628,7 +634,7 @@ mod tests {
         let m = json!({
             "items": [{"name": "req", "files": ["markdown"], "fields": [
                 {"name": "state", "type": "enum", "values": ["<b>", "ok"]}]},
-                {"name": "test"}],
+                {"name": "test", "test_function": true}],
             "links": [{"name": "verifies", "from": ["test"], "to": ["req", "tyr/x:cus"], "require_incoming": true, "review": true}],
             "externals": [{"id": "tyr/x", "path": "../x", "readonly": true, "version": "v<2>"}],
             "autolinks": [{"name": "bug", "match": "B-(\\d+)", "url": "https://b.example.com/\"$1"}]
@@ -655,6 +661,7 @@ mod tests {
             "{h}"
         );
         assert!(h.contains("<span class=\"mt-ext\">tyr/x:</span>cus"));
+        assert_eq!(h.matches("in source code each stands at one").count(), 1);
         assert!(h.contains("<td class=\"num mt-num\">5</td>"));
         assert!(h.contains("<td class=\"num mt-num\">4</td><td class=\"num mt-num\">1</td>"));
         assert!(h.contains(">read-only</span>"));

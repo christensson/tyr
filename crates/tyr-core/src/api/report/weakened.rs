@@ -363,6 +363,14 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             }
         }
     }
+    for t in (old.items.iter()).filter(|t| t.test_function) {
+        if (new.item_type(&t.name)).is_some_and(|n| !n.test_function) {
+            out.push(format!(
+                "items[{}].test_function was turned off: an item whose test is gone is not told any more",
+                t.name
+            ));
+        }
+    }
     for t in &old.items {
         if new.item_type(&t.name).is_none() && t.fields.iter().any(|f| f.required) {
             out.push(format!(
@@ -464,6 +472,29 @@ mod tests {
         assert!(super::weakened(&one, &two).is_empty());
         let gone = model("id: t/a\nitems:\n  - name: test\n");
         assert!(super::weakened(&one, &gone).is_empty());
+    }
+
+    /// <tyr-item id="3b9e6f1d-58c2-4a07-9d41-c7e02f6a8b35" type="unittest">
+    /// An item type whose items need no longer stand at a test function is named as weaker;
+    /// one that asks for it now, or that is gone, is not.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn test_functions_no_longer_asked_for() {
+        let asks = |more: &str| {
+            model(&format!(
+                "items:\n  - {{name: test{more}}}\n  - name: other\n"
+            ))
+        };
+        let (on, off) = (asks(", test_function: true"), asks(""));
+        assert_eq!(
+            super::weakened(&on, &off),
+            [
+                "items[test].test_function was turned off: an item whose test is gone is not told any more"
+            ]
+        );
+        assert!(super::weakened(&off, &on).is_empty());
+        assert!(super::weakened(&on, &model("items:\n  - name: other\n")).is_empty());
     }
 
     /// <tyr-item id="a73da0fe-0096-4654-821e-8bd3f36a7d86" type="unittest">

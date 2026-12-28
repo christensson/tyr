@@ -1036,6 +1036,7 @@ impl Model {
                     required_paragraphs,
                     one_requirement: it.one_requirement,
                     selection: it.selection,
+                    test_function: it.test_function,
                     derived: Vec::new(),
                     autolinks: text_links,
                 });
@@ -1135,6 +1136,7 @@ impl Model {
             required_paragraphs: Vec::new(),
             one_requirement: false,
             selection: false,
+            test_function: false,
             derived: Vec::new(),
             autolinks: None,
         };

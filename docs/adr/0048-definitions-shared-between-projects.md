@@ -59,7 +59,7 @@ its versions identified.
   model doesn't take stays in the source's log (amended 2026-12). A report's stamp already
   names each external's model and commit.
 - **Item types** (amended 2026-12). An item type is taken with its fields, title, wording
-  rules and `selection`. Where items are and what is written there (`files`, `paths`,
+  rules, `selection` and `test_function`. Where items are and what is written there (`files`, `paths`,
   `template`, and the `autolinks` its own model names) is each project's own and never
   taken; an entry with `from:` gives it, and may add fields with new names. The one thing of
   a taken type a project may give differently is the type of its key: a key's prefix says

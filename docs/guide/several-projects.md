@@ -327,7 +327,7 @@ links:
 For the item types:
 
 - **Taken:** the fields with their field types, the title source, the wording rules
-  (`required_words` and the rest) and `selection`.
+  (`required_words` and the rest), `selection` and `test_function`.
 - **Never taken:** `files`, `paths`, `template` and `autolinks`. Where your items are is
   yours: give them in an entry with `from:`. A type under `uses:` is allowed in any file.
 - **Added:** fields with new names, and the type of the key field, so that a key says whose

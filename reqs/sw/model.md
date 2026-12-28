@@ -23,7 +23,7 @@ tyr shall find the model by walking up from the current directory (or from `-C D
 
 ### Model elements
 
-The model shall define file types (with a built-in file type for every built-in format, which the model may override or extend, and new ones with a built-in or declared format, an extension the model gives a file type being taken from a built-in file type it does not list), item types (allowed file types, path globs, template, fields) and link types (allowed source and target item types, direction, required incoming or outgoing links). `tyr model` shall show every rule `check` applies: an item type's wording rules (`required_words`, `forbidden_words`, `required_paragraphs`, `one_requirement`) in its text and JSON, left out when not set, and every link type's direction in JSON.
+The model shall define file types (with a built-in file type for every built-in format, which the model may override or extend, and new ones with a built-in or declared format, an extension the model gives a file type being taken from a built-in file type it does not list), item types (allowed file types, path globs, template, fields) and link types (allowed source and target item types, direction, required incoming or outgoing links). `tyr model` shall show every rule `check` applies: an item type's wording rules (`required_words`, `forbidden_words`, `required_paragraphs`, `one_requirement`) and that its items stand at a test function (`test_function`, SW-CHECK-38) in its text and JSON, left out when not set, and every link type's direction in JSON.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-2</tyr-field>
@@ -368,7 +368,7 @@ For the whole project with every part compared, `tyr log` shall list each commit
 
 ### Item types taken from another project
 
-A model shall take an item type from a project it lists under `externals`, by `uses:` (`items`) or by an entry with `from: PROJECT`: its fields with their field types, title source, wording rules and `selection`, and never its `files`, `paths`, `template` and `autolinks`, nor those of its fields, which say where a project's items are and what its own model names. An entry with `from:` shall give those as its own, may add fields with new names, may give the type of the item type's key field (the field `key`, else the first unique field somebody types), whose replaced field type then does not come along and whose new one shall be one a key can have, and shall be refused where it says anything else, with what to give instead. An error of the model about a taken definition shall name the project it is taken from.
+A model shall take an item type from a project it lists under `externals`, by `uses:` (`items`) or by an entry with `from: PROJECT`: its fields with their field types, title source, wording rules, `selection` and `test_function`, and never its `files`, `paths`, `template` and `autolinks`, nor those of its fields, which say where a project's items are and what its own model names. An entry with `from:` shall give those as its own, may add fields with new names, may give the type of the item type's key field (the field `key`, else the first unique field somebody types), whose replaced field type then does not come along and whose new one shall be one a key can have, and shall be refused where it says anything else, with what to give instead. An error of the model about a taken definition shall name the project it is taken from.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-27</tyr-field>

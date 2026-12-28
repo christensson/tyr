@@ -160,11 +160,20 @@ impl<'a> TextLines<'a> {
         }
     }
 
+    /// The comments of a source file, markers included, and its string literals; none in
+    /// Markdown.
+    fn comments(&self) -> &Comments {
+        (self.comments).get_or_init(|| comments_of(self.format, self.text))
+    }
+
+    /// Where the line holding `offset` ends, before its `\n`.
+    fn line_end(&self, offset: usize) -> usize {
+        (self.text[offset..].find('\n')).map_or(self.text.len(), |p| offset + p)
+    }
+
     /// The comment holding `offset`, from its opening mark on.
     fn comment_at(&self, offset: usize) -> Option<&Range<usize>> {
-        let comments = &(self.comments)
-            .get_or_init(|| comments_of(self.format, self.text))
-            .0;
+        let comments = &self.comments().0;
         let c = comments.get(comments.partition_point(|c| {
             #[cfg(test)]
             crate::growth::step();
@@ -668,10 +677,7 @@ impl Doc {
     }
 
     fn line_end(&self, offset: usize) -> usize {
-        self.text[offset..]
-            .find('\n')
-            .map(|p| offset + p)
-            .unwrap_or(self.text.len())
+        self.lines().line_end(offset)
     }
 
     /// The tag block holding `offset`, if any.

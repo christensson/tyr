@@ -511,6 +511,8 @@ pub struct TypeCard {
     pub autolinks: Option<String>,
     /// `selection: true`: its items select the items their lists and tables name.
     pub selection: bool,
+    /// `test_function: true`: in source code its items stand at a test function.
+    pub test_function: bool,
     pub fields: Vec<FieldRow>,
     /// The external projects the type is taken from (ADR 0048); empty: defined here.
     pub taken: String,
@@ -619,6 +621,7 @@ pub fn type_cards(m: &Value) -> Vec<TypeCard> {
                 wording: (!wording.is_empty()).then(|| wording.join("; ")),
                 autolinks: t.get("autolinks").map(autolink_names),
                 selection: t["selection"] == true,
+                test_function: t["test_function"] == true,
                 taken: list(&t["taken_from"]).join(", "),
                 fields: field_rows(&t["fields"], &display),
                 name,
@@ -901,7 +904,7 @@ mod tests {
     /// <tyr-item id="92de7b2f-056f-4295-8fb6-fc12ad32fe1a" type="unittest">
     /// The Model perspective shows each item type as a card: where its items are written,
     /// its key pattern, the links it writes and receives (merged by name, with required
-    /// or wanted; a coverage rule open on the other side with any type), template and wording rules, and its fields with their values (enum
+    /// or wanted; a coverage rule open on the other side with any type), template, wording rules and `test_function`, and its fields with their values (enum
     /// values, a pattern, a derive template, a number's range) and marks in tyr-core's
     /// order and words, then derived and the values that mean done; each link rule with its direction, types (any type when it names none),
     /// coverage in words and review, a repeated name marked as such; the external
@@ -916,7 +919,7 @@ mod tests {
         let mut m = brake();
         m["items"][1] = json!({"name": "sw_req", "files": ["markdown"], "paths": ["reqs/sw/**"],
         "template": "templates/sw.md.j2", "required_words": ["shall"], "one_requirement": true,
-        "fields": [
+        "test_function": true, "fields": [
             {"name": "key", "type": "pattern", "regex": "SW-\\d+", "required": true, "unique": true, "show": true},
             {"name": "status", "type": "enum", "values": ["draft", "done"], "suspect": false,
              "done": ["done"], "not_counted": "it holds several values"},
@@ -949,6 +952,7 @@ mod tests {
         );
         assert_eq!(sw.template.as_deref(), Some("templates/sw.md.j2"));
         assert_eq!(sw.wording.as_deref(), Some("one of shall; one requirement"));
+        assert!(sw.test_function && !cards[0].test_function);
         fn words(f: &FieldRow) -> Vec<&str> {
             f.marks.iter().map(|m| m.word.as_str()).collect()
         }

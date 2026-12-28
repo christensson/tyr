@@ -591,6 +591,16 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
     }
 
+    // Items whose test function is gone, as the scan found them.
+    for it in items.iter() {
+        if let Some(why) = &it.no_test {
+            let message = messages::no_test_function((project, graph), it, why);
+            let (line, col) = (it.line, it.col);
+            let warning = Severity::Warning;
+            out.push(diag(it, line, col, warning, Code::NoTestFunction, message));
+        }
+    }
+
     // Document ids: optional, but a UUID unique among items and documents when given.
     let mut doc_ids: HashMap<&str, &str> = HashMap::new();
     for doc in &project.docs {

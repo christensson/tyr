@@ -103,6 +103,9 @@ pub struct Item {
     /// The document the item is written in: an index into [`Project::docs`]. Set by
     /// [`Project::scan`]; 0 in a single file's scan.
     pub doc: usize,
+    /// For an item in source code whose type shall stand at a test function
+    /// (`test_function: true`): where it stands instead, when it does not.
+    pub no_test: Option<Box<crate::edit::places::NoTest>>,
     /// Its hash, once computed ([`Item::hash`]).
     hashed: Hashed,
 }
@@ -241,6 +244,7 @@ impl Item {
             terminated: _,
             tag_style: _,
             doc: _,
+            no_test: _,
             // Read from the parts above, by the model or the project.
             fields: _,
             title: _,
@@ -960,6 +964,7 @@ pub(crate) fn scan_text_views(
             anchor: None,
             ref_targets: Vec::new(),
             doc: 0,
+            no_test: None,
             hashed: Hashed::default(),
         });
     }
@@ -1038,10 +1043,18 @@ pub(crate) fn scan_text_views(
             }
         }
     }
-    // Self-closing tags in documentation comments, which rustdoc warns about.
+    // Self-closing tags in documentation comments, which rustdoc warns about, and items whose
+    // test function is gone.
     {
         let styles = ft.format.comment_styles();
         let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
+        let asked = |n: usize| {
+            let it: &Item = &items[n];
+            !it.obsolete && (model.item_type(&it.item_type)).is_some_and(|t| t.test_function)
+        };
+        for (n, why) in crate::edit::places::no_test(&lines, &parsed.items, asked) {
+            items[n].no_test = Some(Box::new(why));
+        }
         for r in lines.self_closing_in_doc(&parsed) {
             let (line, col) = idx.pos(text, r.start);
             diagnostics.push(Diagnostic {

@@ -120,6 +120,9 @@ impl Model {
             if i.selection {
                 s.push_str("  selection (the items its lists and tables name)");
             }
+            if i.test_function {
+                s.push_str("  test_function (in source code each stands at a test function)");
+            }
             if let Some(t) = m.taken_words(Kind::Item, &i.name) {
                 s.push_str(&format!("  {t}"));
             }
@@ -324,6 +327,7 @@ impl Model {
                     ("required_paragraphs", json!([])),
                     ("one_requirement", json!(false)),
                     ("selection", json!(false)),
+                    ("test_function", json!(false)),
                 ],
             );
             for f in o
@@ -509,6 +513,7 @@ impl Model {
                 "required_paragraphs": i.required_paragraphs,
                 "one_requirement": i.one_requirement,
                 "selection": i.selection,
+                "test_function": i.test_function,
                 });
                 if let Some(l) = &i.autolinks {
                     v["autolinks"] = json!(self.autolink_list(l));

@@ -665,8 +665,8 @@ pub(super) struct Attribute {
 }
 
 /// Every [`Attribute`] of the source file `doc`, in their order; `starts` are its lines.
-pub(super) fn attributes_of(doc: &Doc, starts: &[usize]) -> Vec<Attribute> {
-    let text = &doc.text;
+pub(super) fn attributes_of(doc: &TextLines, starts: &[usize]) -> Vec<Attribute> {
+    let text = doc.text;
     let (comments, strings) = doc.comments();
     let csharp = doc.format.name() == "csharp";
     // One that never ends is looked for to the file's end once; those after it only so many
@@ -869,25 +869,30 @@ pub(super) struct Codes {
 }
 
 impl Codes {
-    pub(super) fn of(doc: &Doc, starts: &[usize]) -> Codes {
+    pub(super) fn of(doc: &TextLines, starts: &[usize]) -> Codes {
         let (comments, strings) = doc.comments();
         let c = matches!(doc.format.name(), "c" | "cpp");
         Codes {
             attributes: attributes_of(doc, starts),
-            declared: c.then(|| Declarations::of(&doc.text, starts, comments, strings)),
+            declared: c.then(|| Declarations::of(doc.text, starts, comments, strings)),
         }
     }
 
     /// What the code on line `k` (0-based) belongs to: in C and C++ the whole declaration or
     /// statement, elsewhere the line with the attributes and decorators directly over it.
-    pub(super) fn at(&self, doc: &Doc, starts: &[usize], k: usize) -> Result<Declared, Unclear> {
+    pub(super) fn at(
+        &self,
+        doc: &TextLines,
+        starts: &[usize],
+        k: usize,
+    ) -> Result<Declared, Unclear> {
         let declared = self.declared.as_ref();
-        let found = declared.and_then(|d| d.at(&doc.text, starts, &doc.comments().0, k));
+        let found = declared.and_then(|d| d.at(doc.text, starts, &doc.comments().0, k));
         found.unwrap_or_else(|| {
             Ok(Declared {
                 first: code_top(&self.attributes, k),
                 line: k,
-                code: line_at(&doc.text, starts[k]).to_string(),
+                code: line_at(doc.text, starts[k]).to_string(),
                 maybe: None,
             })
         })
@@ -899,10 +904,10 @@ impl Codes {
     }
 
     /// The name of the code whose own line is `k` ([`code_name`]).
-    pub(super) fn name(&self, doc: &Doc, starts: &[usize], k: usize) -> String {
+    pub(super) fn name(&self, doc: &TextLines, starts: &[usize], k: usize) -> String {
         match self.at(doc, starts, k) {
             Ok(d) if d.line == k => code_name(&d.code),
-            _ => code_name(line_at(&doc.text, starts[k])),
+            _ => code_name(line_at(doc.text, starts[k])),
         }
     }
 }
@@ -1130,8 +1135,8 @@ fn code_line(
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
         );
     }
-    let codes = Codes::of(doc, &starts);
-    let declared = codes.at(doc, &starts, line - 1).map_err(|why| match why {
+    let codes = Codes::of(&doc.lines(), &starts);
+    let declared = codes.at(&doc.lines(), &starts, line - 1).map_err(|why| match why {
         Unclear::InIf(first) => err!(
             NotAllowed,
             "line {line} of {rel} goes on with code that starts on line {0}, inside an `#if` that ends before it, so tyr cannot tell where all of it starts; give line {0}, or put the item there in an editor",
@@ -1389,10 +1394,10 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     let Some(close) = &it.close else {
         return Ok(None);
     };
-    let starts = line_starts(&doc.text);
-    let codes = Codes::of(&doc, &starts);
-    let below = code_below_tag(&doc, &starts, &codes, close);
-    Ok(below.map(|ls| codes.name(&doc, &starts, starts.partition_point(|&s| s <= ls) - 1)))
+    let (lines, starts) = (doc.lines(), line_starts(&doc.text));
+    let codes = Codes::of(&lines, &starts);
+    let below = code_below_tag(&lines, &starts, &codes, close);
+    Ok(below.map(|ls| codes.name(&lines, &starts, starts.partition_point(|&s| s <= ls) - 1)))
 }
 
 /// What to say of the place of the item `id` of the C or C++ file at `path`: a macro right
@@ -1402,20 +1407,20 @@ pub fn unsure_above(model: &Model, path: &Path, id: &str) -> Result<Option<Strin
         return Ok(None);
     }
     let doc = Doc::load(model, path)?;
-    let starts = line_starts(&doc.text);
-    let codes = Codes::of(&doc, &starts);
+    let (lines, starts) = (doc.lines(), line_starts(&doc.text));
+    let codes = Codes::of(&lines, &starts);
     let close = doc.item(id)?.close.clone();
-    let below = close.and_then(|close| code_below_tag(&doc, &starts, &codes, &close));
+    let below = close.and_then(|close| code_below_tag(&lines, &starts, &codes, &close));
     let Some(k) = below.map(|ls| starts.partition_point(|&s| s <= ls) - 1) else {
         return Ok(None);
     };
-    let of = codes.at(&doc, &starts, k).ok().and_then(|d| d.maybe);
+    let of = codes.at(&lines, &starts, k).ok().and_then(|d| d.maybe);
     Ok(of.map(|m| {
         format!(
             "`{}` on line {} may be a part of `{}`; the item stands between them: if it is one, move the item above line {}",
             code_name(line_at(&doc.text, starts[m])),
             m + 1,
-            codes.name(&doc, &starts, k),
+            codes.name(&lines, &starts, k),
             m + 1
         )
     }))
@@ -1466,52 +1471,70 @@ pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<Below>>
 }
 
 /// Where the comment ends that holds an item's closing tag `close`; the tag's own end when
-/// it stands in none.
+/// it stands in none. `comments` stand in their order.
 fn comment_end(comments: &[Range<usize>], close: &Range<usize>) -> usize {
-    (comments.iter().find(|r| r.contains(&close.start))).map_or(close.end, |r| r.end.max(close.end))
+    let at = comments.partition_point(|r| r.end <= close.start);
+    let holds = comments.get(at).filter(|r| r.start <= close.start);
+    holds.map_or(close.end, |r| r.end.max(close.end))
 }
 
 /// Where the line of code starts that an item closed at `close` stands above, as
 /// [`code_below`] finds it.
 pub(super) fn code_after(doc: &Doc, close: &Range<usize>) -> Option<usize> {
-    let starts = line_starts(&doc.text);
-    code_below_tag(doc, &starts, &Codes::of(doc, &starts), close)
+    let (lines, starts) = (doc.lines(), line_starts(&doc.text));
+    code_below_tag(&lines, &starts, &Codes::of(&lines, &starts), close)
 }
 
 /// [`code_after`] with the file's lines and [`Codes`], for many items of one file. In C and C++
 /// the line that names the declaration there.
 pub(super) fn code_below_tag(
-    doc: &Doc,
+    doc: &TextLines,
     starts: &[usize],
     codes: &Codes,
     close: &Range<usize>,
 ) -> Option<usize> {
+    let from = doc.line_end(comment_end(&doc.comments().0, close)) + 1;
+    code_from(doc, starts, codes, from, close.end).ok()
+}
+
+/// The code that what stands above the line at `from` is about, past the comments and
+/// attributes there: the line that names it, of a declaration that starts below `above`.
+/// `Err` where a blank line or the file's end comes first.
+pub(super) fn code_from(
+    doc: &TextLines,
+    starts: &[usize],
+    codes: &Codes,
+    from: usize,
+    above: usize,
+) -> Result<usize, usize> {
     let comments = &doc.comments().0;
-    let mut ls = doc.line_end(comment_end(comments, close)) + 1;
+    let mut ls = from;
     while ls < doc.text.len() {
-        let line = line_at(&doc.text, ls);
+        #[cfg(test)]
+        crate::growth::step();
+        let line = line_at(doc.text, ls);
         if line.trim().is_empty() {
-            return None;
+            return Err(ls);
         }
-        if !comment_line(&doc.text, comments, ls) {
+        if !comment_line(doc.text, comments, ls) {
             let k = starts.partition_point(|&s| s <= ls) - 1;
             // All of the declaration stands below the item, not only what is left of it.
             let named = |k: usize| match codes.at(doc, starts, k) {
-                Ok(d) if starts[d.first] > close.end => starts[d.line],
+                Ok(d) if starts[d.first] > above => starts[d.line],
                 _ => starts[k],
             };
             let attributes = &codes.attributes;
             let n = attributes.partition_point(|a| a.first < k);
             match attributes.get(n).filter(|a| a.first == k) {
-                None => return Some(named(k)),
-                Some(a) if a.code => return Some(named(a.last)),
+                None => return Ok(named(k)),
+                Some(a) if a.code => return Ok(named(a.last)),
                 // Past its arguments.
                 Some(a) => ls = starts[a.last],
             }
         }
         ls = doc.line_end(ls) + 1;
     }
-    None
+    Err(doc.text.len())
 }
 
 /// The code of `line` behind the end of an attribute's arguments: `void a()` of `) void a()`.

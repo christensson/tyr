@@ -1,5 +1,82 @@
 use super::*;
 
+/// <tyr-item id="53bd4205-d934-4394-9d7e-ecd1c5aae7b3" type="integrationtest">
+/// A test deleted from its file with its comment left is one `no-test-function` warning of
+/// `check`, with its item, and fails `check --strict`; without `test_function: true` nothing is
+/// said. The commands it names work: `delete` ends it and shows the requirement without a test,
+/// `move --line` puts the item above its test, and a new item may stand at no test.
+/// <tyr-link type="verifies" target="b990cfdc-ef20-4470-84eb-b647c0d39300"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_test_that_is_gone() {
+    let d = tempfile::tempdir().unwrap();
+    let p = common::real_path(d.path());
+    let id = "aaaaaaaa-0000-4000-8000-00000000000a";
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n",
+        "  - {name: test, test_function: true}\n",
+        "links:\n  - {name: verifies, from: test, to: req, require_incoming: true}\n",
+    );
+    let req = "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\" key=\"R-1\">\n\nIt opens.\n\n</tyr-item>\n";
+    let item = format!(
+        "/// <tyr-item id=\"{id}\" type=\"test\">\n/// It opens.\n/// <tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-000000000001\"></tyr-link>\n/// </tyr-item>\n"
+    );
+    let test = "#[test]\nfn opens() {}\n";
+    let write = |file: &str, text: &str| std::fs::write(p.join(file), text).unwrap();
+    write("tyr-model.yaml", model);
+    write("r.md", req);
+    write("t.rs", &format!("{item}{test}\nfn main() {{}}\n"));
+    assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
+
+    // The test goes, its comment stays.
+    let left = format!("{item}fn main() {{}}\n\n{test}");
+    write("t.rs", &left);
+    let r = tyr(&p, &["check", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let j = r.json();
+    assert_eq!(j["diagnostics"].as_array().unwrap().len(), 1, "{j}");
+    let found = &j["diagnostics"][0];
+    assert_eq!(found["code"], "no-test-function");
+    assert_eq!(found["severity"], "warning");
+    assert_eq!(found["item"], id);
+    assert_eq!(found["line"], 1);
+    assert_eq!(
+        found["message"],
+        "aaaaaaaa-0000-4000-8000-00000000000a stands above no test function, but above fn main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-00000000000a --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-00000000000a`)"
+    );
+    assert_eq!(tyr(&p, &["check", "--strict"]).code, 1);
+
+    // Its place, as the message says.
+    let r = tyr(&p, &["move", id, "--line", "8"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
+
+    // Or the item goes too: now the requirement has no test.
+    write("t.rs", &left);
+    let r = tyr(&p, &["delete", id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(&p, &["check", "--format", "json"]).json();
+    let codes: Vec<&Value> = (j["diagnostics"].as_array().unwrap().iter())
+        .map(|d| &d["code"])
+        .collect();
+    assert_eq!(codes, ["missing-incoming-link"]);
+
+    // A new one at no test is written, and told.
+    let r = tyr(&p, &["create", "test", "t.rs", "--title", "Closes."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(&p, &["check"]);
+    assert!(r.stdout.contains("no-test-function"), "{}", r.stdout);
+
+    // Without the key nothing is said.
+    write("t.rs", &left);
+    write(
+        "tyr-model.yaml",
+        &model.replace(", test_function: true", ""),
+    );
+    assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
+}
+
 /// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
 /// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>

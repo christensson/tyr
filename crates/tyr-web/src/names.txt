@@ -813,6 +813,7 @@ model.items[].required_words
 model.items[].selection
 model.items[].taken_from
 model.items[].template
+model.items[].test_function
 model.items[].title
 model.items{}.after
 model.items{}.before

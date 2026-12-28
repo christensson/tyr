@@ -146,8 +146,8 @@ fn is_test(t: &str, above: &[&str]) -> bool {
 
 /// Whether the line `k` (0-based) of the source file `doc` is the code of a test
 /// ([`is_test`]).
-fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
-    let (text, ls, attributes) = (&doc.text, starts[k], &codes.attributes);
+pub(super) fn test_on(doc: &TextLines, starts: &[usize], codes: &Codes, k: usize) -> bool {
+    let (text, ls, attributes) = (doc.text, starts[k], &codes.attributes);
     // Cheap first: most lines are no test.
     if line_at(text, ls).trim().is_empty() {
         return false;
@@ -165,9 +165,12 @@ fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
     let (comments, strings) = doc.comments();
     // A line of a string, that starts with one, or that names something in one only, is no
     // function.
-    let named_in = |r: &Range<usize>| {
+    let named_in_one = || {
         let bracket = line_at(text, ls).find('(').map(|p| ls + p);
-        bracket.is_some_and(|b| r.contains(&b))
+        bracket.is_some_and(|b| {
+            let next = strings.get(strings.partition_point(|r| r.end <= b));
+            next.is_some_and(|r| r.contains(&b))
+        })
     };
     // In C and C++ only the line of a declaration with its name, read with those above it.
     let own = (codes.names(starts, k))
@@ -177,12 +180,12 @@ fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
     own.is_some_and(|d| is_test(&d.code, &above))
         && !comment_line(text, comments, ls)
         && !comment_line(text, strings, ls)
-        && !strings.iter().any(named_in)
+        && !named_in_one()
 }
 
 /// Whether what starts at `at` (an item's tag) is first in the body of the function on line `k`
 /// (0-based): stepped in below it, with nothing but the rest of its head and comments between.
-fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
+pub(super) fn first_in_body(doc: &TextLines, starts: &[usize], k: usize, at: usize) -> bool {
     let (comments, strings) = doc.comments();
     let within = |all: &[Range<usize>], p: usize| {
         let n = all.partition_point(|r| r.end <= p);
@@ -191,7 +194,7 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
     let at = within(comments, at).map_or(at, |r| r.start);
     let indent = |p: usize| {
         let ls = starts[starts.partition_point(|&s| s <= p) - 1];
-        let line = line_at(&doc.text, ls);
+        let line = line_at(doc.text, ls);
         line.len() - line.trim_start().len()
     };
     if indent(at) <= indent(starts[k]) {
@@ -203,7 +206,7 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
     let mut clause = false;
     // The rest of the line from `p`, without a comment.
     let rest = |p: usize| {
-        let line = line_at(&doc.text, p);
+        let line = line_at(doc.text, p);
         let n = comments.partition_point(|r| r.end <= p);
         let end = (comments.get(n)).map_or(line.len(), |r| r.start.saturating_sub(p));
         line[..end.min(line.len())].trim()
@@ -217,10 +220,18 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
         p += c.len_utf8();
         match c {
             '(' => open += 1,
-            ')' => open -= 1,
-            // A `where` below a function of Rust is of its head.
+            ')' => {
+                open -= 1;
+                // `) where`
+                clause |= head && open == 0 && rest(p).split_whitespace().any(|w| w == "where");
+            }
+            // A `where` below a function of Rust is of its head, as is what it gives or, in
+            // Java, throws.
             '\n' if open <= 0 => {
-                clause |= head && rest(p).starts_with("where");
+                clause |= head
+                    && ["where", "->", "throws"]
+                        .iter()
+                        .any(|w| rest(p).starts_with(w));
                 head &= clause;
             }
             '{' => {
@@ -236,7 +247,7 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
                 }
             }
             // `#ifdef`, or an attribute of what follows.
-            '#' if !head => p = at.min(p + line_at(&doc.text, p).len()),
+            '#' if !head => p = at.min(p + line_at(doc.text, p).len()),
             c if !head && (c.is_alphanumeric() || c == '_') => return false,
             _ => {}
         }
@@ -261,10 +272,10 @@ pub fn tests_left(
         doc.nth = w.nth;
         at.push(doc.position(w.id)?);
     }
-    let starts = line_starts(&doc.text);
-    let codes = Codes::of(&doc, &starts);
+    let (lines, starts) = (doc.lines(), line_starts(&doc.text));
+    let codes = Codes::of(&lines, &starts);
     let below: Vec<Option<usize>> = (doc.parsed.raw.iter())
-        .map(|r| code_below_tag(&doc, &starts, &codes, r.close.as_ref()?))
+        .map(|r| code_below_tag(&lines, &starts, &codes, r.close.as_ref()?))
         .collect();
     let mut out: Vec<(usize, String, usize)> = Vec::new();
     for (n, &i) in at.iter().enumerate() {
@@ -273,11 +284,11 @@ pub fn tests_left(
         let keeps_one = |(j, b): (usize, &Option<usize>)| *b == Some(ls) && !at.contains(&j);
         if out.iter().any(|(.., line)| *line == k + 1)
             || below.iter().enumerate().any(keeps_one)
-            || !test_on(&doc, &starts, &codes, k)
+            || !test_on(&lines, &starts, &codes, k)
         {
             continue;
         }
-        out.push((n, codes.name(&doc, &starts, k), k + 1));
+        out.push((n, codes.name(&lines, &starts, k), k + 1));
     }
     Ok(out)
 }
@@ -287,20 +298,21 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let text = &doc.text;
     let starts = line_starts(text);
     let comments = &doc.comments().0;
-    let codes = Codes::of(doc, &starts);
+    let lines = doc.lines();
+    let codes = Codes::of(&lines, &starts);
     let read = AsRead::of(doc, &starts);
     let line_no = |at: usize| starts.partition_point(|&s| s <= at);
     let code = |ls: usize| {
         let line = line_no(ls);
         Code {
-            name: codes.name(doc, &starts, line - 1),
+            name: codes.name(&lines, &starts, line - 1),
             from: codes
-                .at(doc, &starts, line - 1)
+                .at(&lines, &starts, line - 1)
                 .map_or(line, |d| d.first + 1),
             line,
             text: read.code(line - 1),
             twice: false,
-            test: test_on(doc, &starts, &codes, line - 1),
+            test: test_on(&lines, &starts, &codes, line - 1),
             inside: false,
         }
     };
@@ -314,7 +326,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
             name: name_of(model, it),
             level: None,
         };
-        let below = code_below_tag(doc, &starts, &codes, close).map(code);
+        let below = code_below_tag(&lines, &starts, &codes, close).map(code);
         // Of one comment, though no code follows it.
         let same = found.last().is_some_and(|(_, c)| match (&c.code, &below) {
             (Some(a), Some(b)) => a.line == b.line,
@@ -342,7 +354,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         .filter_map(|(_, c)| c.code.as_ref().map(|c| c.line))
         .collect();
     for (k, &ls) in starts.iter().enumerate() {
-        if !taken.contains(&(k + 1)) && test_on(doc, &starts, &codes, k) {
+        if !taken.contains(&(k + 1)) && test_on(&lines, &starts, &codes, k) {
             let c = Chapter {
                 heading: None,
                 code: Some(code(ls)),
@@ -356,7 +368,8 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         let (above, below) = found.split_at_mut(n);
         let ((_, c), (at, next)) = (&mut above[n - 1], &below[0]);
         if let Some(code) = c.code.as_mut().filter(|_| c.parts.is_empty()) {
-            code.inside = !next.parts.is_empty() && first_in_body(doc, &starts, code.line - 1, *at);
+            code.inside =
+                !next.parts.is_empty() && first_in_body(&lines, &starts, code.line - 1, *at);
         }
     }
     let mut chapters: Vec<Chapter> = found.into_iter().map(|(_, c)| c).collect();
@@ -944,7 +957,10 @@ mod tests {
                 |lines: usize| Doc::from_text(&m, &m.root.join(file), line.repeat(lines)).unwrap();
             let (small, large) = (of(1000), of(16_000));
             let look = |doc: &Doc, n: usize| {
-                assert_eq!(attributes_of(doc, &line_starts(&doc.text)).len(), n);
+                assert_eq!(
+                    attributes_of(&doc.lines(), &line_starts(&doc.text)).len(),
+                    n
+                );
             };
             let n = if file == "a.cpp" { 0 } else { 1 };
             let g =

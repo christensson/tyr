@@ -35,6 +35,7 @@ items:
       - {name: verified_by, type: method}
   - name: test
     files: [py]
+    test_function: true
   - name: scope
     selection: true
 ";
@@ -58,7 +59,7 @@ fn refused(r: crate::Result<Model>) -> String {
 
 /// <tyr-item id="92faf033-69d5-41d7-8d48-47795410fa8b" type="unittest">
 /// An item type taken with `uses:` has the source's fields with their field types, title,
-/// wording rules and `selection`, and none of its files, paths and autolinks. Taken with
+/// wording rules, `selection` and `test_function`, and none of its files, paths and autolinks. Taken with
 /// `from:`, the entry gives those as its own, adds a field, and gives the key's type: the
 /// source's key pattern does not come along, so that its name is free here.
 /// <tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"></tyr-link>
@@ -78,7 +79,8 @@ fn an_item_type_is_taken_with_its_fields() {
         matches!(&t.field("status").unwrap().kind, FieldKind::Enum(v) if v == &["draft", "approved"])
     );
     assert!(m.item_type("scope").unwrap().selection);
-    assert!(m.item_type("test").unwrap().files.is_empty());
+    let test = m.item_type("test").unwrap();
+    assert!(test.files.is_empty() && test.test_function && !t.test_function);
     assert!(m.item_type("prd_req").is_none(), "named nowhere, not taken");
     let types: Vec<&str> = (m.taken.iter())
         .filter(|t| t.kind == Kind::FieldType)

@@ -85,6 +85,9 @@ items:
                                           #  notes the types with none)
     selection: false                      # optional: its items select the items their lists and
                                           # tables name, for selected("TYPE") (items.md, Selections)
+    test_function: false                  # optional: in source code its items stand at a test
+                                          # function, else `tyr check` warns (items.md, "A test
+                                          # that is gone")
     fields:
       - name: key
         type: sw_key

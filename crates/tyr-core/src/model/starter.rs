@@ -106,6 +106,7 @@ items:
       #   derive: '{key} P{priority}'  # document's fields are doc.NAME (see `tyr model --schema`)
   - name: test
     files: [cpp, py, js, ts, rust]
+    # test_function: true    # `tyr check` warns of one that stands at no test function any more
 
 links:
   - name: refines

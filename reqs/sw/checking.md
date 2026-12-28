@@ -534,3 +534,18 @@ While a git merge waits for its commit and no file of the project holds an unres
 <tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b990cfdc-ef20-4470-84eb-b647c0d39300" type="sw-req" status="implemented" uses="U2">
+```
+
+### A test item without its test
+
+An item type may be marked `test_function: true` in the model: its items in source code shall stand at a test function, directly above it (comments, attributes, decorators, conditions such as `#ifdef` and other items between them) or first in its body. `tyr check` shall warn (`no-test-function`) of one that does not, naming the item, the code it stands above, or the test that a blank line parts from its comment, with its line, and the commands that move and delete the item, so that a requirement does not stay covered by a test that was deleted. A test shall be told by its attribute, its macro or call, or the word test in its name, and code that may be a test shall count as one. Nothing shall be said of an obsolete item, a type without the key, a Markdown document, or a file in a language whose tests tyr does not know (all but Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript). The guide shall say what stays unseen: another function named as a test that moved up to the comment. The scan shall find it from the text it reads, reading no file twice.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-38</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+</tyr-item>
+```

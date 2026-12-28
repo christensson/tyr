@@ -1470,6 +1470,15 @@
       ]
     },
     {
+      "case": "no-test-function",
+      "hash": "8a86f9afb7bec1e3",
+      "id": "123a3972-bc13-412b-a392-7796c8e2eefc",
+      "title": "A test item whose test is gone",
+      "verifies": [
+        "SW-CHECK-38"
+      ]
+    },
+    {
       "case": "not-utf8",
       "hash": "9bfb7806181d2055",
       "id": "82078d17-4e70-48bf-b21e-f3c467d6c330",
@@ -3004,6 +3013,18 @@
     },
     {
       "cases": [
+        "no-test-function"
+      ],
+      "hash": "3710e20173d3e81d",
+      "id": "b990cfdc-ef20-4470-84eb-b647c0d39300",
+      "key": "SW-CHECK-38",
+      "title": "A test item without its test",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "653abe608aead110",
@@ -3379,7 +3400,7 @@
         "link-not-allowed",
         "path-not-allowed"
       ],
-      "hash": "0ec18eadd883d3cc",
+      "hash": "2c61188a63b63da5",
       "id": "0a68948b-f4c7-4631-8b42-6d8af300eff8",
       "key": "SW-MODEL-2",
       "title": "Model elements",
@@ -3532,7 +3553,7 @@
         "shared-item-type",
         "shared-item-type-missing"
       ],
-      "hash": "caf351bff4940065",
+      "hash": "35ec43c9692d1978",
       "id": "6b46c0ce-eacf-441a-bfe6-7d6df74043f7",
       "key": "SW-MODEL-27",
       "title": "Item types taken from another project",
@@ -4089,7 +4110,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "4eb4e0fe1ce958ef",
+      "hash": "98096a05a8e59663",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -4158,6 +4179,7 @@
         "SW-CHECK-26",
         "SW-CHECK-27",
         "SW-CHECK-29",
+        "SW-CHECK-38",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",

@@ -285,6 +285,10 @@ The tool descriptions are short; what they leave out is here.
   type, when the item shares a line with other text, code or another's tags, and when it
   would not read the same where it lands. Code is never taken along: a refusal names the
   line, so edit the comment there first.
+- **`no-test-function`** (for item types marked `test_function: true`): an item in source
+  code stands at no test any more. Look for the test first: moved, give the item its place
+  with `tyr_move {items, line}`; deleted, `tyr_delete` its item too, and look at what
+  `tyr_check` then says of the requirement. Never point the item at another test to end the warning.
 - **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
   keys typed as plain text as references (`plain_keys: fix`), self-closing tags in
   documentation comments paired, and a reviewed link's fingerprint of an older form

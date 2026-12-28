@@ -623,6 +623,8 @@ pub struct ItemType {
     pub one_requirement: bool,
     /// Its items select others: the items their lists and tables name (ADR 0047).
     pub selection: bool,
+    /// Its items in source code stand at a test function, else `check` warns.
+    pub test_function: bool,
     /// Its derived fields (indices into `fields`), in the order they are computed.
     pub derived: Vec<usize>,
     /// The autolinks its `autolinks:` names for the item's text (indices into the model's,
@@ -2595,6 +2597,29 @@ items:
         assert!(j["items"][0].get("forbidden_words").is_none());
         assert!(j["items"][2].get("required_words").is_none());
         assert_eq!(j["links"][0]["direction"], "up");
+    }
+
+    /// <tyr-item id="c4c6265f-eb4f-45d8-a96e-9cab8744d810" type="unittest">
+    /// The model says of an item type marked `test_function: true` that its items stand at a
+    /// test function, in text and JSON, and nothing of a type without; the starter's line for
+    /// it loads.
+    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+    /// <tyr-link type="verifies" target="b990cfdc-ef20-4470-84eb-b647c0d39300"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn test_function_in_the_model() {
+        let m = load("items:\n  - {name: a, test_function: true}\n  - name: b\n").unwrap();
+        assert!(m.items[0].test_function && !m.items[1].test_function);
+        let text = m.describe();
+        let said = "  a  test_function (in source code each stands at a test function)\n";
+        assert!(text.contains(said), "{text}");
+        assert_eq!(text.matches("test_function").count(), 1);
+        let j = m.to_json();
+        assert_eq!(j["items"][0]["test_function"], true);
+        assert!(j["items"][1].get("test_function").is_none());
+        let on = STARTER_MODEL.replace("    # test_function:", "    test_function:");
+        let starter = load(&on).unwrap();
+        assert!(starter.item_type("test").unwrap().test_function);
     }
 
     /// <tyr-item id="bacadc35-fffe-4add-8673-01910de2ef1b" type="unittest">

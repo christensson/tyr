@@ -9636,16 +9636,28 @@ fn activity_lists_the_changes_under_a() {
 /// <tyr-item id="1c9d2881-4cbc-4f29-9a89-e721f9718aa8" type="unittest">
 /// `8` opens the Model: the trace of the types upstream first with the links into each,
 /// the coverage rules as `tyr coverage`'s sentences with their counts, each type with
-/// its items, links and fields in columns, then the link types; the outline lists the
+/// its items, links and fields in columns and whether they stand at test functions, then the link types; the outline lists the
 /// sections and Enter there shows one; `v` shows tyr-model.yaml as written and back.
 /// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
 /// </tyr-item>
 #[test]
 fn model_perspective_lists_trace_rules_and_types() {
-    let (_d, mut app) = example();
+    let (d, mut app) = example();
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let marked = text.replacen(
+        "  - name: test\n",
+        "  - name: test\n    test_function: true\n",
+        1,
+    );
+    assert_ne!(marked, text);
+    std::fs::write(&model, marked).unwrap();
+    app.reload().unwrap();
     app.handle_key(key(KeyCode::Char('8')));
     assert_eq!(app.perspective, app::Perspective::Model);
     let s = screen(&app, 160, 60);
+    let said = "test_function: in source code each stands at a test function";
+    assert_eq!(s.matches(said).count(), 1, "{s}");
     assert!(s.contains(" 8 Model "), "{s}");
     for want in [
         "Trace (upstream first)",

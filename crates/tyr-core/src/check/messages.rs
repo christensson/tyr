@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use super::diag;
 use crate::diagnostic::{Code, Diagnostic, Severity};
-use crate::graph::World;
+use crate::edit::places::NoTest;
+use crate::graph::{Graph, World, unique_name};
 use crate::scan::{Item, Project};
 
 /// What a message on another project's item says in the place of a command while the copy of
@@ -26,6 +27,30 @@ pub(crate) fn without_the_copy(message: &str) -> &str {
     ];
     let at = ends.iter().filter_map(|e| message.find(e)).min();
     &message[..at.unwrap_or(message.len())]
+}
+
+/// What is wrong with an item that stands at no test function, and the ways to mend it.
+pub(super) fn no_test_function(
+    (project, graph): (&Project, &Graph),
+    it: &Item,
+    why: &NoTest,
+) -> String {
+    let name = match it.id.is_empty() {
+        true => it.location(),
+        false => unique_name(project, graph, it),
+    };
+    let gone = format!("if the test is gone, delete it (`tyr delete {name}`)");
+    match why {
+        NoTest::Above(code) => format!(
+            "{name} stands above no test function, but above {code}: move it above its test (`tyr move {name} --line N`) or, {gone}"
+        ),
+        NoTest::Parted(code, line) => format!(
+            "{name} stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
+        ),
+        NoTest::Nothing => format!(
+            "{name} stands above no test function: no code follows its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
+        ),
+    }
 }
 
 /// `message` with [`FIRST_GET_IT`] in the place of its advice.
