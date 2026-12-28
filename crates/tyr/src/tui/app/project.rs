@@ -61,6 +61,8 @@ impl App {
         let kind = match key.code {
             KeyCode::Char('f') if ctrl && shown.is_some() => Some(WizardKind::SetField),
             _ if ctrl => None,
+            // With no item at all there is none to choose first: they make one.
+            KeyCode::Char('n' | 'c') if self.focus.is_none() => return None,
             KeyCode::Char('n') => Some(WizardKind::Sibling),
             KeyCode::Char('c') => Some(WizardKind::Child),
             KeyCode::Char('a') => Some(WizardKind::Link),
@@ -132,7 +134,7 @@ impl App {
             return self.open_number();
         }
         self.project.sel = *sel;
-        self.pane = Pane::Lists;
+        (self.project.away, self.pane) = (false, Pane::Lists);
         Action::None
     }
 
@@ -164,11 +166,15 @@ impl App {
         Action::None
     }
 
-    /// Check as the page counts it, as `tyr check` and `tyr coverage` do without options.
+    /// Check as the page counts it, as `tyr check` and `tyr coverage` do without options, until
+    /// it is left.
     fn open_counted(&mut self, coverage: bool) {
         let was = &self.check.options;
         let more = was.strict || was.require_externals || was.unscanned;
         let fewer = !(was.rules.is_empty() && was.types.is_empty());
+        if more || fewer {
+            self.project.check = Some(was.clone());
+        }
         self.on_its_first_row(|app| {
             app.open_check(check::Options {
                 coverage,
@@ -180,6 +186,19 @@ impl App {
                 "as `tyr {}` finds it, without the options tyr was started with",
                 if coverage { "coverage" } else { "check" }
             );
+        }
+    }
+
+    /// Check is left: it takes the options again that it had before a number was opened.
+    pub(super) fn check_as_started(&mut self) {
+        if let Some(was) = self.project.check.take() {
+            let now = &self.check.options;
+            self.check.options = check::Options {
+                coverage: now.coverage,
+                results: now.results,
+                ..was
+            };
+            self.recheck();
         }
     }
 

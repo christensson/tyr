@@ -144,9 +144,9 @@ it. An item's pane names its document, with the document's fields.
 
 #### How far the project is
 
-The first row of the tree is the project itself (not in the layout current, nor while a filter is
-on). `g` in the tree, or `P` from anywhere, selects it, and beside it stands how far the project
-is, in the lines and numbers of [`tyr info`](commands.md):
+The first row of the tree is the project itself (not in the layout current, while a filter is on,
+or before there is an item). `g` in the tree selects it, as `P` does from anywhere while an item of
+this project is in focus, and beside it stands how far the project is, in the lines and numbers of [`tyr info`](commands.md):
 
 ```text
 Decided    sys_req: 2, 1 review, 1 approved

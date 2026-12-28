@@ -11,8 +11,10 @@ const NAMES: usize = 11;
 /// Under this many columns a line's name stands above its rows.
 const BESIDE: usize = 56;
 
-/// A row of the page, and where its numbers stand: from, width, which.
-type Drawn = (Line<'static>, Vec<(usize, usize, usize)>);
+/// Where a number stands in a row: from, width, which.
+type At = (usize, usize, usize);
+/// A row of the page, and where its numbers stand.
+type Drawn = (Line<'static>, Vec<At>);
 
 /// The page of project `k`.
 pub(super) fn draw_project(f: &mut Frame, app: &App, k: usize, area: Rect) {
@@ -109,7 +111,11 @@ fn project_words(app: &App, k: usize) -> Vec<String> {
         let why = world.problems[k].unwrap_or("not found");
         return vec![id.to_string(), format!("not available: {why}")];
     };
-    let items = m.project.items.iter().filter(|it| !it.obsolete).count();
+    // As its row counts them.
+    let all = app.tree.show_obsolete;
+    let items = (m.project.items.iter())
+        .filter(|it| all || !it.obsolete)
+        .count();
     vec![
         m.project.model.name.clone().unwrap_or_else(|| id.into()),
         id.to_string(),
@@ -134,8 +140,7 @@ fn page_rows(h: &HowFar, width: usize, chosen: Option<usize>) -> Vec<Drawn> {
             name = "";
         }
         for r in &l.rows {
-            let mut rows: Vec<(Vec<Span<'static>>, usize, Vec<(usize, usize, usize)>)> =
-                vec![Default::default()];
+            let mut rows: Vec<(Vec<Span<'static>>, usize, Vec<At>)> = vec![Default::default()];
             for (i, p) in r.parts.iter().enumerate() {
                 let which = p.open.is_some().then(|| {
                     number += 1;

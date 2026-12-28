@@ -642,3 +642,150 @@ fn the_mouse_chooses_and_opens_a_number() {
     let s = page_text(&app, w, h).join("\n");
     assert!(s.starts_with("Brake controller"), "{s}");
 }
+
+/// <tyr-item id="4ffb92d4-2ad3-4559-aca3-30b330ef0f1a" type="unittest">
+/// In a project with external ones and no items yet, where the project's row is all there is
+/// to select, `c` and `n` make the first item, from the tree and from the page; `e` stays
+/// refused.
+/// <tyr-link type="verifies" target="ae14707d-291a-4299-90d3-6377edb140f1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_without_items_takes_its_first_from_its_row() {
+    let (d, _) = example();
+    for dir in ["requirements", "tests", "src"] {
+        std::fs::remove_dir_all(d.path().join(dir)).unwrap();
+    }
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.tree.visible = true;
+    assert_eq!(
+        (app.focus, app.tree.selected().unwrap().project()),
+        (None, Some(0))
+    );
+    for pane in [Pane::Lists, Pane::Tree] {
+        for c in ['c', 'n'] {
+            (app.pane, app.status) = (pane, String::new());
+            press(&mut app, KeyCode::Char(c));
+            assert!(
+                !app.status.contains("choose an item"),
+                "{pane:?} {c}: {}",
+                app.status
+            );
+            if c == 'c' {
+                assert!(
+                    !matches!(app.mode, Mode::Browse),
+                    "{pane:?}: {}",
+                    app.status
+                );
+            }
+            press(&mut app, KeyCode::Esc);
+            app.mode = Mode::Browse;
+        }
+        app.pane = pane;
+        press(&mut app, KeyCode::Char('e'));
+        assert!(
+            app.status.contains("a project is selected"),
+            "{}",
+            app.status
+        );
+    }
+}
+
+/// <tyr-item id="88fc17f9-5983-4a54-be2f-8fcfe8efcab9" type="unittest">
+/// After an item the tree leaves out was shown, a click on a number stays on the page;
+/// folding the tree (`z M`) or another layout keeps such an item shown. Esc comes back to
+/// what Browse showed when it was left last, the page or an item, also when it was left by
+/// Esc.
+/// <tyr-link type="verifies" target="ae14707d-291a-4299-90d3-6377edb140f1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_page_and_the_item_stay_apart() {
+    let (_d, mut app) = unfinished();
+    let hidden = |app: &mut App| {
+        app.tree.visible = true;
+        let old = app.ws.resolve_any("SW-X-4").unwrap();
+        app.set_focus_ref(old, true);
+    };
+    page(&mut app);
+    hidden(&mut app);
+    // Back in the tree by Tab, where the page is shown again, and on with the mouse.
+    while app.pane != Pane::Tree {
+        press(&mut app, KeyCode::BackTab);
+    }
+    screen(&app, 160, 40);
+    let (r, n) = app.hits.borrow().page[1];
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: r.x,
+        row: r.y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.tree_project(), Some(0));
+    assert_eq!(
+        app.project.chosen(&places(&app.how_far().unwrap())),
+        Some(n)
+    );
+
+    for c in ['M', 'm', 'm', 'm'] {
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "SW-BRK-1");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.tree.selected().unwrap().item().is_some());
+        hidden(&mut app);
+        view(&mut app, c);
+        assert_eq!(
+            (app.tree_project(), focused_key(&app)),
+            (None, "SW-X-4".into()),
+            "z {c}"
+        );
+    }
+
+    // The page left, then an item: Esc from Check, and Esc again, is at the item.
+    page(&mut app);
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('1'));
+    app.focus_key_for_test("SW-BRK-1");
+    assert_eq!(app.tree_project(), None);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.perspective, Perspective::Check);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        (app.perspective, app.tree_project()),
+        (Perspective::Browse, None)
+    );
+    // And the page, reached meanwhile.
+    press(&mut app, KeyCode::Char('4'));
+    press(&mut app, KeyCode::Char('1'));
+    page(&mut app);
+    app.pane = Pane::Tree;
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.tree_project(), Some(0));
+}
+
+/// <tyr-item id="3eab59e5-06e7-4f14-9ed9-85fd59e19687" type="unittest">
+/// A number of the page opens Check as it was counted, without the options tyr was started
+/// with, and says so; when Check is left, by Esc or a number key, it has them again.
+/// <tyr-link type="verifies" target="ae14707d-291a-4299-90d3-6377edb140f1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_keeps_the_options_it_was_started_with() {
+    let (_d, mut app) = unfinished();
+    app.check.options.strict = true;
+    app.check.options.types = vec!["sys_req".into()];
+    for back in [KeyCode::Esc, KeyCode::Char('1')] {
+        page(&mut app);
+        press(&mut app, KeyCode::Char('G'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, Perspective::Check);
+        assert!(!app.check.options.strict && app.check.options.types.is_empty());
+        assert!(
+            app.status.starts_with("as `tyr check` finds it"),
+            "{}",
+            app.status
+        );
+        press(&mut app, back);
+        assert!(app.check.options.strict);
+        assert_eq!(app.check.options.types, ["sys_req"]);
+    }
+}

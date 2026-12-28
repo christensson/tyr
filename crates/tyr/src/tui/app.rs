@@ -2394,11 +2394,17 @@ impl App {
         depth: usize,
         page: Option<super::project::Page>,
     ) {
-        if self.perspective == before || self.back.len() < depth {
+        if self.perspective == before {
             return;
         }
-        if before == Perspective::Browse {
-            self.project.left = page;
+        // Also when going back: what is said of the page is how it was left last.
+        match before {
+            Perspective::Browse => self.project.left = page,
+            Perspective::Check => self.check_as_started(),
+            _ => {}
+        }
+        if self.back.len() < depth {
+            return;
         }
         // Each perspective once, where it was left last: every way back ends.
         self.back.retain(|p| *p != before);

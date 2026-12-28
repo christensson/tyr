@@ -500,6 +500,8 @@ impl App {
                 use super::super::tree::RowKind;
                 match &self.tree.selected()?.kind {
                     RowKind::Item { .. } => None,
+                    // With no item at all, a first one can be made from here.
+                    RowKind::Project { .. } if self.focus.is_none() => None,
                     RowKind::Project { .. } => Some(NonItem::Other(A_PROJECT)),
                     RowKind::Dir(_) => Some(NonItem::Other("a folder")),
                     RowKind::File { project, path, .. } => {

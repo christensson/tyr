@@ -243,7 +243,11 @@ impl App {
                 return self.browse_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
             }
             'm' => {
+                let page = self.tree_project().is_some();
                 self.tree.switch_mode(&self.ws, self.focus);
+                if !page {
+                    self.reveal_focus();
+                }
                 self.status = if self.tree.mode == super::tree::TreeMode::Current {
                     "current: the trace of the focused item (. traces from another)".into()
                 } else {
@@ -255,7 +259,11 @@ impl App {
                 self.status = "the whole tree unfolded (z M folds it)".into();
             }
             'M' => {
+                let page = self.tree_project().is_some();
                 self.tree.fold_all(&self.ws, self.focus);
+                if !page {
+                    self.reveal_focus();
+                }
                 self.status = "the tree folded around the focused item (z R unfolds it)".into();
             }
             'o' => self.toggle_obsolete(),

@@ -20,6 +20,9 @@ pub type Page = (usize, Pane);
 /// What [`info::run`] says, or why it says nothing.
 type Info = Rc<Result<InfoResult, String>>;
 
+/// The project as read and the paths that were counted, and what came of it.
+type Counted = (Weak<Snapshot>, Vec<String>, Info);
+
 pub struct ProjectView {
     /// The number chosen: its line, and which one of those there that open something. So it
     /// stays chosen when a line above it comes or goes.
@@ -29,13 +32,16 @@ pub struct ProjectView {
     pub away: bool,
     /// The page when Browse was left, for Esc.
     pub left: Option<Page>,
+    /// The options of Check from before a number of the page was opened there, for when it is
+    /// left.
+    pub check: Option<super::check::Options>,
     /// The first row shown, and the last one that can be, written by the drawing.
     pub top: Cell<u16>,
     pub max: Cell<u16>,
     /// The number chosen is to be in view at the next draw.
     pub follow: Cell<bool>,
     /// The counts, and what they are of: the project as read, and the paths.
-    counts: RefCell<Option<(Weak<Snapshot>, Vec<String>, Info)>>,
+    counts: RefCell<Option<Counted>>,
     /// How often they were made.
     #[cfg(test)]
     pub made: Cell<usize>,
@@ -47,6 +53,7 @@ impl Default for ProjectView {
             sel: (Kind::Decided, 0),
             away: false,
             left: None,
+            check: None,
             top: Cell::new(0),
             max: Cell::new(0),
             follow: Cell::new(true),

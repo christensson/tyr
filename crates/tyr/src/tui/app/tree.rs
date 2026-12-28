@@ -452,11 +452,9 @@ impl App {
     pub(super) fn reveal_focus(&mut self) {
         let Some(f) = self.focus else { return };
         self.tree.reveal(&self.ws, f);
-        if self.tree.selected().is_some_and(|r| r.project().is_some()) {
-            self.project.away = true;
-            if self.perspective == Perspective::Browse {
-                self.pane = Pane::Lists;
-            }
+        self.project.away = self.tree.selected().is_some_and(|r| r.project().is_some());
+        if self.project.away && self.perspective == Perspective::Browse {
+            self.pane = Pane::Lists;
         }
     }
 
