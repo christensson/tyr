@@ -45,6 +45,9 @@ pub(super) fn link_edit(doc: &Doc, it: &RawItem, link: &NewLink) -> Result<ItemE
             id()
         );
     }
+    if let Some(text) = &link.text {
+        doc.stays_in_comment(close.start, "the link's text", text)?;
+    }
     let tag = link.tag();
     // In a Markdown tag block, into the close tag's block; elsewhere after the last link.
     let fenced = doc.layout.markdown && doc.block_at(close.start).is_some();

@@ -574,6 +574,46 @@ impl Doc {
         (c.start <= at && self.styles.iter().any(opens)).then_some(c)
     }
 
+    /// Refuse `what` (`the text`) to be written into the comment that holds `at` when that
+    /// would end with it: at a `*/`, or in Rust, whose comments nest, not at its own.
+    fn stays_in_comment(&self, at: usize, what: &str, value: &str) -> Result<()> {
+        let Some(CommentStyle::Block { open, close, .. }) = self.style_at(at) else {
+            return Ok(());
+        };
+        let blocks = self.format.comments().map_or(&[][..], |spec| &spec.block);
+        let block = blocks.iter().find(|b| open.starts_with(b.open.as_str()));
+        let nested = block.filter(|b| b.nested).map(|b| b.open.as_str());
+        let mut depth = 0;
+        let mut rest = value;
+        let mark = loop {
+            let end = rest.find(close.as_str());
+            match nested.and_then(|open| Some((rest.find(open)?, open))) {
+                Some((at, open)) if end.is_none_or(|end| at < end) => {
+                    depth += 1;
+                    rest = &rest[at + open.len()..];
+                }
+                _ => match end {
+                    None if depth == 0 => return Ok(()),
+                    None => break nested.unwrap_or_default(),
+                    Some(_) if depth == 0 => break close.as_str(),
+                    Some(end) => {
+                        depth -= 1;
+                        rest = &rest[end + close.len()..];
+                    }
+                },
+            }
+        };
+        let why = match mark == close {
+            true => "would end its comment",
+            false => "opens a comment in its comment that nothing ends",
+        };
+        bail!(
+            InvalidInput,
+            "{what} holds `{mark}`, which {why} in {}; leave it out, or put a space in it",
+            self.path.file_name().unwrap_or_default().to_string_lossy()
+        )
+    }
+
     /// Whether a line can go above the one holding `at`, into the same comment: no code
     /// stands before `at` there, nor the mark that opens its block comment.
     fn goes_on_at(&self, at: usize) -> bool {

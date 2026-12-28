@@ -1431,6 +1431,19 @@ fn written<'a>(
     item: &NewItem,
     before: usize,
 ) -> Result<&'a RawItem> {
+    // What ends the comment is no tag, though the item then reads as none or without an end.
+    let at = (check.item(&item.id).ok())
+        .map(|it| it.open.start)
+        .or_else(|| check.text.find(&item.id));
+    let at = at.unwrap_or_default();
+    check.stays_in_comment(at, "the item's text", &item.body)?;
+    let attrs = item.attr_fields.iter().map(|(k, v)| (k, v));
+    for (name, value) in attrs.chain(item.node_fields.iter().map(|f| (&f.name, &f.value))) {
+        check.stays_in_comment(at, &format!("the field `{name}`"), value)?;
+    }
+    for text in item.links.iter().filter_map(|l| l.text.as_deref()) {
+        check.stays_in_comment(at, "the link's text", text)?;
+    }
     let Ok(it) = check.item(&item.id) else {
         let rel = model.rel_path(&check.path);
         bail!(

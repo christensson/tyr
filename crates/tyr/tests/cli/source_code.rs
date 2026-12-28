@@ -178,7 +178,7 @@ fn edits_beside_code_between_tags() {
     let text = item("block.c", T, "B-1", "More.");
     let d = project(&[("block.c", &text)]);
     let r = tyr(d.path(), &["set", "B-1", "--text", "a */ int x; /* b"]);
-    let why = "a part of this would stand in block.c as code, outside its comment";
+    let why = "the text holds `*/`, which would end its comment in block.c";
     assert!(
         r.code == 2 && r.stderr.contains(why),
         "{}{}",
@@ -201,7 +201,9 @@ fn edits_beside_code_between_tags() {
     ];
     let r = tyr(d.path(), &args);
     assert!(
-        r.code == 2 && r.stderr.contains("in n.c as code"),
+        r.code == 2
+            && r.stderr
+                .contains("holds `*/`, which would end its comment in n.c"),
         "{}{}",
         r.stdout,
         r.stderr
@@ -213,7 +215,7 @@ fn edits_beside_code_between_tags() {
     let text = format!("/* {id}\n   Tests.\n   </tyr-item> */\nfn a() {{}}\n");
     let d = project(&[("a.rs", &text)]);
     let r = tyr(d.path(), &["set", "T-1", "--text", "Reads src/*.rs."]);
-    let why = "a.rs:4 holds code that would read otherwise with this; leave out what opens";
+    let why = "the text holds `/*`, which opens a comment in its comment that nothing ends in a.rs";
     assert!(
         r.code == 2 && r.stderr.contains(why),
         "{}{}",
@@ -235,6 +237,97 @@ fn edits_beside_code_between_tags() {
             "{now}"
         );
     }
+}
+
+/// <tyr-item id="84211837-48df-4664-8c50-095e2ec5ba37" type="integrationtest">
+/// A text, title, field or link's text that holds what ends the comment it goes into is
+/// refused before anything is written, naming the mark, wherever it is written: by `create` at
+/// the end, after an item, at a line and in a documentation comment, by `set` and by `move`;
+/// also where it would open another comment behind it. In Rust, whose comments nest, a `/*`
+/// without its end is refused, and one with it taken. In line comments both are text.
+/// <tyr-link type="verifies" target="28846a8a-9079-4b73-976c-826d5c0618af"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_text_never_ends_its_comment() {
+    let block = item(
+        "block.c",
+        T,
+        "T-1",
+        &format!("<tyr-link type=\"verifies\" target=\"{R}\"></tyr-link>"),
+    );
+    let c = format!("{block}int t;\n\n/** Doc. */\nint d;\n");
+    let rs = "/** Doc. */\nfn d() {}\n";
+    let line = item("line.c", U, "T-2", "");
+    let files = [("block.c", c.as_str()), ("a.rs", rs), ("line.c", &line)];
+    let d = project(&files);
+    let p = d.path();
+    let mark =
+        "holds `*/`, which would end its comment in block.c; leave it out, or put a space in it";
+    let create = ["create", "test", "block.c", "--title"];
+    let line_d = (c.lines().position(|l| l == "int d;").unwrap() + 1).to_string();
+    let all = |a: &[&'static str], b: &[&str]| -> Vec<String> {
+        a.iter().chain(b).map(|s| s.to_string()).collect()
+    };
+    for (args, what) in [
+        (all(&create, &["A */ b"]), "the item's text"),
+        (all(&create, &["A */ int x; /* b"]), "the item's text"),
+        (all(&create, &["A */ /* b"]), "the item's text"),
+        (
+            all(&create, &["A */ b", "--after", "T-1"]),
+            "the item's text",
+        ),
+        (
+            all(&create, &["A */ b", "--line", &line_d]),
+            "the item's text",
+        ),
+        (
+            all(&create, &["A", "-f", "status=a */ b"]),
+            "the field `status`",
+        ),
+        (all(&["set", "T-1", "--text"], &["A */ b"]), "the text"),
+        (all(&["set", "T-1", "--text"], &["A */ /* b"]), "the text"),
+        (all(&["set", "T-1", "--title"], &["A */ b"]), "the title"),
+        (
+            all(&["set", "T-1", "--replace"], &["Tests", "--with", "*/"]),
+            "the text",
+        ),
+        (
+            all(&["set", "T-1"], &["status=a */ /* b"]),
+            "the field `status`",
+        ),
+        (
+            all(&["set", "T-1"], &["note=a */ /* b"]),
+            "the field `note`",
+        ),
+    ] {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        let said = format!("{what} {mark}");
+        assert!(r.stderr.contains(&said), "{args:?}: {}", r.stderr);
+        assert_eq!(read(p, "block.c"), c, "{args:?}");
+    }
+    let rust = |title: &str| {
+        tyr(
+            p,
+            &["create", "test", "a.rs", "--line", "2", "--title", title],
+        )
+    };
+    let r = rust("A /* b");
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let said = "the item's text holds `/*`, which opens a comment in its comment that nothing ends";
+    assert!(r.stderr.contains(said), "{}", r.stderr);
+    assert_eq!(read(p, "a.rs"), rs);
+    let r = rust("A /* b */ c");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["set", "T-2", "--text", "A */ b /* c"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["move", "T-2", "--to", "block.c"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(r.stderr.contains("has `*/` in it"), "{}", r.stderr);
+    assert_eq!(read(p, "block.c"), c);
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
 
 /// <tyr-item id="3e1a1963-3c47-480d-9373-2669904d0ade" type="integrationtest">

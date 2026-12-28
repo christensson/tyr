@@ -129,7 +129,8 @@ T-1)`. `tyr check --fix` leaves such a fix out and says so in a note.
 New items in source files are written in line comments (`// …` on each line) or in one
 block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with `comment:`
 (`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
-the file, and in a new file the language's first line comment.
+the file, and in a new file the language's first line comment. A text for a block comment
+cannot hold `*/`, which would end it: tyr refuses it; write it with a space, `* /`.
 
 When a test goes, delete its item too, with `tyr delete`, before or after the function: only the
 item's own comment lines go, never code ([`tyr delete`](commands.md#tyr-delete)).

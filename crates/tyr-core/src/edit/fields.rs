@@ -389,6 +389,11 @@ fn text_replaced(
             .join(nl)
             + written.as_ref().map_or("", |(_, tail)| tail.as_str())
     };
+    let what = if title { "the title" } else { "the text" };
+    // Text over several comments, as it stands in the file, names their marks itself.
+    if doc.stays_in_comment(at.start, what, old).is_ok() {
+        doc.stays_in_comment(at.start, what, new)?;
+    }
     let mut out = doc.text.clone();
     out.replace_range(at, &replacement);
     if out == doc.text {
@@ -781,6 +786,9 @@ pub(super) fn field_edit(
     if field_value(raw, name).as_deref() == value {
         return Ok(None);
     }
+    if let Some(v) = value {
+        doc.stays_in_comment(open.start, &format!("the field `{name}`"), v)?;
+    }
     let attr = attrs.iter().find(|a| a.name == name);
     let field = raw.fields.iter().find(|f| f.name.as_deref() == Some(name));
     // A value that would not read back as text in a node goes in its value attribute; a
@@ -952,6 +960,9 @@ pub(crate) fn long_field(
         .or_else(|| field.map(|f| crate::model::long_value(&f.value)));
     if current == value {
         return Ok(false);
+    }
+    if let Some(v) = &value {
+        doc.stays_in_comment(raw.open.start, &format!("the field `{name}`"), v)?;
     }
     // What is written now goes first: an attribute, or a node wherever it is.
     let mut out = doc.text.clone();

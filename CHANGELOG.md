@@ -923,6 +923,9 @@ pre-release and builds from source.
 - ↑ ↓ in the web UI's Search start at the focused item also when the page is opened by its address with a
   query of more than 200 matches; they started at the first match. They go on
   from it, too, when another item is focused from outside the list, such as by a link in the item pane.
+- A `*/` in a text, title or field for a block comment is refused by its name before anything is
+  written; `tyr create` spoke of a tyr tag and `tyr set --title` of a full stop. So is a `/*`
+  without its end in Rust, whose comments nest.
 - A `/*` in an item's text or in a string above it (`/dev/*`) was taken for the start of the
   comment: tags in a `/** */` comment were then written self-closing, and `tyr check` did not
   report it.
