@@ -86,6 +86,37 @@ pub fn stress() -> Schema {
     schema(&types, &links)
 }
 
+/// Eleven types whose lines pass close to labels where event types join them.
+pub fn beside_labels() -> Schema {
+    schema(
+        &[
+            "long_type_name0",
+            "ab1",
+            "long_type_name2",
+            "ab3",
+            "ab4",
+            "type5",
+            "type6",
+            "ab7",
+            "ab8",
+            "long_type_name9",
+            "long_type_name10",
+        ],
+        &[
+            ("refines", "ab7", "long_type_name0"),
+            ("refines", "ab7", "ab4"),
+            ("checks", "ab4", "ab3"),
+            ("traces", "ab1", "long_type_name0"),
+            ("refines", "ab4", "ab8"),
+            ("traces", "ab8", "ab8"),
+            ("checks", "ab8", "ab3"),
+            ("refines", "long_type_name9", "long_type_name9"),
+            ("checks", "long_type_name9", "long_type_name0"),
+            ("traces", "ab4", "long_type_name2"),
+        ],
+    )
+}
+
 /// What the measurer counts in a drawing.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Measured {

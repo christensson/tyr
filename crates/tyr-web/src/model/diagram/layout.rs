@@ -15,6 +15,8 @@ use super::{BOX_H, GAP_X, GAP_Y, MARGIN, box_width, caption, label_width};
 
 /// Room between a box and a passing line or a label.
 const GAP_LINE: f32 = 12.0;
+/// Half a label's height, with a little room.
+const LABEL_HALF: f32 = 10.0;
 
 /// A type's box.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +200,26 @@ fn loop_room(s: &Schema, t: usize) -> f32 {
 thread_local! {
     /// The pairs of arcs compared on this thread: the work of a layout, for its test.
     pub(super) static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a label or a junction of the rank of `c[m]` stands where the line `c` runs from the
+/// point before it to the one after, a box's whole width counted.
+fn beside_label(g: &Graph, x: &[f32], c: &[usize], m: usize) -> bool {
+    let ends = [c[m - 1], c[m], c[m + 1]];
+    let lo = ends
+        .iter()
+        .map(|&v| x[v] - g.left[v])
+        .fold(f32::MAX, f32::min);
+    let hi = ends
+        .iter()
+        .map(|&v| x[v] + g.right[v])
+        .fold(f32::MIN, f32::max);
+    (0..g.kind.len()).any(|v| {
+        g.rank[v] == g.rank[c[m]]
+            && matches!(g.kind[v], Kind::Label | Kind::Junction)
+            && x[v] + g.right[v] >= lo
+            && x[v] - g.left[v] <= hi
+    })
 }
 
 /// Crossings between the arcs of `u` and of `v` on one side, `u` left of `v`.
@@ -697,6 +719,12 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>, events: &[EventBo
                 Kind::Pass if g.rank[v].is_multiple_of(2) => {
                     p.push((vx, vy + BOX_H));
                     p.push((vx, vy));
+                }
+                // An event type's line beside a label it would else slant into: straight
+                // down past it, where the ranks keep room for the line.
+                Kind::Pass if lines[i].label.is_empty() && beside_label(&g, &x, c, m) => {
+                    p.push((vx, vy + LABEL_HALF));
+                    p.push((vx, vy - LABEL_HALF));
                 }
                 // Between two passes, the point is dropped where the curve from one to
                 // the other goes through it anyway (it crosses the middle half way).

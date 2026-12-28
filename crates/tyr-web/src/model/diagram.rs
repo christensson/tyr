@@ -317,7 +317,10 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>, events: &[EventWords
     o.push_str("</defs>");
     // Lines under the boxes; each points at its links' targets. A path runs from the lower
     // box up: an arrow at its end for a link to the upper type, at its start for one down.
-    for (i, l) in lay.lines.iter().enumerate() {
+    // An event type's lines go first, under every label.
+    let (judge, links): (Vec<_>, Vec<_>) =
+        (lay.lines.iter().enumerate()).partition(|(_, l)| l.bottom >= s.types.len());
+    for (i, l) in judge.into_iter().chain(links) {
         // Its number, by which an event type's box names the lines its results follow.
         let at = match events.is_empty() {
             true => String::new(),
@@ -739,6 +742,9 @@ mod tests {
             .map(|g| &g[..g.find("</g>").unwrap()])
             .collect();
         assert_eq!(judged.len(), 3);
+        // Drawn first, so under every label.
+        let last = out.rfind("class=\"e judge\"").unwrap();
+        assert!(last < out.find("class=\"lbl\"").unwrap());
         for g in &judged {
             assert!(!g.contains("<text") && !g.contains("marker"), "{g}");
         }
@@ -797,6 +803,8 @@ mod tests {
             about("Reviews", &["goal", "spec", "lib/norms:clause"]),
             about("Findings", &["design", "far/lib:test"]),
         ];
+        // An event type's line that would slant into the label beside it.
+        let beside = beside_labels();
         for (name, (s, events), most) in [
             ("brake", of("examples/brake"), 0),
             ("tractor", of("examples/tractor"), 8),
@@ -804,7 +812,18 @@ mod tests {
             ("wiper", of("examples/wiper-vehicle"), 0),
             ("platform", of("examples/wiper-platform"), 0),
             ("cycles", (cycles.clone(), Vec::new()), 2),
-            ("cycles with events", (cycles, some.to_vec()), 2),
+            ("cycles with events", (cycles, some.to_vec()), 3),
+            (
+                "beside labels",
+                (
+                    beside,
+                    vec![about(
+                        "Results",
+                        &["long_type_name2", "ab3", "type5", "a/b:rig"],
+                    )],
+                ),
+                20,
+            ),
             ("dense", (stress(), Vec::new()), 20),
         ] {
             let out = svg(&s, &count, &events);

@@ -9886,6 +9886,7 @@ fn model_shows_events() {
     for want in [
         "testrun (Test results): targets tyr/wiper-platform:test",
         "counts through tyr/wiper-platform:verifies",
+        "  └ judged by Test results",
         "taken from tyr/wiper-platform",
     ] {
         assert!(s.contains(want), "{want}\n{s}");
@@ -9896,7 +9897,7 @@ fn model_shows_events() {
     std::fs::write(none.join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
     let s = open(&none);
     assert!(s.contains("Item types"), "{s}");
-    assert!(!s.contains("vent") && !s.contains("judged"), "{s}");
+    assert!(!s.contains("Event") && !s.contains("judged"), "{s}");
 }
 
 /// <tyr-item id="97f55374-b3e4-4612-bc6d-8d385751b7fe" type="unittest">

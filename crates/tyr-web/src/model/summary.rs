@@ -176,9 +176,10 @@ fn trace(m: &Value, info: Counts) -> AnyView {
     };
     let m = m.clone();
     let shown = move || {
-        let judged = view! { <div class="mt-types" inner_html=judged.clone()></div> };
+        let judged = (!judged.is_empty())
+            .then(|| view! { <div class="mt-types" inner_html=judged.clone()></div> }.into_any());
         if !traced {
-            return Some(judged.into_any());
+            return judged;
         }
         Some(if diagram.get() {
             let counts = info.get().flatten().and_then(Result::ok);
@@ -201,7 +202,7 @@ fn trace(m: &Value, info: Counts) -> AnyView {
                         <span class="mt-key judge"></span>"what an event type is about: the rule, not a result"
                     })}
                 </p>
-                <p class="muted mt-note">"Each box leads to its type's card. The "
+                <p class="muted mt-note">"Each box leads to its card. The "
                     <button class="link" on:click=move |_| choose(false)>"Matrix"</button>
                     " gives the same as a table."</p>
             }

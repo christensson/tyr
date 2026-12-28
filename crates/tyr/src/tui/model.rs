@@ -393,6 +393,20 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         spans.push(Span::styled("   not traced", dim()));
         push(&mut d, s, Block::Text { spans, hang: 2 });
     }
+    // Events are also about types no rule traces, and another project's.
+    let mut others: Vec<&str> = untraced.clone();
+    for t in events.iter().flat_map(|e| &e.targets) {
+        if !schema.types.contains(t) && !others.contains(&t.as_str()) {
+            others.push(t);
+        }
+    }
+    for t in others {
+        if let Some(by) = judged_by(&events, t) {
+            push(&mut d, s, hang(vec![text("  "), ty(t)]));
+            let spans = vec![Span::styled("  └ ", dim()), text(by)];
+            push(&mut d, s, Block::Text { spans, hang: 6 });
+        }
+    }
     let any: Vec<&str> = (m.links.iter())
         .filter(|l| l.from.is_empty() || l.to.is_empty())
         .map(|l| l.name.as_str())

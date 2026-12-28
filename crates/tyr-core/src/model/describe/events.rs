@@ -25,7 +25,8 @@ pub struct EventWords {
     /// `taken from PROJECT` (ADR 0048).
     pub taken: Option<String>,
     /// Each link a result follows, with the types it counts for there; no types where the
-    /// model does not say which: a rule to any type, another project's links.
+    /// model does not say which: a rule to any type, another project's links. A link that no
+    /// rule lets a target write is not here: no result counts through it.
     pub counts_for: Vec<(String, Vec<String>)>,
 }
 
@@ -51,14 +52,16 @@ fn counts_for(
     rules: &[Rule],
 ) -> Vec<(String, Vec<String>)> {
     (through.iter())
-        .map(|name| {
+        .filter_map(|name| {
             let mut types: Vec<String> = Vec::new();
+            let mut starts = !rules.iter().any(|r| r.0 == name);
             for (_, from, to) in rules.iter().filter(|r| r.0 == name) {
                 if !targets.iter().any(|t| super::super::trace::names(from, t)) {
                     continue;
                 }
+                starts = true;
                 if to.is_empty() {
-                    return (name.clone(), Vec::new());
+                    return Some((name.clone(), Vec::new()));
                 }
                 for t in *to {
                     if !types.contains(t) {
@@ -66,7 +69,7 @@ fn counts_for(
                     }
                 }
             }
-            (name.clone(), types)
+            starts.then(|| (name.clone(), types))
         })
         .collect()
 }
@@ -446,7 +449,8 @@ mod tests {
     /// <tyr-item id="5fc640ce-76db-4fda-b445-02bc8d3af2b7" type="unittest">
     /// Where a result counts is said as far as the model says it: the types a link goes to from
     /// a judged type, also by a rule from any type, no types where a rule goes to any type or the
-    /// link is another project's, and nothing of a rule that starts at other types.
+    /// link is another project's, and nothing of a rule that starts at other types, nor of a
+    /// link that no judged type may write.
     /// <tyr-link type="verifies" target="357ce465-e96d-44fd-a180-384d08801101"></tyr-link>
     /// <tyr-link type="verifies" target="1e87b40a-60f2-4a1a-9483-8471748af07c"></tyr-link>
     /// </tyr-item>
@@ -465,6 +469,7 @@ mod tests {
             v(&["req", "sys"])
         );
         assert!(count(&[("verifies", &test, &req), ("verifies", &test, &[])]).is_empty());
+        assert!(counts_for(&test, &through, &[("verifies", &note, &sys)]).is_empty());
         let mut e = EventWords {
             name: "r".into(),
             label: "R".into(),
