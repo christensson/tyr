@@ -104,11 +104,25 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 
 ### Pages and words
 
-`list` shall take `offset` (`--offset N`) to skip that many matches before `limit`, so that a front end reads a long answer a page at a time, saying how many matched whenever the list is cut; and `search` (`--search WORDS`, `-s`) to keep only the items whose title, key or text as read holds every one of the words, in any case, those with every word in the title or key first and the rest after, each in project order (the text read only for an item its title and key do not match), or the documents whose title or key holds them, together with every other filter.
+`list` shall take `offset` (`--offset N`) to skip that many matches before `limit`, so that a front end reads a long answer a page at a time, saying how many matched whenever the list is cut; and `search` (`--search WORDS`, `-s`) to keep only the items whose title, key, text as read or text fields (string, text and markdown as read, one value or several; not values of a fixed set, numbers, patterns, urls or derived fields) hold every one of the words, in any case: those with every word in the title or key first, then those that need the text, then those that need a field, each in project order (the text read only for an item its title and key do not match, the fields only for one its text does not match either). One that needs a field shall say which (`found_in`, also a property for `select`: the names of the fields holding a word that nothing else of it has), or the documents whose title or key holds them, together with every other filter. Words shall never be taken for a query: a rule of the model, a list in a document and a change by `--query` find what they found before.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-8</tyr-field>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="55c0ce7f-dce9-4551-9813-0d5565d0abe6" type="sw-req" status="implemented">
+```
+
+### Words found in another project
+
+When `list` with `search` as its only filter finds no item in the project, its answer shall name each project the model lists that is loaded and has items with those words, with how many, counted to 100 at most (`elsewhere`); the command line shall say so with the command that lists them, and Search in both UIs where it says that no item matches. A project that only another project lists shall not be named.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-17</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
 

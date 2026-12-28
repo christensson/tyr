@@ -178,8 +178,10 @@ is never loaded, and front matter shows as written.
 
 ### Search
 
-Search finds items by words from their titles, keys or text (the text's matches after the
-others), matched as you type, or by a query as in `tyr list -q`, run with Enter; a chip says
+Search finds items by words from their titles, keys, text or text fields such as acceptance
+criteria (the text's matches after those in titles and keys, and last those in fields, whose
+rows say where: `in Acceptance`; the count and the form that changes the chosen items say how
+many they are), matched as you type, or by a query as in `tyr list -q`, run with Enter; a chip says
 which it took and switches it. `Esc` empties the box, and again leaves it. Opened
 with nothing searched, Search starts in the box; with words or a query there, the matches have
 the keys.

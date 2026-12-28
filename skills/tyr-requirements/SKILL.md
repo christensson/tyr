@@ -187,7 +187,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | What takes on this clause, and what links to these items? | `tyr_list {query: 'related("REG-EU-4")', select: ["key"]}`; `select: ["key", "linked_from"]` |
 | Is anything left? | `tyr_list {query: …, count: true}` |
 | How many requirements per market? (`market` multiple) | `tyr_list {group_by: ["market"]}`: an item counts once per value (`groups_overlap`) |
-| Which items have these words in the title, key or text? | `tyr_list {search: "brake pedal", select: ["key", "title"]}` |
+| Which items have these words in the title, key, text or a text field? | `tyr_list {search: "brake pedal", select: ["key", "title"]}` |
 | The next page of a long answer | `tyr_list {query: …, select: […], offset: 200, limit: 200}` |
 | The largest values first | `tyr_list {sort: ["-priority", "key"], select: ["key", "priority"], limit: 20}`: `-NAME` descending, an enum in the model's order, items without the value last |
 | Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |

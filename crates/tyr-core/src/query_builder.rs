@@ -1825,7 +1825,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
         lines: vec![
             pair(
                 "brake pedal",
-                "words: items whose title, key or text holds every word, in any case",
+                "words: items whose title, key, text or text fields hold every word, in any case",
             ),
             pair(
                 "type == \"…\"",

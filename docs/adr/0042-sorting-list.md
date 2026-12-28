@@ -31,7 +31,7 @@ or `key`.
   table and a listing alike. An empty multiple field is missing. An item without a key
   has no `key` to sort by.
 - **Ties keep the list's order**: project order, and with `search` the title and key
-  matches first. Not "ties by key": project order is tyr's default everywhere, and a
+  matches first, those in fields only last. Not "ties by key": project order is tyr's default everywhere, and a
   second name (`--sort status,key`) asks for more.
 - **Refused**: `text`, `hash`, `links`, `link_ids`, `linked_from`, `laid`, `end_line`,
   unknown names, and `sort` with `count` or `group_by`, naming what sorts. Documents

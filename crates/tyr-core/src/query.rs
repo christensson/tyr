@@ -179,8 +179,8 @@ pub const FUNCTIONS: [&str; 6] = [
     "selected",
 ];
 
-/// How a search box reads what was typed: nothing, words for titles, keys and text
-/// (`list`'s `search`), or a CEL query.
+/// How a search box reads what was typed: nothing, words for titles, keys, text and
+/// fields (`list`'s `search`), or a CEL query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMode {
     Empty,
@@ -254,27 +254,56 @@ pub fn words_match(words: &[String], key: Option<&str>, title: &str) -> bool {
 
 /// How well `words` (from [`search_words`]) match an item, in any case: `Some(0)` when
 /// every word occurs in the title or the key, `Some(1)` when every word occurs in the
-/// title, the key or the text as read (`text`, called only then), `None` otherwise. What
-/// `list`'s `search` and the search views match, the first rank listed first.
-pub fn words_rank(
+/// title, the key or the text as read (`text`, called only then), `Some(2)` when some word
+/// occurs in one of the text `fields` alone (name and value, read only when the text lacks
+/// a word), `None` otherwise. With rank 2 come the names of the fields that hold a word
+/// nothing else has. What `list`'s `search` and the search views match, the first rank
+/// listed first.
+pub fn words_rank<'a>(
     words: &[String],
     key: Option<&str>,
     title: &str,
     text: impl FnOnce() -> String,
-) -> Option<u8> {
+    fields: impl FnOnce() -> Vec<(&'a str, String)>,
+) -> Option<(u8, Vec<&'a str>)> {
     let title = title.to_lowercase();
     let key = key.map(str::to_lowercase).unwrap_or_default();
-    let missing: Vec<&String> = (words.iter())
+    let mut missing: Vec<&String> = (words.iter())
         .filter(|w| !title.contains(w.as_str()) && !key.contains(w.as_str()))
         .collect();
     if missing.is_empty() {
-        return Some(0);
+        return Some((0, Vec::new()));
     }
     let text = text().to_lowercase();
-    missing
-        .iter()
-        .all(|w| text.contains(w.as_str()))
-        .then_some(1)
+    missing.retain(|w| !text.contains(w.as_str()));
+    if missing.is_empty() {
+        return Some((1, Vec::new()));
+    }
+    let mut found = vec![false; missing.len()];
+    let mut names = Vec::new();
+    for (name, value) in fields() {
+        let value = value.to_lowercase();
+        let mut holds = false;
+        for (found, w) in found.iter_mut().zip(&missing) {
+            if value.contains(w.as_str()) {
+                *found = true;
+                holds = true;
+            }
+        }
+        if holds {
+            names.push(name);
+        }
+    }
+    found.iter().all(|f| *f).then_some((2, names))
+}
+
+/// How many of the matches of words hold one in fields alone, after their number; empty
+/// for none.
+pub fn in_fields_only(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {n} in fields only"),
+    }
 }
 
 /// Whether `source` is a query by CEL's grammar, as [`Query::compile`] decides it,
@@ -1571,9 +1600,10 @@ mod tests {
 
     /// <tyr-item id="8e3f1c52-6a7d-4b09-b1e4-9c2d5a7f3e10" type="unittest">
     /// What is typed in a search box is read as words unless it has an operator, a quote,
-    /// a call or a negation, or is `obsolete`; words match title, key or text in any case,
-    /// every word, those all in the title or key ranked first, the text read only when
-    /// they are not.
+    /// a call or a negation, or is `obsolete`; words match title, key, text or text fields in
+    /// any case, every word, spread over them as they may be: those all in the title or key
+    /// ranked first, then with the text, then with fields, naming the fields that hold what
+    /// nothing else has. The text is read only when needed, the fields after it.
     /// <tyr-link type="verifies" target="a5e954e1-4558-4af6-8578-3abbad9956e8"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1608,13 +1638,35 @@ mod tests {
         assert!(words_match(&search_words("r-1"), Some("R-1"), "x"));
         assert!(words_match(&[], None, "anything"));
         let no_text = || -> String { panic!("the text is read only when needed") };
+        let unread = || -> Vec<(&str, String)> { panic!("the fields are read only when needed") };
         assert_eq!(
-            words_rank(&w, Some("R-1"), "Brake latency", no_text),
-            Some(0)
+            words_rank(&w, Some("R-1"), "Brake latency", no_text, unread),
+            Some((0, vec![]))
         );
         let text = || "The latency of the pedal".to_string();
-        assert_eq!(words_rank(&w, Some("R-1"), "Brake system", text), Some(1));
-        assert_eq!(words_rank(&w, Some("R-1"), "Pedal", text), None);
+        let rank = |title: &str, words: &str| {
+            let fields = || {
+                vec![
+                    ("source", "Mail of the BRAKE team".to_string()),
+                    ("note", "a brake, at 20 °C".to_string()),
+                ]
+            };
+            words_rank(&search_words(words), Some("R-1"), title, text, fields)
+        };
+        assert_eq!(
+            words_rank(&w, Some("R-1"), "Brake system", text, unread),
+            Some((1, vec![]))
+        );
+        // A word in the title, one in the text, the last in fields: which.
+        assert_eq!(
+            rank("Pedal", "pedal lat brake"),
+            Some((2, vec!["source", "note"]))
+        );
+        assert_eq!(rank("Brake", "brake °c"), Some((2, vec!["note"])));
+        assert_eq!(rank("Brake", "mail °c"), Some((2, vec!["source", "note"])));
+        assert_eq!(rank("Brake", "mail gone"), None);
+        assert_eq!(in_fields_only(0), "");
+        assert_eq!(in_fields_only(7), ", 7 in fields only");
     }
 
     fn run(p: &Project, q: &str) -> Result<Vec<String>> {

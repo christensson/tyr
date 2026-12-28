@@ -19,7 +19,11 @@ and words from a title could only find one item at a time (`/`).
 - **Words or a query, told apart by the core.** `tyr_core::query::classify` reads the box:
   CEL when it holds an operator, a quote, a call or `!name`, else words. Words must each
   occur in the title or key, case-insensitive (`query::words_match`, also `list --search`;
-  since then also in the text, ranked after: `query::words_rank`);
+  since then also in the text, ranked after, and in the text fields, ranked last and
+  naming the fields: `query::words_rank`). Fields are searched by `list --search` and the
+  Search perspectives only: Go to and the item pickers look for an item by what names it.
+  Enum values are not: the word `must` would list half a project. Words never decide what a
+  document, a rule or `set --query` takes; those read CEL alone;
   a query is CEL as `tyr list` takes it. A chip shows which, and switches it for text the
   rule reads wrongly.
 - **Live where it stays fast, submitted where it would not.** Words are matched as typed:

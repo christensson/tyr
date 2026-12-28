@@ -140,8 +140,13 @@ are refused.
 
 - `-f NAME=VALUE` keeps the items with that value, `-f NAME=` those without the field, and
   `--linked-to ITEM` those directly linked to or from it.
-- `-s WORDS` (`--search`) keeps the items whose title, key or text holds every word, in any
-  case, those with every word in the title or key first.
+- `-s WORDS` (`--search`) keeps the items whose title, key, text or text fields (string,
+  text and markdown) hold every word, in any case: those with every word in the title or key
+  first, then in the text, then in fields. Such a row ends with the fields that alone hold a
+  word, such as `in acceptance`. Values of a fixed set (`enum`), numbers and derived fields are not
+  searched: filter by them with `-f` or a query. When nothing here has the words but a
+  project the model lists does, a note gives the command that lists them there. A query
+  (`-q`, `<tyr-query>`, a rule of the model) is never read as words.
 - `--sort` orders the matches by properties or fields, `-NAME` descending
   (`--sort=-asil,key`); `--select`, `--count`, `--group-by`, `--limit` and `--offset` answer
   with less than whole items: see [Queries](#queries).

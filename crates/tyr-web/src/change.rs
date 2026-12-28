@@ -929,6 +929,13 @@ fn form() -> AnyView {
             }>
             <h4>{title}</h4>
             {items_line(names)}
+            {crate::effects::part(move || {
+                let ids: Vec<String> = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
+                let n = (s.search.results).with(|r| r.in_fields(Some(&ids)));
+                (n > 0).then(|| view! {
+                    <p class="muted">{format!("{n} of them found by their fields only.")}</p>
+                }.into_any())
+            })}
             {others_chosen(rows)}
             {move || c.restored.get().then(|| view! { <p class="notice">"What you gave before is back."</p> })}
             <div class="seg" role="group" aria-label="What to do with them">

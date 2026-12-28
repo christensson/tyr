@@ -370,6 +370,214 @@ fn list_pages_and_words() {
     assert_eq!(r.stdout, "requirements/overview.md\n");
 }
 
+/// The id of item `n` of [`climate`].
+fn climate_id(n: usize) -> String {
+    format!("{n:08}-0000-4000-8000-000000000000")
+}
+
+/// Two projects: one whose ten requirements hold `°C`, three in their text and seven in a
+/// field, and `probe-kit`, which it lists.
+fn climate() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let fields = concat!(
+        "    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+        "      - {name: acceptance, type: markdown}\n",
+        "      - {name: rationale, type: text}\n",
+        "      - {name: source, type: string, multiple: true}\n",
+        "      - {name: priority, type: {type: enum, values: [must, manager]}}\n",
+        "      - {name: copy, type: string, derive: rationale}\n",
+    );
+    let files = "files:\n  - {name: markdown, tags: hidden}\n";
+    write_file(
+        d.path(),
+        "app/tyr-model.yaml",
+        &format!(
+            "id: demo/app\nexternals:\n  - {{id: probe-kit, path: ../kit}}\n{files}items:\n  - name: req\n{fields}"
+        ),
+    );
+    write_file(
+        d.path(),
+        "kit/tyr-model.yaml",
+        &format!("id: probe-kit\n{files}items:\n  - name: part\n{fields}"),
+    );
+    let item = |ty: &str, n: usize, text: &str, fields: &[(&str, &str)]| {
+        let mut s = format!(
+            "<tyr-item id=\"{}\" type=\"{ty}\">\n{text}\n",
+            climate_id(n)
+        );
+        for (name, value) in fields {
+            s.push_str(&format!("<tyr-field name=\"{name}\">{value}</tyr-field>\n"));
+        }
+        s + "</tyr-item>\n\n"
+    };
+    let mut text = String::new();
+    for n in 1..=10 {
+        let key = format!("R-{n}");
+        let mut fields = vec![("key", key.as_str()), ("priority", "manager")];
+        let said = match n {
+            2 | 5 | 9 => format!("Rule {n}\n\nWorks at 20 °C."),
+            _ => {
+                fields.push(("acceptance", "Seen at **-20 °C**."));
+                format!("Rule {n}")
+            }
+        };
+        match n {
+            1 => fields.push(("rationale", "The manager asked.")),
+            2..=4 => fields.push(("source", "mail, shift manager")),
+            _ => {}
+        }
+        text.push_str(&item("req", n, &said, &fields));
+    }
+    write_file(d.path(), "app/r.md", &text);
+    let part = [("key", "K-1"), ("acceptance", "Accuracy of 0.1 K")];
+    write_file(d.path(), "kit/k.md", &item("part", 20, "A probe", &part));
+    d
+}
+
+/// <tyr-item id="a6977616-4b38-49bf-b29b-79abae133c68" type="integrationtest">
+/// `list --search` finds words in text fields too, after those in titles, keys and texts, each
+/// such row ending in the fields that hold them (`found_in` in the JSON, also with `--select`);
+/// a value of a fixed set or a derived one is not searched, and `--sort` decides the order as
+/// ever. `--count` counts them all.
+/// <tyr-link type="verifies" target="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn words_in_text_fields() {
+    let d = climate();
+    let p = &d.path().join("app");
+    let r = tyr(p, &["list", "-s", "°C"]);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert_eq!(lines.len(), 10, "{}", r.stdout);
+    for (line, key) in lines.iter().zip([2, 5, 9, 1, 3, 4, 6, 7, 8, 10]) {
+        assert!(line.contains(&format!("  R-{key} ")), "{key}: {}", r.stdout);
+        let marked = line.ends_with("  in acceptance");
+        assert_eq!(marked, ![2, 5, 9].contains(&key), "{}", r.stdout);
+    }
+    // The names of the fields as written, for each word that only they hold.
+    let j = tyr(p, &["list", "-s", "manager", "--format", "json"]).json();
+    let found: Vec<_> = (j["items"].as_array().unwrap().iter())
+        .map(|i| (i["key"].as_str().unwrap(), i["found_in"].to_string()))
+        .collect();
+    let source = r#"["source"]"#.to_string();
+    assert_eq!(
+        found,
+        [
+            ("R-1", r#"["rationale"]"#.to_string()),
+            ("R-2", source.clone()),
+            ("R-3", source.clone()),
+            ("R-4", source),
+        ]
+    );
+    let r = tyr(
+        p,
+        &[
+            "list",
+            "-s",
+            "rule mail °c",
+            "--sort=-key",
+            "--select",
+            "key,found_in",
+        ],
+    );
+    assert_eq!(
+        r.stdout,
+        "R-4\tacceptance, source\nR-3\tacceptance, source\nR-2\tsource\n"
+    );
+    assert_eq!(tyr(p, &["list", "-s", "must"]).stdout, "");
+    assert_eq!(
+        tyr(p, &["list", "-s", "°C", "--count"]).stdout,
+        "10 items\n"
+    );
+    assert!(
+        !tyr(p, &["list", "--format", "json"])
+            .stdout
+            .contains("found_in")
+    );
+}
+
+/// <tyr-item id="b40910de-3839-4c03-b6e7-79121b9e3680" type="integrationtest">
+/// Words that no item here has, but one of a listed project, are said to be there, with the
+/// command that lists them; not when an item here has them, nobody has, or another filter may be
+/// why nothing is listed.
+/// <tyr-link type="verifies" target="55c0ce7f-dce9-4551-9813-0d5565d0abe6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn words_found_in_another_project() {
+    let d = climate();
+    let p = &d.path().join("app");
+    let r = tyr(p, &["list", "-s", "accuracy 0.1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let command = "tyr list --project probe-kit --search \"accuracy 0.1\"";
+    assert_eq!(
+        r.stdout,
+        format!("note: none here; probe-kit has 1 item with these words: `{command}`\n")
+    );
+    let there = tyr(
+        p,
+        &["list", "--project", "probe-kit", "--search", "accuracy 0.1"],
+    );
+    assert!(there.stdout.contains("K-1"), "{}", there.stdout);
+    let elsewhere = |args: &[&str]| {
+        let mut a = vec!["list", "--format", "json", "-s"];
+        a.extend(args);
+        tyr(p, &a).json()["elsewhere"].clone()
+    };
+    let one = serde_json::json!([{"project": "probe-kit", "count": 1}]);
+    assert_eq!(elsewhere(&["accuracy"]), one);
+    for other in [
+        &["accuracy", "-t", "req"][..],
+        &["rule"],
+        &["nowhere"],
+        &["accuracy", "r.md"],
+    ] {
+        assert!(elsewhere(other).is_null(), "{other:?}");
+    }
+    // More than are counted.
+    let many: String = (100..210)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"part\">\nHose\n</tyr-item>\n\n",
+                climate_id(n)
+            )
+        })
+        .collect();
+    write_file(d.path(), "kit/more.md", &many);
+    let r = tyr(p, &["list", "-s", "hose"]);
+    assert!(
+        r.stdout.contains("probe-kit has more than 100 items"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="8ad664f8-bd6f-4307-b82f-bdc2dde13e6f" type="integrationtest">
+/// Words found in fields decide nothing but a list: a change of many items and a list written in
+/// a document take a query, and refuse words as before.
+/// <tyr-link type="verifies" target="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn words_choose_nothing_to_write() {
+    let d = climate();
+    let p = &d.path().join("app");
+    let before = read(p, "r.md");
+    let r = tyr(p, &["set", "--query", "manager", "-f", "priority=must"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert_eq!(read(p, "r.md"), before);
+    write_file(
+        p,
+        "list.md",
+        "# List\n\n<tyr-list>\n<tyr-query q=\"manager\"/>\n</tyr-list>\n",
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("[invalid-query]"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+}
+
 /// <tyr-item id="b83e5d14-7c2a-4f90-9e61-3d5a8c0b2f47" type="integrationtest">
 /// `list --select laid` gives each item's values where its own document's layout places
 /// them, as `doc` does.

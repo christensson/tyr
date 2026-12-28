@@ -1785,7 +1785,7 @@ Examples:
   tyr list -q 'has(fields.priority) && priority >= 3'
   tyr list -q 'data.contains(\"brake\")'
   tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
-  tyr list -s 'brake pedal'                    title, key or text holds both words
+  tyr list -s 'brake pedal'                    title, key, text or fields hold both words
   tyr list --select key,title --offset 200 --limit 200   the second page of 200
   tyr list -t sw_req --sort=-asil,key          highest asil first (enum values in the
                                                model's order), then by key
@@ -1971,7 +1971,8 @@ pub struct ListCli {
     /// Only these properties of each item (comma-separated): key, id, short_id, type,
     /// title, file, line, end_line, text, obsolete, hash, links (outgoing, as `type KEY`),
     /// link_ids (outgoing, as `type ID`), linked_from (incoming, as `KEY type`), laid (the
-    /// values its document's layout places), or field names.
+    /// values its document's layout places), found_in (with --search: the fields that alone
+    /// hold a word), or field names.
     #[arg(
         long,
         value_delimiter = ',',
@@ -1992,8 +1993,10 @@ pub struct ListCli {
     /// Skip the first N matching items (with --limit, a page).
     #[arg(long, value_name = "N")]
     pub offset: Option<usize>,
-    /// Only items whose title, key or text holds every one of these words, in any case;
-    /// those with every word in the title or key first.
+    /// Only items whose title, key, text or text fields hold every one of these words, in any
+    /// case: those with every word in the title or key first, then in the text, then in
+    /// fields, each of these naming the fields (`in acceptance`). Not searched: values of a
+    /// fixed set (enum), numbers, derived fields.
     #[arg(short = 's', long, value_name = "WORDS")]
     pub search: Option<String>,
     /// Order by these properties (key, id, short_id, type, title, file, line, obsolete) or

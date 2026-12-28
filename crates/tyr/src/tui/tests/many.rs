@@ -38,6 +38,63 @@ fn chosen(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// <tyr-item id="7fd983a3-75fa-4b03-a8db-a0230ed7d22f" type="unittest">
+/// Words found by a field alone: the row says in which, by the name the model shows, the box
+/// how many such matches there are, and the menu that changes the chosen items how many of
+/// those are. Words that only a listed project has are said to be there.
+/// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn matches_in_fields_are_said() {
+    let d = tempfile::tempdir().unwrap();
+    let top = tyr_core::store::canonical(d.path()).unwrap();
+    let write = |p: &str, text: String| {
+        std::fs::create_dir_all(top.join(p).parent().unwrap()).unwrap();
+        std::fs::write(top.join(p), text).unwrap();
+    };
+    let model = |rest: &str| {
+        format!(
+            "{rest}\nfiles: [{{name: markdown, tags: hidden}}]\nitems:\n  - {{name: req, fields: [{{name: acceptance, type: text, label: Accepted when}}]}}\n"
+        )
+    };
+    let item = |n: u8, title: &str, accepted: &str| {
+        format!(
+            "<tyr-item id=\"1000000{n}-0000-4000-8000-000000000000\" type=\"req\">\n{title}\n<tyr-field name=\"acceptance\">{accepted}</tyr-field>\n</tyr-item>\n\n"
+        )
+    };
+    write(
+        "app/tyr-model.yaml",
+        model("id: demo/app\nexternals: [{id: probe-kit, path: ../kit}]"),
+    );
+    write("kit/tyr-model.yaml", model("id: probe-kit"));
+    write(
+        "app/a.md",
+        item(1, "Warm up", "seen at 20 °C") + &item(2, "At 20 °C", "seen"),
+    );
+    write("kit/k.md", item(3, "Accuracy", "0.1"));
+    let ws = Workspace::open(&top.join("app"), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+
+    choose(&mut app, "°C");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains(" 2 items, 1 in fields only · 2 chosen "), "{s}");
+    let lines: Vec<&str> = s
+        .lines()
+        .filter(|l| l.contains("in Accepted when"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{s}");
+    assert!(lines[0].contains("Warm up"), "{s}");
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(menu(&app).title, "2 chosen items, 1 in fields only");
+    press(&mut app, KeyCode::Esc);
+
+    app.search.part = search::Part::Input;
+    app.search.text = String::new();
+    typed(&mut app, "accuracy");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("probe-kit has 1 item with these words."), "{s}");
+}
+
 /// <tyr-item id="ca71be41-4380-4bd5-8c6a-aa77ef7d5000" type="unittest">
 /// Space in Search is for the item in focus with no or one row chosen; with two it opens the
 /// actions for the chosen items, whose last one leads to those of the item in focus. In a

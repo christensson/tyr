@@ -60,7 +60,7 @@ pub struct ListArgs {
     /// Skip this many first (a page, with `limit`).
     #[serde(default)]
     pub offset: Option<usize>,
-    /// Only items whose title, key or text holds every one of these words.
+    /// Only items whose title, key, text or text fields hold every one of these words.
     #[serde(default)]
     pub search: Option<String>,
     /// Order by these properties or fields (`-NAME`: descending), ties as listed.
@@ -96,6 +96,51 @@ pub struct ListResult {
     /// Values asked for that the model has no more, with how many items still have each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// With `search` alone, found in no item here: the projects of the model's `externals`
+    /// that have items with these words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<Elsewhere>,
+}
+
+/// Another project with items that hold the words searched for.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Elsewhere {
+    pub project: String,
+    /// How many, counted up to 100.
+    pub count: usize,
+    /// There are more than `count`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
+    /// The words, for the command.
+    #[serde(skip)]
+    pub search: String,
+}
+
+/// How many items of another project are counted at most.
+const COUNTED: usize = 100;
+
+/// What the search views say of another project that has `count` items with the words, or
+/// `more`.
+pub fn elsewhere_said(project: &str, count: usize, more: bool) -> String {
+    let over = if more { "more than " } else { "" };
+    let s = if count == 1 && !more { "" } else { "s" };
+    format!("{project} has {over}{count} item{s} with these words")
+}
+
+impl Elsewhere {
+    /// `probe-kit has 3 items with these words`.
+    pub fn said(&self) -> String {
+        elsewhere_said(&self.project, self.count, self.more)
+    }
+
+    /// The command that lists them.
+    pub fn command(&self) -> String {
+        format!(
+            "tyr list --project {} {}",
+            super::command_word(&self.project),
+            search_flag(&self.search)
+        )
+    }
 }
 
 /// Items that have the same values of the `group_by` fields.
@@ -117,7 +162,7 @@ fn reference(s: ItemSummary) -> String {
 }
 
 /// The properties `select` may name besides fields.
-pub const SELECTABLE: [&str; 15] = [
+pub const SELECTABLE: [&str; 16] = [
     "key",
     "id",
     "short_id",
@@ -133,6 +178,7 @@ pub const SELECTABLE: [&str; 15] = [
     "link_ids",
     "linked_from",
     "laid",
+    "found_in",
 ];
 
 /// The properties a `<tyr-table>` may show besides fields: those of [`SELECTABLE`] a
@@ -164,6 +210,9 @@ fn id_reference(s: ItemSummary) -> String {
 pub struct ListItem {
     #[serde(flatten)]
     pub summary: ItemSummary,
+    /// With `search`: the fields that hold a word its title, key and text do not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found_in: Vec<String>,
     /// Present with `full`.
     #[serde(flatten)]
     pub detail: Option<ItemDetail>,
@@ -344,18 +393,58 @@ fn groups_of(
 /// order; without pages.
 pub(crate) fn found(ws: &Workspace, args: &ListArgs) -> Result<Vec<usize>> {
     let w = ws.snapshot().world();
-    Ok(matching(ws, &w, 0, &scope_of(ws, &args.paths)?, args)?.0)
+    Ok(matching(ws, &w, 0, &scope_of(ws, &args.paths)?, args)?.items)
 }
 
-/// The items of project `k` that `args` finds: by type, field, link, words and query; and
-/// the values asked for that the model has no more.
+/// What [`matching`] finds.
+struct Matching {
+    items: Vec<usize>,
+    /// For an item that has some of the words in fields alone: those fields.
+    found_in: HashMap<usize, Vec<String>>,
+    /// The values asked for that the model has no more.
+    dropped: Vec<Dropped>,
+}
+
+/// The values of `it`'s text fields as read: what words are looked for in besides its title,
+/// key and text. Not those of a fixed set, numbers and dates, which filters answer, nor
+/// derived ones, which repeat others.
+fn text_fields<'a>(p: &'a crate::scan::Project, it: &crate::scan::Item) -> Vec<(&'a str, String)> {
+    use crate::model::FieldKind::{Markdown, String, Text};
+    let Some(def) = p.model.item_type(&it.item_type) else {
+        return Vec::new();
+    };
+    (def.fields.iter())
+        .filter(|f| f.derive.is_none() && matches!(f.kind, String | Text | Markdown))
+        .filter_map(|f| {
+            let text = value_text(it.fields.get(&f.name)?);
+            Some((f.name.as_str(), crate::refs::as_read(&text).into_owned()))
+        })
+        .collect()
+}
+
+/// How well `words` match `it`, an item of `p` ([`crate::query::words_rank`]).
+fn words_in<'a>(
+    p: &'a crate::scan::Project,
+    it: &crate::scan::Item,
+    words: &[String],
+) -> Option<(u8, Vec<&'a str>)> {
+    crate::query::words_rank(
+        words,
+        crate::graph::item_key(p, it).as_deref(),
+        &it.title,
+        || crate::refs::as_read(&it.data).into_owned(),
+        || text_fields(p, it),
+    )
+}
+
+/// The items of project `k` that `args` finds: by type, field, link, words and query.
 fn matching(
     ws: &Workspace,
     w: &World,
     k: usize,
     scope: &Scope,
     args: &ListArgs,
-) -> Result<(Vec<usize>, Vec<Dropped>)> {
+) -> Result<Matching> {
     let p = w.member(k).expect("a loaded project").project;
     for t in &args.types {
         if p.model.item_type(t).is_none() {
@@ -397,8 +486,9 @@ fn matching(
         project: k,
         item: i,
     };
-    // Words: found in the title or key first, then those found in the text too.
+    // Words: found in the title or key first, then in the text too, then in fields.
     let mut rank: HashMap<usize, u8> = HashMap::new();
+    let mut found_in: HashMap<usize, Vec<String>> = HashMap::new();
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
             crate::stop::here();
@@ -409,18 +499,16 @@ fn matching(
                 && fields_match(&it.fields, &fields)
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
                 && (words.is_empty()
-                    || crate::query::words_rank(
-                        &words,
-                        crate::graph::item_key(p, it).as_deref(),
-                        &it.title,
-                        || crate::refs::as_read(&it.data).into_owned(),
-                    )
-                    .inspect(|&r| {
-                        if r > 0 {
-                            rank.insert(i, r);
-                        }
-                    })
-                    .is_some())
+                    || words_in(p, it, &words)
+                        .inspect(|(r, fields)| {
+                            if *r > 0 {
+                                rank.insert(i, *r);
+                            }
+                            if !fields.is_empty() {
+                                found_in.insert(i, fields.iter().map(|f| f.to_string()).collect());
+                            }
+                        })
+                        .is_some())
         })
         .collect();
     if !rank.is_empty() {
@@ -435,7 +523,33 @@ fn matching(
         };
         candidates = (q.filter(w, k, graph, &candidates)).map_err(|e| searched(e, query))?;
     }
-    Ok((candidates, dropped))
+    Ok(Matching {
+        items: candidates,
+        found_in,
+        dropped,
+    })
+}
+
+/// The listed projects that have items with `words` (as typed), found in none here.
+fn elsewhere(w: &World, words: &str) -> Vec<Elsewhere> {
+    let split = crate::query::search_words(words);
+    let listed = crate::users::Listed::new(w);
+    (listed.loaded.iter())
+        .filter_map(|&k| {
+            let p = w.member(k)?.project;
+            let found = |it: &&crate::scan::Item| {
+                crate::stop::here();
+                !it.obsolete && words_in(p, it, &split).is_some()
+            };
+            let n = p.items.iter().filter(found).take(COUNTED + 1).count();
+            (n > 0).then_some(Elsewhere {
+                project: w.ids[k]?.to_string(),
+                count: n.min(COUNTED),
+                more: n > COUNTED,
+                search: words.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// The refusal `e` of a query that is only words, with the search that finds items by them;
@@ -453,12 +567,14 @@ fn searched(mut e: crate::Error, query: Option<&str>) -> crate::Error {
 
 /// The search for items by `words`, as a hint names it.
 fn by_words(words: &str) -> String {
+    format!("to find items by words: `tyr list {}`", search_flag(words))
+}
+
+/// `--search` with `words`, for a command.
+fn search_flag(words: &str) -> String {
     // `=`: words that start with a dash would be read as a flag.
     let equals = if words.starts_with('-') { '=' } else { ' ' };
-    format!(
-        "to find items by words: `tyr list --search{equals}{}`",
-        crate::api::command_word(words)
-    )
+    format!("--search{equals}{}", crate::api::command_word(words))
 }
 
 /// The scope of `paths`; the refusal of one that is not there says how to find an item, or
@@ -513,8 +629,24 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         return list_documents(ws, &w, k, args);
     }
     let scope = scope_of(ws, &args.paths)?;
-    let (mut candidates, dropped) = matching(ws, &w, k, &scope, args)?;
+    let Matching {
+        items: mut candidates,
+        mut found_in,
+        dropped,
+    } = matching(ws, &w, k, &scope, args)?;
     let notes: Vec<String> = dropped.iter().map(Dropped::note).collect();
+    // Only the words say what is looked for: with another filter, that may be why.
+    let alone = candidates.is_empty()
+        && k == 0
+        && scope.is_all()
+        && args.query.as_deref().is_none_or(|q| q.trim().is_empty())
+        && args.types.is_empty()
+        && args.field.is_empty()
+        && args.linked_to.is_none();
+    let elsewhere = match args.search.as_deref().map(str::trim) {
+        Some(words) if alone && !words.is_empty() => elsewhere(&w, words),
+        _ => Vec::new(),
+    };
     let at = |i: usize| ItemRef {
         project: k,
         item: i,
@@ -582,6 +714,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             groups_overlap: overlap,
             scope: scope_labels,
             notes,
+            elsewhere,
         });
     }
     sorted(&mut candidates, &order, args, |i, n| {
@@ -609,6 +742,10 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             "end_line" => Some(s.end_line.into()),
                             "text" => Some(it.data.clone().into()),
                             "obsolete" => Some(it.obsolete.into()),
+                            // The fields a word was found in alone, with `search`.
+                            "found_in" => {
+                                Some(found_in.get(&i).cloned().unwrap_or_default().into())
+                            }
                             "hash" => Some(it.hash().into()),
                             // Where its own document's layout places its values.
                             "laid" => super::document::layout_of_file(p, &it.file).ok().and_then(
@@ -690,6 +827,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             groups_overlap: false,
             scope: scope_labels,
             notes,
+            elsewhere,
         });
     }
     Ok(ListResult {
@@ -700,14 +838,17 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         groups_overlap: false,
         scope: scope_labels,
         notes,
+        elsewhere,
         items: candidates
             .into_iter()
             .map(|i| {
                 let it = &p.items[i];
                 let mut summary = ws.summary_ref(at(i));
+                let found_in = found_in.remove(&i).unwrap_or_default();
                 if !args.full {
                     return ListItem {
                         summary,
+                        found_in,
                         detail: None,
                     };
                 }
@@ -746,6 +887,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                     .collect();
                 ListItem {
                     summary,
+                    found_in,
                     detail: Some(ItemDetail {
                         fields,
                         data: it.data.clone(),
@@ -911,6 +1053,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             groups_overlap: overlap,
             scope: scope_labels,
             notes: Vec::new(),
+            elsewhere: Vec::new(),
         });
     }
     sorted(&mut candidates, &order, args, |i, n| {
@@ -949,6 +1092,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             groups_overlap: false,
             scope: scope_labels,
             notes: Vec::new(),
+            elsewhere: Vec::new(),
         });
     }
     Ok(ListResult {
@@ -959,6 +1103,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         groups_overlap: false,
         scope: scope_labels,
         notes: Vec::new(),
+        elsewhere: Vec::new(),
         items: candidates
             .into_iter()
             .map(|i| {
@@ -967,12 +1112,14 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
                 if !args.full {
                     return ListItem {
                         summary,
+                        found_in: Vec::new(),
                         detail: None,
                     };
                 }
                 summary.short_id.clear();
                 ListItem {
                     summary,
+                    found_in: Vec::new(),
                     detail: Some(ItemDetail {
                         fields: d.fields.clone(),
                         data: String::new(),

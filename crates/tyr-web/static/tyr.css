@@ -1434,7 +1434,10 @@ button.primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .sgrid-row.obsolete { opacity: .6; }
 .sgrid-row > span, .sgrid-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sgrid-row .key { display: inline-flex; gap: 4px; align-items: center; }
-.sgrid-title { font-family: var(--serif); }
+.sgrid-title { display: flex; gap: var(--s2); font-family: var(--serif); }
+.sgrid-title > span { overflow: hidden; text-overflow: ellipsis; }
+/* Which fields hold the words: at the title's right edge, giving way after the title. */
+.sgrid-title > .found-in { flex: none; max-width: 50%; margin-left: auto; font: var(--t-sm) var(--sans); line-height: inherit; }
 .sgrid-check { display: flex; justify-content: center; }
 .sgrid-check input { margin: 0; accent-color: var(--accent); }
 .sgrid-col { display: inline-flex; gap: 2px; align-items: center; position: relative; align-self: stretch; padding-right: 6px; }

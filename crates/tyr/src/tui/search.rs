@@ -62,6 +62,10 @@ pub struct SearchView {
     pub matches: Vec<ItemRef>,
     /// The added columns' values of each match, as text.
     pub values: Vec<Vec<String>>,
+    /// Of each match, the fields that hold a word its title, key and text do not.
+    pub found_in: Vec<Vec<String>>,
+    /// Where else the words were found, when nothing here has them.
+    pub elsewhere: Vec<String>,
     /// Why the query does not run.
     pub error: Option<String>,
     pub chosen: HashSet<ItemRef>,
@@ -124,6 +128,8 @@ impl Default for SearchView {
             committed: None,
             matches: Vec::new(),
             values: Vec::new(),
+            found_in: Vec::new(),
+            elsewhere: Vec::new(),
             error: None,
             chosen: HashSet::new(),
             cursor: 0,
@@ -181,6 +187,8 @@ impl SearchView {
                 self.ran = None;
                 self.matches.clear();
                 self.values.clear();
+                self.found_in.clear();
+                self.elsewhere.clear();
                 self.error = None;
                 self.anchor = None;
                 if prune {
@@ -233,7 +241,7 @@ impl SearchView {
     /// it does not find are let go.
     fn find(&mut self, ws: &Workspace, mode: QueryMode, text: &str, prune: bool) {
         let mut args = ListArgs {
-            select: std::iter::once("id".to_string())
+            select: (["id", "found_in"].map(String::from).into_iter())
                 .chain(self.columns.iter().cloned())
                 .collect(),
             sort: (self.sort.iter())
@@ -259,6 +267,8 @@ impl SearchView {
             .collect();
         self.matches.clear();
         self.values.clear();
+        self.found_in.clear();
+        self.elsewhere = r.elsewhere.iter().map(|e| e.said()).collect();
         self.anchor = None;
         for row in r.rows.unwrap_or_default() {
             let Some(&i) = row
@@ -269,9 +279,15 @@ impl SearchView {
                 continue;
             };
             self.matches.push(ItemRef::local(i));
+            let fields = row.get(1).and_then(|v| v.as_array());
+            self.found_in.push(
+                (fields.into_iter().flatten())
+                    .filter_map(|f| f.as_str().map(String::from))
+                    .collect(),
+            );
             self.values.push(
                 row.iter()
-                    .skip(1)
+                    .skip(2)
                     .map(|v| {
                         if v.is_null() {
                             String::new()
@@ -389,6 +405,13 @@ impl SearchView {
         }
     }
 
+    /// How many of the matches (of the chosen ones, if `chosen`) hold a word in fields alone.
+    pub fn in_fields(&self, chosen: bool) -> usize {
+        (self.matches.iter().zip(&self.found_in))
+            .filter(|(r, f)| !f.is_empty() && (!chosen || self.chosen.contains(r)))
+            .count()
+    }
+
     /// Move the divider by `by` percent.
     pub fn resize(&mut self, by: i16) {
         self.share = (self.share as i16 + by).clamp(SHARE.1 as i16, SHARE.2 as i16) as u16;
@@ -475,8 +498,9 @@ fn draw_box(f: &mut Frame, app: &App, area: Rect) {
         let n = s.matches.len();
         Span::styled(
             format!(
-                " {n} item{}{} ",
+                " {n} item{}{}{} ",
                 if n == 1 { "" } else { "s" },
+                tyr_core::query::in_fields_only(s.in_fields(false)),
                 if s.chosen.is_empty() {
                     String::new()
                 } else {
@@ -486,7 +510,10 @@ fn draw_box(f: &mut Frame, app: &App, area: Rect) {
             faint,
         )
     } else {
-        Span::styled(" words from titles, keys or text, or a query ", faint)
+        Span::styled(
+            " words from titles, keys, text or fields, or a query ",
+            faint,
+        )
     };
     let title = Line::from(vec![Span::raw(" Search "), said]);
     let b = super::ui::block(title, active);
@@ -518,12 +545,18 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
     if s.ran.is_none() || s.matches.is_empty() {
         // Why a query was not run, whole: the box shows what fits its edge.
         let refused = (s.error.as_deref()).filter(|_| s.mode() == QueryMode::Cel);
+        let none = format!(
+            "No items match: try fewer words, or another query.{}",
+            (s.elsewhere.iter())
+                .map(|e| format!(" {e}."))
+                .collect::<String>()
+        );
         let note = if let Some(e) = refused {
             e
         } else if s.ran.is_none() {
-            "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query, ? helps."
+            "Type words from titles, keys, text or fields, or a query such as type == \"…\" and press Enter. b builds a query, ? helps."
         } else {
-            "No items match: try fewer words, or another query."
+            &none
         };
         f.render_widget(
             Paragraph::new(Line::styled(note, faint)).wrap(ratatui::widgets::Wrap { trim: true }),
@@ -609,7 +642,26 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
             cell(&key_of(r), key_w + 1),
             Style::new().fg(ACCENT),
         ));
-        spans.push(Span::raw(cell(&it.title, title_w)));
+        // Found in fields alone: which, at the title's right edge, where it gives way.
+        let found_in: Vec<_> = (s.found_in.get(i).into_iter().flatten())
+            .map(|f| match app.rendered {
+                true => p.model.field_name(&it.item_type, f),
+                false => std::borrow::Cow::Borrowed(f.as_str()),
+            })
+            .collect();
+        let found_in = match found_in.as_slice() {
+            [] => String::new(),
+            names => format!("in {}", names.join(", ")),
+        };
+        let found_w = found_in.chars().count().min(title_w / 2);
+        spans.push(Span::raw(cell(
+            &it.title,
+            title_w - found_w - usize::from(found_w > 0),
+        )));
+        if found_w > 0 {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(cell(&found_in, found_w), faint));
+        }
         for (v, c) in s
             .values
             .get(i)

@@ -190,7 +190,11 @@ impl App {
             });
         }
         self.mode = Mode::Actions(ActionsMenu {
-            title: format!("{n} chosen items"),
+            // Found by a field nobody sees in the matches' columns: said before a change.
+            title: format!(
+                "{n} chosen items{}",
+                tyr_core::query::in_fields_only(self.search.in_fields(true))
+            ),
             items,
             selected: 0,
             many: true,

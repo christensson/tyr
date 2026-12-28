@@ -165,6 +165,9 @@ EditModelResult.link_rules
 EditModelResult.note
 EditModelResult.path
 EditModelResult.written
+Elsewhere.count
+Elsewhere.more
+Elsewhere.project
 EventFile.events
 EventFile.file
 EventRow.fields
@@ -333,6 +336,7 @@ ListItem.data
 ListItem.end_line
 ListItem.fields
 ListItem.file
+ListItem.found_in
 ListItem.hash
 ListItem.id
 ListItem.key
@@ -345,6 +349,7 @@ ListItem.title
 ListItem.type
 ListResult.columns
 ListResult.count
+ListResult.elsewhere
 ListResult.groups
 ListResult.items
 ListResult.notes

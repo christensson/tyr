@@ -1,9 +1,9 @@
-//! The Search perspective: a search box (words for titles, keys and text, or a CEL query, told
+//! The Search perspective: a search box (words for titles, keys, text and fields, or a CEL query, told
 //! apart by `tyr_core::query::classify`), the matches in a list with columns of one's
 //! choice and several chosen at once, and below it the chosen items, read as Document
 //! shows them. Words are matched here, in the index the app already holds, as they are
-//! typed (titles and keys; the server adds the items whose text holds them, after those,
-//! once typing rests); a query is run by the server on Enter, a page at a time (`list` with `offset`
+//! typed (titles and keys; the server adds the items whose text or text fields hold them,
+//! after those, each found in fields alone saying which, once typing rests); a query is run by the server on Enter, a page at a time (`list` with `offset`
 //! and `limit`). The list draws only the rows in view. Only what is shown is read: the
 //! added columns for the rows in view, the text and the placed values for the items read.
 
@@ -73,6 +73,10 @@ pub struct Results {
     pub ids: Vec<String>,
     /// How many match in all.
     pub total: usize,
+    /// Of the items words found in fields alone: those fields.
+    pub found_in: HashMap<String, Vec<String>>,
+    /// Where else the words were found, when nothing here has them.
+    pub elsewhere: Vec<String>,
     pub error: Option<String>,
     /// A read is on its way.
     pub loading: bool,
@@ -96,10 +100,28 @@ impl Results {
         match self.mode {
             None => Some((
                 "Search for items",
-                "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query.".into(),
+                "Type words from titles, keys, text or fields, or a query such as type == \"…\" and press Enter. b builds a query.".into(),
             )),
             Some(_) if self.loading => None,
-            Some(_) => Some(("No items match", "Try fewer words, or another query.".into())),
+            Some(_) => {
+                let mut hint = "Try fewer words, or another query.".to_string();
+                for e in &self.elsewhere {
+                    hint.push(' ');
+                    hint.push_str(e);
+                    hint.push('.');
+                }
+                Some(("No items match", hint))
+            }
+        }
+    }
+
+    /// How many of `ids` (`None`: of all matches) words found in fields alone.
+    pub fn in_fields(&self, ids: Option<&[String]>) -> usize {
+        match ids {
+            None => self.found_in.len(),
+            Some(ids) => (ids.iter())
+                .filter(|i| self.found_in.contains_key(*i))
+                .count(),
         }
     }
 }
@@ -534,13 +556,13 @@ pub fn run() {
                 query: text.clone(),
                 total: ids.len(),
                 ids,
-                error: None,
-                // Until the server says which items' text holds the words.
+                // Until the server says which items' text or fields hold the words.
                 loading: true,
+                ..Results::default()
             });
             api::perf::painted("search words drawn", t0);
-            // The items whose text holds the words too, after those, asked of the server
-            // once typing rests (the index holds no text). The chosen items no longer found
+            // The items whose text or fields hold the words too, after those, asked of the
+            // server once typing rests (the index holds neither). The chosen items no longer found
             // are let go only after its answer, by all the words find; not when the
             // request fails or the box has changed meanwhile.
             let project = s.project();
@@ -548,7 +570,7 @@ pub fn run() {
             later(TEXT_MS, st.texting, move || {
                 spawn_local(async move {
                     let st = state();
-                    let a = json!({"search": text, "select": ["id"], "sort": sort});
+                    let a = json!({"search": text, "select": ["id", "found_in"], "sort": sort});
                     let answer = api::read(&project, "list", a).await;
                     // Not for another search, nor another project.
                     if st.seq.get_value() != seq {
@@ -558,6 +580,10 @@ pub fn run() {
                     if store().project() != project {
                         return;
                     }
+                    let (found_in, elsewhere) = match &answer {
+                        Ok(v) => (found_in(v), elsewhere(v)),
+                        Err(_) => Default::default(),
+                    };
                     let (answer, failed) = match answer {
                         Ok(v) => (Some(ids_of(&v)), None),
                         Err(e) => (None, Some(e.message)),
@@ -570,7 +596,7 @@ pub fn run() {
                         {
                             st.results.update(|r| {
                                 r.error = Some(format!(
-                                    "Titles and keys only: the text could not be searched ({e})"
+                                    "Titles and keys only: text and fields could not be searched ({e})"
                                 ))
                             });
                         }
@@ -581,6 +607,8 @@ pub fn run() {
                     st.results.update(|r| {
                         r.total = ids.len();
                         r.ids = ids.clone();
+                        r.found_in = found_in;
+                        r.elsewhere = elsewhere;
                     });
                     // Kept chosen while typing: dropped only when the words rest.
                     let project2 = project.clone();
@@ -637,8 +665,7 @@ pub fn run() {
                             query: text.clone(),
                             ids: ids.clone(),
                             total,
-                            error: None,
-                            loading: false,
+                            ..Results::default()
                         });
                         api::perf::painted("search query drawn", t0);
                         if complete {
@@ -663,6 +690,30 @@ pub fn run() {
 fn ids_of(v: &Value) -> Vec<String> {
     (v["rows"].as_array().into_iter().flatten())
         .filter_map(|r| r[0].as_str().map(str::to_string))
+        .collect()
+}
+
+/// The fields that alone hold a word, of each item so found.
+fn found_in(v: &Value) -> HashMap<String, Vec<String>> {
+    let names = |v: &Value| -> Vec<String> {
+        (v.as_array().into_iter().flatten())
+            .filter_map(|f| f.as_str().map(str::to_string))
+            .collect()
+    };
+    (v["rows"].as_array().into_iter().flatten())
+        .filter_map(|r| Some((r[0].as_str()?.to_string(), names(&r[1]))))
+        .filter(|(_, fields)| !fields.is_empty())
+        .collect()
+}
+
+/// What an answer says of the projects that have the words, when nothing here does.
+fn elsewhere(v: &Value) -> Vec<String> {
+    (v["elsewhere"].as_array().into_iter().flatten())
+        .map(|e| {
+            let count = e["count"].as_u64().unwrap_or(0) as usize;
+            let project = e["project"].as_str().unwrap_or_default();
+            tyr_core::api::list::elsewhere_said(project, count, e["more"] == true)
+        })
         .collect()
 }
 
@@ -1188,7 +1239,7 @@ fn search_bar() -> AnyView {
                 {icon(Icon::Search)}
                 <input id="search-input" type="search" autocomplete="off" spellcheck="false"
                     list="search-recent"
-                    placeholder="Words from titles, keys or text, or a query: type == \"…\" (Enter runs it)"
+                    placeholder="Words from titles, keys, text or fields, or a query: type == \"…\" (Enter runs it)"
                     aria-label="Search: words or a query"
                     aria-describedby="search-said"
                     prop:value=move || st.text.get()
@@ -1233,6 +1284,7 @@ fn search_bar() -> AnyView {
                             let n = r.total;
                             let chosen = st.selected.with(HashSet::len);
                             let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+                            let what = what + &tyr_core::query::in_fields_only(r.in_fields(None));
                             let clear = (chosen > 0).then(|| view! {
                                 <button class="sm ghost clear-choice" on:click=|_| clear_choice()
                                     title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
@@ -1616,6 +1668,16 @@ fn grid_row(i: usize, id: String) -> AnyView {
         }
     };
     let label = format!("Choose {name}");
+    // The words are in these fields alone, which no column may show.
+    let found_in = (st.results)
+        .with_untracked(|r| r.found_in.get(&id).cloned())
+        .map(|fields| {
+            let names: Vec<String> = (fields.iter())
+                .map(|f| crate::words::name_text(&row.ty, f))
+                .collect();
+            let said = format!("in {}", names.join(", "));
+            view! { <span class="found-in muted" title=said.clone()>{said.clone()}</span> }
+        });
     view! {
         <div class="sgrid-row" role="option" id=format!("srow-{i}")
             aria-selected=move || chosen.get().to_string()
@@ -1638,7 +1700,7 @@ fn grid_row(i: usize, id: String) -> AnyView {
                     on:click=move |ev: web_sys::MouseEvent| { ev.stop_propagation(); choose(i, true, ev.shift_key()); }/>
             </span>
             <span class="key" title=name.clone()>{name.clone()}{marks(&id)}</span>
-            <span class="sgrid-title" title=title.clone()>{title.clone()}</span>
+            <span class="sgrid-title"><span title=title.clone()>{title.clone()}</span>{found_in}</span>
             {cols}
         </div>
     }
@@ -2287,6 +2349,44 @@ mod tests {
         assert_eq!(kept_by_words("brake", Some("brake"), None), None);
         assert_eq!(kept_by_words("brake", Some("brake l"), Some(&found)), None);
         assert_eq!(kept_by_words("brake", None, Some(&found)), None);
+    }
+
+    /// <tyr-item id="805d3aeb-bdb4-4fe8-9d9e-1a814a381499" type="unittest">
+    /// Items words found in fields alone keep which, by id, and are counted, all or among some;
+    /// where nothing here has the words, the line under "No items match" names the projects that
+    /// have them. The form that changes several items says how many of them are such.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn matches_in_fields_are_told() {
+        let v = json!({"rows": [["a", []], ["b", ["acceptance"]], ["c", ["source", "note"]]]});
+        let mut r = Results {
+            mode: Some(QueryMode::Text),
+            ids: ids_of(&v),
+            total: 3,
+            found_in: found_in(&v),
+            ..Results::default()
+        };
+        assert_eq!(r.found_in["c"], ["source", "note"]);
+        assert_eq!(
+            (r.in_fields(None), r.found_in.contains_key("a")),
+            (2, false)
+        );
+        assert_eq!(r.in_fields(Some(&["a".to_string(), "b".to_string()])), 1);
+        assert!(elsewhere(&v).is_empty());
+
+        r.ids.clear();
+        r.elsewhere = elsewhere(&json!({"elsewhere": [
+            {"project": "probe-kit", "count": 1},
+            {"project": "big", "count": 100, "more": true},
+        ]}));
+        assert_eq!(
+            r.no_rows().unwrap().1,
+            "Try fewer words, or another query. probe-kit has 1 item with these words. \
+             big has more than 100 items with these words."
+        );
+        let form = include_str!("change.rs");
+        assert!(form.contains("r.in_fields(Some(&ids))"));
     }
 
     /// <tyr-item id="3c1e7a9b-58d2-4f60-9b14-6e2a0c8d5f31" type="unittest">

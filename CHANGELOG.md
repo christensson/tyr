@@ -646,6 +646,13 @@ pre-release and builds from source.
 
 ### Changed
 
+- Searching for words also looks in text fields such as acceptance criteria: `tyr list --search`,
+  `tyr_list`, and Search in both UIs. Such items come after those with the words in the title, key
+  or text, and say where: a row ends with `in acceptance`, JSON has `found_in`, and the UIs count
+  them beside the matches and before a change of the chosen items. Values of a fixed set, numbers
+  and derived fields are not searched. A script that counts what `tyr list -s` gives can get more.
+  Queries, rules of the model and lists in documents find what they did. Where nothing in the
+  project has the words but a project it lists does, the answer names it (`elsewhere`).
 - The pickers of items offer one with a key before one without where both match alike, and leave
   out what only has the letters typed, scattered, when something holds the words.
 - `tyr diff`, `log` and a change report name a changed entry of `externals` by its id

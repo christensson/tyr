@@ -167,8 +167,9 @@ The item selected in the document is the focused item when you switch back.
 ### Search
 
 Items found by words or a query, several chosen and read together. The search box on top
-reads words (each must occur in the title, key or text, matched as you type; the text's
-matches after the others) or a CEL query (run with `Enter`); its chip says Words or CEL and
+reads words (each must occur in the title, key, text or a text field, matched as you type; the text's
+matches after those in titles and keys, and last those in fields, which end with `in Acceptance`; the
+box counts them, and so does the menu that changes the chosen items) or a CEL query (run with `Enter`); its chip says Words or CEL and
 `Ctrl+T` switches it, `↑` recalls earlier queries.
 
 Below are the matches, Key and Title and the columns `z c` adds, in the order ticked; `z S`

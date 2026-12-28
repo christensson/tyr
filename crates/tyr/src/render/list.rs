@@ -3,6 +3,10 @@ use super::*;
 impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = listed(self, s);
+        for e in &self.elsewhere {
+            let note = format!("note: none here; {}: `{}`", e.said(), e.command());
+            out.push_str(&format!("{}\n", s.warn(&note)));
+        }
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.warn(&format!("note: {n}"))));
         }
@@ -101,7 +105,7 @@ fn listed(list: &ListResult, s: &Styles) -> String {
     let fixed = if iw > 0 { iw + 2 } else { 0 } + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
     let title_w = terminal_width().map(|w| w.saturating_sub(fixed).max(20));
     let mut out = String::new();
-    for r in rows {
+    for (r, item) in rows.into_iter().zip(&list.items) {
         let loc = loc_of(&r);
         let id = if iw > 0 {
             format!("{}{}  ", s.id(&r.short_id), pad(&r.short_id, iw))
@@ -131,8 +135,13 @@ fn listed(list: &ListResult, s: &Styles) -> String {
         } else {
             format!("  {}", s.dim(&loc))
         };
+        // Words found in fields alone: which.
+        let found_in = match item.found_in.as_slice() {
+            [] => String::new(),
+            fields => format!("  {}", s.dim(&format!("in {}", fields.join(", ")))),
+        };
         let line = format!(
-            "{id}{key}{}{}  {title}{loc}",
+            "{id}{key}{}{}  {title}{loc}{found_in}",
             s.ty(&r.item_type),
             pad(&r.item_type, tw),
         );
