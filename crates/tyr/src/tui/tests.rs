@@ -10,6 +10,7 @@ mod questions;
 mod review;
 mod seen;
 mod shown;
+mod strict;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
 /// A write of the terminal UI waits for the project's write lock, held by another
@@ -12365,7 +12366,7 @@ fn a_write_cut_off_is_said_in_the_status_line() {
     std::fs::write(&note, text).unwrap();
     let left = "warning: the last write (tyr move A-1 --to b.md) was cut off: src/gone.rs is \
                 written, requirements/new.md is not; ";
-    app.say_cut_off();
+    app.look_at_cut_off();
     assert!(app.status.starts_with(left), "{}", app.status);
     app.status.clear();
     for says in [true, false] {
@@ -12385,6 +12386,6 @@ fn a_write_cut_off_is_said_in_the_status_line() {
     }
     assert!(!note.exists());
     app.status.clear();
-    app.say_cut_off();
+    app.look_at_cut_off();
     assert_eq!(app.status, "");
 }

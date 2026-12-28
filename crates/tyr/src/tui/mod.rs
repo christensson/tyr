@@ -211,7 +211,7 @@ pub fn prepare(
 pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     app.mcp = link.as_ref().map(|l| l.about.clone());
     app.on_screen = true;
-    app.say_cut_off();
+    app.look_at_cut_off();
     let root = app.ws.project().model.root.clone();
     // Before the terminal is the UI's: from here SIGTERM gives it back.
     let stop = stop_on_sigterm();
@@ -400,6 +400,9 @@ fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
     }
 }
 
+/// How often the files are looked at.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,
@@ -409,7 +412,11 @@ fn event_loop(
     app.fit(terminal.size()?.width);
     // With an MCP server, what it sends is taken often; else the files are looked at now
     // and then.
-    let idle = std::time::Duration::from_millis(if link.is_some() { 250 } else { 2000 });
+    let idle = match link {
+        Some(_) => std::time::Duration::from_millis(250),
+        None => LOOK,
+    };
+    let mut looked = std::time::Instant::now();
     let mut due = false;
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -436,6 +443,11 @@ fn event_loop(
             // The pins file, also with an MCP server: a stat (ADR 0032).
             if app.look_at_pins() {
                 app.status = "pinned items changed elsewhere: ' lists them".into();
+            }
+            // So too whether a write was cut off, which need not change a file.
+            if looked.elapsed() >= LOOK {
+                looked = std::time::Instant::now();
+                app.look_at_cut_off();
             }
             continue;
         }

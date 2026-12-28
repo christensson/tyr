@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use tyr_core::api::Workspace;
+use tyr_core::api::check::shown;
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::scope::Scope;
 use tyr_core::diagnostic::{Diagnostic, Severity};
@@ -41,6 +42,10 @@ pub enum Row {
     Group { label: String, count: usize },
     /// A problem, by its index in [`Check::problems`].
     Problem(usize),
+    /// The heading of what only `--strict` finds, the last group, with how many there are.
+    OnlyStrict(usize),
+    /// A finding only `--strict` reports, by its index in [`Check::only_strict`].
+    Strict(usize),
     /// In coverage mode, a coverage rule as `tyr coverage` shows it, by its index in
     /// [`Check::coverage`].
     Rule(usize),
@@ -86,6 +91,9 @@ pub struct Missing {
 #[derive(Debug, Clone, Default)]
 pub struct Check {
     pub problems: Vec<Problem>,
+    /// What `tyr check --strict` reports beyond [`Check::problems`]: no problems, so neither
+    /// counted nor marked. Empty when Check shows the strict check itself.
+    pub only_strict: Vec<Problem>,
     marks: HashMap<usize, Mark>,
     missing: HashMap<usize, Vec<Missing>>,
     /// What it shows and how it was computed.
@@ -120,6 +128,16 @@ impl Check {
         for (i, it) in items.iter().enumerate() {
             by_file.entry(it.file.as_str()).or_default().push(i);
         }
+        let item_of = |d: &Diagnostic| {
+            by_file.get(d.file.as_str()).and_then(|is| {
+                is.iter()
+                    .copied()
+                    .filter(|&i| {
+                        items[i].line <= d.line && d.line <= items[i].end_line.max(items[i].line)
+                    })
+                    .max_by_key(|&i| items[i].line)
+            })
+        };
         let mut check = Check {
             hint: tyr_core::api::check::suspect_hint(&diags),
             ..Check::default()
@@ -130,14 +148,7 @@ impl Check {
                 Severity::Error => Kind::Error,
                 _ => Kind::Warning,
             };
-            let item = by_file.get(d.file.as_str()).and_then(|is| {
-                is.iter()
-                    .copied()
-                    .filter(|&i| {
-                        items[i].line <= d.line && d.line <= items[i].end_line.max(items[i].line)
-                    })
-                    .max_by_key(|&i| items[i].line)
-            });
+            let item = item_of(&d);
             if let Some(i) = item {
                 let mark = match d.severity {
                     Severity::Error => Mark::Error,
@@ -151,6 +162,21 @@ impl Check {
                 diagnostic: d,
                 item,
             });
+        }
+        if !options.strict {
+            let found = shown::only_strict(ws, scope);
+            // Each stands on its item's first line, and an old project has thousands.
+            let mut starts: HashMap<(&str, usize), usize> = HashMap::new();
+            if !found.is_empty() {
+                starts.extend((items.iter().enumerate()).map(|(i, it)| ((&*it.file, it.line), i)));
+            }
+            check.only_strict = (found.into_iter())
+                .map(|d| Problem {
+                    kind: Kind::Error,
+                    item: starts.get(&(&*d.file, d.line)).copied(),
+                    diagnostic: d,
+                })
+                .collect();
         }
         let model = &ws.project().model;
         for c in tyr_core::check::coverage(&snap.world()) {
@@ -233,18 +259,29 @@ impl Check {
             .to_string()
     }
 
-    /// Whether row `k` of [`Check::rows`] can be selected: a problem or an item without
-    /// its link (not a heading).
+    /// Whether row `k` of [`Check::rows`] can be selected: a problem, a finding of the strict
+    /// check or an item without its link (not a heading).
     pub fn is_problem(rows: &[Row], k: usize) -> bool {
-        matches!(rows.get(k), Some(Row::Problem(_) | Row::Uncovered(_)))
+        matches!(
+            rows.get(k),
+            Some(Row::Problem(_) | Row::Strict(_) | Row::Uncovered(_))
+        )
+    }
+
+    /// The problem or finding of the strict check that `row` shows.
+    pub fn problem(&self, row: &Row) -> Option<&Problem> {
+        match row {
+            Row::Problem(k) => self.problems.get(*k),
+            Row::Strict(k) => self.only_strict.get(*k),
+            _ => None,
+        }
     }
 
     /// The item of row `k`, if it has one.
     pub fn row_item(&self, rows: &[Row], k: usize) -> Option<ItemRef> {
         match rows.get(k)? {
-            Row::Problem(p) => self.problems[*p].item.map(ItemRef::local),
             Row::Uncovered(r) => Some(*r),
-            Row::Group { .. } | Row::Rule(_) | Row::NotNeeded(_) => None,
+            row => self.problem(row)?.item.map(ItemRef::local),
         }
     }
 
@@ -271,8 +308,13 @@ impl Check {
         self.problems.iter().filter(move |p| p.item == Some(i))
     }
 
-    /// The rows of the Check pane: errors, then each kind of gap, then warnings by code,
-    /// each under a heading with its count. In coverage mode, each rule followed by the
+    /// What only `--strict` finds of item `i`.
+    pub fn only_strict_of(&self, i: usize) -> impl Iterator<Item = &Problem> {
+        self.only_strict.iter().filter(move |p| p.item == Some(i))
+    }
+
+    /// The rows of the Check pane: errors, then each kind of gap, then warnings by code, then
+    /// what only `--strict` finds, each under a heading with its count. In coverage mode, each rule followed by the
     /// items it finds without their link.
     pub fn rows(&self) -> Vec<Row> {
         if self.options.coverage {
@@ -307,6 +349,10 @@ impl Check {
                 count: ks.len(),
             });
             out.extend(ks.into_iter().map(Row::Problem));
+        }
+        if !self.only_strict.is_empty() {
+            out.push(Row::OnlyStrict(self.only_strict.len()));
+            out.extend((0..self.only_strict.len()).map(Row::Strict));
         }
         out
     }

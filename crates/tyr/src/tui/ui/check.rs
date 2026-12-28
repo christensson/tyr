@@ -1,6 +1,7 @@
 //! The drawing of the Check perspective.
 
 use super::*;
+use tyr_core::api::check::shown;
 
 /// The Check pane: problems under group headings, each with its item.
 pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
@@ -15,36 +16,42 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
         },
         active,
     );
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    let mut area = inner;
+    // First what a write cut off left: what is listed below is of files half written.
+    if let Some(left) = &app.cut_off {
+        area = above_rows(f, left, Color::Yellow, area);
+    }
     let rows = app.check.rows();
     if coverage && rows.is_empty() {
         let text = match &app.check.coverage_error {
             Some(e) => Line::styled(format!(" {e}"), Style::new().fg(Color::Yellow)),
             None => Line::styled(" No coverage rule applies.", faint),
         };
-        f.render_widget(
-            Paragraph::new(text).wrap(Wrap { trim: false }).block(b),
-            area,
-        );
+        f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
         return;
+    }
+    let only_strict = app.check.only_strict.len();
+    if !coverage && app.check.problems.is_empty() {
+        area = above_rows(f, " ✓ No problems.", Color::Green, area);
+        let more = match only_strict {
+            0 => " Every item is valid and every required link is there.".to_string(),
+            n => format!(" {}:", shown::no_problems_but(n)),
+        };
+        area = above_rows(f, &more, Color::DarkGray, area);
+    } else if !coverage && only_strict > 0 {
+        area = below_rows(f, vec![shown::ABOUT.to_string()], rows.len(), area);
     }
     if rows.is_empty() {
-        let p = Paragraph::new(vec![
-            Line::styled(" ✓ No problems.", Style::new().fg(Color::Green)),
-            Line::styled(
-                " Every item is valid and every required link is there.",
-                faint,
-            ),
-        ])
-        .wrap(Wrap { trim: false })
-        .block(b);
-        f.render_widget(p, area);
         return;
     }
-    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let width = (area.width as usize).saturating_sub(1);
     let p = app.ws.project();
-    let lines: Vec<ListItem> = rows
-        .iter()
-        .map(|r| match r {
+    // On the selected row's dark gray, dark gray text could not be read.
+    let on_selected = |n: usize| active && n == app.check_sel;
+    let lines: Vec<ListItem> = (rows.iter().enumerate())
+        .map(|(n, r)| match r {
             check::Row::Group { label, count } => {
                 let color = if label == "Errors" {
                     Color::Red
@@ -126,14 +133,30 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 }
                 ListItem::new(row(left, Vec::new(), width))
             }
-            check::Row::Problem(k) => {
-                let pr = &app.check.problems[*k];
+            // Dim, without a colour that says wrong: `tyr check` passes with them.
+            check::Row::OnlyStrict(n) => ListItem::new(row(
+                vec![Span::styled(
+                    shown::HEADING,
+                    faint.add_modifier(Modifier::BOLD),
+                )],
+                vec![Span::styled(n.to_string(), faint)],
+                width,
+            )),
+            check::Row::Problem(_) | check::Row::Strict(_) => {
+                let Some(pr) = app.check.problem(r) else {
+                    return ListItem::new("");
+                };
+                let dim = matches!(r, check::Row::Strict(_)) && !on_selected(n);
+                let faint = match on_selected(n) {
+                    true => Style::new(),
+                    false => faint,
+                };
                 let mut left = vec![Span::raw("  ")];
                 match pr.item {
                     Some(i) => left.extend(name_spans(
                         item_key(p, &p.items[i]),
                         &p.items[i],
-                        false,
+                        dim,
                         false,
                     )),
                     None => left.push(Span::styled(
@@ -150,7 +173,6 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     let list = List::new(lines)
-        .block(b)
         .highlight_style(if active {
             Style::new()
                 .bg(Color::DarkGray)
@@ -163,5 +185,16 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
     let sel = check::Check::is_problem(&rows, app.check_sel).then_some(app.check_sel);
     let mut state = ListState::default().with_selected(sel);
     f.render_stateful_widget(list, area, &mut state);
-    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+    app.hits.borrow_mut().left = Some((area, state.offset()));
+}
+
+/// Draw `text`, wrapped, at the top of a list's `area`, at most half of it; the area left.
+fn above_rows(f: &mut Frame, text: &str, color: Color, area: Rect) -> Rect {
+    let style = Style::new().fg(color);
+    let mut lines = crate::tui::document::plain_lines(text, area.width as usize, style);
+    lines.truncate((area.height as usize / 2).max(1));
+    let h = lines.len() as u16;
+    let [head, rest] = Layout::vertical([Constraint::Length(h), Constraint::Min(0)]).areas(area);
+    f.render_widget(Paragraph::new(lines), head);
+    rest
 }

@@ -981,6 +981,9 @@ pub struct App {
     said: Option<String>,
     /// What the write before it left when that was cut off, said with it.
     left: Option<String>,
+    /// What the last write left when it was cut off, as last looked at: Check says it above
+    /// its rows for as long as it is so ([`App::look_at_cut_off`]).
+    pub cut_off: Option<String>,
     /// Drawn on a terminal ([`super::show`]): a write waiting for the lock says so on the
     /// screen at once ([`super::say_now`]).
     pub on_screen: bool,
@@ -1265,6 +1268,7 @@ impl App {
             lost: None,
             said: None,
             left: None,
+            cut_off: None,
             on_screen: false,
             repaint: false,
             vcs_paths: Vec::new(),
@@ -2735,7 +2739,13 @@ impl App {
                 if self.check.options.coverage {
                     self.status = self.check.coverage_summary();
                 } else if self.check.problems.is_empty() {
-                    self.status = "no problems: check finds nothing".into();
+                    self.status = match self.check.only_strict.len() {
+                        0 => "no problems: check finds nothing".into(),
+                        n => format!(
+                            "no problems; {}",
+                            tyr_core::api::check::shown::no_problems_but(n)
+                        ),
+                    };
                 } else if let Some(h) = &self.check.hint {
                     // Where to look further down, as `tyr check` ends with it.
                     self.status = h.clone();
@@ -2841,11 +2851,22 @@ impl App {
         true
     }
 
-    /// Say in the status line what the last write left when it was cut off: at the start.
-    pub fn say_cut_off(&mut self) {
-        if let Some(left) = tyr_core::lock::cut_off::left(&self.ws.project().model.root) {
-            self.status = left;
+    /// Look whether the last write left something when it was cut off, for Check to say, and
+    /// say it in the status line when it is news: at the start, and with the files. While a
+    /// write is under way what was found stays. Whether something changed.
+    pub fn look_at_cut_off(&mut self) -> bool {
+        let root = &self.ws.project().model.root;
+        let Ok(now) = tyr_core::lock::cut_off::look(root) else {
+            return false;
+        };
+        if now == self.cut_off {
+            return false;
         }
+        if let Some(left) = &now {
+            self.status = left.clone();
+        }
+        self.cut_off = now;
+        true
     }
 
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another
@@ -2928,6 +2949,8 @@ impl App {
     /// found follow, so that its own message does not hide them. What a write cut off before it
     /// left comes first: the line may end before the last of it, and it is not said again.
     fn after_write(&mut self, msg: String) -> String {
+        // Its lock is let go: a write that changed files told it the last time.
+        self.look_at_cut_off();
         let msg = match self.said.take() {
             Some(said) => format!("{msg} · {said}"),
             None => msg,

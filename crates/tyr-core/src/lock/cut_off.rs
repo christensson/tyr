@@ -178,28 +178,40 @@ pub(super) fn released(ticket: u64) {
 /// end that does not write itself; `None` when it ended, when what it left was undone or
 /// finished since, and while a write is under way. Changes nothing.
 pub fn left(root: &Path) -> Option<String> {
+    look(root).ok().flatten()
+}
+
+/// A write is under way: what the one before it left cannot be told now.
+#[derive(Debug)]
+pub struct UnderWay;
+
+/// [`left`], for a front end that looks again and again and shows what it found: it keeps that
+/// while a write is under way.
+pub fn look(root: &Path) -> Result<Option<String>, UnderWay> {
     let root = super::real_root(root);
-    let lock = super::lock_file(&super::runtime_place().ok()?, &root);
-    let note = note_path(&root, &lock)?;
-    if !note.exists() {
-        return None;
-    }
+    let Ok(place) = super::runtime_place() else {
+        return Ok(None);
+    };
+    let lock = super::lock_file(&place, &root);
+    let Some(note) = note_path(&root, &lock).filter(|n| n.exists()) else {
+        return Ok(None);
+    };
     let left = {
         // Held by nobody while the note is read, else it is of a write under way. No lock file:
         // nobody holds it (the runtime directory is new after a restart).
         let held = match File::open(&lock) {
             Ok(f) => {
-                f.try_lock_shared().ok()?;
+                f.try_lock_shared().map_err(|_| UnderWay)?;
                 Some(f)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return None,
+            Err(_) => return Ok(None),
         };
         let left = read(&note);
         drop(held);
-        left?
+        left
     };
-    left.told(&root)
+    Ok(left.and_then(|l| l.told(&root)))
 }
 
 /// A change of files, which may be cut off, from here until the last scope inside it is dropped.

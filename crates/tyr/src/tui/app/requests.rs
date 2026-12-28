@@ -321,7 +321,7 @@ impl App {
                 {
                     let rows = self.check.rows();
                     let at = rows.iter().position(|row| {
-                        matches!(row, super::check::Row::Problem(p) if self.check.problems[*p].diagnostic.file == *f)
+                        (self.check.problem(row)).is_some_and(|p| p.diagnostic.file == *f)
                     });
                     match at {
                         Some(k) => self.check_sel = k,

@@ -346,6 +346,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         add(gaps, "gap", "gaps", Color::Yellow);
         add(warnings, "warning", "warnings", Color::Yellow);
     }
+    // No problems, so not among the counts: a gate with `--strict` fails on them.
+    let only_strict = app.check.only_strict.len();
+    if only_strict > 0 {
+        let said = tyr_core::api::check::shown::counted(only_strict);
+        spans.push(Span::styled(format!("{said}  "), faint));
+    }
     spans.push(Span::styled(
         format!(
             "{} item{}  {}",
@@ -1382,6 +1388,14 @@ fn item_lines_for(
                 format!("{mark} {}", p.diagnostic.message),
                 Style::new().fg(color),
             ));
+        }
+        // Last and dim, without a mark: no problem of it.
+        for (n, p) in app.check.only_strict_of(i.item).enumerate() {
+            if n == 0 {
+                let heading = tyr_core::api::check::shown::HEADING;
+                lines.push(Line::styled(format!("{heading}:"), faint));
+            }
+            lines.push(Line::styled(format!("· {}", p.diagnostic.message), faint));
         }
     }
     (lines, links)

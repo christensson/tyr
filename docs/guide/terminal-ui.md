@@ -191,6 +191,17 @@ What `tyr check` finds, grouped: errors, gaps (a link a rule requires or wants a
 lacks, see [Coverage](model.md#coverage)), warnings. `↑` `↓` go from problem to problem with
 the item beside it, and `Enter` goes on to its links to fix it.
 
+**Only with --strict**, the last group, dim, is what the gate `tyr check --strict` reports beyond
+that: items without a title, and texts that break their type's [wording
+rules](commands.md#tyr-check). They are no problems: they mark no item and are not in the counts
+of the tab and the header, which says beside them how many there are (`2 only with --strict`).
+With no problem at all, Check says how many findings fail only `tyr check --strict`, so that a red
+CI is no surprise. `--strict` also fails on every warning. Without such findings the group is not
+there. `tyr check --strict --tui` shows them as the errors they are there.
+
+After a write that was cut off (tyr killed between two files), Check says [what it
+left](configuration.md#editing-behaviour) above the rows, until the files are whole again.
+
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
 sentence, covered/total, and ✓ when every item has its link. `z c` again shows the problems.
 In place of a count it can say:
