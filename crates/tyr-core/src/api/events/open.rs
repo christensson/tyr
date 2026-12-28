@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::words::{linking_reasons, qualified, target_reasons};
+use super::words::{first_names, linking_reasons, qualified, target_reasons};
 use super::{EventRow, EventsResult, Linking, Status, TargetRow, TypeSection, Verdict, letter};
 use crate::api::Workspace;
 use crate::diagnostic::{Code, Diagnostic, Severity};
@@ -250,11 +250,13 @@ fn key(name: &str, id: &str) -> Key {
     (name.to_string(), id.to_string())
 }
 
-/// An event type's section, with its targets by name and what its sources are called.
+/// An event type's section, with its targets by name, what its sources are called, and which
+/// of them are of one run: the expected run and the commit they name.
 struct Section<'a> {
     t: &'a TypeSection,
     targets: HashMap<Key, &'a TargetRow>,
     runs: Vec<String>,
+    same: Vec<Option<(usize, String)>>,
 }
 
 impl<'a> Section<'a> {
@@ -265,7 +267,38 @@ impl<'a> Section<'a> {
                 .map(|t| (key(&qualified(&t.item), &t.item.id), t))
                 .collect(),
             runs: run_names(ws, t),
+            same: {
+                let mut same = vec![None; t.sources.len()];
+                for (n, r) in t.runs.iter().enumerate() {
+                    let def = ws.project().model.event_source(&r.source_type);
+                    let commit = def.and_then(|d| d.commit.as_ref());
+                    for &k in &r.sources {
+                        let c = commit.and_then(|f| t.sources[k].fields.get(f));
+                        same[k] = Some((n, c.map(value_text).unwrap_or_default()));
+                    }
+                }
+                same
+            },
         }
+    }
+
+    /// "on bench-1 pro another one passed": the runs in which a target has a result that failed
+    /// and one that passed, on one commit. Which came first tyr does not know. Without expected
+    /// runs, what is one run is not known either.
+    fn also_passed(&self, t: &TargetRow) -> Option<String> {
+        let of = |v: Verdict| {
+            (t.events.iter())
+                .filter(move |e| e.outcome == Some(v))
+                .filter_map(|e| Some((self.same[e.source?].as_ref()?, e.source?)))
+        };
+        let passed: HashSet<_> = of(Verdict::Pass).map(|(run, _)| run).collect();
+        let mut names: Vec<String> = Vec::new();
+        for (_, k) in of(Verdict::Fail).filter(|(run, _)| passed.contains(run)) {
+            if !names.contains(&self.runs[k]) {
+                names.push(self.runs[k].clone());
+            }
+        }
+        (!names.is_empty()).then(|| format!("on {} another one passed", first_names(&names)))
     }
 
     /// The row of a target that keeps an item from passing, with its results that do not pass
@@ -334,6 +367,7 @@ impl<'a> Section<'a> {
             true => Vec::new(),
             false => vec![text.join(", ")],
         };
+        text.extend(self.also_passed(t));
         text.extend(why);
         out.push(OpenRow {
             level: 2,
@@ -682,5 +716,38 @@ mod tests {
                 "      b2 | fail (failed) | run.log:7",
             ]
         );
+    }
+    /// <tyr-item id="c2d07e5b-91a4-4f6c-b38e-5a1f0d6c7b42" type="unittest">
+    /// Where the model names the runs, a failure beside a pass of the same machine on the same
+    /// commit says that another one passed there, by the machine's name, and stays a failure; a
+    /// pass on another machine or another commit is no such pass, and without `expect_each`
+    /// only the count is given.
+    /// <tyr-link type="verifies" target="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_failure_that_passed_in_the_same_run() {
+        const EACH: &str = "    expect_each: machine\n";
+        let test = |each: &str, second: &str| {
+            let log = format!(
+                "commit=\"1111111\" machine=\"b1\"\nT1 failed\n{second}\nT1 passed\n{}",
+                "commit=\"1111111\" machine=\"b2\"\nT1 passed\nT2 passed\n"
+            );
+            let lines = lines(each, &log);
+            assert_eq!(lines[0], "fail | 2");
+            lines[2].trim().to_string()
+        };
+        let failed = "b0000001 | fail | T1 | 1 of 3 results failed";
+        let same = "commit=\"1111111\" machine=\"b1\"";
+        assert_eq!(
+            test(EACH, same),
+            format!("{failed}; on b1 another one passed")
+        );
+        assert_eq!(test("", same), failed);
+        for other in [
+            "commit=\"1111111\" machine=\"b2\"",
+            "commit=\"2222222\" machine=\"b1\"",
+        ] {
+            assert_eq!(test(EACH, other), failed);
+        }
     }
 }
