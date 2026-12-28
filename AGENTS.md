@@ -38,7 +38,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   otherwise: `downstream.rs` what a new item downstream most likely is, in order, for both
   UIs (`ops/downstream`); `edited.rs` what an edit in the user's editor changed;
   `history.rs` log and impact (`history/item.rs` an item's commits,
-  by its id; `history/next.rs` where a log stopped; `history/reach.rs` what a change
+  by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
+  fields changed; `history/reach.rs` what a change
   reaches), `document.rs` doc and edit_doc, `reference.rs` ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a

@@ -44,6 +44,25 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 ```
 
 ```xml tyr
+<tyr-item id="6f0602b6-98c2-4ee9-a76f-d3a6c8e4c1a1" type="sw-req" status="implemented">
+```
+
+### A document's fields in the history
+
+`tyr diff`, `tyr log`, `tyr impact` and both evidence reports shall list a document whose own fields changed between two versions as an item of type `tyr-doc`, by its path, with the old and the new value of each field; the rows of `log` and `impact` shall name the values too, in the same words in every front end (a long value only as changed, of more than two fields the first two and how many more).
+
+A document shall be the same one in two versions by its path, unless both give an id and these differ; else by the id its tag gives; else when a new file holds more than half of the items of a file that went, or, without items in either, when their text is the same. One that moved shall say from where. Otherwise the old one shall be listed as removed and the new one as added. A document without fields in either version shall not be listed, nor one whose tag is only written otherwise or got another `id` or `tyr-layout`.
+
+When items have derived fields that read a field that changed, directly or through another derived field, the document's row shall name these and how many items have them; the items shall not be listed as changed for it. The change of a document shall affect nothing downstream, make no link suspect and change no verdict. `--field` shall take the documents' fields beside the items', `--only fields` include documents, and `diff` take a document, by its path or its id, where no item matches. The documents of an external project shall be listed as its items are.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-21</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="913dddf3-1468-464f-b49e-7a8fe91f86e2" type="sw-req" status="implemented">
 ```
 
@@ -93,7 +112,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Two versions of an item
 
-The `diff` operation shall compare items between two versions read through the version control layer: by default the last commit and the working tree, else a base and a head revision, or the version before one commit and that commit. It shall take one item, paths, or nothing for the whole project. An item shall be found in each version by its id, also when it moved to another file, and an item that is no longer in the project shall be found by its id, id prefix or key among the items the two versions changed. The result shall say for each item whether it was added, modified, removed or unchanged and whether it moved, shall leave unchanged items out unless one item was asked for, and shall name both versions. With `summary` (`tyr diff --summary`) it shall give per item only what changed, the names of the changed fields, the links and whether the text changed. For one item with no uncommitted change it shall give the last commit that changed it. An external project's item that has no history shall be refused (SW-VCS-12), as shall a model without version control.
+The `diff` operation shall compare items between two versions read through the version control layer: by default the last commit and the working tree, else a base and a head revision, or the version before one commit and that commit. It shall take one item (a document is one: SW-VCS-21), paths, or nothing for the whole project. An item shall be found in each version by its id, also when it moved to another file, and an item that is no longer in the project shall be found by its id, id prefix or key among the items the two versions changed. The result shall say for each item whether it was added, modified, removed or unchanged and whether it moved, shall leave unchanged items out unless one item was asked for, and shall name both versions. With `summary` (`tyr diff --summary`) it shall give per item only what changed, the names of the changed fields, the links and whether the text changed. For one item with no uncommitted change it shall give the last commit that changed it. An external project's item that has no history shall be refused (SW-VCS-12), as shall a model without version control.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-6</tyr-field>

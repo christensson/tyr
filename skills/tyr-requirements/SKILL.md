@@ -382,7 +382,8 @@ Documents have fields of their own when the model declares them under `documents
 owner, a status): `tyr_set {item: "requirements/brakes.md", fields: ["owner=ana"]}` writes
 them into the document's `<tyr-doc>` tag. `tyr_list {type: ["tyr-doc"], select: ["key",
 "owner"]}` lists documents; a query of items reads the document as `doc`
-(`doc.owner == "ana"`). Documents are not link targets.
+(`doc.owner == "ana"`). Documents are not link targets. `tyr_log`, `tyr_diff` and `tyr_impact`
+list a document whose own fields changed as type `tyr-doc`; it makes no link suspect.
 
 ### Bringing in an existing document
 

@@ -67,4 +67,5 @@ Rejected alternatives:
   ids, so they keep their targets, and `set` of an item's field writes the new key where
   they show it (ADR 0015). A key written in prose as plain text is not rewritten.
 - `diff` and `log` show changes to written fields only: a derived value changes with its
-  inputs, which they show.
+  inputs, which they show. Where the input is a document's field, the document's row names
+  the derived fields that read it and how many items have them; these are not listed.

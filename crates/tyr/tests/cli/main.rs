@@ -11,6 +11,7 @@ mod check;
 mod create;
 mod doc;
 mod docs;
+mod document_fields;
 mod events;
 mod externals;
 mod fields;

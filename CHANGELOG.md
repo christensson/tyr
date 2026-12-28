@@ -22,6 +22,11 @@ pre-release and builds from source.
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
   KI-1 to KI-24 and KI-26, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24 and KI-26
   are fixed in this version.
+- U5: `tyr report --base` and `--since` list a document whose own fields changed, such as `status:
+  draft` to `approved`, as one changed item of type `tyr-doc`, with the old and new values and the
+  derived fields of its items that read them. Such a change was in no report. It makes no link
+  suspect and changes no verdict; projects without `documents:` fields see nothing new. New case
+  `report-change-document`; no other case changed.
 - U5: an item's title keeps the characters it is written with. `[`, `]`, `*` and `_` were left
   out also where they are no markup, and the backslash of an escaped character was shown:
   `Range [°C]` read `Range °C` in reports and lists, `Multiplies 2 * 3` read `Multiplies 2 3`,
@@ -450,6 +455,11 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr log`, `diff`, `impact` and the reports on a change list a document whose own fields changed,
+  with the old and new values and which derived fields of its items change; both UIs' Log and
+  Impact show it and open the document. `tyr diff --exit-code` exits 1 for such a change too. In
+  JSON it is a row of type `tyr-doc` whose `id` is its path, without `short_id` when the tag has no
+  id, and `log` and `impact` rows of documents have `fields`, `moved` and `derived`.
 - `--head REV` for `tyr events`, and for `tyr report` without `--base` (`head` over MCP): the results
   of a release are judged by the requirements, tests and model of that release, with each other
   project at the version its model named, so that the same evidence gives the same answer later.

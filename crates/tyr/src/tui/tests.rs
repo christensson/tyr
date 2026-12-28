@@ -377,13 +377,13 @@ fn a_commit_is_noticed() {
     press(&mut app, KeyCode::Char('7'));
     view(&mut app, 'a');
     assert_eq!(app.perspective, Perspective::Log);
-    assert_eq!(log_rows(&app), ["uncommitted 1", "Second 1", "First 8"]);
+    assert_eq!(log_rows(&app), ["uncommitted 1", "Second 1", "First 9"]);
     assert!(!app.files_changed(), "nothing changed");
     assert!(git(&p, &["commit", "-qam", "Third"]));
     assert!(app.files_changed());
     assert!(app.status.contains("history changed"), "{}", app.status);
     app.load();
-    assert_eq!(log_rows(&app), ["Third 1", "Second 1", "First 8"]);
+    assert_eq!(log_rows(&app), ["Third 1", "Second 1", "First 9"]);
     assert_eq!(
         app.tree.match_count(),
         Some(0),

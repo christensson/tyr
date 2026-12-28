@@ -1,0 +1,256 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1be0b25030f83c2c7624fd796797aae1143babcfbb88642b47c59bf91e3d14e9"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 1,
+      "rows": [
+        {
+          "change": "modified",
+          "derived": {
+            "fields": [
+              "key"
+            ],
+            "items": 2,
+            "types": [
+              "req"
+            ]
+          },
+          "fields": [
+            {
+              "name": "domain",
+              "new": "BRK",
+              "old": "WIP"
+            },
+            {
+              "name": "state",
+              "new": "approved",
+              "old": "draft"
+            }
+          ],
+          "item": {
+            "end_line": 3,
+            "file": "a.md",
+            "id": "a.md",
+            "key": "a.md",
+            "line": 3,
+            "title": "Brakes",
+            "type": "tyr-doc"
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1be0b25030f83c2c7624fd796797aae1143babcfbb88642b47c59bf91e3d14e9"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1be0b25030f83c2c7624fd796797aae1143babcfbb88642b47c59bf91e3d14e9"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1be0b25030f83c2c7624fd796797aae1143babcfbb88642b47c59bf91e3d14e9"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "a.md",
+          "hash": "12f2bbbbb111b066",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "BRK-1",
+          "line": 5,
+          "title": "The brake shall hold.",
+          "type": "req"
+        },
+        {
+          "file": "a.md",
+          "hash": "e354e13dc481c3ff",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "BRK-2",
+          "line": 9,
+          "title": "The brake shall release.",
+          "type": "req"
+        },
+        {
+          "file": "b.md",
+          "hash": "c15ab83047b0c5cc",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "LMP-1",
+          "line": 5,
+          "title": "The lamp shall light.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "793103027ea054ee",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "title": "Holds for an hour.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1be0b25030f83c2c7624fd796797aae1143babcfbb88642b47c59bf91e3d14e9"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 1,
+        "rows": [
+          {
+            "change": "modified",
+            "derived": {
+              "fields": [
+                "key"
+              ],
+              "items": 2,
+              "types": [
+                "req"
+              ]
+            },
+            "fields": [
+              {
+                "name": "domain",
+                "new": "BRK",
+                "old": "WIP"
+              },
+              {
+                "name": "state",
+                "new": "approved",
+                "old": "draft"
+              }
+            ],
+            "item": {
+              "end_line": 3,
+              "file": "a.md",
+              "id": "a.md",
+              "key": "a.md",
+              "line": 3,
+              "title": "Brakes",
+              "type": "tyr-doc"
+            },
+            "parts": [
+              "fields"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  }
+}

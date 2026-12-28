@@ -791,6 +791,11 @@ fn page(candidates: &mut Vec<usize>, args: &ListArgs) {
 /// A document as `list` gives it: type `tyr-doc`, its path as key and file, its id (the
 /// path when its tag gives none) and title; `project` for a document of project `k` > 0.
 pub fn doc_summary(w: &World, k: usize, doc: &crate::scan::Document) -> ItemSummary {
+    summary_of(doc, (k != 0).then(|| w.ids[k].unwrap_or_default()))
+}
+
+/// [`doc_summary`] of a document of any version, `project` naming an external project's.
+pub(super) fn summary_of(doc: &crate::scan::Document, project: Option<&str>) -> ItemSummary {
     ItemSummary {
         id: doc.id.clone(),
         short_id: if doc.raw_id.is_some() {
@@ -805,7 +810,7 @@ pub fn doc_summary(w: &World, k: usize, doc: &crate::scan::Document) -> ItemSumm
         line: doc.line,
         end_line: doc.line,
         obsolete: false,
-        project: (k != 0).then(|| w.ids[k].unwrap_or_default().to_string()),
+        project: project.map(str::to_string),
     }
 }
 

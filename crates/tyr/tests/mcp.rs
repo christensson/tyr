@@ -2293,6 +2293,43 @@ fn an_empty_impact_names_the_tool() {
     assert!(note.contains(says), "{note}");
 }
 
+/// <tyr-item id="26fd1438-b72a-4f9e-a02a-8fc361e2d377" type="integrationtest">
+/// `tyr_diff` takes a document as `item`, by its path, and gives the fields of it that
+/// changed; `tyr_log` lists it among what changed.
+/// <tyr-link type="verifies" target="6f0602b6-98c2-4ee9-a76f-d3a6c8e4c1a1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_documents_fields_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model =
+        "vcs: git\ndocuments:\n  fields: [{name: state, type: string}]\nitems: [{name: req}]\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let write = |state: &str| {
+        let text = format!("# Reqs\n\n```xml tyr\n<tyr-doc state=\"{state}\"/>\n```\n");
+        std::fs::write(p.join("r.md"), text).unwrap();
+    };
+    write("draft");
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    write("approved");
+    let mut c = Client::start(p, true);
+    let r = c.call("tyr_diff", json!({"item": "r.md"}));
+    let d = &r["structuredContent"]["items"][0];
+    assert_eq!(d["item"]["type"], "tyr-doc", "{r}");
+    assert_eq!(
+        d["fields"],
+        json!([{"name": "state", "old": "draft", "new": "approved"}]),
+        "{r}"
+    );
+    let r = c.call("tyr_log", json!({}));
+    let row = &r["structuredContent"]["working_tree"][0];
+    assert_eq!(row["item"]["file"], "r.md", "{r}");
+}
+
 /// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
 /// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
 /// call with the same arguments and that `next` lists the older commits, until the

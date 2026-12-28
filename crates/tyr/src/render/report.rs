@@ -442,17 +442,28 @@ fn as_written(v: &str) -> String {
 fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     let it = &c.item;
     let name = qualified(it);
-    let mut t = format!(
-        "#### {} {} ({}, {}{}:{})\n\n",
-        cell(&name),
-        title(&it.title),
-        change_word(c.change),
-        it.project
-            .as_ref()
-            .map_or(String::new(), |p| format!("[{}] ", cell(p))),
-        cell(&it.file),
-        it.line
-    );
+    // A document is named by its path: its place says no more.
+    let document = it.item_type == tyr_core::model::DOC_TYPE;
+    let mut t = if document {
+        format!(
+            "#### {} {} (document, {})\n\n",
+            cell(&name),
+            title(&it.title),
+            change_word(c.change)
+        )
+    } else {
+        format!(
+            "#### {} {} ({}, {}{}:{})\n\n",
+            cell(&name),
+            title(&it.title),
+            change_word(c.change),
+            it.project
+                .as_ref()
+                .map_or(String::new(), |p| format!("[{}] ", cell(p))),
+            cell(&it.file),
+            it.line
+        )
+    };
     if let Some(m) = &c.moved {
         t.push_str(&format!("- moved from {}\n", code(&m.from)));
     }
@@ -487,6 +498,14 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
                 v(&f.new)
             ));
         }
+    }
+    if let Some(d) = &c.derived {
+        let fields: Vec<String> = d.fields.iter().map(|f| code(f)).collect();
+        t.push_str(&format!(
+            "- changes {} of {}\n",
+            fields.join(", "),
+            count(d.items, "item")
+        ));
     }
     for l in &c.links {
         let target = (l.item.as_ref()).map_or_else(
@@ -936,7 +955,10 @@ impl Text for ReportResult {
                         cell(&qualified(&c.item)),
                         title(&c.item.title),
                         change_word(c.change),
-                        c.parts.join(", "),
+                        match c.document.words(c.change == Change::Modified) {
+                            w if w.is_empty() => c.parts.join(", "),
+                            w => cell(&w),
+                        },
                         c.item
                             .project
                             .as_ref()

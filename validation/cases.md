@@ -3062,6 +3062,28 @@ Malfunction it reveals: A change reported to affect nothing once its links are r
 ```
 
 ```xml tyr
+<tyr-item id="2e1a154f-b5df-48e7-b52a-2db80299ee5e" type="case">
+```
+
+### A document's fields changed
+
+Fault: Between the base and the head the document `a.md` goes from draft to approved and gets another `domain`, which the derived keys of its two items read. The test `T-1` verifies one of them by a reviewed link.
+
+Near miss: The tag of `b.md` has its attributes in another order and names another `tyr-layout`: its fields say the same, so it is not listed. The two items of `a.md` have new keys, but nothing of their own changed: they are not listed either, and the link of `T-1` stays reviewed.
+
+Expected: `report --base HEAD` lists one changed item, the document `a.md`, with the old and new value of both fields and that `key` of 2 items changes; it names no item as affected and no link as made suspect. `report --since HEAD` lists the same one.
+
+Malfunction it reveals: A document approved, or its items given other keys, by a change whose report says that nothing changed; or its items' links called suspect for it.
+
+```xml tyr
+<tyr-field name="case">report-change-document</tyr-field>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+<tyr-link type="verifies" target="6f0602b6-98c2-4ee9-a76f-d3a6c8e4c1a1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e6ee6673-6ca9-4cce-9827-9b0694bec941" type="case">
 ```
 

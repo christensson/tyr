@@ -1538,6 +1538,17 @@
       ]
     },
     {
+      "case": "report-change-document",
+      "hash": "a80424ca150fcd92",
+      "id": "2e1a154f-b5df-48e7-b52a-2db80299ee5e",
+      "title": "A document's fields changed",
+      "verifies": [
+        "SW-REP-3",
+        "SW-REP-4",
+        "SW-VCS-21"
+      ]
+    },
+    {
       "case": "report-change-event-rules",
       "hash": "bf7d5caffd0e224f",
       "id": "8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b",
@@ -3824,10 +3835,11 @@
     },
     {
       "cases": [
+        "report-change-document",
         "report-change-findings",
         "report-change-reviewed"
       ],
-      "hash": "b6232de88a1ec4a6",
+      "hash": "ca86d7d807eeb000",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
       "key": "SW-REP-3",
       "title": "Changes since a baseline",
@@ -3837,10 +3849,11 @@
     },
     {
       "cases": [
+        "report-change-document",
         "report-change-findings",
         "report-change-reviewed"
       ],
-      "hash": "7554726302d9355c",
+      "hash": "a6e71b5969c50b0e",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
       "key": "SW-REP-4",
       "title": "Change report",

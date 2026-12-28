@@ -540,7 +540,11 @@ fields
 - **An external project's item** named as ITEM is compared the same way, through its
   project's version control (an external project without `vcs:` through this project's), the
   versions named by revisions of that project's history (as `tyr review` gives them).
-- `--only fields,links,text` and `--field NAME` limit it, `--summary` gives one row per item
+- **A document** named by its path has every changed item under it; the document itself is
+  listed when its own fields changed ([what is
+  listed](review-and-history.md#version-control)). `PROJECT:PATH` shows an external
+  project's document.
+- `--only fields,links,text` and `--field NAME` (an item's field or a document's) limit it, `--summary` gives one row per item
   (field names, links, whether the text changed).
 - `--style unified|side-by-side|words` lays the text out, `-U N` sets the context lines, `-w`
   ignores whitespace.
@@ -553,7 +557,8 @@ fields
 The versions are the last commit and the working tree unless `--base` and `--head` say
 otherwise. An affected item whose link is reviewed says `(suspect)` or `(unreviewed)` while it
 waits for a review, and `(reviewed since)` once it had one ([Version
-control](review-and-history.md#version-control)). In a project that others use, the items affected in those it lists under
+control](review-and-history.md#version-control)). A document whose own fields changed is listed
+with the new values and affects nothing. In a project that others use, the items affected in those it lists under
 `externals` are named too, and the last line says how many in each ([Several
 projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
 Changes in external projects count, with the items here that link to them (for versions

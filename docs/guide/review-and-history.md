@@ -199,6 +199,25 @@ links stand in the working tree, also with `--head`. tyr runs the `git` program 
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
+A document whose [own fields](model.md#documents) changed, such as `status: draft` to
+`approved`, is listed too, by its path, in `tyr log`, `diff`, `impact` and the reports on a change:
+
+```
+uncommitted changes
+  modified  requirements/brake.md  tyr-doc  Brakes  requirements/brake.md:3  domain: WIP → BRK, status: draft → approved (changes key of 12 items)
+```
+
+- `(changes key of 12 items)`: these items have a [derived field](model.md#derived-fields)
+  that reads a field that changed. The items are not listed for it; `tyr diff` prints the
+  command that lists them. A derived field that reads the document's `name`, `key`, `dir` or
+  `title` is not named, as these are no fields of its tag.
+- The change affects nothing downstream and makes no link suspect.
+- A renamed or moved document says `moved from`: tyr knows it by the `id` in its tag, else by more
+  than half of its items, or its text when it has none. Otherwise the old one is listed as
+  removed and the new one as added.
+- A document without fields is never listed, nor one whose tag got only another `id` or
+  `tyr-layout`.
+
 Before a change, `tyr trace ITEM --down` shows what one of that item would reach; `tyr impact`
 says so when nothing changed.
 
@@ -346,8 +365,8 @@ Without `--base`, the report holds:
 - every open finding and suspect or unreviewed link with why (`none open` when there is
   none).
 
-`--since REV` adds the items added, changed, retired and removed since then, those affected,
-and the model's changes. An item whose only change is a review is counted apart, there and in
+`--since REV` adds the items added, changed, retired and removed since then (a document whose own
+fields changed among them), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in
 a change report (`67 items changed and 3 with only a review`).
 
 `--events PATH` (repeatable; quote a glob) adds what a run's events say, as
@@ -375,7 +394,8 @@ A version that cannot be read whole is refused ([when](events.md#judging-a-versi
 With `--base REV` (as in `impact`; CI passes the merge base), the report compares REV with
 the working tree, or with `--head REV`:
 
-- the changed items with their field and link changes and their text as a word diff
+- the changed items, among them the documents whose own fields changed, with their field and link
+  changes and their text as a word diff
   (`--diff-marks markdown` writes `~~old~~ **new**`), a long field's value (a line break, or
   more than 40 characters) as one too, below the field's name; an item whose text changed in more than
   `--diff-limit` words, 300, is named with its counts and the `tyr diff` command;

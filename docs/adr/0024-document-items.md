@@ -38,6 +38,13 @@ were considered and left out (below).
   a tag of its own: an id to write, text, links, fingerprints, edits. Documents are
   `Project::docs` instead, each item naming its document (`Item::doc`), and each operation
   that offers documents does so on purpose.
+- **History lists them (amended 2026-12).** `log`, `diff`, `impact` and the reports on a change
+  list a document whose own fields changed as a row of type `tyr-doc`, with the old and new
+  values. It affects nothing downstream and makes no link suspect. A document is the same in
+  two versions by its path, unless both tags give an id and these differ; else by its id;
+  else when the new file holds more than half of the items of the one that went; else,
+  without items, by its text. One without fields is not listed, nor a change of `id` or
+  `tyr-layout` alone: they are tyr's own, and say nothing of the document.
 
 ## Not done: items inside items
 

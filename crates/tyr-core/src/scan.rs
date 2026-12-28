@@ -505,7 +505,13 @@ pub struct Document {
 }
 
 impl Document {
-    fn new(model: &Model, key: String, fs: &mut FileScan, items: std::ops::Range<usize>) -> Self {
+    /// The document at `key` as `fs`, its file's scan, gives it; takes what it needs of it.
+    pub(crate) fn new(
+        model: &Model,
+        key: String,
+        fs: &mut FileScan,
+        items: std::ops::Range<usize>,
+    ) -> Self {
         let (dir, name) = match key.rsplit_once('/') {
             Some((d, n)) => (d.to_string(), n.to_string()),
             None => (String::new(), key.clone()),

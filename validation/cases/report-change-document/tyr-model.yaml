@@ -1,0 +1,20 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+documents:
+  fields:
+    - {name: state, type: {type: enum, values: [draft, approved]}}
+    - {name: domain, type: string}
+items:
+  - name: req
+    fields:
+      - {name: seq, type: string}
+      - {name: key, derive: '{doc.domain}-{seq}', unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req, review: true}
+layouts:
+  - {name: spec, items: {req: {left: [key]}}}
+  - {name: plan, items: {req: {right: [key]}}}

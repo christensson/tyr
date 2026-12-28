@@ -3,6 +3,7 @@
 //! All three are drawn from the same `DiffResult`; the comparison is done in tyr-core.
 
 use anstyle::{AnsiColor, Style};
+use tyr_core::api::command_word;
 use tyr_core::api::diff::{
     DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
 };
@@ -117,7 +118,7 @@ impl DiffText<'_> {
         }
         for d in &r.items {
             out.push('\n');
-            self.item(&mut out, d);
+            self.item(&mut out, d, r.head.commit.is_none());
         }
         if !r.notes.is_empty() {
             out.push('\n');
@@ -137,7 +138,7 @@ impl DiffText<'_> {
             ..*self
         };
         let mut body = String::new();
-        inner.item(&mut body, d);
+        inner.item(&mut body, d, false);
         let gutter = self.styles.dim("│");
         let mut out = String::new();
         for (i, line) in body.lines().enumerate() {
@@ -201,7 +202,8 @@ impl DiffText<'_> {
         out
     }
 
-    fn item(&self, out: &mut String, d: &ItemDiff) {
+    /// `now`: the new version is the working tree, where a command finds what is named.
+    fn item(&self, out: &mut String, d: &ItemDiff, now: bool) {
         let s = self.styles;
         let what = match d.change {
             ItemChange::Added => s.ok("added   "),
@@ -260,6 +262,16 @@ impl DiffText<'_> {
                 };
                 out.push_str(&format!("{line}\n"));
             }
+        }
+        if let Some(x) = &d.derived {
+            let list = || {
+                let of = (d.item.project.as_ref())
+                    .map_or(String::new(), |p| format!(" --project {}", command_word(p)));
+                let file = command_word(&d.item.file);
+                format!(": `tyr list {file} -t {}{of}`", x.types.join(","))
+            };
+            let list = if now { list() } else { String::new() };
+            out.push_str(&format!("  {}\n", s.cmd(&format!("{}{list}", x.words()))));
         }
         if !d.links.is_empty() {
             out.push_str(&format!("{}\n", s.bold("links")));
@@ -809,6 +821,7 @@ mod tests {
             change: ItemChange::Modified,
             moved: None,
             formatting_only: false,
+            derived: None,
             fields: vec![FieldDiff {
                 name: "status".into(),
                 old: Some("draft".into()),
@@ -905,6 +918,7 @@ mod tests {
             change: ItemChange::Modified,
             moved: None,
             formatting_only: false,
+            derived: None,
             fields: vec![
                 f("rule", Some(&format!("{long}2 s")), &format!("{long}3 s")),
                 f("why", None, "one\ntwo"),
@@ -925,7 +939,7 @@ mod tests {
                 marks: true,
                 styles: &s,
             }
-            .item(&mut out, &d);
+            .item(&mut out, &d, true);
             out.lines().skip(2).map(str::to_string).collect::<Vec<_>>()
         };
         assert_eq!(

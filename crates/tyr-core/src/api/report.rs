@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::check::CheckArgs;
 use super::coverage::RuleCoverage;
-use super::diff::{DiffArgs, FieldDiff, ItemChange, LinkDiff, Moved};
+use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
 use super::review::ReviewArgs;
 use super::scope::Scope;
@@ -519,7 +519,8 @@ pub struct Words {
     pub text: String,
 }
 
-/// An item that changed, with what changed in it.
+/// An item that changed, or a document whose own fields did (type `tyr-doc`), with what
+/// changed in it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ChangedItem {
     pub change: Change,
@@ -535,6 +536,10 @@ pub struct ChangedItem {
     pub prose: Option<super::from_text::Prose>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldDiff>,
+    /// Of a document: the derived fields of its items that read a field that changed (as
+    /// `diff` gives it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<super::history::Derived>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LinkDiff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -586,6 +591,9 @@ pub struct SinceItem {
     /// What changed in it: `fields`, `links`, `text`, `file`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
+    /// Of a document, whose own fields changed: which, as `impact` gives it.
+    #[serde(flatten)]
+    pub document: super::history::DocumentChange,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -1182,15 +1190,24 @@ fn baseline(
             },
         )?;
         let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
+        // `diff` leaves the values out: a document's are few, and what is looked for.
+        let documents = (impact.changed.iter()).filter(|c| c.is_document());
+        let documents: Vec<_> = documents.collect();
         let changed: Vec<SinceItem> = (d.items.iter())
             .filter_map(|i| {
-                let change = change_of(i.change, &i.fields)?;
+                let change = change_of(i)?;
                 let parts = super::diff::parts(i);
+                let same = |c: &&super::history::ChangedItem| {
+                    c.is_document() && c.item.id == i.item.id && c.item.project == i.item.project
+                };
                 (change != Change::Modified || !parts.is_empty() || i.formatting_only).then(|| {
                     SinceItem {
                         change,
                         item: i.item.clone(),
                         parts,
+                        document: (documents.iter().copied().find(same))
+                            .map(|c| c.document.clone())
+                            .unwrap_or_default(),
                     }
                 })
             })
@@ -1309,15 +1326,18 @@ fn model_changes(
     })
 }
 
-/// How an item changed, as the report names it; `None` for one unchanged.
-fn change_of(c: ItemChange, fields: &[FieldDiff]) -> Option<Change> {
-    Some(match c {
+/// How an item or a document changed, as the report names it; `None` for one unchanged.
+fn change_of(d: &ItemDiff) -> Option<Change> {
+    // A document is never obsolete, whatever its tag writes.
+    let item = d.item.item_type != crate::model::DOC_TYPE;
+    Some(match d.change {
         ItemChange::Added => Change::Added,
         ItemChange::Removed => Change::Removed,
         ItemChange::Unchanged => return None,
         ItemChange::Modified
-            if (fields.iter())
-                .any(|f| f.name == "obsolete" && f.new.as_deref() == Some("true")) =>
+            if item
+                && (d.fields.iter())
+                    .any(|f| f.name == "obsolete" && f.new.as_deref() == Some("true")) =>
         {
             Change::Retired
         }

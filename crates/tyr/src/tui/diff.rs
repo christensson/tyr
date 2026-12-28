@@ -825,6 +825,7 @@ mod tests {
                 links: Vec::new(),
                 text_changed: false,
                 prose: None,
+                derived: None,
                 options: Options::default(),
                 text: text.map(|(old, new)| TextDiff {
                     old: old.into(),

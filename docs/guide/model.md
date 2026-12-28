@@ -460,7 +460,9 @@ first heading, or in a source file in a comment at its top). In Markdown the tag
 `tyr list --type tyr-doc` lists documents (with `--select key,owner`, `--field`, a query and
 `--count` as for items), a query of items sees each item's document as `doc`
 (`tyr list -q 'doc.owner == "ana"'`), `tyr show` names the document with its fields, and
-`tyr doc` shows them. Documents are not link targets, and coverage does not count them.
+`tyr doc` shows them. Documents are not link targets, and coverage does not count them. With
+`vcs: git`, a change of a document's fields shows [in the history and the
+reports](review-and-history.md#version-control).
 
 ## Layouts
 

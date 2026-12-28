@@ -12,14 +12,14 @@ use serde::{Deserialize, Serialize};
 
 use super::from_text::Prose;
 use super::history::{
-    At, Between, ItemsById, ScanCache, Versions, in_project, item_lines, versions,
+    At, Between, Derived, ItemsById, ScanCache, Versions, in_project, item_lines, versions,
 };
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::{self, Hunk, Options};
 use crate::graph::item_key;
 use crate::model::shared::Repositories;
-use crate::scan::{Item, Link, canonical_id};
+use crate::scan::{Item, Link, RawFieldValue, canonical_id};
 use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{self, Commit, FileChange, Vcs};
 use crate::{ErrorKind, Result, bail};
@@ -216,7 +216,7 @@ pub struct TextDiff {
 }
 
 /// The item was in another file in the old version.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Moved {
     pub from: String,
     pub to: String,
@@ -247,6 +247,10 @@ pub struct ItemDiff {
     /// back into text), `text` diffed against it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prose: Option<Prose>,
+    /// Of a document (type `tyr-doc`): the derived fields of its items that read a field
+    /// that changed. These items are not listed for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<Derived>,
     /// What was asked of the text's lines, for a front end to compare a long field alike.
     #[serde(skip)]
     pub options: Options,
@@ -290,7 +294,7 @@ pub(super) struct Selection<'a> {
 }
 
 impl Selection<'_> {
-    fn wants(&self, part: Part) -> bool {
+    pub(super) fn wants(&self, part: Part) -> bool {
         let named = part == Part::Fields && !self.fields.is_empty();
         if self.only.is_empty() {
             self.fields.is_empty() || named
@@ -309,17 +313,20 @@ impl Selection<'_> {
     }
 }
 
-/// Fail with `InvalidInput` for a field name the model does not have.
+/// Fail with `InvalidInput` for a field name the model does not have, neither for an item
+/// type nor for documents.
 pub(super) fn check_fields(model: &crate::model::Model, fields: &[String]) -> Result<()> {
     for f in fields {
         let known = matches!(f.as_str(), "type" | "obsolete")
-            || model.items.iter().any(|t| t.field(f).is_some());
+            || model.items.iter().any(|t| t.field(f).is_some())
+            || model.documents.field(f).is_some();
         if !known {
             let mut names: BTreeSet<&str> = ["type", "obsolete"].into();
             names.extend(
                 model
                     .items
                     .iter()
+                    .chain([&model.documents])
                     .flat_map(|t| t.fields.iter().map(|f| f.name.as_str())),
             );
             bail!(
@@ -370,6 +377,9 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     if let Some(t) = external {
         return external_item(ws, t, args, &sel, &opts);
     }
+    if let Some((k, name)) = gone.and_then(|r| external_document(ws, r)) {
+        return external_doc(ws, k, name, args, &sel);
+    }
     let vcs = ws.vcs()?;
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
@@ -390,10 +400,30 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
     let (before, now) = (&v.before, &v.now);
 
+    // The documents whose own fields changed; or the one named, where no item is.
+    let documents: Vec<ItemDiff> = match (own, gone) {
+        (Some(_), _) => Vec::new(),
+        (None, Some(r)) if find(ws, before, now, r).is_some() => Vec::new(),
+        (None, Some(r)) => {
+            // Named with this project's own id.
+            let r = match r.rsplit_once(':') {
+                Some((p, rest)) if ws.project_index(p).ok().flatten() == Some(0) => rest,
+                _ => r,
+            };
+            (one_document(project, None, &v, ws.doc_index(r), r, &sel).into_iter()).collect()
+        }
+        (None, None) => (super::history::document::diffs(model, None, &v, &sel).into_iter())
+            .filter(|d| {
+                let was = d.moved.as_ref().map(|m| &m.from);
+                scope.contains(&d.item.file) || was.is_some_and(|f| scope.contains(f))
+            })
+            .collect(),
+    };
     let ids: Vec<String> = match (own, gone) {
         (Some(i), _) => vec![ws.item(i).id.clone()],
         (None, Some(r)) => match find(ws, before, now, r) {
             Some(id) => vec![id],
+            None if !documents.is_empty() => Vec::new(),
             // A version given where the item goes (`tyr diff HEAD~1`): say where it goes.
             None if vcs.show(r).is_ok() => bail!(
                 NotFound,
@@ -416,6 +446,8 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
     let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
+    items.extend(documents);
+    items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     // The external projects' changes, each read through its own version control, as
     // `impact` counts them.
     let mut notes = model_notes;
@@ -557,6 +589,92 @@ fn external_item(
         scope: Vec::new(),
         items: summarised(vec![d], args.summary),
         last_change,
+        model: Vec::new(),
+        notes: Vec::new(),
+    })
+}
+
+/// The external project whose document `reference` (`PROJECT:PATH`, or the document's id)
+/// may name, and what names it there.
+fn external_document<'r>(ws: &Workspace, reference: &'r str) -> Option<(usize, &'r str)> {
+    let (p, name) = reference.trim().rsplit_once(':')?;
+    let k = ws.project_index(p).ok().flatten().filter(|k| *k > 0)?;
+    ws.snapshot().world().member(k)?;
+    Some((k, name))
+}
+
+/// The diff of the document that `name` names in `project` (an external one: `pid`) or in
+/// either version of `v`, by its path or its tag's id; one that did not change is at `now`
+/// among the project's documents. `None` when there is no such document.
+fn one_document(
+    project: &crate::scan::Project,
+    pid: Option<&str>,
+    v: &Versions,
+    now: Option<usize>,
+    name: &str,
+    sel: &Selection,
+) -> Option<ItemDiff> {
+    let here = now.map(|i| &project.docs[i]);
+    let path = here.map_or(name.trim_start_matches("./"), |d| &d.key);
+    let id = canonical_id(name);
+    let mut all = super::history::document::diffs(&project.model, pid, v, sel);
+    let at = (all.iter().position(|d| d.item.file == path))
+        .or_else(|| (all.iter()).position(|d| d.moved.as_ref().is_some_and(|m| m.from == path)))
+        .or_else(|| (all.iter()).position(|d| !d.item.short_id.is_empty() && d.item.id == id));
+    match at {
+        Some(at) => Some(all.swap_remove(at)),
+        None => here.map(|d| unchanged(super::list::summary_of(d, pid))),
+    }
+}
+
+/// The document `name` of external project `k`, compared as its items are
+/// ([`external_item`]).
+fn external_doc(
+    ws: &Workspace,
+    k: usize,
+    name: &str,
+    args: &DiffArgs,
+    sel: &Selection,
+) -> Result<DiffResult> {
+    let vcs = super::history::vcs_of(
+        ws,
+        crate::graph::ItemRef {
+            project: k,
+            item: 0,
+        },
+    )?;
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let m = (w.member(k)).ok_or_else(|| crate::err!(NotFound, "the project is not available"))?;
+    let pid = w.ids[k].unwrap_or_default();
+    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)
+        .map_err(|e| foreign_rev(ws, vcs.as_ref(), args, name, pid, e))?;
+    let model = &m.project.model;
+    let changes: Vec<FileChange> = changes
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let id = canonical_id(name);
+    let here = (m.project.docs.iter()).position(|d| d.key == name || d.id == id);
+    let Some(d) = one_document(m.project, Some(pid), &v, here, name, sel) else {
+        bail!(
+            NotFound,
+            "no item or document '{name}' in project '{pid}', nor among what changed between \
+             {} and {}{}",
+            base.label,
+            head.label,
+            (ws.resolve_any(&format!("{pid}:{name}")).err())
+                .map_or(String::new(), |e| e.near_key().to_string())
+        );
+    };
+    Ok(DiffResult {
+        vcs: vcs.name().to_string(),
+        base,
+        head,
+        scope: Vec::new(),
+        items: summarised(vec![d], args.summary),
+        last_change: None,
         model: Vec::new(),
         notes: Vec::new(),
     })
@@ -763,6 +881,8 @@ pub(super) fn external_item_diffs(
         })
         .filter(|d| d.change != ItemChange::Unchanged)
         .collect();
+    let model = &project.model;
+    out.extend(super::history::document::diffs(model, Some(pid), v, sel));
     out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     out
 }
@@ -884,9 +1004,8 @@ fn find(ws: &Workspace, before: &ItemsById, now: &ItemsById, reference: &str) ->
 /// A field's value as written in the file, so that a diff shows what the author typed
 /// (`10`, not the number `10.0` it stands for). A field written more than once gives its
 /// values joined.
-fn written(it: &Item, name: &str) -> Option<String> {
-    let values: Vec<&str> = it
-        .raw_fields
+fn written(fields: &[RawFieldValue], name: &str) -> Option<String> {
+    let values: Vec<&str> = fields
         .iter()
         .filter(|f| f.name == name)
         .map(|f| f.value.as_str())
@@ -894,7 +1013,7 @@ fn written(it: &Item, name: &str) -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
-fn unchanged(item: ItemSummary) -> ItemDiff {
+pub(super) fn unchanged(item: ItemSummary) -> ItemDiff {
     ItemDiff {
         item,
         change: ItemChange::Unchanged,
@@ -905,8 +1024,55 @@ fn unchanged(item: ItemSummary) -> ItemDiff {
         text: None,
         text_changed: false,
         prose: None,
+        derived: None,
         options: Options::default(),
     }
+}
+
+/// The change of field `name`, of an item or a document whose fields `def` declares, from
+/// `old` to `new`; `None` when it is none, or not asked for.
+fn field_diff(
+    def: Option<&crate::model::ItemType>,
+    name: &str,
+    (old, new): (Option<String>, Option<String>),
+    sel: &Selection,
+) -> Option<FieldDiff> {
+    if old == new || !sel.wants_field(name) {
+        return None;
+    }
+    let def = def.and_then(|d| d.field(name));
+    let (mut added, mut removed) = (Vec::new(), Vec::new());
+    if let Some(fd) = def.filter(|f| f.multiple) {
+        let list = |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+        let (was, now) = (list(&old), list(&new));
+        // The same values in another order or spacing: not a change.
+        if was == now {
+            return None;
+        }
+        added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
+        removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
+    }
+    Some(FieldDiff {
+        name: name.to_string(),
+        old,
+        new,
+        added,
+        removed,
+        markdown: def.is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown)),
+    })
+}
+
+/// What changed from the fields `a` to `b`, as two versions of a document write them.
+pub(super) fn doc_field_diffs(
+    def: &crate::model::ItemType,
+    a: &[RawFieldValue],
+    b: &[RawFieldValue],
+    sel: &Selection,
+) -> Vec<FieldDiff> {
+    let names: BTreeSet<&str> = a.iter().chain(b).map(|f| f.name.as_str()).collect();
+    (names.into_iter())
+        .filter_map(|n| field_diff(Some(def), n, (written(a, n), written(b, n)), sel))
+        .collect()
 }
 
 type Versioned<'a> = Option<&'a (Item, std::rc::Rc<super::history::Scanned>)>;
@@ -946,7 +1112,7 @@ fn compare(
                 "type" => Some(it.item_type.clone()),
                 // Not obsolete is the same as never marked.
                 "obsolete" => it.obsolete.then(|| "true".to_string()),
-                _ => written(it, name),
+                _ => written(&it.raw_fields, name),
             }
         };
         let mut names: Vec<&str> = Vec::new();
@@ -966,34 +1132,9 @@ fn compare(
         }
         names.extend(own);
         let def = project.model.item_type(&shown.item_type);
-        for name in names {
-            let (o, n) = (value(a, name), value(b, name));
-            if o == n || !sel.wants_field(name) {
-                continue;
-            }
-            let (mut added, mut removed) = (Vec::new(), Vec::new());
-            if let Some(fd) = def.and_then(|d| d.field(name)).filter(|f| f.multiple) {
-                let list =
-                    |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
-                let (was, now) = (list(&o), list(&n));
-                // The same values in another order or spacing: not a change.
-                if was == now {
-                    continue;
-                }
-                added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
-                removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
-            }
-            d.fields.push(FieldDiff {
-                name: name.to_string(),
-                old: o,
-                new: n,
-                added,
-                removed,
-                markdown: def
-                    .and_then(|d| d.field(name))
-                    .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown)),
-            });
-        }
+        d.fields = (names.into_iter())
+            .filter_map(|n| field_diff(def, n, (value(a, n), value(b, n)), sel))
+            .collect();
     }
 
     if sel.wants(Part::Links) {

@@ -15,15 +15,17 @@ use crate::diff::Options;
 use crate::graph::{ItemRef, World};
 use crate::model::shared::Repositories;
 use crate::model::{Direction, MODEL_NAMES, Model};
-use crate::scan::{Item, line_starts, scan_text, typed_fields};
+use crate::scan::{Document, Item, line_starts, scan_text, typed_fields};
 use crate::users::Listed;
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
 
+pub(super) mod document;
 mod item;
 mod model;
 mod next;
 mod reach;
+pub use document::{Derived, DocumentChange};
 use item::Place;
 pub(super) use item::{ItemReads, ItemWalk};
 #[cfg(test)]
@@ -66,14 +68,16 @@ pub enum Change {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ChangedItem {
     pub change: Change,
-    /// The item; `item.project` names an external project's.
+    /// The item, or a document whose own fields changed (type `tyr-doc`, its path as key);
+    /// `item.project` names an external project's.
     pub item: ItemSummary,
     /// False when only fields marked `suspect: false`, or the way the item is written,
     /// changed: what a reviewer saw is the same, so nothing downstream counts as affected.
+    /// False for a document, which no link points to.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub affects: bool,
-    /// In `impact`, of a modified item: what changed in it, `fields`, `links`, `text`,
-    /// `file`; none of them when only the way it is written did.
+    /// In `impact`, of a modified item, and of a modified document: what changed in it,
+    /// `fields`, `links`, `text`, `file`; none of them when only the way it is written did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
     /// Added: its text stood as prose in the same file before (made from the text).
@@ -84,6 +88,8 @@ pub struct ChangedItem {
     /// changed one and its link there waits for a review now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
+    #[serde(flatten)]
+    pub document: DocumentChange,
 }
 
 fn yes() -> bool {
@@ -99,9 +105,15 @@ fn is_zero(n: &usize) -> bool {
 }
 
 impl ChangedItem {
+    /// Whether it is a document whose own fields changed, not an item.
+    pub fn is_document(&self) -> bool {
+        document::is_document(&self.item)
+    }
+
     /// Its place among what `impact` lists: what a reader must look at first.
     fn order(&self) -> usize {
         match self.change {
+            Change::Modified if self.is_document() => 1,
             Change::Modified if !self.affects => 4,
             Change::Modified if self.parts.iter().any(|p| p == "text") => 0,
             Change::Modified => 1,
@@ -240,13 +252,15 @@ pub(super) enum At<'a> {
     Nowhere,
 }
 
-/// A version of a file: its text, where each line of it starts, and the items with an id
-/// in it.
+/// A version of a file: its text, where each line of it starts, the items with an id in it,
+/// and the document it is.
 pub(super) struct Scanned {
     /// Empty in a version without items: nobody asks for its lines.
     pub(super) lines: Vec<usize>,
     pub(super) text: String,
     pub(super) items: Vec<Item>,
+    /// Apart from the items (ADR 0024); `None` in a file without a tag of tyr's.
+    pub(super) doc: Option<Document>,
 }
 
 impl Scanned {
@@ -293,25 +307,28 @@ pub(super) fn take_parsed() -> Vec<String> {
 fn scan_version(model: &Model, rel: &str, text: String) -> Scanned {
     #[cfg(test)]
     PARSED.with(|p| p.borrow_mut().push(rel.to_string()));
-    // Most versions of most files hold no item: skip the scan.
-    if !text.contains("tyr-item") {
+    // Most versions of most files hold no item, and no fields of their own where the model
+    // gives documents some: skip the scan.
+    let fields = || !model.documents.fields.is_empty() && text.contains("<tyr-doc");
+    if !text.contains("tyr-item") && !fields() {
         return Scanned {
             lines: Vec::new(),
             text,
             items: Vec::new(),
+            doc: None,
         };
     }
     let path = model.root.join(rel);
-    let items: Vec<Item> = scan_text(model, &path, rel, &text)
-        .map(|s| s.items)
-        .unwrap_or_default()
-        .into_iter()
+    let mut scan = scan_text(model, &path, rel, &text);
+    let doc = (scan.as_mut()).map(|s| Document::new(model, rel.to_string(), s, 0..0));
+    let items: Vec<Item> = (scan.map(|s| s.items).unwrap_or_default().into_iter())
         .filter(|it| !it.id.is_empty())
         .collect();
     Scanned {
         lines: line_starts(&text),
         text,
         items,
+        doc,
     }
 }
 
@@ -566,7 +583,8 @@ fn with_parts(
     v: &Versions,
     changed: &mut [ChangedItem],
 ) {
-    for c in changed.iter_mut().filter(|c| c.change == Change::Modified) {
+    let items = (changed.iter_mut()).filter(|c| c.change == Change::Modified && !c.is_document());
+    for c in items {
         c.parts = super::diff::parts_changed(ws, project, pid, v, &c.item.id);
     }
 }
@@ -626,6 +644,7 @@ fn classify_external(
                 .map(|f| f.prose.clone()),
             review: None,
             parts: Vec::new(),
+            document: DocumentChange::default(),
         });
     }
     for (id, (b, _)) in before {
@@ -641,9 +660,11 @@ fn classify_external(
                 prose: vs.prose(model, b, false).map(|f| f.prose.clone()),
                 review: None,
                 parts: Vec::new(),
+                document: DocumentChange::default(),
             });
         }
     }
+    out.extend(document::changed(model, pid.as_deref(), vs));
     out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     out
 }
@@ -1062,7 +1083,8 @@ pub(super) fn versions(
 }
 
 /// The items added, modified or removed between the two versions of changed files, in
-/// `scope`, by file and line; with `only`, that item alone. An item is modified when its
+/// `scope`, by file and line, and the documents whose own fields changed; with `only`, that
+/// item alone. An item is modified when its
 /// lines changed or it moved to another file. Items of the working tree are summarised as the
 /// project has them now; others as they were in that version.
 fn classify(
@@ -1109,6 +1131,7 @@ fn classify(
                     .map(|f| f.prose.clone()),
                 review: None,
                 parts: Vec::new(),
+                document: DocumentChange::default(),
             });
         }
     }
@@ -1123,8 +1146,13 @@ fn classify(
                 prose: vs.prose(&project.model, b, false).map(|f| f.prose.clone()),
                 review: None,
                 parts: Vec::new(),
+                document: DocumentChange::default(),
             });
         }
+    }
+    if only.is_none() {
+        let documents = document::changed(&project.model, None, vs);
+        changed.extend((documents.into_iter()).filter(|c| scope.contains(&c.item.file)));
     }
     changed.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     changed
@@ -1469,8 +1497,10 @@ fn changed_in(
     if !args.with_diffs() {
         return Ok((changed, Vec::new()));
     }
-    let ids: Vec<String> = changed.iter().map(|c| c.item.id.clone()).collect();
-    let found = item_diffs(
+    let ids: Vec<String> = (changed.iter().filter(|c| !c.is_document()))
+        .map(|c| c.item.id.clone())
+        .collect();
+    let mut found = item_diffs(
         ws,
         &v,
         &ids,
@@ -1479,6 +1509,11 @@ fn changed_in(
         working_tree,
         false,
     );
+    if changed.iter().any(ChangedItem::is_document) {
+        let documents = document::diffs(&ws.project().model, None, &v, &args.selection());
+        found.extend((documents.into_iter()).filter(|d| scope.contains(&d.item.file)));
+        found.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+    }
     changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
     Ok((changed, found))
 }

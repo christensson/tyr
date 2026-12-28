@@ -35,7 +35,9 @@ impl Text for ImpactResult {
         ));
         for c in &self.changed {
             let words = match c.change {
-                Change::Modified => history::modified_words(&c.parts, c.affects),
+                Change::Modified if !c.is_document() => {
+                    history::modified_words(&c.parts, c.affects)
+                }
                 _ => String::new(),
             };
             out.push_str(&changed_line(c, &words, s));
@@ -93,13 +95,14 @@ impl Text for ImpactResult {
 /// changed.
 fn quiet_words(c: &ChangedItem) -> &'static str {
     match c.change {
-        Change::Modified if !c.affects => "affects nothing downstream",
+        Change::Modified if !c.affects && !c.is_document() => "affects nothing downstream",
         _ => "",
     }
 }
 
 /// `  added     ITEM  file:line`, for `impact` and the project log (`reviewed` for an item
-/// whose links' review fingerprints alone changed), with `words` on what changed.
+/// whose links' review fingerprints alone changed), with `words` on what changed; a
+/// document's row with the new values of its fields.
 fn changed_line(c: &ChangedItem, words: &str, s: &Styles) -> String {
     let what = match c.change {
         Change::Added => s.ok("added   "),
@@ -111,6 +114,10 @@ fn changed_line(c: &ChangedItem, words: &str, s: &Styles) -> String {
         true => String::new(),
         false => format!("  {}", s.dim(&format!("({words})"))),
     };
+    let document = match c.document.words(c.change == Change::Modified) {
+        w if w.is_empty() => w,
+        w => format!("  {w}"),
+    };
     let prose = match &c.prose {
         Some(_) => {
             let added = c.change == Change::Added;
@@ -119,7 +126,7 @@ fn changed_line(c: &ChangedItem, words: &str, s: &Styles) -> String {
         None => String::new(),
     };
     format!(
-        "  {what}  {}  {}{prose}{quiet}{}\n",
+        "  {what}  {}  {}{document}{prose}{quiet}{}\n",
         c.item.one_line(s),
         s.dim(&format!("{}:{}", c.item.file, c.item.line)),
         review_suffix(s, c.review.as_deref())

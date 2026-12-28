@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::api::diff::{ItemDiff, LinkChange};
+use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
 use crate::api::version;
 
 /// A finding's identity across two versions: its code, its item (by id, else its name as
@@ -242,7 +242,7 @@ pub(super) fn change(
     let reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
     let mut changed: Vec<ChangedItem> = (d.items.iter())
         .filter_map(|i| {
-            let change = change_of(i.change, &i.fields)?;
+            let change = change_of(i)?;
             if only_reviewed(i) {
                 return None;
             }
@@ -255,6 +255,7 @@ pub(super) fn change(
                 formatting_only: i.formatting_only,
                 prose: i.prose.clone(),
                 fields: i.fields.clone(),
+                derived: i.derived.clone(),
                 links: (i.links.iter())
                     .filter(|l| l.change != LinkChange::Reviewed)
                     .cloned()
@@ -297,8 +298,50 @@ pub(super) fn change(
                     formatting_only: false,
                     prose: None,
                     fields: Vec::new(),
+                    derived: None,
                     links: Vec::new(),
                     text,
+                });
+            }
+        }
+        // Documents with fields of their own likewise.
+        let documents: std::collections::HashSet<String> = (changed.iter())
+            .filter(|c| c.item.item_type == crate::model::DOC_TYPE && c.item.project.is_none())
+            .flat_map(|c| [Some(&c.item.file), c.moved.as_ref().map(|m| &m.from)])
+            .flatten()
+            .cloned()
+            .collect();
+        for (w, other, change) in [
+            (&head_ws, bw, Change::Added),
+            (bw, &head_ws, Change::Removed),
+        ] {
+            let there = other.project();
+            for d in &w.project().docs {
+                if d.raw_fields.is_empty()
+                    || !scope.contains(&d.key)
+                    || there.doc(&d.key).is_some()
+                    || documents.contains(&d.key)
+                {
+                    continue;
+                }
+                let (old, new) = match change {
+                    Change::Added => (&[][..], d.raw_fields.as_slice()),
+                    _ => (d.raw_fields.as_slice(), &[][..]),
+                };
+                let all = Selection {
+                    only: &[],
+                    fields: &[],
+                };
+                changed.push(ChangedItem {
+                    change,
+                    item: crate::api::list::summary_of(d, None),
+                    moved: None,
+                    formatting_only: false,
+                    prose: None,
+                    fields: doc_field_diffs(&w.project().model.documents, old, new, &all),
+                    derived: None,
+                    links: Vec::new(),
+                    text: None,
                 });
             }
         }
@@ -782,7 +825,7 @@ fn unknown_inputs(
 /// Whether all that changed in an item is that links of it were reviewed: a change report has
 /// it under the reviews done.
 pub(super) fn only_reviewed(i: &ItemDiff) -> bool {
-    change_of(i.change, &i.fields) == Some(Change::Modified)
+    change_of(i) == Some(Change::Modified)
         && i.fields.is_empty()
         && i.text.is_none()
         && i.moved.is_none()
