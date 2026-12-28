@@ -66,8 +66,15 @@ debug = "line-tables-only"
 
 # Dependencies without debug info (only their backtrace frames lose the line): test
 # builds take about 15 % less CPU, target 12 % smaller; workspace crates keep lines.
+#
+# And optimised a little: tests run tyr thousands of times and mostly wait for dependencies
+# (hashing, regex, YAML, clap). The CLI tests take 83 -> 45 s, the core's 45 -> 25 s; a
+# first build takes 50 s longer. Overflow checks and debug assertions stay on, and tyr's own
+# crates are built as before. All of them, not a list: a list of the 20 that matter most
+# builds sooner but goes stale unseen.
 [profile.dev.package."*"]
 debug = false
+opt-level = 1
 
 # tyr-server's build script gzips the wasm of several MB: unoptimised (as build scripts and
 # their dependencies are built by default, in release builds too), that takes seconds.
