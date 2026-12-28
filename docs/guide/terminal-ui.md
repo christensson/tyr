@@ -204,11 +204,6 @@ left](configuration.md#editing-behaviour) above the rows, until the files are wh
 
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
 sentence, covered/total, and ✓ when every item has its link. `z c` again shows the problems.
-
-`z e` shows Results, what the files of a test run leave open and why, when tyr was started with
-them (`tyr events PATH… --tui`, `tyr tui --events PATH`): `↑` `↓` go from row to row, `e` opens
-the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. See
-[Events](events.md#in-the-terminal-ui).
 In place of a count it can say:
 
 - `none written yet`: there are no items to cover;
@@ -219,6 +214,11 @@ Below the rule stand the [projects that use this
 one](several-projects.md#coverage-in-the-project-that-others-use) and cover its items, those
 not available in which a missing link may be, what the rule's exceptions excuse, with the
 reasons, and the items without the link.
+
+`z e` shows Results, what the files of a test run leave open and why, when tyr was started with
+them (`tyr events PATH… --tui`, `tyr tui --events PATH`): `↑` `↓` go from row to row, `e` opens
+the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. See
+[Events](events.md#in-the-terminal-ui).
 
 With paths, Check and Review show only what the paths hold.
 

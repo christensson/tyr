@@ -137,7 +137,9 @@ fn a_ui_shows_all_that_events_says() {
                 }
             }
             for t in &t.targets {
-                let found = |(_, r): &(&str, &OpenRow)| r.level == 2 && r.id == t.item.id;
+                let word = t.outcome.map_or("", Verdict::word);
+                let found =
+                    |(_, r): &(&str, &OpenRow)| r.level == 2 && r.id == t.item.id && r.word == word;
                 assert!(rows.iter().any(found), "{name}: target {}", t.item.id);
             }
         }
@@ -172,17 +174,17 @@ fn open_group(word: &str) -> bool {
 fn result_files_that_change_are_judged_again() {
     let (_d, dir) = two_tests();
     let ws = opened(&dir);
-    let paths = ["logs/*.log".to_string(), "more/b.xml".to_string()];
+    let (one, both) = (named(&["logs/*.log"]), named(&["logs/*.log", "more/b.xml"]));
     let log = dir.join("logs/a.log");
     let judge = Next::Judge { changed: true };
     let look = |w: &mut Watch, walk| {
-        let now = w.files().unwrap().again(&ws, &paths[..1], walk);
+        let now = w.files().unwrap().again(&ws, &one, walk);
         (w.looked(&now), now)
     };
 
     write(&log, &(RUN.to_string() + &event(0x11, "passed")), LONG_AGO);
     let mut w = Watch::default();
-    let now = Files::find(&ws, &paths[..1]);
+    let now = Files::find(&ws, &one);
     assert_eq!(w.looked(&now), Next::Judge { changed: false });
     w.judged(now);
     assert_eq!(look(&mut w, false).0, Next::Stands);
@@ -214,7 +216,7 @@ fn result_files_that_change_are_judged_again() {
 
     // Another file, one gone, the last one gone, and back.
     write(&log, RUN, LONG_AGO);
-    w.judged(Files::find(&ws, &paths[..1]));
+    w.judged(Files::find(&ws, &one));
     let other = dir.join("logs/b.log");
     write(&other, RUN, LONG_AGO);
     let (next, now) = look(&mut w, false);
@@ -237,13 +239,13 @@ fn result_files_that_change_are_judged_again() {
     assert_eq!(look(&mut w, false).0, judge);
 
     // One of two names finds nothing: refused, until it is there.
-    let half = Files::find(&ws, &paths);
+    let half = Files::find(&ws, &both);
     let r = judged(&ws, &["logs/*.log", "more/b.xml"]);
     assert_eq!(r.refused.unwrap(), "no such file: more/b.xml");
     w.judged(half);
     std::fs::create_dir(dir.join("more")).unwrap();
     write(&dir.join("more/b.xml"), RUN, LONG_AGO);
-    let now = w.files().unwrap().again(&ws, &paths, false);
+    let now = w.files().unwrap().again(&ws, &both, false);
     assert_eq!(w.looked(&now), judge);
 }
 
@@ -293,8 +295,8 @@ fn the_selected_row_is_found_again() {
     let dir = crate::store::canonical(d.path()).unwrap();
     project(
         &dir,
-        &[(0x11, &[0x01, 0x02], false), (0x12, &[0x03], false)],
-        &[1, 2, 3],
+        &[(0x11, &[0x01, 0x02], false), (0x12, &[0x00], false)],
+        &[0, 1, 2],
     );
     let log = dir.join("a.log");
     let ws = opened(&dir);
@@ -319,4 +321,30 @@ fn the_selected_row_is_found_again() {
     write(&log, RUN, LONG_AGO);
     let result = was.rows.iter().position(|r| r.level == 3).unwrap();
     assert_eq!(judged(&ws, &["a.log"]).row_again(&was.rows, result), None);
+}
+
+/// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a05" type="unittest">
+/// A test that two event types judge is in a row of each, also where the second goes through no
+/// link.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_target_of_two_types_is_in_a_row_of_each() {
+    let (_d, dir) = two_tests();
+    let model = dir.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let more = concat!(
+        "  - name: look\n    label: Looks\n    targets: test\n",
+        "    fields: [{name: status, type: verdict}]\n",
+        "    outcome: {field: status, pass: [passed], fail: [failed]}\n",
+    );
+    std::fs::write(&model, text + more).unwrap();
+    let look = event(0x11, "passed").replace("<tyr-event ", "<tyr-event type=\"look\" ");
+    let log = RUN.to_string() + &event(0x11, "passed") + &event(0x12, "passed") + &look;
+    write(&dir.join("logs/a.log"), &log, LONG_AGO);
+    let r = judged(&opened(&dir), &["logs/a.log"]);
+    let at = (r.rows.iter()).position(|r| r.word == TARGETS_PASS && r.title == "Looks");
+    let k = at.unwrap_or_else(|| panic!("{:#?}", r.rows));
+    assert_eq!(r.rows[k + 1].id, id(0x11));
+    assert!(!(r.rows.iter()).any(|r| r.word == TARGETS_PASS && r.title == "Results"));
 }

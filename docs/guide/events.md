@@ -810,7 +810,8 @@ requirement and test judged is there with its verdict.
   run was judged and by what, and **it is not the evidence**: the command that gives that stands
   above the rows. Where all is well it says `nothing open`.
 - While the view is shown, the files are looked at every 2 s and judged again when they change,
-  come or go, and so they are when the project changes. Until then it says `may be out of date` and why. A run
+  come or go, and so they are when the project changes. Until then it says `may be out of date` and why;
+  so it does while the project cannot be read, such as with an error in the model. A run
   still being written is judged once its files stay as they are for 2 s, at the latest after 15 s.
 - When no file matches any more, the view says that and shows nothing else, never the last results.
 - The files are named for this start only. No other view, no count and no mark on an item changes

@@ -48,8 +48,8 @@ pub struct ResultsView {
 /// What a [`Job`] found.
 pub enum Found {
     Looked(Files),
-    /// The files as they were before they were read, and what they say.
-    Judged(Files, Box<Results>),
+    /// The files as they were before they were read, what they say, and when they were read.
+    Judged(Files, Box<Results>, u64),
 }
 
 /// A look at the files, or a judgement, on a thread of its own. Dropped, it stops.
@@ -131,8 +131,8 @@ impl ResultsView {
     /// Judge them here and now, before the first draw.
     pub fn judge_now(&mut self, ws: &Workspace, history: &History) {
         self.by = (Arc::downgrade(ws.snapshot()), history.clone());
-        if let Found::Judged(files, r) = judge(ws, &self.args, &self.kept) {
-            self.take(files, *r);
+        if let Found::Judged(files, r, at) = judge(ws, &self.args, &self.kept) {
+            self.take(files, *r, at);
         }
     }
 
@@ -154,11 +154,11 @@ impl ResultsView {
             self.walked = self.looked;
         }
         let was = self.watch.files().cloned();
-        let (ws, paths) = (ws.clone(), self.args.paths.clone());
+        let (ws, args) = (ws.clone(), self.args.clone());
         self.job = Some(Job::start(false, move || {
             Found::Looked(match was {
-                Some(f) => f.again(&ws, &paths, walk),
-                None => Files::find(&ws, &paths),
+                Some(f) => f.again(&ws, &args, walk),
+                None => Files::find(&ws, &args),
             })
         })?);
         Ok(())
@@ -188,11 +188,11 @@ impl ResultsView {
     }
 
     /// Show `r`, read from `files`, the row selected before kept.
-    pub fn take(&mut self, files: Files, r: Results) {
+    pub fn take(&mut self, files: Files, r: Results, at: u64) {
         let again = r.row_again(&self.shown.rows, self.sel);
         self.watch.judged(files);
         self.shown = r;
-        self.at = super::app::tyr_server_now();
+        self.at = at;
         (self.stale, self.failed) = (None, None);
         (self.changed, self.waits) = (false, false);
         self.sel = again.or_else(|| self.nearest(self.sel, true)).unwrap_or(0);
@@ -219,6 +219,6 @@ impl ResultsView {
 }
 
 fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> Found {
-    let files = Files::find(ws, &args.paths);
-    Found::Judged(files, Box::new(results::results(ws, args, kept)))
+    let (files, at) = (Files::find(ws, args), super::app::tyr_server_now());
+    Found::Judged(files, Box::new(results::results(ws, args, kept)), at)
 }

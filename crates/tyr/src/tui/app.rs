@@ -954,6 +954,9 @@ pub struct App {
     pub check_sel: usize,
     /// The result files named (`--events`), and what they say.
     pub results: super::results::ResultsView,
+    /// The project on disk could not be read when it was last tried: what is shown is of the
+    /// one read before.
+    pub project_unread: bool,
     /// What changed since a base version; only with version control.
     pub impact: Option<Impact>,
     /// A filter of the tree chosen from the quick filters, instead of a query.
@@ -1259,6 +1262,7 @@ impl App {
             check: Check::default(),
             check_sel: 0,
             results: Default::default(),
+            project_unread: false,
             model: Default::default(),
             impact: None,
             quick: None,
@@ -1590,6 +1594,7 @@ impl App {
         #[cfg(test)]
         BEFORE_READ_BACK.with_borrow_mut(|f| f.as_mut().map(|f| f()));
         let (read, now) = self.ws.refresh_after_write(&self.disk, from, false);
+        self.project_unread = read.is_err();
         read?;
         self.reread(false, Reread::Read(now)).map(drop)
     }
@@ -1612,6 +1617,12 @@ impl App {
     /// Read the project again; `outside`: the changes were made outside the TUI; `now`:
     /// what to read.
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
+        let r = self.reread_now(outside, now);
+        self.project_unread = r.is_err();
+        r
+    }
+
+    fn reread_now(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
         let (was, found) = (self.ws.snapshot().clone(), self.check.found());
         // A write may have read the project again itself: items have other indices then.
         let (keep, chosen) =

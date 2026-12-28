@@ -24,7 +24,7 @@ looks like one of now.
   rows and their order, with every item and target judged in a row. A UI draws them, and maps a row
   to the item of now by its id.
 - **When an answer is out of date is the core's to say too** (`Files`, `Watch`): a file changed,
-  came, is gone or is back. The UI looks every 2 s while the view is shown. What it shows says that
+  came, is gone or is back, or the tag or branch of `--head` moved. The UI looks every 2 s while the view is shown. What it shows says that
   it may be out of date from the moment a change is seen until it is judged again. The same holds
   for a change of the project or its history, and for a view shown again before its files were looked at.
 - **What is written still is waited for**: files whose time lies less than 2 s back are judged once
@@ -33,6 +33,8 @@ looks like one of now.
   does one of two patterns that finds nothing: half a run would look like all of it.
 - **Judged on a thread of its own**: no key waits for it. What earlier commits held is kept from one
   judgement to the next, for a few commits.
+- **Nothing is judged by a project that is not the one on disk**: while that does not load, the view
+  says so beside what it showed.
 
 ## Alternatives turned down
 

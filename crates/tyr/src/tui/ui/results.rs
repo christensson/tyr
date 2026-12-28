@@ -2,7 +2,7 @@
 
 use super::*;
 use tyr_core::api::activity::ago;
-use tyr_core::api::events::results::NOT_THE_EVIDENCE;
+use tyr_core::api::events::results::{NOT_THE_EVIDENCE, THE_EVIDENCE};
 use tyr_core::api::events::{EXCUSED, OpenRow};
 
 /// The results, whose lines are long: half of the width with the panes beside them, or, on a
@@ -55,7 +55,11 @@ fn head(app: &App) -> Vec<(String, Style)> {
         (Some(why), 0) => out.push((why.to_string(), yellow)),
         (None, 0) => out.push(("judging…".to_string(), dim)),
         (Some(why), _) => {
-            let more = if judging { "; judging again…" } else { "" };
+            let more = if judging && !app.project_unread {
+                "; judging again…"
+            } else {
+                ""
+            };
             out.push((format!("may be out of date: {why}{more}"), yellow));
         }
         (None, _) => {}
@@ -63,10 +67,11 @@ fn head(app: &App) -> Vec<(String, Style)> {
     if v.at == 0 {
         return out;
     }
-    let when = format!("judged {}", ago_words(v.at));
+    // Before what a small terminal has no room for.
+    let when = format!("judged {}; {NOT_THE_EVIDENCE}", ago_words(v.at));
+    out.push((when, dim));
     if let Some(why) = &r.refused {
         out.push((why.clone(), yellow));
-        out.push((when, dim));
         return out;
     }
     let of_verdict = match r.failed {
@@ -76,14 +81,14 @@ fn head(app: &App) -> Vec<(String, Style)> {
     out.push((r.verdict.clone(), of_verdict.add_modifier(Modifier::BOLD)));
     out.extend(r.alert.clone().map(|a| (a, yellow)));
     out.extend(r.counts.iter().map(|c| (c.clone(), Style::new())));
-    out.push((format!("{when}, {}", r.against), dim));
+    out.push((r.against.clone(), dim));
     if !app.scope_paths.is_empty() {
         out.push((
             "the whole run, also outside the paths given".to_string(),
             yellow,
         ));
     }
-    out.push((format!("{NOT_THE_EVIDENCE} `{}`", r.command), dim));
+    out.push((format!("{THE_EVIDENCE} `{}`", r.command), dim));
     out
 }
 
@@ -115,7 +120,7 @@ fn draw_results(f: &mut Frame, app: &App, area: Rect) {
     };
     // The rows keep some lines, whatever is said above them.
     let room = (inner.height as usize).saturating_sub(foot as usize + 4);
-    cut_lines(&mut lines, room.max(1), width);
+    cut_lines(&mut lines, room.max(3), width);
     let [above, list, below] = Layout::vertical([
         Constraint::Length(lines.len() as u16),
         Constraint::Min(0),

@@ -63,11 +63,14 @@ const FILES: &str = "files read";
 const NOT_JUDGED: &str = "listed only, since the model gives no outcome";
 const TARGETS_PASS: &str = "other targets that pass";
 
-/// Beside the command.
-pub const NOT_THE_EVIDENCE: &str = "This view is not the evidence. That is";
+/// Beside when it was judged; and beside the command.
+pub const NOT_THE_EVIDENCE: &str = "this view is not the evidence";
+pub const THE_EVIDENCE: &str = "the evidence is what this gives:";
 /// Why an answer shown is out of date, until it is judged again.
 pub const FILES_CHANGED: &str = "the result files changed";
 pub const PROJECT_CHANGED: &str = "the project changed";
+/// The project as it lies on disk does not load: nothing can be judged by it.
+pub const PROJECT_UNREAD: &str = "the project cannot be read as it is now";
 /// An answer shown again after another view, until the files were looked at.
 pub const LOOKING: &str = "looking whether the result files changed";
 /// Said once it is.
@@ -343,13 +346,20 @@ fn rows(ws: &Workspace, r: &EventsResult) -> (Vec<OpenRow>, usize) {
             }
         }
     }
-    // The targets that no row names yet: those that pass beside another that does not, or link
-    // to nothing, and those the model does not judge.
-    let named: HashSet<(Option<String>, String)> = (out.iter())
-        .filter(|r| r.level == 2)
-        .map(|r| (r.project.clone(), r.id.clone()))
-        .collect();
+    // The targets that no row names yet for their type: those that pass beside another that does
+    // not, or link to nothing, and those the model does not judge.
     for t in &r.types {
+        let through = format!("{} through ", t.label);
+        let mut of_type = false;
+        let named: HashSet<(Option<String>, String)> = (out.iter())
+            .filter(|r| {
+                if r.level == 0 {
+                    of_type = !several || r.title == t.label || r.title.starts_with(&through);
+                }
+                of_type && r.level == 2
+            })
+            .map(|r| (r.project.clone(), r.id.clone()))
+            .collect();
         let title = if several {
             t.label.clone()
         } else {
@@ -393,12 +403,15 @@ pub struct Files {
     /// The places where another one may appear: the directories of the globs and files, and
     /// each place a plain name may be at.
     around: Vec<(PathBuf, Stamp)>,
+    /// The commit `--head` names: a tag or a branch may move.
+    head: Option<String>,
     taken: SystemTime,
 }
 
 impl Files {
     /// Look the names up.
-    pub fn find(ws: &Workspace, paths: &[String]) -> Files {
+    pub fn find(ws: &Workspace, args: &ResultsArgs) -> Files {
+        let paths = &args.paths;
         let taken = SystemTime::now();
         let mut around: Vec<PathBuf> = Vec::new();
         for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
@@ -423,27 +436,29 @@ impl Files {
         Files {
             found,
             around: before,
+            head: head_commit(ws, args),
             taken,
         }
     }
 
     /// Them again: looked up again when a file may have come, else each looked at.
-    pub fn again(&self, ws: &Workspace, paths: &[String], walk: bool) -> Files {
+    pub fn again(&self, ws: &Workspace, args: &ResultsArgs, walk: bool) -> Files {
         let moved = |(p, s): &(PathBuf, Stamp)| crate::store::stamp_followed(p) != *s;
         if walk || self.found.is_err() || self.around.iter().any(moved) {
-            return Files::find(ws, paths);
+            return Files::find(ws, args);
         }
         let taken = SystemTime::now();
         let mut now = self.clone();
         for (p, s) in now.found.iter_mut().flatten() {
             *s = crate::store::stamp_followed(p);
         }
+        now.head = head_commit(ws, args);
         now.taken = taken;
         now
     }
 
     fn same(&self, other: &Files) -> bool {
-        self.found == other.found
+        self.found == other.found && self.head == other.head
     }
 
     /// Written so shortly before they were looked at that they may be written still, or be
@@ -451,6 +466,11 @@ impl Files {
     fn fresh(&self) -> bool {
         (self.found.iter().flatten()).any(|(_, s)| racy(s, self.taken))
     }
+}
+
+fn head_commit(ws: &Workspace, args: &ResultsArgs) -> Option<String> {
+    let shown = ws.vcs().ok()?.show(args.head.as_deref()?).ok()?;
+    Some(shown.commit.id)
 }
 
 /// What to do after a look at the files.

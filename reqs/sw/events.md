@@ -279,7 +279,7 @@ The version shall be read from version control alone, so that nothing in the wor
 
 The core shall give a UI what the result files named to it say as the rows and lines to draw, so that the terminal and web UIs show the same: the verdict of `tyr events --strict` with its counts, but for a run that passes "nothing open" in place of `ok`; first the rows of SW-EVT-18, then the problems, notes and files read, then the items and targets that are not open, so that every item and target judged is in a row; what a reader must know whatever row is in sight (runs made on another commit, problems and notes); by which version of the project it was judged; and the command whose output is the evidence, quoted for a shell. Files that `tyr events` refuses shall give that refusal and no row.
 
-It shall say when an answer is out of date: when a file it was made of changed, is gone or is back, or another one matches a name given. Files written less than 2 s before they were looked at shall count as written still, and be judged once they stay as they are, after at most 15 s.
+It shall say when an answer is out of date: when a file it was made of changed, is gone or is back, or another one matches a name given, or when the version it was judged at is another commit now. Files written less than 2 s before they were looked at shall count as written still, and be judged once they stay as they are, after at most 15 s.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-20</tyr-field>

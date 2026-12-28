@@ -1,6 +1,8 @@
 use super::*;
 use crate::tui::results::Found;
-use tyr_core::api::events::results::{JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED};
+use tyr_core::api::events::results::{
+    JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED, PROJECT_UNREAD,
+};
 use tyr_core::api::events::results::{ResultsArgs, results};
 
 impl App {
@@ -170,16 +172,16 @@ impl App {
         }
         let may = self.may_rescan();
         let v = &mut self.results;
-        if (v.job.as_ref()).is_some_and(|j| may || !j.judges)
-            && let Some(found) = v.job.as_ref().and_then(|j| j.take(Default::default()))
-        {
+        if let Some(found) = v.job.as_ref().and_then(|j| j.take(Default::default())) {
             let judged = v.job.take().is_some_and(|j| j.judges);
             match found {
                 Ok(Found::Looked(now)) => v.seen(&now),
-                Ok(Found::Judged(files, r)) => {
+                // The rows stay under a dialog, and the files are looked at on: judged anew after.
+                Ok(Found::Judged(..)) if !may => v.due = true,
+                Ok(Found::Judged(files, r, at)) => {
                     let said = v.changed;
                     let was = v.sel;
-                    v.take(files, *r);
+                    v.take(files, *r, at);
                     let sel = v.sel;
                     if said {
                         self.status = JUDGED_AGAIN.into();
@@ -198,7 +200,12 @@ impl App {
             v.stale = v.stale.filter(|s| *s != LOOKING).or(Some(PROJECT_CHANGED));
             v.due |= !judging;
         }
-        let r = if v.due && !v.waits && !judging && may {
+        // Nothing is judged by a project that is not the one on disk.
+        if self.project_unread {
+            v.stale = Some(PROJECT_UNREAD);
+            v.due = true;
+        }
+        let r = if v.due && !v.waits && !judging && may && !self.project_unread {
             v.judge(&self.ws, &self.vcs_disk)
         } else if v.job.is_none() {
             v.look(&self.ws, crate::tui::LOOK, self.walk_every)
@@ -213,8 +220,6 @@ impl App {
 
     /// How long to wait at most for a key while something is found out about the results.
     pub fn results_wait(&self) -> Option<std::time::Duration> {
-        let waits = |j: &crate::tui::results::Job| !j.judges || self.may_rescan();
-        (self.results.job.as_ref().is_some_and(waits))
-            .then_some(std::time::Duration::from_millis(50))
+        (self.results.job.is_some()).then_some(std::time::Duration::from_millis(50))
     }
 }

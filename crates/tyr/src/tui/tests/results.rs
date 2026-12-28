@@ -90,8 +90,9 @@ fn a_run_is_read_from_the_requirement_to_the_line() {
             "Results: what tyr events finds",
             "failed: 5 events in 2 files",
             "3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass",
-            "judged now, against the project as it is now",
-            "This view is not the evidence. That is `tyr events \"test-results/*\"",
+            "judged now; this view is not the evidence",
+            "against the project as it is now",
+            "the evidence is what this gives: `tyr events",
             "▶  SW-BRK-2  Brake light output",
             "4a31d54d  fail",
             "test-results/run.log:11",
@@ -170,6 +171,19 @@ fn results_follow_their_files() {
     assert_eq!(app.focused_id(), was);
     assert_eq!(selected(&app), (2, "fail".into()));
 
+    // A judgement that ends under a dialog does not keep the files from being looked at.
+    app.results.due = true;
+    app.follow_results();
+    assert!(app.results.job.as_ref().is_some_and(|j| j.judges));
+    app.handle_key(key(KeyCode::Char('z')));
+    write_settled(&log, &text);
+    until(&mut app, "seen under the dialog", |a| {
+        a.results.stale == Some(FILES_CHANGED)
+    });
+    app.handle_key(key(KeyCode::Esc));
+    until(&mut app, "judged after it", |a| a.results.doubt().is_none());
+    assert!(has(&app, "1 fail, 2 pass; 4 items"));
+
     // Written just now: waited for, and said meanwhile.
     std::fs::write(&log, &text).unwrap();
     until(&mut app, "the write seen", |a| a.results.stale.is_some());
@@ -197,7 +211,8 @@ fn results_follow_their_files() {
 
 /// <tyr-item id="b7d1e2a0-93c4-4f0e-8a55-6c1d2e3f4a03" type="unittest">
 /// A project that changes under a run shown (a requirement added, the model's outcome) is said to
-/// have changed at the next draw, and the run judged again by it; a view left and shown again
+/// have changed at the next draw, and the run judged again by it, but not while it cannot be read,
+/// which is said; a view left and shown again
 /// says that the files are looked at before what it showed stands.
 /// <tyr-link type="verifies" target="c279272f-3a3e-4d95-8de9-47e47ffba99a"></tyr-link>
 /// </tyr-item>
@@ -226,6 +241,29 @@ fn results_follow_the_project() {
     let s = screen(&app, 160, 45);
     assert!(s.contains("3 targets: 3 pass"), "{s}");
     assert!(s.contains("nothing open: 5 events in 2 files"), "{s}");
+
+    // A model that does not load: nothing is judged by the one before, also with a new result.
+    let good = std::fs::read_to_string(&model).unwrap();
+    let log = d.path().join(RUN);
+    let text = std::fs::read_to_string(&log).unwrap();
+    std::fs::write(&model, "items: [\n").unwrap();
+    assert!(app.reload().is_err());
+    write_settled(&log, &(text.clone() + "\n"));
+    app.follow_results();
+    app.results.look_soon();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(300) {
+        app.follow_results();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(has(&app, "may be out of date: the project cannot be read"));
+    assert!(!app.results.job.as_ref().is_some_and(|j| j.judges));
+    std::fs::write(&model, good).unwrap();
+    app.reload().unwrap();
+    until(&mut app, "read again", |a| a.results.doubt().is_none());
+    write_settled(&log, &text);
+    until(&mut app, "the log as before", |a| a.results.stale.is_some());
+    until(&mut app, "judged", |a| a.results.doubt().is_none());
 
     app.handle_key(key(KeyCode::Char('1')));
     app.follow_results();
@@ -300,7 +338,8 @@ fn opened(root: &Path) -> App {
 /// <tyr-item id="b7d1e2a0-93c4-4f0e-8a55-6c1d2e3f4a05" type="unittest">
 /// With `--head REV` the run is judged as that version has the project, which the view names,
 /// whatever changed since; a row of an item deleted since says that it is not in the project now,
-/// and `e` opens nothing in its place.
+/// and `e` opens nothing in its place. A tag that moves is followed. On a terminal of 60 by 12 the
+/// view still says when it was judged, and that it is not the evidence.
 /// <tyr-link type="verifies" target="c279272f-3a3e-4d95-8de9-47e47ffba99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -329,7 +368,7 @@ fn a_run_at_a_version() {
     app.name_results(at);
     app.open_results();
     let s = screen(&app, 160, 45);
-    assert!(s.contains("judged now, at v1"), "{s}");
+    assert!(s.contains("│at v1 ("), "{s}");
     let command = "tyr events \"test-results/*\" --head v1 --strict";
     assert_eq!(app.results.shown.command, command);
     assert!(s.contains("3 targets: 1 fail, 2 pass"), "{s}");
@@ -337,4 +376,20 @@ fn a_run_at_a_version() {
     assert!(has(&app, "not in the project now: 4a31d54d"));
     assert_eq!(app.handle_key(key(KeyCode::Char('e'))), Action::None);
     assert_eq!(app.status, "this item is not in the project now");
+    for (w, h) in [(60, 12), (70, 16)] {
+        let s = screen(&app, w, h);
+        assert!(
+            s.contains("judged now; this view is not the evidence"),
+            "{s}"
+        );
+    }
+
+    let was = app.results.shown.against.clone();
+    for a in [&["commit", "-qam", "v2"][..], &["tag", "-f", "v1"]] {
+        assert!(git(root, a));
+    }
+    until(&mut app, "the tag moved", |a| {
+        a.results.shown.against != was
+    });
+    assert!(has(&app, "2 targets: 2 pass"), "{}", screen(&app, 160, 45));
 }
