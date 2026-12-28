@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::Value;
 use tyr_core::api::list::sort::{self, SortValue};
 

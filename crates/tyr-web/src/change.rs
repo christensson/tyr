@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
@@ -630,11 +630,10 @@ pub fn view() -> AnyView {
         }
     });
     let open_now = crate::effects::memo(move || c.ids.with(Option::is_some));
-    (move || match open_now.get() {
+    part(move || match open_now.get() {
         true => untrack(form),
         false => unfinished(),
     })
-    .into_any()
 }
 
 /// The line of a form left with a reload.
@@ -652,7 +651,7 @@ fn unfinished() -> AnyView {
             <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
                 true => { drafts::discard(&project, &Of::Many); crate::keyboard::after(&["#search-results"]); }
                 false => sure.set(true),
-            }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
+            }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button></p>
     }
     .into_any()
 }
@@ -933,7 +932,7 @@ fn form() -> AnyView {
             }>
             <h4>{title}</h4>
             {items_line(names)}
-            {crate::effects::part(move || {
+            {part(move || {
                 let ids: Vec<String> = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
                 let n = (s.search.results).with(|r| r.in_fields(Some(&ids)));
                 (n > 0).then(|| view! {
@@ -941,23 +940,23 @@ fn form() -> AnyView {
                 }.into_any())
             })}
             {others_chosen(rows)}
-            {move || c.restored.get().then(|| view! { <p class="notice">"What you gave before is back."</p> })}
+            {part(move || c.restored.get().then(|| view! { <p class="notice">"What you gave before is back."</p> }))}
             <div class="seg" role="group" aria-label="What to do with them">
                 {[(Mode::Set, "Set a field"), (Mode::Link, "Add a link"), (Mode::Move, "Move")].map(|(m, w)| view! {
                     <button type="button" class:active=move || c.mode.get() == m aria-pressed=move || (c.mode.get() == m).to_string()
                         on:click=move |_| if c.mode.get_untracked() != m { c.done.set(None); c.said.set(String::new()); c.mode.set(m); }>{w}</button>
                 })}
             </div>
-            {move || match c.mode.get() {
+            {part(move || match c.mode.get() {
                 Mode::Set => view! {
                     {field_rows(common, Callback::new(move |()| ty()))}
                 }.into_any(),
                 Mode::Link => link_rows(types),
                 Mode::Move => move_rows(rows),
-            }}
+            })}
             <div class="answer" role="status">
-                {move || Some(c.said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
-                {move || {
+                {part(move || Some(c.said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
+                {part(move || {
                     let ty = ty();
                     let word = |f: &str, v: &str| crate::words::value_text(&ty, f, &Value::from(v));
                     if let Some(v) = c.done.get() {
@@ -982,30 +981,30 @@ fn form() -> AnyView {
                         None if asked.with(Option::is_some) => crate::shell::loading("Looking…").into_any(),
                         None => ().into_any(),
                     })
-                }}
+                })}
             </div>
-            {move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out))}
-            {move || writes.get().map(|_| view! {
+            {part(move || (c.mode.get() == Mode::Set).then(|| lacking_lines(&common.get(), types, leave_out)))}
+            {part(move || writes.get().map(|_| view! {
                 <pre class="cmd">{names.with(|n| match asked.get() {
                     Some(a) => command("set", n, &shell_word(&a.arg)),
                     None => link_command(n, &c.link.get(), &to_name()),
                 })}</pre>
-            })}
+            }))}
             // Move has buttons of its own.
             <div class="form-actions" hidden=move || c.mode.get() == Mode::Move && crate::moving::many_open()>
                 <button type="button" class="primary" hidden=move || c.mode.get() == Mode::Move aria-keyshortcuts="Control+Enter" title="Write it (Ctrl+Enter)"
                     aria-disabled=move || c.busy.get().then_some("true") disabled=move || !c.busy.get() && writes.get().is_none() aria-busy=move || c.busy.get().to_string()
-                    on:click=move |_| go.run(())>{move || c.busy.get().then(crate::icons::spinner)}
-                    {move || {
+                    on:click=move |_| go.run(())>{part(move || c.busy.get().then(crate::icons::spinner))}
+                    {part(move || {
                         let verb = if c.mode.get() == Mode::Link { "Link" } else { "Set" };
                         match writes.get() {
                             Some(n) => format!("{verb} {}", counted(n, "item", "items")),
                             None => verb.to_string(),
                         }
-                    }}</button>
-                <button type="button" disabled=move || c.busy.get() on:click=move |_| close()>{move || if c.done.with(Option::is_some) { "Close" } else { "Cancel" }}</button>
+                    })}</button>
+                <button type="button" disabled=move || c.busy.get() on:click=move |_| close()>{part(move || if c.done.with(Option::is_some) { "Close" } else { "Cancel" })}</button>
                 {note()}
-                {move || waiting().then(|| crate::shell::loading("Looking…"))}
+                {part(move || waiting().then(|| crate::shell::loading("Looking…")))}
             </div>
         </div>
     }
@@ -1032,15 +1031,15 @@ fn items_line(names: Memo<Vec<String>>) -> AnyView {
         })
     });
     view! {
-        {move || names.with(|n| match n.len() {
+        {part(move || names.with(|n| match n.len() {
             0..=5 => view! { <p class="muted">{n.join(", ")}</p> }.into_any(),
             k => view! {
                 <details class="of-items"><summary>{some_names(n, k, 5)}</summary><p>{n.join(", ")}</p></details>
             }.into_any(),
-        })}
-        {move || Some(gone.get()).filter(|n| *n > 0).map(|n| view! {
+        }))}
+        {part(move || Some(gone.get()).filter(|n| *n > 0).map(|n| view! {
             <p class="notice">{format!("{} deleted meanwhile, and left out.", counted(n, "item was", "items were"))}</p>
-        })}
+        }))}
     }
     .into_any()
 }
@@ -1053,7 +1052,7 @@ fn others_chosen(rows: Memo<Rows>) -> AnyView {
         let ids: Vec<String> = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
         chosen.with(|x| (!ids.is_empty() && !same_items(Some(&ids), x)).then_some(x.len()))
     });
-    (move || {
+    part(move || {
         now.get().map(|n| {
             let said = match n {
                 0 => "This form keeps its items, though none is chosen in the matches now.".to_string(),
@@ -1069,7 +1068,6 @@ fn others_chosen(rows: Memo<Rows>) -> AnyView {
             }
         })
     })
-    .into_any()
 }
 
 /// The link's type and its target.
@@ -1100,7 +1098,7 @@ fn link_rows(types: Memo<BTreeMap<String, Vec<String>>>) -> AnyView {
         c.to_hash.set_value(hash_of(&to));
         c.to.set(to);
     });
-    (move || {
+    part(move || {
         names.with(|n| match n.is_empty() {
             true => view! { <p class="muted">"The model has no link type that all these items may have."</p> }.into_any(),
             false => view! {
@@ -1116,7 +1114,6 @@ fn link_rows(types: Memo<BTreeMap<String, Vec<String>>>) -> AnyView {
             }.into_any(),
         })
     })
-    .into_any()
 }
 
 /// Move's form for these items, asked for again when the form is about others.
@@ -1151,18 +1148,20 @@ fn move_rows(rows: Memo<Rows>) -> AnyView {
     let name = crate::effects::memo(move || rows.with(|r| counted(r.len(), "item", "items")));
     // Not drawn again with each choice in it.
     let open = crate::effects::memo(crate::moving::many_open);
-    (move || match open.get() {
+    part(move || match open.get() {
         true => crate::moving::form(name.into()),
         false => {
             let (note, word) = match c.done.with(Option::is_some) {
                 true => ("", "Move them again…"),
                 // Another item's Move… has taken its place, or the file is being read.
-                false => ("Move… of another item ended the choice of a place here. ", "Choose the place…"),
+                false => (
+                    "Move… of another item ended the choice of a place here. ",
+                    "Choose the place…",
+                ),
             };
             view! { <p class="muted">{crate::moving::one_open().then_some(note)}<button type="button" class="sm" on:click=move |_| { c.done.set(None); ask(); }>{word}</button></p> }.into_any()
         }
     })
-    .into_any()
 }
 
 /// Field, what to do with it, and the value.
@@ -1206,7 +1205,7 @@ fn field_rows(common: Memo<Common>, ty: Callback<(), String>) -> AnyView {
     let value = crate::effects::memo(move || spec.get().filter(|_| c.how.get() != How::Remove));
     view! {
         <div class="change-rows">
-            {move || common.with(|x| {
+            {part(move || common.with(|x| {
                 let ty = ty.run(());
                 let names: Vec<Choice> = (x.fields.iter())
                     .map(|f| Choice::new(&f.name, crate::words::name_text(&ty, &f.name)))
@@ -1217,9 +1216,9 @@ fn field_rows(common: Memo<Common>, ty: Callback<(), String>) -> AnyView {
                         <div class="field-choice">"Field"{choice_box("Field".into(), names, c.field.into(), Some("Choose a field…"), Some("change-field".into()), pick)}</div>
                     }.into_any(),
                 }
-            })}
+            }))}
             {hows}
-            {move || value.get().map(|f| field_input(&ty.run(()), &f, c.value))}
+            {part(move || value.get().map(|f| field_input(&ty.run(()), &f, c.value)))}
         </div>
     }
     .into_any()

@@ -64,7 +64,7 @@ thread_local! {
 /// makes and the command; Make (Create) writes them in one `create`. The model changed on
 /// disk draws it again, alone, under the hands of who types in it.
 pub fn form_body() -> AnyView {
-    (move || {
+    crate::effects::part(move || {
         let model = store().model.get();
         untrack(|| {
             let form = st().gone.get();
@@ -87,7 +87,6 @@ pub fn form_body() -> AnyView {
             body
         })
     })
-    .into_any()
 }
 
 /// The file the form writes in.
@@ -880,7 +879,7 @@ fn body() -> AnyView {
             label("title"), escape(&st().title.get_untracked())
         );
         view! {
-            <h4>{move || st().new.with(|n| n.as_ref().map(|n| n.title()))}</h4>
+            <h4>{crate::effects::part(move || st().new.with(|n| n.as_ref().map(|n| n.title())))}</h4>
             {st().restored.get_untracked().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
             {file_row}
             <div class="asked" inner_html=place></div>
@@ -1216,7 +1215,7 @@ fn body() -> AnyView {
             {is_new.then(|| view! { <div class="asked" inner_html=more></div> })}
             {(!is_new).then(|| view! { <div class="asked" inner_html=preview></div> })}
             <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
-            {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
+            {crate::effects::part(move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions"
             on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
                 Some("make") => make(),
@@ -1244,7 +1243,7 @@ fn body() -> AnyView {
                 )
             }></span>
             // Beside the buttons, which stay where they are under the pointer.
-            <span role="status" class=move || if armed.get() { "notice" } else { "muted" }>{move || {
+            <span role="status" class=move || if armed.get() { "notice" } else { "muted" }>{crate::effects::part(move || {
                 let (n, m) = (items().len(), missing());
                 if armed.get() {
                     crate::leave::AGAIN.to_string()
@@ -1258,7 +1257,7 @@ fn body() -> AnyView {
                 } else {
                     format!("Give {} for every item", m.join(", "))
                 }
-            }}</span></div>
+            })}</span></div>
         </div>
     }
     .into_any()
@@ -1517,19 +1516,19 @@ fn far_row(
     let label = l.name;
     view! {
         <div class="row far"><span class="label" aria-hidden="true">{label.clone()}</span>
-            {move || match none.get() {
+            {crate::effects::part(move || match none.get() {
                 Some(none) => view! { <span class="muted">{none}</span> }.into_any(),
                 None => view! {
                     {crate::finder::target_box_with(&label, ask, now.into(), first.into(), pick)}
                     {optional.then(|| view! {
-                        {move || now.with(|n| !n.is_empty()).then(|| view! {
+                        {crate::effects::part(move || now.with(|n| !n.is_empty()).then(|| view! {
                             <button type="button" class="icon sm" title="Leave the link out" aria-label="Leave the link out"
                                 on:click=move |_| set.run((name.get_value(), None))>{crate::icons::icon(crate::icons::Icon::X)}</button>
-                        })}
+                        }))}
                         <span class="muted hint">{NOT_NEEDED}</span>
                     })}
                 }.into_any(),
-            }}
+            })}
         </div>
     }
     .into_any()
@@ -1756,7 +1755,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
         <div class="row tall"><span class="label" aria-hidden="true">{label.clone()}</span>
             <div class="wide item-text">
                 {crate::edit::mode_switch(rich, Signal::stored(false))}
-                {move || if rich.get() {
+                {crate::effects::part(move || if rich.get() {
                     // Ctrl+Enter is the form's, as in its other fields.
                     rich_editor(text, Signal::stored(label.clone()), changed, Callback::new(|()| ()), Some(file.clone()), Headings::Below)
                 } else {
@@ -1766,7 +1765,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
                             on:input=move |ev| typed(event_target_value(&ev), false)
                             on:change=move |ev| typed(event_target_value(&ev), true)></textarea>
                     }.into_any()
-                }}
+                })}
                 <p class="muted small" class:invisible=move || text.with(|t| !t.trim().is_empty())>"Empty: the template's text, to be replaced later"</p>
             </div>
         </div>

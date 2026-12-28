@@ -183,9 +183,9 @@ fn again(root: &'static str, next: bool, had: Held, was: Element, tries: u32) {
         again(root, next, had, was, tries + 1);
     };
     if tries < AT_ONCE {
-        leptos::prelude::queue_microtask(look);
+        crate::prelude::queue_microtask(look);
     } else {
-        leptos::prelude::request_animation_frame(look);
+        crate::prelude::request_animation_frame(look);
     }
 }
 

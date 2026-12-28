@@ -121,7 +121,7 @@ pub(super) fn key_parts(keys: &str) -> (Option<&str>, Vec<KeyPart<'_>>) {
 }
 
 /// A help row's keys: the context as a label, a `kbd` for each alternative.
-fn key_cell(keys: &'static str) -> impl IntoView {
+fn key_cell(keys: &'static str) -> AnyView {
     let (ctx, parts) = key_parts(keys);
     view! {
         <dt>
@@ -135,6 +135,7 @@ fn key_cell(keys: &'static str) -> impl IntoView {
                 .collect_view()}
         </dt>
     }
+    .into_any()
 }
 
 #[component]

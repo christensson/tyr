@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 

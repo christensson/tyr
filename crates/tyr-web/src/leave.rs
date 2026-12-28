@@ -1,7 +1,7 @@
 //! The way out of a form, the same by Escape and by Cancel: what was typed goes by the
 //! second one only (SW-WEB-5).
 
-use leptos::prelude::*;
+use crate::prelude::*;
 
 /// Said after the first one.
 pub const AGAIN: &str = "Escape or Cancel again drops what you typed";
@@ -79,7 +79,7 @@ impl Leave {
         let asked = self.0;
         view! {
             <span role="status" class=move || if asked.get() { "notice leave-asks" } else { "muted small" }>
-                {move || if asked.get() { AGAIN } else { hint }}
+                {part(move || if asked.get() { AGAIN } else { hint })}
             </span>
         }
         .into_any()

@@ -3,7 +3,7 @@
 //! `tyr_core::api::find`): [`finder`] asks it, for any picker, and [`target_box`] is the
 //! combobox over what it finds.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::json;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::wire::{FindArgs, FindResult};

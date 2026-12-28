@@ -5,7 +5,7 @@
 //! core ([`Outline`], `ops/chapter`); File and its new path are the ones of an item's Move…
 //! (`moving.rs`). What is chosen is kept as a draft, as in the form of a new item.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;

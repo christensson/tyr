@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::point::{Answer, PointRequest};
@@ -261,7 +261,7 @@ pub fn marks(id: &str) -> AnyView {
     // Its own mark only: a change to the feed redraws no other row's.
     let fresh = crate::effects::memo(move || s.activity.with(|f| f.is_fresh(&id2)));
     view! {
-        {move || {
+        {part(move || {
             // By id, resolved once per check (`check` names items by key).
             let mark = s.problems.with(|p| p.get(&id).copied());
             let (e, w) = (mark == Some(true), mark == Some(false));
@@ -269,10 +269,10 @@ pub fn marks(id: &str) -> AnyView {
                 {e.then(|| view! { <span class="mark err" title="Has an error, or lacks a required link" role="img" aria-label="has an error, or lacks a required link">{icon(Icon::Error)}</span> })}
                 {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning, or lacks a wanted link" role="img" aria-label="has a warning, or lacks a wanted link">{icon(Icon::Warning)}</span> })}
             }
-        }}
-        {move || fresh.get().then(|| view! {
-            <span class="mark fresh" title="Changed by an agent or on disk since you looked" role="img" aria-label="changed since you looked">{icon(Icon::Changed)}</span>
         })}
+        {part(move || fresh.get().then(|| view! {
+            <span class="mark fresh" title="Changed by an agent or on disk since you looked" role="img" aria-label="changed since you looked">{icon(Icon::Changed)}</span>
+        }))}
     }
     .into_any()
 }
@@ -286,7 +286,7 @@ pub fn selecting() -> bool {
 }
 
 /// What a pane shows when it has nothing: an icon, a line and what to do.
-pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> impl IntoView {
+pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> AnyView {
     let hint: String = hint.into();
     view! {
         <div class="empty">
@@ -295,12 +295,13 @@ pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> impl
             <p class="muted">{hint}</p>
         </div>
     }
+    .into_any()
 }
 
 /// A wait the user sees: the loading icon and what is read, announced as a status. It
 /// shows only after `--spin-delay` (CSS), so that a quick read does not flash.
-pub fn loading(what: &'static str) -> impl IntoView {
-    view! { <span class="loading" role="status">{crate::icons::spinner()}{what}</span> }
+pub fn loading(what: &'static str) -> AnyView {
+    view! { <span class="loading" role="status">{crate::icons::spinner()}{what}</span> }.into_any()
 }
 
 /// What a view says in place of what it waits for.
@@ -458,7 +459,7 @@ pub fn App() -> impl IntoView {
         }
     });
     view! {
-        {move || match state.get() {
+        {part(move || match state.get() {
             (Some(e), _) => view! { <div class="fatal"><h1>"tyr"</h1><p>{said(&e)}</p></div> }.into_any(),
             (None, false) => ().into_any(),
             (None, true) => view! {
@@ -487,7 +488,7 @@ pub fn App() -> impl IntoView {
                     <Toasts/>
                 </div>
             }.into_any(),
-        }}
+        })}
     }
 }
 
@@ -1014,7 +1015,7 @@ mod tests {
         let bar = shell.find("<OldBar/>").unwrap();
         assert!(bar < shell[bar..].find("{views::perspective}").unwrap() + bar);
         // The alert is there before what it says, and says the first sentence only.
-        assert!(shell.contains(r#"<p role="alert">{move || headline.get()"#));
+        assert!(shell.contains(r#"<p role="alert">{part(move || headline.get()"#));
         let chip = &shell[shell.find("class=\"chip-btn check-chip\"").unwrap()..];
         assert!(chip.find("Check is old").unwrap() < chip.find("\"Checked\"").unwrap());
         let check = crate::views::SOURCE;
@@ -1189,7 +1190,7 @@ mod tests {
         for follows in ["insp_head(", "links_list(", "item_actions(", "references"] {
             let at = body.find(follows).unwrap();
             let line = &body[body[..at].rfind('\n').unwrap()..at];
-            assert!(line.contains("{move || "), "{follows}");
+            assert!(line.contains("{part(move || "), "{follows}");
         }
     }
 
@@ -1629,7 +1630,11 @@ mod tests {
         ));
         let icons = include_str!("icons.rs");
         let spinner = &icons[icons.find("pub fn spinner()").unwrap()..];
-        assert!(spinner[..spinner.find("</svg>").unwrap()].contains("inner_html=MARK"));
+        assert!(
+            spinner[..spinner.find("\n}\n").unwrap()]
+                .contains("svg(\"i spin\", \"0 0 32 32\", \"3\", MARK)")
+        );
+        assert!(crate::icons::spinner_html().contains(crate::icons::MARK));
         assert!(css.contains(".waited { --spin-delay: 0ms; }"));
         let current = include_str!("current.rs");
         assert!(current.contains(

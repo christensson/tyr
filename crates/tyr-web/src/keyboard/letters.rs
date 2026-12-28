@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 
 /// A letter this soon (ms) after another, different letter is of a word being typed.
 const PACE: f64 = 200.0;

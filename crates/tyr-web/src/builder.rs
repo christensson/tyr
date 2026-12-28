@@ -5,7 +5,7 @@
 //! Apply. The tree is drawn again only when its shape changes (not as a value is typed),
 //! and the control that had the keys gets them back.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use tyr_core::query_builder::{
     self as qb, Builder, Catalog, Condition, Group, Joiner, MAX_DEPTH, Node, Op, Path, Quantifier,
     Section, Shape, Takes,
@@ -254,18 +254,18 @@ pub fn panel(
             {rewrite.map(|r| view! { <p class="muted qb-note">"Applying rewrites it as: "<code>{r}</code></p> })}
             <datalist id="builder-keys">{keys.into_iter().map(|k| view! { <option value=k></option> }).collect_view()}</datalist>
             <div class="qb-tree">
-                {move || {
+                {part(move || {
                     let sk = shape.get();
                     refocus(ctx.focus);
                     group_view(ctx, Vec::new(), &sk.root)
-                }}
+                })}
             </div>
-            <p class="qb-words" aria-live="polite">{move || {
+            <p class="qb-words" aria-live="polite">{part(move || {
                 let w = words.get();
                 if w.is_empty() { "Finds every item: no whole condition yet.".to_string() } else { format!("Finds items where {w}.") }
-            }}</p>
+            })}</p>
             <div class="panel-foot">
-                <code class="cel-preview" title="The query the conditions make">{move || { let c = cel.get(); if c.is_empty() { "(no whole condition yet)".to_string() } else { c } }}</code>
+                <code class="cel-preview" title="The query the conditions make">{part(move || { let c = cel.get(); if c.is_empty() { "(no whole condition yet)".to_string() } else { c } })}</code>
                 <button class="sm" on:click=move |_| close()>"Cancel"</button>
                 <button class="primary sm" disabled=move || cel.with(String::is_empty) on:click=move |_| apply(cel.get_untracked())>{icon(Icon::Run)}"Apply"</button>
             </div>
@@ -512,7 +512,7 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
                         refocus(ctx.focus);
                     }
                 }>{icon(Icon::Ellipsis)}</button>
-            {move || {
+            {part(move || {
                 let p = path.clone();
                 let k = k.clone();
                 open().then(|| {
@@ -548,7 +548,7 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
                         </div>
                     }
                 })
-            }}
+            })}
         </span>
     }
     .into_any()

@@ -5,7 +5,7 @@
 //! An icon is decoration: the control that holds it carries the name (its text, or an
 //! `aria-label` and a `title` when the icon stands alone).
 
-use leptos::prelude::*;
+use crate::prelude::*;
 
 /// An icon of the app, named by what it means here (the Lucide name is in `body`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -480,21 +480,34 @@ impl Icon {
 }
 
 /// An icon, hidden from screen readers (the control around it is named).
-pub fn icon(i: Icon) -> impl IntoView {
+pub fn icon(i: Icon) -> AnyView {
+    svg("i", "0 0 24 24", "2", i.body())
+}
+
+/// The one drawing of them all: as a type of its own each place that shows an icon would
+/// copy how it is drawn. Not `InertElement`, a template copied whole: moving through
+/// a list took 1.1 to 1.5 times as long with it, for 3 kB.
+fn svg(
+    class: &'static str,
+    view_box: &'static str,
+    width: &'static str,
+    body: &'static str,
+) -> AnyView {
     view! {
         <svg
-            class="i"
-            viewBox="0 0 24 24"
+            class=class
+            viewBox=view_box
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
+            stroke-width=width
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
             focusable="false"
-            inner_html=i.body()
+            inner_html=body
         ></svg>
     }
+    .into_any()
 }
 
 /// tyr's own mark (DESIGN.md, Icon): the rune ᛏ drawn as a trace, a parent item at the
@@ -509,40 +522,14 @@ pub const MARK: &str = concat!(
 );
 
 /// The mark, as decoration beside the name it stands for.
-pub fn mark() -> impl IntoView {
-    view! {
-        <svg
-            class="mark"
-            viewBox="0 0 32 32"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-            focusable="false"
-            inner_html=MARK
-        ></svg>
-    }
+pub fn mark() -> AnyView {
+    svg("mark", "0 0 32 32", "3", MARK)
 }
 
 /// The loading icon: the mark, turning about its stem and resting (a pulse under reduced
 /// motion) once a short wait has passed.
-pub fn spinner() -> impl IntoView {
-    view! {
-        <svg
-            class="i spin"
-            viewBox="0 0 32 32"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-            focusable="false"
-            inner_html=MARK
-        ></svg>
-    }
+pub fn spinner() -> AnyView {
+    svg("i spin", "0 0 32 32", "3", MARK)
 }
 
 /// [`spinner`] as HTML, for controls written as a string.

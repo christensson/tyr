@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::query::{QueryMode, classify, returns_to, search_words, words_match};
@@ -1146,8 +1146,8 @@ pub fn search() -> AnyView {
         <div class="search-view">
             <div class="search-top">
                 {search_bar()}
-                {move || st.builder.get().then(builder)}
-                {move || st.help.get().then(help_panel)}
+                {part(move || st.builder.get().then(builder))}
+                {part(move || st.help.get().then(help_panel))}
             </div>
             {crate::change::view()}
             <div class="search-split">
@@ -1245,21 +1245,21 @@ fn search_bar() -> AnyView {
                     prop:value=move || st.text.get()
                     on:input=on_input on:keydown=on_key/>
                 <datalist id="search-recent">
-                    {move || { let _ = st.results.with(|r| r.query.clone()); recent() }.into_iter().map(|q| view! { <option value=q></option> }).collect_view()}
+                    {part(move || { let _ = st.results.with(|r| r.query.clone()); recent() }.into_iter().map(|q| view! { <option value=q></option> }).collect_view())}
                 </datalist>
                 <button class="mode-chip" class:cel=move || mode.get() == QueryMode::Cel on:click=flip
                     disabled=move || mode.get() == QueryMode::Empty
                     title="Read as words or as a query: click to switch">
-                    {move || match mode.get() {
+                    {part(move || match mode.get() {
                         QueryMode::Cel => "CEL",
                         _ => "Words",
-                    }}
+                    })}
                 </button>
             </div>
-            {move || (mode.get() == QueryMode::Cel).then(|| view! {
+            {part(move || (mode.get() == QueryMode::Cel).then(|| view! {
                 <button class="primary sm" on:click=move |_| run() disabled=move || syntax.with(Option::is_some)
                     title="Run the query (Enter)">{icon(Icon::Run)}"Run"</button>
-            })}
+            }))}
             <button class="sm" data-opens="builder" on:click=move |_| { st.help.set(false); st.builder.update(|b| *b = !*b); }
                 aria-expanded=move || st.builder.get().to_string()
                 title="Build a query from conditions (b)">{icon(Icon::Build)}"Build"</button>
@@ -1267,7 +1267,7 @@ fn search_bar() -> AnyView {
                 aria-expanded=move || st.help.get().to_string()
                 aria-label="Help on searching" title="Help on words and queries">{icon(Icon::Help)}</button>
             <span class="search-said" id="search-said" role="status">
-                {move || {
+                {part(move || {
                     if let Some(e) = syntax.get() {
                         return view! { <span class="error-text">{crate::shell::said(&e)}</span> }.into_any();
                     }
@@ -1317,7 +1317,7 @@ fn search_bar() -> AnyView {
                             view! { <span class="muted">{what}{chosen}{sorted}{r.loading.then(|| view! { <span class="loading">"\u{a0}·"{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
                         }
                     }
-                }}
+                })}
             </span>
         </div>
     }
@@ -1449,7 +1449,7 @@ fn grid() -> AnyView {
                     {columns::col_edge("key".into(), 2, st.widths)}
                 </span>
                 <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None, false)}</span>
-                {move || st.columns.get().into_iter().enumerate().map(|(k, c)| {
+                {part(move || st.columns.get().into_iter().enumerate().map(|(k, c)| {
                     let c2 = c.clone();
                     let line = move |after: bool| move || st.drop.with(|d| *d == Some((k, after)));
                     // Dragged and dropped on through `columns::head_event`.
@@ -1466,14 +1466,14 @@ fn grid() -> AnyView {
                             {columns::col_edge(c.clone(), 4 + k, st.widths)}
                         </span>
                     }
-                }).collect_view()}
+                }).collect_view())}
                 <span class="sgrid-add">
                     <button class="icon xs ghost" aria-label="Add a column" title="Add a column"
                         node_ref=add_button aria-expanded=move || st.columns_menu.get().to_string()
                         on:click=move |_| st.columns_menu.update(|m| *m = !*m)>{icon(Icon::Columns)}</button>
                 </span>
             </div>
-            {move || {
+            {part(move || {
                 let (note, waiting) = shape.get();
                 if let Some((what, hint)) = note {
                     return empty_state(Icon::Search, what, hint).into_any();
@@ -1486,17 +1486,17 @@ fn grid() -> AnyView {
                     <div class="sgrid-rows" role="listbox" aria-multiselectable="true"
                         aria-label="Matches"
                         style=move || format!("height: {}px", st.results.with(|r| r.ids.len()) as f64 * ROW_H)>
-                        {move || {
+                        {part(move || {
                             let (a, b) = range.get();
                             let ids = st.results.with(|r| r.ids[a.min(r.ids.len())..b.min(r.ids.len())].to_vec());
                             ids.into_iter().enumerate().map(|(k, id)| grid_row(a + k, id)).collect_view()
-                        }}
+                        })}
                     </div>
                 }.into_any()
-            }}
+            })}
         </div>
         // After the matches, not in them: next after its button for Tab, cut by no pane.
-        {move || st.columns_menu.get().then(|| columns_menu(menu, menu_at))}
+        {part(move || st.columns_menu.get().then(|| columns_menu(menu, menu_at)))}
     }
     .into_any()
 }
@@ -1538,7 +1538,7 @@ fn sort_heading(name: String, shown: String, written: Option<String>, drag: bool
             // An added column moves by dragging its name (or the columns menu's buttons).
             draggable=drag.then_some("true")>
             <span class="sgrid-col-name">{shown}</span>
-            {move || dir.get().map(|d| icon(if d { Icon::ArrowDown } else { Icon::ArrowUp }))}
+            {part(move || dir.get().map(|d| icon(if d { Icon::ArrowDown } else { Icon::ArrowUp })))}
         </button>
     }
     .into_any()
@@ -1754,7 +1754,7 @@ fn columns_menu(menu: NodeRef<leptos::html::Div>, at: RwSignal<String>) -> AnyVi
     view! {
         <div class="menu sgrid-menu" role="menu" node_ref=menu style=move || at.get()
             on:click=|ev| ev.stop_propagation()>
-            {move || {
+            {part(move || {
                 let cols = st.columns.get();
                 let n = cols.len();
                 let rest: Vec<String> = offered.iter().filter(|c| !cols.contains(c)).cloned().collect();
@@ -1762,7 +1762,7 @@ fn columns_menu(menu: NodeRef<leptos::html::Div>, at: RwSignal<String>) -> AnyVi
                 let shown = cols.into_iter().enumerate().map(|(i, c)| column_choice(c, Some((i, n)))).collect_view();
                 let others = rest.into_iter().map(|c| column_choice(c, None)).collect_view();
                 view! { {shown}{sep}{others} }
-            }}
+            })}
         </div>
     }
     .into_any()
@@ -2098,17 +2098,17 @@ fn reading() -> AnyView {
     let none = move || read.with(Vec::is_empty);
     view! {
         <section class="search-read" aria-label="The chosen items">
-            {move || none().then(|| empty_state(Icon::Search, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range."))}
+            {part(move || none().then(|| empty_state(Icon::Search, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range.")))}
             <div class="doc search-doc" class:hidden=none on:click=follow_refs>
                 <For each=move || shown.get() key=|id| id.clone() children=move |id| read_item(id, focus)/>
             </div>
-            {move || {
+            {part(move || {
                 let n = read.with(Vec::len);
                 let rest = n - shown.with(Vec::len);
                 (rest > 0).then(|| view! {
                     <div class="pad"><button class="sm" on:click=move |_| st.show_all.set(true)>{format!("Show all {n} (the first {READ_MAX} are shown)")}</button></div>
                 })
-            }}
+            })}
         </section>
     }
     .into_any()
@@ -2161,24 +2161,24 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
-            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5))}
+            {part(move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5)))}
             <div class="margin">
-                <span class="key" title=tip>{move || match laid.get() {
+                <span class="key" title=tip>{part(move || match laid.get() {
                     Some(v) => {
                         let label = Laid::from(&v).typed(&ty2).left_text();
                         if label.is_empty() { name.clone() } else { label }
                     }
                     None => name.clone(),
-                }}</span>
+                })}</span>
                 {marks(&id)}
                 {edit_button}
             </div>
             // While an editor is open the item's reading is not followed: the editor
             // follows changes itself (its banner), and is not built again.
-            {move || ed.editor().unwrap_or_else(|| match read.get() {
+            {part(move || ed.editor().unwrap_or_else(|| match read.get() {
                 Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid).typed(&ty3), obsolete, &id6),
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
-            })}
+            }))}
         </div>
     }
     .into_any()

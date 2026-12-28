@@ -11,7 +11,7 @@
 //! and Ctrl+I mark text, Ctrl+Enter saves. A key of an item written as plain text is
 //! underlined (the check's `plain-key`), with "Make a reference".
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use tyr_core::api::wire::FindArgs;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, Node};
@@ -703,7 +703,7 @@ pub fn text_box(
 ) -> AnyView {
     view! {
         {crate::edit::mode_switch(rich, cr)}
-        {move || if rich.get() {
+        {part(move || if rich.get() {
             rich_editor(text, label, changed, save, refs_in.clone(), headings)
         } else {
             view! {
@@ -717,7 +717,7 @@ pub fn text_box(
                         }
                     }></textarea>
             }.into_any()
-        }}
+        })}
     }
     .into_any()
 }
@@ -888,7 +888,7 @@ pub fn rich_editor(
                 Some(())
             };
             // At once, before the next key, if it is there already.
-            leptos::prelude::queue_microtask(move || {
+            crate::prelude::queue_microtask(move || {
                 if area().is_none() {
                     set_timeout(
                         move || {
@@ -1796,13 +1796,13 @@ pub fn rich_editor(
                 }
                 on:beforeinput=on_before
                 on:blur=move |_| emit()></div>
-            {move || plain_key.get().map(|(key, x, y)| view! {
+            {part(move || plain_key.get().map(|(key, x, y)| view! {
                 <div class="popup" style=format!("--x:{x}px;--y:{y}px")>
                     <button class="primary" on:mousedown=|ev| ev.prevent_default() on:click=make_ref>{format!("Make {key} a reference")}</button>
                 </div>
-            })}
-            {move || inserting.get().map(|k| crate::build::insert_form(refs_in.clone().unwrap_or_default(), k, insert_block, close_insert))}
-            {move || popup.get().map(|(p, x, y)| {
+            }))}
+            {part(move || inserting.get().map(|k| crate::build::insert_form(refs_in.clone().unwrap_or_default(), k, insert_block, close_insert)))}
+            {part(move || popup.get().map(|(p, x, y)| {
                 let is_picker = matches!(p, Popup::Picker { .. });
                 view! {
                     <div class="popup" style=format!("--x:{x}px;--y:{y}px") role="dialog"
@@ -1849,7 +1849,7 @@ pub fn rich_editor(
                                 }
                             }/>
                         <ul class="popup-list" id=list_id.clone() role="listbox">
-                            {move || if is_picker {
+                            {part(move || if is_picker {
                                 found.with(|f| f.items.clone()).into_iter().enumerate().map(|(k, i)| {
                                     let id = crate::finder::value(&i);
                                     view! {
@@ -1864,20 +1864,20 @@ pub fn rich_editor(
                                     <li role="option" id=opt_id(k) aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
                                         on:mousedown=|ev| ev.prevent_default() on:click=move |_| apply_block(what)>{l}</li>
                                 }).collect_view().into_any()
-                            }}
+                            })}
                         </ul>
                         // Outside the list, which holds options only.
-                        <div class="muted small" role="status">{move || {
+                        <div class="muted small" role="status">{part(move || {
                             let notes = match is_picker {
                                 true => found.with(crate::finder::Found::notes),
                                 false if menu.with(Vec::is_empty) => vec!["no block matches".to_string()],
                                 false => Vec::new(),
                             };
                             notes.into_iter().map(|n| view! { <p class="none">{n}</p> }).collect_view()
-                        }}</div>
+                        })}</div>
                     </div>
                 }
-            })}
+            }))}
         </div>
     }
     .into_any()

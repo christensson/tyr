@@ -670,7 +670,7 @@ pub(super) fn diff_panel_with(
     });
     view! {
         <div class="diff" node_ref=panel>
-            {move || {
+            {part(move || {
                 match (shown.get(), d.get()) {
                 (DiffShown::Answer, Some(Some((a, Ok(v))))) => {
                     let empty = no_change(&v);
@@ -693,13 +693,13 @@ pub(super) fn diff_panel_with(
                     });
                     match (extra(&a, &v), empty) {
                         (Some(x), true) => x,
-                        (x, _) => view! { {bar}{move || diff_view(&v, side.get(), rich.get())}{x} }.into_any(),
+                        (x, _) => view! { {bar}{part(move || diff_view(&v, side.get(), rich.get()))}{x} }.into_any(),
                     }
                 }
                 (DiffShown::Answer, Some(Some((a, Err(e))))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p>{extra(&a, &Value::Null)} }.into_any(),
                 (DiffShown::NoneChosen, _) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 _ => crate::shell::loading_block("Comparing…"),
-            }}}
+            }})}
         </div>
     }
     .into_any()

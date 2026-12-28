@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::json;
 use tyr_core::api::pins::{Pin, PinResult, PinsResult};
@@ -577,10 +577,10 @@ fn focus_row(reference: String) {
 
 /// The closed navigator's rail: a pin with the count, which opens the navigator as a
 /// drawer, where the pins are.
-pub fn rail_count() -> impl IntoView {
+pub fn rail_count() -> AnyView {
     let s = store();
     let n = crate::effects::memo(move || shown().len());
-    move || {
+    part(move || {
         let n = n.get();
         (n > 0).then(|| {
             let label = crate::shell::counted(n, "pinned item", "pinned items");
@@ -594,7 +594,7 @@ pub fn rail_count() -> impl IntoView {
                 </button>
             }
         })
-    }
+    })
 }
 
 /// The keyboard to the pins' tab stop, once drawn, else to their head.
@@ -651,7 +651,7 @@ pub fn PinnedSection() -> impl IntoView {
             let n = rows.with(Vec::len);
             view! {
                 <div class="pins-menu" role="menu" aria-label="Pinned items">
-                    {move || if asking.get() {
+                    {part(move || if asking.get() {
                         view! {
                             <p class="pins-ask">{format!("Unpin all {n}?")}</p>
                             <div class="pins-ask-row">
@@ -664,7 +664,7 @@ pub fn PinnedSection() -> impl IntoView {
                             <button class="ghost sm" role="menuitem" on:click=move |_| { close_menu(); read_together(); }>{icon(Icon::Search)}"Read together in Search"</button>
                             <button class="ghost sm" role="menuitem" on:click=move |_| { asking.set(true); crate::keyboard::to(&[".pins-cancel"]); }>{icon(Icon::Unpin)}"Unpin all…"</button>
                         }.into_any()
-                    }}
+                    })}
                 </div>
             }
         })
@@ -781,9 +781,9 @@ pub fn PinnedSection() -> impl IntoView {
                     <button class="pins-toggle" aria-expanded=move || open.get().to_string() aria-controls="pins-list"
                         title=move || if open.get() { "Fold the pinned items" } else { "Unfold the pinned items" }
                         on:click=fold>
-                        {move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight })}
+                        {part(move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight }))}
                         <span>"Pinned"</span>
-                        <span class="pins-count">{move || rows.with(Vec::len)}</span>
+                        <span class="pins-count">{part(move || rows.with(Vec::len))}</span>
                     </button>
                     <div class="pins-menu-at"
                         on:focusout=move |ev: web_sys::FocusEvent| {
@@ -809,7 +809,7 @@ pub fn PinnedSection() -> impl IntoView {
                 </div>
                 <Show when=move || open.get()>
                     <ul class="pins-list" id="pins-list" aria-label="Pinned items">
-                        {move || {
+                        {part(move || {
                             let all = rows.get();
                             let n = all.len();
                             let f = focus_id.get();
@@ -825,11 +825,11 @@ pub fn PinnedSection() -> impl IntoView {
                                 let focused = r.at == At::Here && Some(&r.id) == f.as_ref();
                                 row_view(k, r, n, k == tab, focused)
                             }).collect_view()
-                        }}
+                        })}
                     </ul>
                 </Show>
             </section>
-            {move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Pins/> })}
+            {part(move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Pins/> }))}
         })
     }
 }

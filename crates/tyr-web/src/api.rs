@@ -29,13 +29,13 @@ fn err(kind: &str, message: impl Into<String>) -> ApiError {
 
 thread_local! {
     /// The requests on their way. Reference-counted, so no owner disposes of it.
-    static IN_FLIGHT: leptos::prelude::ArcRwSignal<u32> = leptos::prelude::ArcRwSignal::new(0);
+    static IN_FLIGHT: crate::prelude::ArcRwSignal<u32> = crate::prelude::ArcRwSignal::new(0);
 }
 
 /// How many requests to the server are on their way (tracked): the top bar's brand turns
 /// while there are any.
 pub fn in_flight() -> u32 {
-    use leptos::prelude::Get;
+    use crate::prelude::Get;
     IN_FLIGHT.with(|n| n.get())
 }
 
@@ -44,7 +44,7 @@ struct InFlight;
 
 impl InFlight {
     fn start() -> InFlight {
-        use leptos::prelude::Update;
+        use crate::prelude::Update;
         IN_FLIGHT.with(|n| n.update(|n| *n += 1));
         InFlight
     }
@@ -52,7 +52,7 @@ impl InFlight {
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        use leptos::prelude::Update;
+        use crate::prelude::Update;
         let _ = IN_FLIGHT.try_with(|n| n.update(|n| *n = n.saturating_sub(1)));
     }
 }

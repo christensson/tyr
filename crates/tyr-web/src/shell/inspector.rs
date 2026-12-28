@@ -135,7 +135,7 @@ pub(super) fn Inspector() -> impl IntoView {
             class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
             {crate::panes::rail(Pane::Inspector)}
             {crate::panes::close_button(Pane::Inspector)}
-            {move || match what.get() {
+            {part(move || match what.get() {
                 Shows::Nothing(true) => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
                 Shows::Nothing(false) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Shows::Failed(e) => view! { <div class="pad"><p class="error-text">{said(&e)}</p></div> }.into_any(),
@@ -143,7 +143,7 @@ pub(super) fn Inspector() -> impl IntoView {
                     crate::keyboard::keep(".inspector .edit-form", false);
                     untrack(|| inspector_body(id, now, gone))
                 }
-            }}
+            })}
         </aside>
     }
 }
@@ -324,18 +324,18 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
     let gone = Signal::from(gone);
     view! {
         <div class="insp">
-            {move || insp_head(v.get())}
+            {part(move || insp_head(v.get()))}
             {crate::edit::fields_editor(v.into(), gone)}
             <section>
-                {move || v.with(|v| links_list(v, true))}
+                {part(move || v.with(|v| links_list(v, true)))}
                 {crate::edit::add_link(v.into(), gone)}
             </section>
-            <section>{move || v.with(|v| links_list(v, false))}</section>
+            <section>{part(move || v.with(|v| links_list(v, false)))}</section>
             <section><h3>"Actions"</h3>
-                {move || v.with(|v| crate::edit::item_actions(v, referring, asking))}
+                {part(move || v.with(|v| crate::edit::item_actions(v, referring, asking)))}
                 {crate::edit::refer_to(v.into(), referring)}
             </section>
-            {move || v.with(references)}
+            {part(move || v.with(references))}
         </div>
     }
     .into_any()
@@ -421,7 +421,7 @@ fn insp_head(v: Value) -> AnyView {
                                 aria-pressed=move || pinned.get().to_string() aria-label="Pinned"
                                 title=move || if pinned.get() { "Unpin (p)" } else { "Pin (p)" }
                                 on:click=move |_| crate::pins::toggle(&id_t, doc.as_deref())>
-                                {move || icon(if pinned.get() { Icon::Unpin } else { Icon::Pin })}
+                                {part(move || icon(if pinned.get() { Icon::Unpin } else { Icon::Pin }))}
                             </button>
                         }
                     }
@@ -440,7 +440,7 @@ fn insp_head(v: Value) -> AnyView {
                         if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
                         ev.prevent_default();
                         s.go(to2());
-                    }>{move || where_.with(|(f, l)| format!("{f}:{l}"))}</a> }
+                    }>{part(move || where_.with(|(f, l)| format!("{f}:{l}")))}</a> }
                 }
                 {doc_about(&v)}
             </div>
@@ -458,14 +458,14 @@ fn insp_head(v: Value) -> AnyView {
                         <Show when=move || ours.get()>
                             <button class="sm ghost" aria-keyshortcuts="e" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
                                 title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
-                                {icon(Icon::Pencil)}{move || if unsaved.get() { "Edit text (unsaved draft)" } else { "Edit text" }}
+                                {icon(Icon::Pencil)}{part(move || if unsaved.get() { "Edit text (unsaved draft)" } else { "Edit text" })}
                             </button>
                         </Show>
                     })
                 }
             </div>
             // What only the strict check finds comes last, muted: no problems of the item.
-            {move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
+            {part(move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
                 let (diags, muted) = (about(of), of == s.only_strict);
                 (!diags.is_empty()).then(|| view! {
                     <section class:only-strict=muted><h3>{heading}</h3><ul class="diags">
@@ -478,7 +478,7 @@ fn insp_head(v: Value) -> AnyView {
                         }).collect_view()}
                     </ul></section>
                 })
-            }).into_iter().collect_view()}
+            }).into_iter().collect_view())}
     }
     .into_any()
 }

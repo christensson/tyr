@@ -547,14 +547,14 @@ pub(super) fn Navigator() -> impl IntoView {
                     {icon(Icon::Filter)}
                     // A ready-made filter shows as a chip in the box: its name and how many
                     // items it keeps; × or Esc removes it, typing replaces it.
-                    {move || s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))).map(|(name, n)| view! {
+                    {part(move || s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))).map(|(name, n)| view! {
                         <span class="filter-chip" node_ref=chip title=format!("The tree shows the {n} items of the filter {name}")>
                             <span class="name">{name}</span>
                             {format!(" · {n}")}
                             <button class="x" title="Remove the filter (Esc)" aria-label=format!("Remove the filter {name}")
                                 on:click=move |ev| { ev.prevent_default(); ev.stop_propagation(); s.tree_set.set(None); }>{icon(Icon::X)}</button>
                         </span>
-                    })}
+                    }))}
                     <input id="filter" class="filter" type="search"
                         placeholder=move || if s.tree_set.with(Option::is_some) { "" } else { "Filter (f)" }
                         title="Filter the tree: text, or a query as in tyr list (f)"
@@ -581,13 +581,13 @@ pub(super) fn Navigator() -> impl IntoView {
                     <span class="quick" node_ref=quick_box>
                         <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
                             aria-label=move || format!("Problems: {} items", problems.get())
-                            title=move || format!("Problems: {} items with a problem", problems.get())>{icon(Icon::Warning)}<span class="n">{move || problems.get()}</span></button>
+                            title=move || format!("Problems: {} items with a problem", problems.get())>{icon(Icon::Warning)}<span class="n">{part(move || problems.get())}</span></button>
                         <button on:click=quick(Quick::New) aria-pressed=move || pressed(Quick::New).to_string() class:active=move || pressed(Quick::New)
                             aria-label=move || format!("New since you looked: {} items", changed.get())
-                            title=move || format!("New since you looked: {} items changed by an agent or on disk", changed.get())>{icon(Icon::Changed)}<span class="n">{move || changed.get()}</span></button>
+                            title=move || format!("New since you looked: {} items changed by an agent or on disk", changed.get())>{icon(Icon::Changed)}<span class="n">{part(move || changed.get())}</span></button>
                     </span>
                 </label>
-                {move || query_error.get().map(|e| view! { <div class="filter-error">{said(&e)}</div> })}
+                {part(move || query_error.get().map(|e| view! { <div class="filter-error">{said(&e)}</div> }))}
             </div>
             <div class="tree" role="tree" node_ref=tree tabindex="0" aria-label="Tree"
                 // Only a row built (in view, or near): the tree builds no other.
@@ -602,7 +602,7 @@ pub(super) fn Navigator() -> impl IntoView {
                         scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));
                     }
                 }>
-                {move || {
+                {part(move || {
                     let f = focused();
                     let cur = active.get();
                     let cur_file = s.route.with(|r| (r.persp == Persp::Document).then(|| r.file.clone()).flatten());
@@ -711,8 +711,8 @@ pub(super) fn Navigator() -> impl IntoView {
                         }
                     }).collect_view();
                     view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
-                }}
-                {move || rows.with(|r| r.is_empty()).then(|| view! { <div class="muted pad">{move || {
+                })}
+                {part(move || rows.with(|r| r.is_empty()).then(|| view! { <div class="muted pad">{part(move || {
                     let filtered = !s.filter.with(String::is_empty) || s.tree_set.with(Option::is_some);
                     // A query sent and not yet answered: nothing is known to match or not.
                     let asked = s.filter.with(|f| is_query(f)) && query_ids.with(Option::is_none) && query_error.with(Option::is_none);
@@ -724,7 +724,7 @@ pub(super) fn Navigator() -> impl IntoView {
                         {(!start || documents).then(|| note_view(tree_note(filtered, asked, &wait)))}
                         {start.then(crate::itemize::start)}
                     }
-                }}</div> })}
+                })}</div> }))}
             </div>
         </aside>
     }

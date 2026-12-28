@@ -442,7 +442,7 @@ pub(super) fn impact() -> AnyView {
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
                 </form>
-                {move || match here() {
+                {part(move || match here() {
                     None => crate::shell::loading_block("Loading…"),
                     Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(v)) => {
@@ -452,7 +452,7 @@ pub(super) fn impact() -> AnyView {
                         let notes = v["notes"].as_array().cloned().unwrap_or_default();
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
-                            {move || missed.get().map(|(_, m)| view! { <p class="muted" role="status">{m}</p> })}
+                            {part(move || missed.get().map(|(_, m)| view! { <p class="muted" role="status">{m}</p> }))}
                             {changed.is_empty().then(|| view! { <p class="muted">"No item changed. What a change of an item would reach stands under Downstream in Browse."</p> })}
                             {impact_groups(&changed).into_iter().map(|(title, list)| {
                                 (!list.is_empty()).then(|| view! {
@@ -481,7 +481,7 @@ pub(super) fn impact() -> AnyView {
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
                         }.into_any()
                     }
-                }}
+                })}
             </div>
             <crate::panes::ShareSplitter which=crate::panes::Share::Impact/>
             <div class="pad diff-pane" tabindex="0" role="region" aria-label="Diff">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>

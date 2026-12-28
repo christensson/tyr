@@ -125,13 +125,13 @@ pub(super) fn OldBar() -> impl IntoView {
         <div class="old-bar" class:on=move || headline.with(Option::is_some)>
             {icon(Icon::Error)}
             <div class="old-text">
-                <p role="alert">{move || headline.get().map(|(what, then)| view! { <strong>{what}</strong>{then} })}</p>
+                <p role="alert">{part(move || headline.get().map(|(what, then)| view! { <strong>{what}</strong>{then} }))}</p>
                 {why}
             </div>
-            {move || to_model.get().then(|| view! {
+            {part(move || to_model.get().then(|| view! {
                 <button class="sm" on:click=move |_| crate::model::show_view(true)
                     title="tyr-model.yaml as it is on disk, to repair it">"Open the model"</button>
-            })}
+            }))}
         </div>
     }
 }
@@ -261,8 +261,8 @@ pub(super) fn TopBar() -> impl IntoView {
                         on:click=move |_| s.persp(p) title=format!("{} ({})", p.name(), n + 1)>
                         {icon(persp_icon(p))}
                         <span class="tab-label">{p.name()}</span>
-                        {move || count().map(|c| view! { <span class="count">{c}</span> })}
-                        {move || (p == Persp::Model && unsaved.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> })}
+                        {part(move || count().map(|c| view! { <span class="count">{c}</span> }))}
+                        {part(move || (p == Persp::Model && unsaved.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> }))}
                     </button>
                 }
             })
@@ -293,7 +293,7 @@ pub(super) fn TopBar() -> impl IntoView {
                 let id = event_target_value(&ev);
                 s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None, view: None, sort: None, base: None });
             }>
-                {move || {
+                {part(move || {
                     let cur = s.route.with(|r| r.project.clone());
                     projects().into_iter().map(|p| {
                         let label = format!(
@@ -311,7 +311,7 @@ pub(super) fn TopBar() -> impl IntoView {
                         );
                         view! { <option value=p.id.clone() selected=p.id == cur>{label}</option> }
                     }).collect_view()
-                }}
+                })}
             </select>
             {icon(Icon::ChevronDown)}
             </span>
@@ -323,7 +323,7 @@ pub(super) fn TopBar() -> impl IntoView {
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
                 title=chip_title
                 aria-label=chip_title>
-                {move || {
+                {part(move || {
                     if broken.with(Option::is_some) {
                         return view! { <span class="warn">{icon(Icon::Warning)}<span class="chip-label">"Check is old"</span></span> }.into_any();
                     }
@@ -346,9 +346,9 @@ pub(super) fn TopBar() -> impl IntoView {
                             {strict}
                         }.into_any()
                     }
-                }}
+                })}
             </button>
-            {move || {
+            {part(move || {
                 // Shown while any request is kept: answered ones stay listed behind it.
                 let n = s.requests.with(|v| v.iter().filter(|r| r.answer.waiting()).count());
                 let any = s.requests.with(|v| !v.is_empty());
@@ -359,7 +359,7 @@ pub(super) fn TopBar() -> impl IntoView {
                         {icon(Icon::Flag)}{(n > 0).then_some(n)}
                     </button>
                 })
-            }}
+            })}
             <button class="chip-btn feed-btn" class:offline=move || !s.live.get() on:click=move |_| s.feed.update(|f| *f = !*f)
                 aria-label=move || if s.live.get() { "Live. Activity" } else { "Offline. Activity" }
                 title=move || if s.live.get() {
@@ -367,16 +367,16 @@ pub(super) fn TopBar() -> impl IntoView {
                 } else {
                     "Offline: trying to reconnect. Activity (A)"
                 }>
-                {move || if s.live.get() { icon(Icon::Live).into_any() } else { icon(Icon::Offline).into_any() }}
-                <span class="chip-label">{move || if s.live.get() { "Live" } else { "Offline" }}</span>
-                {move || {
+                {part(move || if s.live.get() { icon(Icon::Live).into_any() } else { icon(Icon::Offline).into_any() })}
+                <span class="chip-label">{part(move || if s.live.get() { "Live" } else { "Offline" })}</span>
+                {part(move || {
                     let n = s.activity.with(|f| f.fresh.len());
                     (n > 0).then(|| view! { <span class="badge" title=counted(n, "item changed", "items changed") + " since you looked">{n}</span> })
-                }}
+                })}
             </button>
             <button class="icon" title=move || theme().1 aria-label=move || theme().1 on:click=move |_| {
                 s.theme.update(|t| *t = match t.as_str() { "auto" => "light".into(), "light" => "dark".into(), _ => "auto".into() });
-            }>{move || icon(theme().0)}</button>
+            }>{part(move || icon(theme().0))}</button>
             <button class="icon" title="Keys and help (?)" aria-label="Keys and help" on:click=move |_| s.help.update(|h| *h = !*h)>{icon(Icon::Help)}</button>
             </div>
         </header>

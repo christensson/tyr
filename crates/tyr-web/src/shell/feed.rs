@@ -45,7 +45,7 @@ pub(super) fn Feed() -> impl IntoView {
         <Show when=move || s.feed.get()>
             <div class="feed" role="dialog" aria-label="Activity" tabindex="-1" node_ref=feed_box>
                 <div class="feed-head">
-                    <h2>"Activity"{move || (new.get() > 0).then(|| view! { " " <span class="feed-new">{format!("{} new", new.get())}</span> })}</h2>
+                    <h2>"Activity"{part(move || (new.get() > 0).then(|| view! { " " <span class="feed-new">{format!("{} new", new.get())}</span> }))}</h2>
                     <button class="sm ghost" on:click=move |_| s.mark_all_seen()
                         disabled=move || nothing_to_mark.get()
                         title="Mark every change seen: the rows and the items' marks">{icon(Icon::Eye)}"Mark all seen"</button>
@@ -74,7 +74,7 @@ pub(super) fn Feed() -> impl IntoView {
 }
 
 /// A row of the activity: new (bold, a leading ●) while by others and not opened yet.
-fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> impl IntoView {
+fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> AnyView {
     let s = store();
     let src = a.by.word();
     let i = match a.by {
@@ -112,15 +112,16 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> impl IntoView
     // The whole row goes to the (first) item it changed, and is seen.
     view! {
         <li class:inert=inert class:new=move || is_new.get() on:click=move |_| if selecting() { s.open_activity(n); }>
-            {move || if is_new.get() {
+            {part(move || if is_new.get() {
                 view! { <span class="mark fresh" title="New: not opened yet">{icon(Icon::Changed)}</span> }.into_any()
             } else {
                 view! { <span class="mark"></span> }.into_any()
-            }}
+            })}
             <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
             <a class="summary" href="#" on:click=|ev| ev.prevent_default()
                 aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{summary}</a>
             <span class="time">{time}</span>
         </li>
     }
+    .into_any()
 }

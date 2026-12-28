@@ -26,6 +26,7 @@ mod model;
 mod moving;
 mod panes;
 mod pins;
+mod prelude;
 mod rdiff;
 mod rich;
 mod search;
@@ -42,7 +43,7 @@ mod wysiwyg;
 
 use std::rc::Rc;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::state::{Route, Store};

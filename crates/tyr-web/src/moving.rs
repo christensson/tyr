@@ -3,7 +3,7 @@
 //! items chosen in Search too, in the form of `change.rs` ([`ask_many`]).
 //! What is chosen is kept outside the item pane, which every change draws again.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
@@ -878,27 +878,27 @@ pub fn form(name: Signal<String>) -> AnyView {
             }>
             {(!many).then(|| view! { <h4>{format!("Move {}", name.get())}</h4> })}
             <div class="asked" inner_html=file_row></div>
-            {move || making_new.get().then(|| view! {
+            {part(move || making_new.get().then(|| view! {
                 <label class="row"><span class="label">"Its path"</span>
                     <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
-            })}
+            }))}
             <div class="asked" inner_html=chapter_row></div>
             <div class="asked" inner_html=place_row></div>
-            <pre class="cmd" hidden=move || stands.get() || args().is_none()>{move || {
+            <pre class="cmd" hidden=move || stands.get() || args().is_none()>{part(move || {
                 let key = |i: &str| s.index.with_untracked(|x| x.find(i).map(|r| r.name())).unwrap_or_else(|| i.to_string());
                 args().map(|a| command(&a, &key))
-            }}</pre>
-            {move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
+            })}</pre>
+            {part(move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions">
                 <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Move it (Ctrl+Enter)"
                     aria-busy=move || busy.get().to_string()
                     aria-disabled=move || busy.get().then_some("true")
                     // Pressed, it keeps the keyboard.
                     disabled=move || !busy.get() && (stands.get() || args().is_none())
-                    on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
+                    on:click=move |_| go()>{part(move || busy.get().then(crate::icons::spinner))}"Move"</button>
                 <button type="button" on:click=move |_| if many { crate::change::close() } else { close() }>"Cancel"</button>
                 {many.then(crate::change::note)}
-                <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.before.is_some())) {
+                <span class="muted" role="status">{part(move || if moving.with(|m| m.as_ref().is_some_and(|m| m.before.is_some())) {
                     "Reading the file…".to_string()
                 } else if stands.get() {
                     format!("{} {} there already", name.get(), if many { "are" } else { "is" })
@@ -915,7 +915,7 @@ pub fn form(name: Signal<String>) -> AnyView {
                     "Choose the place first".to_string()
                 } else {
                     String::new()
-                }}</span>
+                })}</span>
             </div>
         </div>
     }

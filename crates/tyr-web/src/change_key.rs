@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::create::key::number_prefix;
@@ -199,11 +199,11 @@ impl Key {
     /// Below it: what the key typed affects, or why it is refused.
     pub fn view(self) -> AnyView {
         view! {
-            <div class="key-says" id="key-says" role="status">{move || match self.says.get() {
+            <div class="key-says" id="key-says" role="status">{part(move || match self.says.get() {
                 Says::Nothing => ().into_any(),
                 Says::Refused(why) => view! { <p class="error-text">{crate::shell::said(&why)}</p> }.into_any(),
                 Says::Affects(lines) => lines_view(&lines),
-            }}</div>
+            })}</div>
         }
         .into_any()
     }
@@ -412,7 +412,7 @@ pub fn left_view(project: String, id: String) -> AnyView {
     let lines = crate::effects::memo(move || {
         at.with_value(|at| LEFT.with(|l| l.with(|l| l.get(at).cloned())))
     });
-    (move || {
+    part(move || {
         lines.get().map(|l| {
             view! {
                 <div class="key-left" role="status">
@@ -426,7 +426,6 @@ pub fn left_view(project: String, id: String) -> AnyView {
             }
         })
     })
-    .into_any()
 }
 
 #[cfg(test)]

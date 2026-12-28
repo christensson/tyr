@@ -4,7 +4,7 @@
 //! the file as written, edited with `edit_model`: checked before it is written, and
 //! refused when the file changed meanwhile.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::coverage::{Excused, covered_from_line, exception_lines, may_be_in_line};
@@ -375,30 +375,30 @@ pub fn model() -> AnyView {
                         title="What the model allows, in brief: traceability, coverage rules, item and link types (v)">{icon(Icon::Table)}"Summary"</button>
                     <button class:active=move || source.get() aria-pressed=move || source.get().to_string() on:click=move |_| show_view(true)
                         title="tyr-model.yaml as written (v)">{icon(Icon::Code)}"Source"
-                        {move || (editing.get() && !source.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> })}</button>
+                        {part(move || (editing.get() && !source.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> }))}</button>
                 </div>
-                {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
-                {move || (crate::edit::writable() && !editing.get()).then(|| view! {
+                {part(move || (!crate::edit::writable()).then(crate::edit::read_only_badge))}
+                {part(move || (crate::edit::writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost" data-opens=Of::Model.key() on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
-                })}
+                }))}
             </div>
-            {move || if !source.get() {
+            {part(move || if !source.get() {
                 summary::summary(structured, info)
             } else { view! {
             <div class="model-file">
                 <div class="toolbar">
-                    <h3>{move || match raw.get() {
+                    <h3>{part(move || match raw.get() {
                         Some(Ok(v)) => v["path"].as_str().unwrap_or("tyr-model.yaml").to_string(),
                         _ => "tyr-model.yaml".to_string(),
-                    }}</h3>
-                    {move || (!editing.get()).then(|| view! {
+                    })}</h3>
+                    {part(move || (!editing.get()).then(|| view! {
                         <button class="sm ghost" on:click=move |_| again.update(|n| *n += 1) title="Read tyr-model.yaml again">{icon(Icon::Reload)}"Read again"</button>
-                    })}
+                    }))}
                 </div>
-                {move || if editing.get() {
+                {part(move || if editing.get() {
                     view! {
                         <div class="model-editor" data-form=Of::Model.key() on:keydown=on_key>
-                            {move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
+                            {part(move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> }))}
                             <textarea class="source" rows="30" spellcheck="false" aria-label="tyr-model.yaml"
                                 prop:value=move || draft.with(|d| d.as_ref().map(|d| d.0.clone()).unwrap_or_default())
                                 on:input=move |ev| {
@@ -410,11 +410,11 @@ pub fn model() -> AnyView {
                                     kept();
                                 }></textarea>
                             <div role="status" aria-live="polite">
-                                {move || verdict.get().map(|(t, err)| view! {
+                                {part(move || verdict.get().map(|(t, err)| view! {
                                     <pre class=if err { "verdict error-text" } else { "verdict" }>{crate::shell::said(&t)}</pre>
-                                })}
+                                }))}
                             </div>
-                            {move || theirs.get().map(|(t, h)| {
+                            {part(move || theirs.get().map(|(t, h)| {
                                 let (t2, h2) = (t.clone(), h.clone());
                                 view! {
                                     <div class="actions">
@@ -436,12 +436,12 @@ pub fn model() -> AnyView {
                                     </div>
                                     <details><summary>"The file now"</summary><pre class="source">{t}</pre></details>
                                 }
-                            })}
+                            }))}
                             <div class="actions">
                                 <button prop:disabled=move || busy.get() aria-busy=move || (busy.get() && !saving.get()).to_string() on:click=move |_| run(false)
-                                    title="Validate without writing: tyr model --check">{move || (busy.get() && !saving.get()).then(crate::icons::spinner)}"Check"</button>
+                                    title="Validate without writing: tyr model --check">{part(move || (busy.get() && !saving.get()).then(crate::icons::spinner))}"Check"</button>
                                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || (busy.get() && saving.get()).to_string() on:click=move |_| run(true)
-                                    title="Write it when it is a valid model (Ctrl+Enter)">{move || (busy.get() && saving.get()).then(crate::icons::spinner)}"Save"</button>
+                                    title="Write it when it is a valid model (Ctrl+Enter)">{part(move || (busy.get() && saving.get()).then(crate::icons::spinner))}"Save"</button>
                                 <button prop:disabled=move || busy.get() on:click=move |_| out() title="Drop your changes">"Cancel"</button>
                                 {leave.note("")}
                             </div>
@@ -454,9 +454,9 @@ pub fn model() -> AnyView {
                         Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                         None => crate::shell::loading_block("Loading…"),
                     }
-                }}
+                })}
             </div>
-            }.into_any() }}
+            }.into_any() })}
         </div>
     }
     .into_any()

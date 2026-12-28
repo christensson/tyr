@@ -270,7 +270,7 @@ pub(super) fn log() -> AnyView {
     view! {
         <div class="split" style=crate::panes::Share::Log.style()>
             <div class="pad list-pane" id="log-list" tabindex="0" role="region" aria-label="Commits">
-                {move || match res.get() {
+                {part(move || match res.get() {
                     None => crate::shell::loading_block("Reading history…"),
                     Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(_)) => {
@@ -279,14 +279,14 @@ pub(super) fn log() -> AnyView {
                             <h2>"Log"</h2>
                             <ul class="queue commits">
                                 // On its own: a save redraws this row only.
-                                {move || {
+                                {part(move || {
                                     let wt = wt.get().and_then(Result::ok).and_then(|v| uncommitted_words(&v));
                                     wt.map(|words| view! {
                                         <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
                                             <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({words})")}</span>
                                         </li>
                                     })
-                                }}
+                                })}
                                 {commits.into_iter().map(|c| {
                                     let id = c["id"].as_str().unwrap_or("").to_string();
                                     let id2 = id.clone();
@@ -300,18 +300,18 @@ pub(super) fn log() -> AnyView {
                                 }).collect_view()}
                             </ul>
                             <div class="log-more">
-                                {move || pages.with(|p| p.next.is_some()).then(|| view! {
+                                {part(move || pages.with(|p| p.next.is_some()).then(|| view! {
                                     <button class="sm" on:click=show_older disabled=move || reading.get() aria-busy=move || reading.get().to_string()>
-                                        {move || reading.get().then(crate::icons::spinner)}
-                                        {move || if reading.get() { "Reading older history…" } else { "Show older history" }}
+                                        {part(move || reading.get().then(crate::icons::spinner))}
+                                        {part(move || if reading.get() { "Reading older history…" } else { "Show older history" })}
                                     </button>
-                                })}
-                                <span class="muted" aria-live="polite">{move || pages.with(LogPages::note)}</span>
-                                {move || failed.get().map(|m| view! { <p class="error-text">{crate::shell::said(&m)}</p> })}
+                                }))}
+                                <span class="muted" aria-live="polite">{part(move || pages.with(LogPages::note))}</span>
+                                {part(move || failed.get().map(|m| view! { <p class="error-text">{crate::shell::said(&m)}</p> }))}
                             </div>
                         }.into_any()
                     }
-                }}
+                })}
             </div>
             <crate::panes::ShareSplitter which=crate::panes::Share::Log/>
             <div class="pad diff-pane" tabindex="0" role="region" aria-label="Diff">{diff_panel(args)}</div>

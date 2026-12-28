@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 
 /// `Effect::new(move |_| f())`: runs `f` now and again when what it read changes.
 pub fn effect(f: impl Fn() + 'static) {
@@ -33,10 +33,73 @@ fn memo_arc<T: PartialEq + Send + Sync + 'static>(f: Arc<dyn Fn() -> T + Send + 
 }
 
 /// `{move || f()}` in a view, drawn again when what it read changes. Leptos copies the
-/// drawing (2.5 to 4 KB) for every such closure; here once for all. What `f` gives is an
-/// `AnyView`, or an `Option` of one: another type is a copy of its own again.
-pub fn part<V: IntoAny + 'static>(f: impl Fn() -> V + Send + 'static) -> AnyView {
-    part_boxed(Box::new(move || f().into_any()))
+/// drawing (2.5 to 4 KB) for every such closure and for every type of what they give; here
+/// once for all. What was drawn is changed in place, as Leptos does.
+pub fn part<V: Drawn>(f: impl Fn() -> V + Send + 'static) -> AnyView {
+    part_boxed(Box::new(move || f().drawn()))
+}
+
+/// Leptos's `collect_view`, each view of one type: a `Vec` of views of their own copies how
+/// a list is drawn and changed.
+pub trait CollectView {
+    fn collect_view(self) -> Vec<AnyView>;
+}
+
+impl<I: IntoIterator<Item = V>, V: IntoAny> CollectView for I {
+    fn collect_view(self) -> Vec<AnyView> {
+        self.into_iter().map(V::into_any).collect()
+    }
+}
+
+/// What a [`part`] draws, as one of a few types: an `Option` or a `Vec` of views of their
+/// own would copy how each is drawn, changed and taken away.
+pub trait Drawn {
+    fn drawn(self) -> AnyView;
+}
+
+impl Drawn for AnyView {
+    fn drawn(self) -> AnyView {
+        self
+    }
+}
+
+impl<T: RenderHtml + Send + 'static> Drawn for View<T> {
+    fn drawn(self) -> AnyView {
+        self.into_any()
+    }
+}
+
+impl Drawn for String {
+    fn drawn(self) -> AnyView {
+        self.into_any()
+    }
+}
+
+impl Drawn for &'static str {
+    fn drawn(self) -> AnyView {
+        self.into_any()
+    }
+}
+
+impl Drawn for usize {
+    fn drawn(self) -> AnyView {
+        self.into_any()
+    }
+}
+
+impl<V: Drawn> Drawn for Option<V> {
+    fn drawn(self) -> AnyView {
+        self.map(V::drawn).into_any()
+    }
+}
+
+impl<V: Drawn> Drawn for Vec<V> {
+    fn drawn(self) -> AnyView {
+        self.into_iter()
+            .map(V::drawn)
+            .collect::<Vec<_>>()
+            .into_any()
+    }
 }
 
 fn part_boxed(f: Box<dyn Fn() -> AnyView + Send>) -> AnyView {
@@ -362,5 +425,50 @@ mod tests {
         assert_eq!(reading.answer(""), ["sent D4"]);
         owner.cleanup();
         assert_eq!(reading.answer(""), ["ended D4"]);
+    }
+
+    /// <tyr-item id="54ea9417-bc53-4a41-87c4-f8cb6571da1e" type="unittest">
+    /// The browser app stays small to send: no view draws a part that changes by a closure of
+    /// its own (`{move || …}`), which Leptos copies its drawing for, but through `part`; and
+    /// every file takes the app's prelude, whose lists are drawn by one copy.
+    /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn parts_are_drawn_by_one_copy() {
+        // In a view a closure stands alone between braces, after no `=` of an attribute.
+        let own = |code: &str| {
+            let at = code.match_indices("{move ||").map(|(at, _)| &code[..at]);
+            at.filter(|before| !before.trim_end().ends_with('='))
+                .count()
+        };
+        assert_eq!(own("<p class={move || a()}>{move || b()}</p>"), 1);
+
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut left, mut found, mut files) = (vec![src.clone()], Vec::new(), 0);
+        while let Some(dir) = left.pop() {
+            for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+                if path.is_dir() {
+                    left.push(path);
+                    continue;
+                }
+                let name = path.strip_prefix(&src).unwrap().to_string_lossy();
+                let name = name.replace('\\', "/");
+                if !name.ends_with(".rs") || ["effects.rs", "prelude.rs"].contains(&&*name) {
+                    continue;
+                }
+                files += 1;
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = text.replace("\r\n", "\n");
+                let code = code.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+                if own(code) > 0 || code.contains("leptos::prelude") {
+                    found.push(name);
+                }
+            }
+        }
+        assert!(files > 40, "{files}");
+        assert!(
+            found.is_empty(),
+            "`{{part(move || …)}}` in place of `{{move || …}}`, and `use crate::prelude::*`: {found:?}"
+        );
     }
 }

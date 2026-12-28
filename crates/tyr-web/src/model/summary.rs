@@ -2,7 +2,7 @@
 //! rules in words with their counts, then the item and link types. One function per
 //! section; links are `href`s, followed by one delegated click on the Summary.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::Value;
 use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Part, Schema};
@@ -20,11 +20,11 @@ type Counts = LocalResource<Option<Result<Value, ApiError>>>;
 pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
     view! {
         <div class="mt-summary" on:click=follow>
-            {move || match structured.get() {
+            {part(move || match structured.get() {
                 None => crate::shell::loading_block("Loading…"),
                 Some(Err(e)) => broken(e),
                 Some(Ok(m)) => sections(m, info),
-            }}
+            })}
         </div>
     }
     .into_any()
@@ -260,11 +260,11 @@ fn coverage(m: &Value, info: Counts) -> AnyView {
     view! {
         <section id="coverage">
             <h3>"Coverage and review"</h3>
-            {move || match info.get() {
+            {part(move || match info.get() {
                 None | Some(None) => crate::shell::loading_block("Counting…"),
                 Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                 Some(Some(Ok(v))) => rules(v["coverage"].as_array().cloned().unwrap_or_default()),
-            }}
+            })}
             {off.into_iter().map(|(rule, lines)| view! {
                 <div class="mt-note">
                     <p class="muted">{rule}": not required (off); "<code>"tyr events"</code>" reads its exceptions."</p>

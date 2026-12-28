@@ -1,7 +1,7 @@
 //! The line over Browse and Document that names the texts and fields typed and not saved,
 //! wherever they wait (SW-WEB-6): their own buttons say so only where the item is shown.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::Value;
 
 use crate::drafts::{self, Of};
@@ -183,7 +183,7 @@ fn line(l: Left) -> AnyView {
                     crate::itemize::to_next_line();
                 }
                 false => sure.set(true),
-            }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button>
+            }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button>
         </p>
     }
     .into_any()

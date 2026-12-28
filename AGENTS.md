@@ -145,7 +145,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
   combobox of fields and values), `finder.rs` (items the server finds, also in other
   projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
-  of effects and sorts, for the wasm's size), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
+  of effects, changing parts and sorts, for the wasm's size), `prelude.rs` (Leptos's, with
+  `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
@@ -304,6 +305,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`edit::text_editor_read`, `build::refer_form`): each closure type copies the whole
   view into the wasm (those two: 174 KB). Run it with `try_run` where it may come after
   its owner is gone (a write's answer): `run` panics then.
+- Web: Leptos copies 2 to 4 KB of drawing code for every closure and every type of view.
+  So a part that changes is `{part(move || …)}`, never `{move || …}` (a test counts them),
+  every file takes `crate::prelude` (`part`, `collect_view` over one type), and a small view
+  used in many places returns `AnyView`, not `impl IntoView`. Attributes stay closures.
 - The web app reads results by name (`v["links"]`), which no compiler checks: after a field
   of a result or of the model's JSON is added, renamed or removed, run the web tests
   (`verify --web`). `names.rs` fails with the lines that may read it, and with the command

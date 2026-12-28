@@ -8,7 +8,7 @@ pub(super) fn Requests() -> impl IntoView {
     let s = store();
     view! {
         <div class="requests" role="region" aria-label="Pointed out by agents" aria-live="polite">
-            {move || {
+            {part(move || {
                 let open = s.requests_open.get();
                 let touring = s.touring.get();
                 let now = (js_sys::Date::now() / 1000.0) as u64;
@@ -20,7 +20,7 @@ pub(super) fn Requests() -> impl IntoView {
                         request_card(r, now).into_any()
                     })
                     .collect_view()
-            }}
+            })}
         </div>
     }
 }
@@ -46,14 +46,17 @@ fn progress(r: &PointRequest) -> (usize, usize, Option<usize>) {
 }
 
 /// "Pin these": a request's items and documents pinned in its order.
-fn pin_these(project: String, refs: Vec<String>) -> Option<impl IntoView> {
-    (!refs.is_empty()).then(|| view! {
+fn pin_these(project: String, refs: Vec<String>) -> Option<AnyView> {
+    (!refs.is_empty()).then(|| {
+        view! {
         <button class="sm ghost" title="Pin every item and document these places name"
             on:click=move |_| crate::pins::pin_all(project.clone(), refs.clone())>{icon(Icon::Pin)}"Pin these"</button>
+    }
+        .into_any()
     })
 }
 
-fn request_card(r: PointRequest, now: u64) -> impl IntoView {
+fn request_card(r: PointRequest, now: u64) -> AnyView {
     let s = store();
     let (seen, n, next) = progress(&r);
     let id = r.request.clone();
@@ -125,10 +128,11 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
             </div> })}
         </div>
     }
+    .into_any()
 }
 
 /// The request being gone through, folded: where one is, Next and Done.
-fn tour_bar(r: PointRequest) -> impl IntoView {
+fn tour_bar(r: PointRequest) -> AnyView {
     let s = store();
     let (seen, n, next) = progress(&r);
     let (r1, id1) = (r.clone(), r.request.clone());
@@ -142,6 +146,7 @@ fn tour_bar(r: PointRequest) -> impl IntoView {
             </div>
         </div>
     }
+    .into_any()
 }
 
 #[component]
@@ -149,9 +154,9 @@ pub(super) fn Toasts() -> impl IntoView {
     let s = store();
     view! {
         <div class="toasts" role="status" aria-live="polite">
-            {move || s.toasts.get().into_iter().map(|t| view! {
+            {part(move || s.toasts.get().into_iter().map(|t| view! {
                 <div class="toast" class:error=t.error class:warn=t.warn>{icon(if t.error { Icon::Error } else if t.warn { Icon::Warning } else { Icon::Tick })}{said(&t.text)}</div>
-            }).collect_view()}
+            }).collect_view())}
         </div>
     }
 }

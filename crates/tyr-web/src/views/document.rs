@@ -174,7 +174,7 @@ pub(super) fn document() -> AnyView {
     view! {
         <div class="document">
             {crate::itemize::unfinished()}
-            {move || match doc.get() {
+            {part(move || match doc.get() {
                 None => view! { <p class="muted pad">{crate::shell::loading("Loading…")}</p> }.into_any(),
                 Some(None) => crate::itemize::or_page(move || {
                     let files: Vec<String> = s.index.with(|i| i.files());
@@ -209,7 +209,7 @@ pub(super) fn document() -> AnyView {
                     api::perf::painted("document built and drawn", t0);
                     body
                 }
-            }}
+            })}
         </div>
     }
     .into_any()
@@ -563,7 +563,7 @@ fn lost_text(of: Of) -> AnyView {
             <button class="sm" on:click=move |_| match sure.get_untracked() {
                 true => { crate::drafts::discard(&p2, &of2); crate::itemize::to_next_line(); }
                 false => sure.set(true),
-            }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button>
+            }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button>
         </p>
     }
     .into_any()
@@ -1135,9 +1135,9 @@ fn doc_body(
             <div class="doc-bar">
                 <span class="path" title=file.clone()>{icon(Icon::File)}<bdi>{file.clone()}</bdi></span>
                 <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"Items only"</label>
-                {move || (ed.busy() && version.get() != shown_rev.get()).then(|| view! {
+                {part(move || (ed.busy() && version.get() != shown_rev.get()).then(|| view! {
                     <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
-                })}
+                }))}
                 {can_new.then(|| view! {
                     <button class="sm new-item" title="New item at the end of the document (tyr create TYPE FILE)"
                         on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
@@ -1151,7 +1151,7 @@ fn doc_body(
                     <button class="sm" data-opens=crate::build::refers(&file) on:click=move |_| ref_file.with_value(|f| crate::build::toggle_refer(referring, f)) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
-                {move || {
+                {part(move || {
                     // Shown only while the selected item is out of view; hidden, it keeps
                     // the bar's layout and is out of the tab order.
                     let sp = spot.get();
@@ -1165,16 +1165,16 @@ fn doc_body(
                             {icon(Icon::LocateFixed)}<bdi class="to-focus-name">{name}</bdi><span class="to-focus-dir" aria-hidden="true">{arrow}</span>
                         </button>
                     }
-                }}
+                })}
             </div>
-            {move || {
+            {part(move || {
                 let lost = unsaved.with(|u| u.iter().filter(|(_, at)| at.is_none()).map(|(n, _)| n.clone()).collect::<Vec<_>>());
                 lost.into_iter().map(|n| lost_text(Of::Prose(n, file3.clone()))).collect_view()
-            }}
+            })}
             {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
             {editable.then(crate::chapters::bar)}
-            {move || referring.get().then(|| { let (f, own) = (file2.clone(), file2.clone()); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || crate::build::close_refer(referring, &own))}</div> } })}
+            {part(move || referring.get().then(|| { let (f, own) = (file2.clone(), file2.clone()); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || crate::build::close_refer(referring, &own))}</div> } }))}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
@@ -1240,7 +1240,7 @@ fn doc_body(
                             let (f, t, hash) = (file.clone(), t.to_string(), p["hash"].as_str().map(str::to_string));
                             return view! {
                                 <div class="prose editable" id=format!("l{line}") class:hidden=move || items_only.get()>
-                                    {move || if editing.get() == Some(line) {
+                                    {part(move || if editing.get() == Some(line) {
                                         let part = || Prose { line, hash: hash.clone(), text: t.clone() };
                                         let e = prose.get_value().unwrap_or_else(|| ProseEdit::open(&s.project(), &f, part(), None));
                                         crate::build::prose_editor(f.clone(), e, draft, close_prose)
@@ -1257,10 +1257,10 @@ fn doc_body(
                                                     prose.set_value(Some(e));
                                                     // Another part's editor open: this one's in its place.
                                                     editing.set(Some(line));
-                                                }>{icon(Icon::Pencil)}{move || if left().is_some() { "Edit (unsaved)" } else { "Edit" }}</button>
+                                                }>{icon(Icon::Pencil)}{crate::effects::part(move || if left().is_some() { "Edit (unsaved)" } else { "Edit" })}</button>
                                             {part}
                                         }.into_any()
-                                    }}
+                                    })}
                                 </div>
                             }.into_any();
                         }
@@ -1378,7 +1378,7 @@ fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> 
     };
     view! {
         <span class="remove-ref">
-            {move || if armed.get() {
+            {part(move || if armed.get() {
                 let f = file.clone();
                 view! {
                     <button class="sm danger" on:click=move |ev| {
@@ -1394,7 +1394,7 @@ fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> 
                     <button class="sm ghost" title=format!("Remove this {what} from the document, its rows with it (tyr ref FILE --remove --line {line})")
                         on:click=move |ev| { ev.stop_propagation(); to(&ev, "[data-no]"); armed.set(true); }>{icon(Icon::Trash)}{format!("Remove {what}…")}</button>
                 }.into_any()
-            }}
+            })}
         </span>
     }
     .into_any()

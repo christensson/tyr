@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::icons::{Icon, icon};
@@ -389,7 +389,7 @@ pub fn FindBar() -> impl IntoView {
             <Show when=move || f.open.get()>
                 <div class="find-bar no-find" role="search" aria-label="Find in this view">
                     {icon(Icon::Search)}
-                    <label class="find-where" for="find-input">{move || format!("Find in {}", place())}</label>
+                    <label class="find-where" for="find-input">{part(move || format!("Find in {}", place()))}</label>
                     <input id="find-input" type="text" autocomplete="off" spellcheck="false"
                         prop:value=move || f.query.get()
                         on:input=move |ev| { f.query.set(event_target_value(&ev)); refresh(None); }
@@ -400,10 +400,10 @@ pub fn FindBar() -> impl IntoView {
                                 _ => {}
                             }
                         }/>
-                    <span class="find-count" aria-live="polite">{move || {
+                    <span class="find-count" aria-live="polite">{part(move || {
                         let (n, q) = (f.count.get(), f.query.get());
                         if q.is_empty() { String::new() } else if n == 0 { "No matches".into() } else { format!("{} of {n}", f.current.get().min(n - 1) + 1) }
-                    }}</span>
+                    })}</span>
                     <button class="icon sm" title="Previous match (Shift+Enter)" aria-label="Previous match" on:click=move |_| refresh(Some(-1))>{icon(Icon::ChevronUp)}</button>
                     <button class="icon sm" title="Next match (Enter)" aria-label="Next match" on:click=move |_| refresh(Some(1))>{icon(Icon::ChevronDown)}</button>
                     <button class="icon sm" title="Close (Esc)" aria-label="Close find" on:click=move |_| close()>{icon(Icon::X)}</button>

@@ -367,7 +367,7 @@ pub(super) fn Palette() -> impl IntoView {
                             }
                         }/>
                     <ul class="results" id="palette-results" role="listbox" aria-label="Items, documents and commands">
-                        {move || results.get().into_iter().enumerate().map(|(i, c)| {
+                        {part(move || results.get().into_iter().enumerate().map(|(i, c)| {
                             let active = sel.get() == i;
                             let c2 = c.clone();
                             let body = match c {
@@ -391,10 +391,10 @@ pub(super) fn Palette() -> impl IntoView {
                                 }
                             };
                             view! { <li role="option" id=format!("palette-{i}") class:active=active aria-selected=active.to_string() on:mousemove=move |_| sel.set(i) on:click=move |_| run(c2.clone())>{body}</li> }
-                        }).collect_view()}
-                        {move || (s.palette_pins.get() && results.with(Vec::is_empty)).then(|| view! {
+                        }).collect_view())}
+                        {part(move || (s.palette_pins.get() && results.with(Vec::is_empty)).then(|| view! {
                             <li class="muted" role="presentation">{if pins.with(Vec::is_empty) { "No pinned items: p pins the focused item" } else { "No pinned item matches" }}</li>
-                        })}
+                        }))}
                     </ul>
                 </div>
             </div>

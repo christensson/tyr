@@ -9,10 +9,10 @@ pub(super) fn overview() -> AnyView {
     });
     view! {
         <div class="pad overview">
-            <h1>{move || s.served().map(|p| p.name).unwrap_or_default()}</h1>
+            <h1>{part(move || s.served().map(|p| p.name).unwrap_or_default())}</h1>
             {crate::itemize::start()}
             <p class="muted lead">"Choose an item in the tree, go to one with Ctrl K, or find several in Search (3). Changes by agents (MCP), on disk or here show up live, and the items changed since you looked are marked."</p>
-            {move || info.get().and_then(Result::ok).map(|v| {
+            {part(move || info.get().and_then(Result::ok).map(|v| {
                 let n = |k: &str| v[k].as_u64().unwrap_or(0);
                 let types: Vec<(String, u64)> = v["items_by_type"].as_object()
                     .map(|o| o.iter().map(|(k, n)| (k.clone(), n.as_u64().unwrap_or(0))).collect())
@@ -43,7 +43,7 @@ pub(super) fn overview() -> AnyView {
                         }).collect_view()}
                     </div>
                 }
-            })}
+            }))}
         </div>
     }
     .into_any()

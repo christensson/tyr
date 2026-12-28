@@ -5,7 +5,7 @@
 //! the list's or table's tags at the caret instead ([`insert_form`], [`block_source`]),
 //! and `check --fix` on the file writes their rows after the save.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
@@ -489,32 +489,32 @@ fn refer_form_built(
                 {tab(Kind::Table, "Table", "Add items to a <tyr-table> with columns")}
             </div>
             <div class="picks">
-                {move || spec.with(|sp| sp.to.clone()).into_iter().map(|t| {
+                {part(move || spec.with(|sp| sp.to.clone()).into_iter().map(|t| {
                     let t2 = t.clone();
                     let label = format!("Remove {t}");
                     view! { <span class="chip">{t}<button type="button" aria-label=label.clone() title=label on:click=move |_| spec.update(|sp| sp.to.retain(|x| *x != t2))>{icon(Icon::X)}</button></span> }
-                }).collect_view()}
+                }).collect_view())}
                 {crate::finder::target_box("Item", Signal::stored(Default::default()), Signal::stored(String::new()), add_pick)}
             </div>
-            {move || match kind.get() {
+            {part(move || match kind.get() {
                 Kind::Reference => field("Mention", |sp| sp.mention.clone(), |sp, v| sp.mention = v,
                     "Text that becomes the reference (default: its key)".into()).into_any(),
                 k => view! {
                     {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, s.model.with_untracked(query_example))}
-                    {move || preview.get().map(|p| match p {
+                    {part(move || preview.get().map(|p| match p {
                         Ok(keys) => {
                             let limit = spec.with(|sp| sp.limit.trim().parse::<usize>().ok());
                             view! { <p class="muted small preview" aria-live="polite">{found(&keys, limit)}</p> }.into_any()
                         }
                         Err(e) => view! { <p class="error-text small preview">{crate::shell::said(&e)}</p> }.into_any(),
-                    })}
-                    {move || (!spec.with(|sp| sp.query.trim().is_empty())).then(|| view! {
+                    }))}
+                    {part(move || (!spec.with(|sp| sp.query.trim().is_empty())).then(|| view! {
                         <div class="form-actions">
                             <label class="check"><input type="checkbox" prop:checked=move || spec.with(|sp| sp.by_key)
                                 on:change=move |ev| { let c = event_target_checked(&ev); spec.update(|sp| sp.by_key = c); }/>"order by key"</label>
                             {field("Limit", |sp| sp.limit.clone(), |sp, v| sp.limit = v, "all".into())}
                         </div>
-                    })}
+                    }))}
                     {(k == Kind::Table).then(|| field("Columns", |sp| sp.columns.clone(), |sp, v| sp.columns = v, "key, title, status".into()))}
                     {(!headings.is_empty()).then(|| { let hs = headings.clone(); let hs2 = hs.clone(); view! {
                         <label class="field"><span>"Place"</span>
@@ -533,22 +533,22 @@ fn refer_form_built(
                         </label>
                     } })}
                 }.into_any(),
-            }}
+            })}
             <label class="check"><input type="checkbox" prop:checked=move || spec.with(|sp| sp.key_title)
                 on:change=move |ev| { let c = event_target_checked(&ev); spec.update(|sp| sp.key_title = c); }/>"show the title too"</label>
             {if inserting {
                 let f = from.clone();
                 view! {
-                    <pre class="cmd small source" aria-label="Markdown it inserts"><code>{move || match source.get() { Ok(src) => src, Err(e) => e }}</code></pre>
-                    <p class="muted small written-when">{move || written_when_saved(kind.get(), &f)}</p>
+                    <pre class="cmd small source" aria-label="Markdown it inserts"><code>{part(move || match source.get() { Ok(src) => src, Err(e) => e })}</code></pre>
+                    <p class="muted small written-when">{part(move || written_when_saved(kind.get(), &f))}</p>
                 }.into_any()
             } else {
-                view! { <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p> }.into_any()
+                view! { <p class="cmd small"><code>{part(move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() })}</code></p> }.into_any()
             }}
             <div class="form-actions">
                 <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")
                     prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
-                    aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}{action}</button>
+                    aria-busy=move || busy.get().to_string()>{part(move || busy.get().then(crate::icons::spinner))}{action}</button>
                 <button type="button" data-leave on:click=move |_| out()>"Cancel"</button>
                 {leave.note("")}
             </div>
@@ -793,7 +793,7 @@ pub fn prose_editor(
                 }
             }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
-            {move || theirs.get().map(|t| match t {
+            {part(move || theirs.get().map(|t| match t {
                 Some(now) => {
                     let text = now.text.clone();
                     view! {
@@ -814,11 +814,11 @@ pub fn prose_editor(
                         " Copy yours from the editor before you close it."
                     </div>
                 }.into_any(),
-            })}
+            }))}
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
             {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
             <div class="form-actions">
-                <button class="primary" data-save prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
+                <button class="primary" data-save prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{part(move || busy.get().then(crate::icons::spinner))}"Save (Ctrl+Enter)"</button>
                 <button on:click=move |_| out()>"Cancel"</button>
                 {leave.note("tyr doc FILE --replace: changes this text where it stands")}
             </div>

@@ -10,7 +10,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::icons::{Icon, icon};
@@ -288,7 +288,7 @@ pub fn combobox(b: Combo) -> AnyView {
                 {face}
                 {icon(Icon::ChevronDown)}
             </button>
-            {move || open.get().then(|| {
+            {part(move || open.get().then(|| {
                 let list_id = list_id2.clone();
                 view! {
                     <div class="choice-pop" style=move || pos.get()>
@@ -343,7 +343,7 @@ pub fn combobox(b: Combo) -> AnyView {
                                 }
                             }/>
                         <ul class="choice-list" role="listbox" id=list_id aria-label=label2.get_value()>
-                            {move || {
+                            {part(move || {
                                 let headed = needle.with(|t| t.trim().is_empty());
                                 let cur = current.get();
                                 let at = active.get();
@@ -368,14 +368,14 @@ pub fn combobox(b: Combo) -> AnyView {
                                     }
                                     out
                                 })
-                            }}
+                            })}
                         </ul>
                         <div class="choice-notes muted" role="status">
-                            {move || notes.get().into_iter().map(|n| view! { <p class="choice-none">{n}</p> }).collect_view()}
+                            {part(move || notes.get().into_iter().map(|n| view! { <p class="choice-none">{n}</p> }).collect_view())}
                         </div>
                     </div>
                 }
-            })}
+            }))}
         </span>
     }
     .into_any()

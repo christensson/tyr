@@ -4,7 +4,7 @@
 //! pane closes it to a rail on its own, without saving that, and its rail opens it as a
 //! drawer over the perspective.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 
 use crate::icons::{Icon, icon};
 use crate::state::{Persp, save, saved, store};
@@ -578,7 +578,7 @@ pub fn style(panes: &[Pane]) -> impl Fn() -> String + Copy + Send + Sync + 'stat
 }
 
 /// The rail of a closed pane: a button that opens it (`t`, `i` or `o`).
-pub fn rail(p: Pane) -> impl IntoView {
+pub fn rail(p: Pane) -> AnyView {
     let (name, key) = p.name();
     let label = match p {
         Pane::Nav => "Tree",
@@ -597,10 +597,11 @@ pub fn rail(p: Pane) -> impl IntoView {
             {icon(shape)}<span class="rail-label">{label}</span>
         </button>
     }
+    .into_any()
 }
 
 /// The button in an open pane's header that closes it (or its drawer).
-pub fn close_button(p: Pane) -> impl IntoView {
+pub fn close_button(p: Pane) -> AnyView {
     let (name, key) = p.name();
     let shape = if p == Pane::Inspector {
         Icon::ChevronRight
@@ -612,6 +613,7 @@ pub fn close_button(p: Pane) -> impl IntoView {
             title=format!("Close the {name} ({key})") aria-label=format!("Close the {name}")
             on:click=move |_| { toggle(p); crate::keyboard::to(&[&format!("#{} > .rail", p.id())]); }>{icon(shape)}</button>
     }
+    .into_any()
 }
 
 /// How wide `p` may be with the window as wide as it is.

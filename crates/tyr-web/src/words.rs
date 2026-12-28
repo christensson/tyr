@@ -6,7 +6,7 @@
 //! adds no copy of a view to the wasm. They read the model's display tracked: a view
 //! drawn before the model is read draws again with it.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::Value;
 
 use crate::choice::{Choice, written_view};

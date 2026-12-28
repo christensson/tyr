@@ -816,7 +816,7 @@ pub fn start() -> AnyView {
             && s.index.with(|i| i.rows.is_empty() && i.docs.is_empty())
     });
     let can = crate::effects::memo(starts);
-    (move || {
+    crate::effects::part(move || {
         let none = none.get();
         let button = can.get().then(|| {
             view! {
@@ -830,7 +830,6 @@ pub fn start() -> AnyView {
         });
         view! { <div class="nothing">{none.then(|| view! { <span class="muted">"No documents yet."</span> })}{button}{why}</div> }
     })
-    .into_any()
 }
 
 /// The form of a new item in a document to be named, on the page without one, else `page`.
@@ -842,13 +841,12 @@ pub fn or_page(page: impl Fn() -> AnyView + Send + 'static) -> AnyView {
                 .with(|n| n.as_ref().is_some_and(|n| n.ask == Ask::File))
             && s.host.with(String::is_empty)
     });
-    (move || match here.get() {
+    crate::effects::part(move || match here.get() {
         true => {
             view! { <div class="pad"><div class="form-slot">{form_body()}</div></div> }.into_any()
         }
         false => page(),
     })
-    .into_any()
 }
 
 /// Whether the document drawn is `file` of `project`.
@@ -1241,7 +1239,7 @@ pub fn unfinished() -> AnyView {
                                 Left::Aside => let_go(),
                             }
                             to_next_line();
-                        }>{move || if sure.get() { "Really drop it" } else { "Drop it" }}</button></p>
+                        }>{crate::effects::part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button></p>
                 }
             })
             .collect_view()
@@ -1485,7 +1483,7 @@ pub fn slot(k: usize) -> AnyView {
     let s = st();
     // Not the one on the page without a document, on its way there from this one.
     let named = move || s.host.with(|h| !h.is_empty());
-    (move || {
+    crate::effects::part(move || {
         let form = match () {
             () if crate::chapters::stands_below(k) => crate::chapters::form(),
             () if s.stand.get() == Some((k, None)) && named() => form_body(),
@@ -1493,7 +1491,6 @@ pub fn slot(k: usize) -> AnyView {
         };
         view! { <div class="form-slot">{form}</div> }.into_any()
     })
-    .into_any()
 }
 
 /// The item `id` was moved to `line` of `file`: it stays the one shown, in Document where it

@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
@@ -481,7 +481,7 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
         })
     });
     view! {
-        {move || {
+        {crate::effects::part(move || {
             let n = blocks.len();
             let after = after.get();
             let cut = after.map_or(n, |(b, _)| (b + 1).min(n));
@@ -496,7 +496,7 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
                 false => form_body(),
             });
             view! { {md(blocks[..cut].concat())} {form} {rest} }
-        }}
+        })}
     }
     .into_any()
 }
@@ -894,7 +894,7 @@ pub fn can_new(file: &str) -> bool {
 /// The bar under Document's bar: what is chosen, or what was made.
 pub fn bar() -> AnyView {
     view! {
-        {move || {
+        {crate::effects::part(move || {
             if let Some((_, _, blocks)) = chosen_part() {
                 let words = itemize::chosen_words(&blocks);
                 return view! {
@@ -925,7 +925,7 @@ pub fn bar() -> AnyView {
                 }
                 None => ().into_any(),
             }
-        }}
+        })}
     }
     .into_any()
 }

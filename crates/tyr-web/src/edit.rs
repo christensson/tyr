@@ -3,7 +3,7 @@
 //! item's hash as `expected`, so a change made meanwhile (by an agent, say) is refused
 //! with a conflict instead of overwritten; unsaved text is kept as a draft.
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
@@ -446,7 +446,7 @@ pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
         {tall.then(|| view! {
             <button class="sm ghost show-all" aria-expanded=move || open.get().to_string()
                 on:click=move |ev| { ev.stop_propagation(); open.update(|o| *o = !*o); }>
-                {move || if open.get() { "Show less" } else { "Show all" }}
+                {part(move || if open.get() { "Show less" } else { "Show all" })}
             </button>
         })}
     }
@@ -647,7 +647,7 @@ impl InPlace {
                     crate::shell::focus_in_place(&name);
                     open_text_editor(&id.get_value());
                 }>
-                {icon(Icon::Pencil)}{move || if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}
+                {icon(Icon::Pencil)}{part(move || if unsaved.get() { "Edit (unsaved)" } else { "Edit" })}
             </button>
         }
         .into_any()
@@ -1188,16 +1188,16 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     view! {
         <section>
             <h3>"Fields"
-                {move || (ours && writable() && !editing.get()).then(|| view! {
+                {part(move || (ours && writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost head-action" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
                         let form = crate::shell::around(&ev, "section");
                         start();
                         set_editing(true);
                         crate::keyboard::within(form, FIRST_FIELD);
                     } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}{if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}</button>
-                })}
+                }))}
             </h3>
-            {move || if editing.get() {
+            {part(move || if editing.get() {
                 let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
                     <form class="edit-form" data-form=of.with_value(|(_, of)| of.key()) on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }
@@ -1208,8 +1208,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         } else {
                             crate::leave::saves(&ev);
                         }>
-                        {move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
-                        {move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> })}
+                        {part(move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> }))}
+                        {part(move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> }))}
                         {typed.with_value(|t| t.iter().enumerate().map(|(k, t)| field(k, t)).collect_view())}
                         {(!derived.is_empty()).then(|| view! {
                             <p class="muted small derived-note">
@@ -1217,18 +1217,18 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                                 {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{ty.with_value(|ty| crate::words::name_label(ty, &f.name))}</span> }).collect_view()}
                             </p>
                         })}
-                        {move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why)))}
+                        {part(move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why))))}
                         <div class="form-actions">
-                            <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title="Save (Ctrl+Enter): tyr set" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
+                            <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title="Save (Ctrl+Enter): tyr set" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{part(move || busy.get().then(crate::icons::spinner))}"Save"</button>
                             <button type="button" on:click=move |_| out()>"Cancel"</button>
                             {leave.note("")}
-                            {move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> })}
+                            {part(move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> }))}
                         </div>
                     </form>
                 }.into_any()
             } else {
                 v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
-            }}
+            })}
             {(!is_doc).then(|| of.with_value(|(p, _)| crate::change_key::left_view(p.clone(), item_id)))}
         </section>
     }
@@ -1466,7 +1466,7 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
         own.with_value(|b| crate::keyboard::after(&[b]));
     };
     view! {
-        {move || if asking.get() {
+        {part(move || if asking.get() {
             let (mark, own) = (mark.clone(), mark.clone());
             let (from, to, ty) = (from.clone(), to.clone(), ty.clone());
             view! {
@@ -1489,7 +1489,7 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
                 <button class="icon sm x" data-unlink=mark.clone() title=format!("Remove the link (tyr unlink {})", ty) aria-label="Remove the link"
                     on:click=move |ev| { ev.stop_propagation(); asking.set(true); to_no.with_value(|n| crate::keyboard::to(&[n])); }>{icon(Icon::X)}</button>
             }.into_any()
-        }}
+        })}
     }
     .into_any()
 }
@@ -1609,7 +1609,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         });
     });
     view! {
-        {move || if open.get() {
+        {part(move || if open.get() {
             let from = from.clone();
             view! {
                 <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key())
@@ -1648,7 +1648,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 of.with_value(|(_, of)| open_form(of, true));
                 crate::keyboard::within(form, ".edit-form .choice-btn");
             } title="Add a link (tyr link)">{icon(Icon::Plus)}{if unsaved.get() { "Add link (unfinished)" } else { "Add link" }}</button> }.into_any()
-        }}
+        })}
     }
     .into_any()
 }
@@ -1713,7 +1713,7 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
     });
     let hash = Signal::derive(move || v.with(|v| v["hash"].as_str().map(str::to_string)));
     let id = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
-    (move || {
+    part(move || {
         referring.get().then(|| {
             let id = id.clone();
             let place = format!("Write into the text of {name}");
@@ -1722,7 +1722,6 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
             crate::build::refer_form(name.clone(), place, hash, kind, Vec::new(), close)
         })
     })
-    .into_any()
 }
 
 /// The inspector's actions that write: new items, obsolete, delete; `referring`: whether
@@ -1849,7 +1848,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
             <button class="sm" data-opens=new_from.with_value(|(i, _)| crate::build::refers(i)) on:click=move |_| named.with_value(|n| crate::build::toggle_refer(referring, n)) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
-            {move || match link_here.clone().filter(|_| retiring.get()) {
+            {part(move || match link_here.clone().filter(|_| retiring.get()) {
                 Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),
                 None => {
                     let asks = link_here.is_some();
@@ -1858,11 +1857,11 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                             title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else if asks { "Mark obsolete…" } else { "Mark obsolete" }}</button>
                     }.into_any()
                 }
-            }}
+            })}
             <button class="sm" prop:disabled=back.is_some()
                 title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
                 on:click=move |_| crate::itemize::turn_back(vec![id3.clone()])>{icon(Icon::Undo)}"Turn back into text"</button>
-            {crate::effects::part(move || if confirm.get() {
+            {part(move || if confirm.get() {
                 confirm_view(look.with(delete_question), "Delete", confirm, "[data-ask='delete']", delete)
             } else {
                 view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| {
@@ -1876,7 +1875,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 } title="tyr delete: only an item nothing links to; in a source file its comment, never code">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             })}
         </div>
-        {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone()))))}
+        {part(move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone())))))}
     }
     .into_any()
 }
@@ -2033,14 +2032,13 @@ pub fn text_editor_read(
         close();
         crate::keyboard::after(&[]);
     });
-    (move || match ready.get() {
+    part(move || match ready.get() {
         true => start
             .get_untracked()
             .map(|d| text_editor(&row, field.clone(), d, close))
             .unwrap_or_else(|| ().into_any()),
         false => crate::shell::loading_block("Loading…"),
     })
-    .into_any()
 }
 
 /// What the editor does when the item changed while it is open ([`on_change`]).
@@ -2302,13 +2300,13 @@ pub fn text_editor(
                 }
             }>
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
-            {move || merged.get().map(|n| view! {
+            {part(move || merged.get().map(|n| view! {
                 <p class="notice">{format!(
                     "Merged their change ({n} line{}) into your text: Save writes both.",
                     if n == 1 { "" } else { "s" }
                 )}</p>
-            })}
-            {move || conflict().map(|c| match c {
+            }))}
+            {part(move || conflict().map(|c| match c {
                 None => view! {
                     <div class="banner err">
                         <strong>{format!("{} was deleted outside this window.", name.get())}</strong>
@@ -2324,15 +2322,15 @@ pub fn text_editor(
                             <strong>{format!("{} changed outside this window.", name.get())}</strong>
                             " Compare your text with theirs, then keep one. " {drops.clone()}
                             <div class="form-actions">
-                                <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
+                                <button on:click=move |_| compare.update(|c| *c = !*c)>{part(move || if compare.get() { "Hide compare" } else { "Compare" })}</button>
                                 <button on:click=move |_| { base.set(r2.hash.clone()); write_in(at); } title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
                                 <button on:click=move |_| { let t = pick(&r3); orig.set(t.clone()); started.set(Some(t.clone())); text.set(t); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()
                 }
-            })}
-            {move || (compare.get()).then(|| theirs.get().map(|r| {
+            }))}
+            {part(move || (compare.get()).then(|| theirs.get().map(|r| {
                 // Each side compared with where both started; without it, yours with theirs.
                 let (left, right) = match started.get() {
                     Some(from) => (
@@ -2350,7 +2348,7 @@ pub fn text_editor(
                         <div><h4>{right.0}</h4><pre class="wdiff" inner_html=right.1></pre></div>
                     </div>
                 }
-            }))}
+            })))}
             {crate::wysiwyg::text_box(
                 rich,
                 text,
@@ -2366,11 +2364,11 @@ pub fn text_editor(
                 crate::wysiwyg::Headings::One,
                 (Signal::derive(move || orig.with(|t| t.contains('\r'))), 0),
             )}
-            {move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
+            {part(move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions">
                 <button class="primary" data-save disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
-                    title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
+                    title=save_tip>{part(move || busy.get().then(crate::icons::spinner))}"Save"</button>
                 <button on:click=move |_| out()>"Cancel"</button>
                 {leave.note("Ctrl+Enter saves. Refused if the item changed meanwhile.")}
             </div>
@@ -2438,10 +2436,10 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
                 on:click=move |_| { why.set(None); rich.set(false); save("tyr-editor", "plain"); }
                 title="Edit the Markdown as written in the file">"Markdown"</button>
         </div>
-        <p class="mode-why" role="status">{move || match cr.get() {
+        <p class="mode-why" role="status">{part(move || match cr.get() {
             true => Some("This text has CR LF line ends, which Rich text can't keep, so it is edited as Markdown.".to_string()),
             false => why.get(),
-        }}</p>
+        })}</p>
     }
     .into_any()
 }

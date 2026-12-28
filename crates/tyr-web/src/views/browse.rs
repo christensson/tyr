@@ -51,10 +51,10 @@ fn new_item_page() -> AnyView {
     view! {
         <div class="browse">
             <article class="item-page">
-                {move || match s.index.with(|x| x.find(&id).cloned()) {
+                {part(move || match s.index.with(|x| x.find(&id).cloned()) {
                     Some(row) => item_body(&row, None),
                     None => view! { <p class="muted">"The item was deleted meanwhile."</p> }.into_any(),
-                }}
+                })}
                 <div class="form-slot">{crate::itemize::form_body()}</div>
             </article>
         </div>
@@ -77,7 +77,7 @@ fn editor_page(row: &Row, field: Option<String>) -> AnyView {
     view! {
         <div class="browse">
             <article class="item-page">
-                <div class="item-meta"><span class="key">{move || name.get()}</span><span class="type">{row.ty.clone()}</span><span class="muted">{what}</span></div>
+                <div class="item-meta"><span class="key">{part(move || name.get())}</span><span class="type">{row.ty.clone()}</span><span class="muted">{what}</span></div>
                 {crate::edit::text_editor_read(row, field, move || close.run(()))}
             </article>
         </div>
@@ -130,7 +130,7 @@ pub(super) fn browse() -> AnyView {
     });
     view! {
         {crate::itemize::unfinished()}
-        {move || {
+        {part(move || {
             // The editor is built once: changes to the project reach it through its own
             // signals (the conflict banner), a key changed meanwhile through its heading.
             if let Some((id, field)) = editing.get()
@@ -201,9 +201,9 @@ pub(super) fn browse() -> AnyView {
             view! {
                 <div class="browse">
                     <section class="lane up" aria-label="Upstream">
-                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{move || n_up + ext_up2().map_or(n_ext, |e| e.len())}</span></h3>
+                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{part(move || n_up + ext_up2().map_or(n_ext, |e| e.len()))}</span></h3>
                         {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {move || match ext_up() {
+                        {part(move || match ext_up() {
                             Some(e) => {
                                 let served = s.served_ids();
                                 let none = up_none && e.is_empty();
@@ -223,7 +223,7 @@ pub(super) fn browse() -> AnyView {
                                     {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
                                 }.into_any()
                             }
-                        }}
+                        })}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
                         {{
@@ -238,9 +238,9 @@ pub(super) fn browse() -> AnyView {
                         }}
                     </article>
                     <section class="lane down" aria-label="Downstream">
-                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{move || n_down + ext_down2().map_or(0, |e| e.len())}</span></h3>
+                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{part(move || n_down + ext_down2().map_or(0, |e| e.len()))}</span></h3>
                         {down.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {move || {
+                        {part(move || {
                             let e = ext_down().unwrap_or_default();
                             let served = s.served_ids();
                             let none = down_none && e.is_empty();
@@ -248,11 +248,11 @@ pub(super) fn browse() -> AnyView {
                                 {e.iter().map(|l| other_card(l, &served)).collect_view()}
                                 {none.then(|| view! { <p class="muted">"Nothing below it."</p> })}
                             }
-                        }}
+                        })}
                     </section>
                 </div>
             }.into_any()
-        }}
+        })}
     }
     .into_any()
 }

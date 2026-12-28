@@ -37,25 +37,25 @@ pub(super) fn check() -> AnyView {
                     <button class:active=move || !tab.get() aria-pressed=move || (!tab.get()).to_string() on:click=move |_| tab.set(false)>{icon(Icon::Warning)}"Problems"</button>
                     <button class:active=move || tab.get() aria-pressed=move || tab.get().to_string() on:click=move |_| tab.set(true)>{icon(Icon::Table)}"Coverage"</button>
                 </div>
-                {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
+                {part(move || (!crate::edit::writable()).then(crate::edit::read_only_badge))}
                 {crate::edit::writable().then(|| {
                     let busy = RwSignal::new(false);
                     view! {
                         <button aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                             on:click=move |_| { if busy.get_untracked() { return; } busy.set(true); crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", move |_| { busy.try_set(false); }) }
                             title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">
-                            {move || if busy.get() { crate::icons::spinner().into_any() } else { icon(Icon::Tick).into_any() }}"Fix what tyr can"</button>
+                            {part(move || if busy.get() { crate::icons::spinner().into_any() } else { icon(Icon::Tick).into_any() })}"Fix what tyr can"</button>
                     }
                 })}
             </div>
             // Not of the project left, while this one's check is read.
-            {move || s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done)).map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> })}
-            {move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
+            {part(move || s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done)).map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> }))}
+            {part(move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
                 <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
                     {format!("In {label}")}{icon(Icon::X)}</button></div>
-            })}
-            {move || if tab.get() {
+            }))}
+            {part(move || if tab.get() {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
                     Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
@@ -113,7 +113,7 @@ pub(super) fn check() -> AnyView {
                     }>{format!("Show all {n}")}</button>
                 }.into_any());
                 view! { {none}{groups}{section(shown::HEADING, n, only_strict, about, more)} }.into_any()
-            }}
+            })}
         </div>
     }
     .into_any()

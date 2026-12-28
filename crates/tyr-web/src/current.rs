@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::json;
 use tyr_core::api::ItemSummary;
@@ -782,18 +782,18 @@ pub fn CurrentSection() -> impl IntoView {
                 <button class="cur-toggle" aria-expanded=move || open.get().to_string() aria-controls="current-list"
                     title=move || if open.get() { "Fold the current trace" } else { "Unfold the current trace" }
                     on:click=fold>
-                    {move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight })}
+                    {part(move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight }))}
                     <span>"Current"</span>
                     <span class="cur-root">{head_name}</span>
                 </button>
-                {move || elsewhere().map(|n| {
+                {part(move || elsewhere().map(|n| {
                     let label = format!("Trace from {n} (.)");
                     view! {
                         <button class="icon sm ghost" title=label.clone() aria-label=label on:click=move |_| trace_here()>
                             {icon(Icon::Crosshair)}
                         </button>
                     }
-                })}
+                }))}
             </div>
             <Show when=move || open.get()>
                 <div class="cur-list" id="current-list" role="tree" tabindex="0" node_ref=list
@@ -821,7 +821,7 @@ pub fn CurrentSection() -> impl IntoView {
                 </div>
             </Show>
         </section>
-        {move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Current/> })}
+        {part(move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Current/> }))}
     }
 }
 

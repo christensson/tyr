@@ -67,7 +67,7 @@ impl Latest {
     pub fn of_view() -> Latest {
         let l = Latest::default();
         let gone = l.clone();
-        leptos::prelude::on_cleanup(move || gone.forget());
+        crate::prelude::on_cleanup(move || gone.forget());
         l
     }
 
@@ -296,7 +296,7 @@ mod tests {
         }
         // And with the view that asked.
         PROJECT.set("a");
-        let owner = leptos::prelude::Owner::new();
+        let owner = crate::prelude::Owner::new();
         let l = owner.with(Latest::of_view);
         let (seen, answer) = (Seen::default(), Told::default());
         let mut f = seen.ask(&l, &Told::now(), &answer, "asked");
@@ -345,7 +345,7 @@ mod tests {
                 self.0.set(true);
             }
         }
-        let owner = leptos::prelude::Owner::new();
+        let owner = crate::prelude::Owner::new();
         let next: fn(&Latest) = |l| {
             drop(Seen::default().ask(l, &Told::default(), &Told::default(), "next"));
         };

@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use serde_json::{Value, json};
 use tyr_core::api::wire::ServedProject;
 
@@ -142,7 +142,7 @@ pub fn perspective() -> AnyView {
         (p, available(p, s.served().as_ref()))
     });
     view! {
-        {move || {
+        {part(move || {
             let (p, on) = which.get();
             if !on {
                 return view! { <div class="pad"><p class="muted">{absent_reason(p)}</p></div> }.into_any();
@@ -157,7 +157,7 @@ pub fn perspective() -> AnyView {
                 Persp::Log => log(),
                 Persp::Model => crate::model::model(),
             }
-        }}
+        })}
     }
     .into_any()
 }
@@ -250,27 +250,27 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
                 <span class="type">{row.ty.clone()}</span>
                 {row.status.clone().map(|st| crate::words::status_pill(&row.ty, &st))}
                 {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
-                {move || detail.with(|d| d.as_ref().map(|d| {
+                {part(move || detail.with(|d| d.as_ref().map(|d| {
                     (d.fields.iter())
                         .filter(|(k, v)| *k != "key" && !(crate::state::is_status(k) && v.is_string()))
                         .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
                         .map(|(k, v)| view! { <span class="field"><span class="muted">{crate::words::name_view(&ty, k)}</span>{crate::words::value_view(&ty, k, v)}</span> })
                         .collect_view()
-                }))}
+                })))}
             </div>
             {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        {move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3)))) {
+        {part(move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3)))) {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
-        }}
-        {move || detail.with(|d| d.as_ref().map(|d| {
+        })}
+        {part(move || detail.with(|d| d.as_ref().map(|d| {
             let values: Vec<(String, Value, Option<String>)> = (long2.iter())
                 .filter_map(|(n, k)| Some((n.clone(), d.fields.get(n)?.clone(), Some(k.clone()))))
                 .collect();
             field_blocks(&values, &ty2, &id2)
-        }))}
+        })))}
     }
     .into_any()
 }

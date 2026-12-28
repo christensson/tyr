@@ -11,7 +11,7 @@ pub use stray::{moved, start, stray};
 
 use std::cell::{Cell, RefCell};
 
-use leptos::prelude::*;
+use crate::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
 
