@@ -1010,3 +1010,40 @@ async fn the_first_page_is_of_the_windows_files() {
     assert_eq!(bad.len(), 1, "{bad:?}");
     assert!(bad[0].contains("quote"), "{bad:?}");
 }
+
+/// <tyr-item id="213d71b4-4322-4c7a-bcf4-4e9324e2643a" type="unittest">
+/// Windows that ask how far the project is each time they are told of a judgement come to rest,
+/// also while a look at the files is slow: two of them that look at a time are no judgement, and
+/// one that is judged beside is told of once.
+/// <tyr-link type="verifies" target="afbdabbf-57bc-4d50-a06e-cfd9671693ff"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_that_ask_come_to_rest() {
+    let (_d, root) = example();
+    let log = root.join(RUN);
+    write_settled(&log, &std::fs::read_to_string(&log).unwrap());
+    let s = Arc::new(Served::new(&root, &[RUN]).await);
+    s.hub.window(true);
+    *s.hub.runs.all()[0].slow.lock().unwrap() = Duration::from_millis(40);
+    let window = |s: Arc<Served>| async move {
+        let mut rx = s.hub.subscribe(&Principal::local());
+        let (mut asks, mut last) = (0, s.page("_", Value::Null).await);
+        // At rest: not told for longer than a look takes.
+        while let Ok(Ok(e)) = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+            if matches!(e, Event::Results { .. }) {
+                asks += 1;
+                assert!(asks < 30, "asked on and on");
+                last = s.page("_", Value::Null).await;
+            }
+        }
+        last
+    };
+    let windows = [(); 3].map(|()| tokio::spawn(window(s.clone())));
+    for w in windows {
+        let rows = tested(&w.await.unwrap());
+        assert!(
+            rows.len() > 2 && !rows[0].contains("out of date"),
+            "{rows:?}"
+        );
+    }
+}

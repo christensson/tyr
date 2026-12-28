@@ -117,6 +117,8 @@ pub(super) fn overview() -> AnyView {
             let doubt =
                 now.with(|n| results::doubt(asked, n, told.as_deref(), None, s.live.get()).0);
             let secs = (js_sys::Date::now() / 1000.0) as u64;
+            // Before the first answer about a run there is nothing to doubt but that one comes.
+            let doubt = doubt.filter(|_| page.at > 0 || !s.live.get());
             Some(page.lines.clone().later(page.at, secs, doubt.as_deref()))
         })
     });

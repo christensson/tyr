@@ -994,7 +994,7 @@ Without an item chosen the web UI shall show the project, first how far it is: t
 
 - Each number that `tyr info` names a list for shall be a link with an address of its own to that list: Search with the query, Check's problems, its coverage (`?view=coverage`) or results, or Review. The list shall hold as many as the number says; Check, which lists a missing link as a gap, shall say how many of its gaps are errors and warnings.
 - Tested shall be of the files the asking window named, else of those of the start (SW-WEB-67), be there only in the project the files were named for, and say when they were judged and that it is not the evidence. Numbers of an older judgement shall be shown only after the doubt that Results has (SW-WEB-65), files that are refused with why and no number.
-- The page shall wait for no judgement: until the first is done Tested says `judging…`, and the window is told when it is.
+- The page shall wait for no judgement: until the first is done Tested says `judging…`, and the window is told when it is. Windows that ask again when told shall come to rest once the files and the project do.
 - It shall be asked for again when the project changes or a run is judged, the older lines staying meanwhile and the keyboard where it is; an answer about another project or other files shall not be shown.
 
 ```xml tyr
@@ -1014,7 +1014,7 @@ Below what a project holds, its first page shall list the projects that use it: 
 - A row shall have the project's name, a link to its first page, and in short how far it is: its required links, those to review, its errors and warnings. The numbers shall be those that project's own page has.
 - One that is not available, or whose files can't be read any more, shall have the reason in place of every number.
 - The page shall not wait for the list. The rows shall come ten at a time after the page's own numbers, say how many are counted, and end when the page is left. Ten show, the others on request; once all are counted, those not known come first, then those with errors.
-- A project shall be counted again only after a change of it or of a project its model lists.
+- A project shall be counted again only after a change of it or of a project its model lists, or of any it loads while it has a query.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-69</tyr-field>

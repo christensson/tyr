@@ -218,7 +218,7 @@ fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
     if shown.at == 0 {
         return vec![match &shown.stale {
             Some(why) => row(Tone::Warn, why),
-            None => row(Tone::Muted, "judging…"),
+            None => row(Tone::Muted, JUDGING),
         }];
     }
     // First, before a number that may be wrong by now.
@@ -234,6 +234,8 @@ fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
     out.push(when_judged(shown.at, now));
     out
 }
+
+const JUDGING: &str = "judging…";
 
 /// What the row says first that tells why the numbers below it may be wrong by now.
 const DOUBT: &str = "may be out of date: ";
@@ -251,8 +253,13 @@ fn when_judged(at: u64, now: u64) -> Row {
 /// made: how long ago it was judged, and first why that may be out of date, where the one who
 /// shows them knows of a `doubt`.
 pub(super) fn later(rows: &mut Vec<Row>, at: u64, now: u64, doubt: Option<&str>) {
-    // Not judged yet: they say so, or why.
+    // Not judged yet: they say so, or why not.
     if at == 0 {
+        if let ([only], Some(why)) = (rows.as_mut_slice(), doubt)
+            && only.text() == JUDGING
+        {
+            *only = row(Tone::Warn, why);
+        }
         return;
     }
     if let Some(last) = rows.last_mut()

@@ -1228,6 +1228,21 @@ async fn a_product_lists_the_projects_that_use_it() {
     assert_eq!(v5(&now).said, Ok(fresh_row(&hub, "x/v5")));
     assert_ne!(v5(&now), v5(&first));
 
+    // Its query finds the items of all projects the product lists: a key it names comes twice
+    // once another variant has it.
+    let asks = "<tyr-list>\n<tyr-query q='reaches(\"REQ-9\")'/>\n</tyr-list>\n";
+    f.write("v1/b.md", asks);
+    f.write("v4/b.md", &item(4, 9, "draft", ""));
+    look(&hub).await;
+    let one = |u: &Using| u.rows.iter().find(|r| r.id == "x/v1").unwrap().clone();
+    let alone = using(&hub, "x/product", 0).await;
+    assert_eq!(one(&alone).said, Ok(fresh_row(&hub, "x/v1")));
+    f.write("v5/b.md", &item(5, 9, "draft", ""));
+    look(&hub).await;
+    let twice = using(&hub, "x/product", 0).await;
+    assert_eq!(one(&twice).said, Ok(fresh_row(&hub, "x/v1")));
+    assert_ne!(one(&twice), one(&alone));
+
     let variant = using(&hub, "x/v1", 0).await;
     assert_eq!((variant.total, variant.rows.len()), (0, 0), "{variant:?}");
 }

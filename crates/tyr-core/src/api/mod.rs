@@ -290,10 +290,19 @@ impl Snapshot {
         named(self).eq(named(other))
     }
 
-    /// Whether the opened project finds the same projects as in `other` among those its model
-    /// lists itself, the only ones its check, coverage and reviews may differ by
-    /// ([`crate::users::Listed`]): each the very same copy, or missing for the same reason.
-    pub fn lists_the_same(&self, other: &Snapshot) -> bool {
+    /// Whether the opened project, itself the same, has the numbers it has in `other`: its
+    /// check, coverage and reviews may differ by the projects its model lists
+    /// ([`crate::users::Listed`]), each the very same copy here or missing for the same reason.
+    /// Not known where it asks a query (in a text or an exception): that finds the items of every
+    /// project loaded, also those only another one lists.
+    pub fn counts_as(&self, other: &Snapshot) -> bool {
+        let p = &self.project;
+        let asks = !p.queries.is_empty()
+            || (p.model.links.iter())
+                .any(|l| !l.incoming_except.is_empty() || !l.outgoing_except.is_empty());
+        if asks {
+            return false;
+        }
         fn listed(s: &Snapshot) -> impl Iterator<Item = &External> {
             s.externals.iter().filter(|e| e.direct)
         }

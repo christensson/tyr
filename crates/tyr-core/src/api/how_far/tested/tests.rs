@@ -260,7 +260,8 @@ fn the_run_a_ui_keeps() {
 /// The lines a browser has say, as time goes on, how long ago the run was judged, and first
 /// that it may be out of date once the browser knows of a change: in place of the server's
 /// reason, never beside it, and also for files that were refused. Without a doubt of its own
-/// that of the server stays; a run not judged yet, and the other lines, stay as they are.
+/// that of the server stays; a run not judged yet has the doubt alone, and the other lines stay
+/// as they are.
 /// <tyr-link type="verifies" target="b7db494a-6c49-43a6-a53b-d7472e08b1c4"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -317,7 +318,10 @@ fn a_run_shown_for_a_while() {
         now: 5,
     };
     let waits = lines(&ws, &r, run);
-    assert_eq!(waits.clone().later(0, 1180, Some("x")), waits);
+    assert_eq!(waits.clone().later(0, 1180, None), waits);
+    let given_up = said(&waits.later(0, 1180, Some("x")));
+    assert!(given_up.contains(&"?x".to_string()), "{given_up:?}");
+    assert!(!given_up.iter().any(|r| r.contains("judging")));
     // Where nobody named files.
     let none = lines(&ws, &r, Run::None);
     assert_eq!(none.clone().later(0, 1180, Some("x")), none);

@@ -176,7 +176,7 @@ mod tests {
             (vec!["c".into(), "a".into(), "b".into()], true)
         );
         let was = s.clone();
-        s.take("p", 2, &[a.clone()], false);
+        s.take("p", 2, std::slice::from_ref(&a), false);
         assert!(s == was, "half of the new rows in place of all");
         s.fail("p", "no answer".into());
         assert_eq!((ids(&s).len(), s.failed.as_deref()), (3, Some("no answer")));

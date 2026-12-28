@@ -77,7 +77,7 @@ struct State {
     broken: Option<Broken>,
     revision: u64,
     /// The last revision at which its own numbers may have changed: a change of a project
-    /// that only one of its externals lists raises `revision` alone.
+    /// that only one of its externals lists raises `revision` alone, unless it asks a query.
     counted_at: u64,
     /// The file times the published workspace was read at.
     disk: Arc<DiskState>,
@@ -880,8 +880,8 @@ impl Hub {
             _ => (Vec::new(), changed),
         };
         let others_only = old.as_ref().is_some_and(|old| {
-            let same_lists = old.snapshot().lists_the_same(ws.snapshot());
-            delta.is_empty() && files.is_empty() && !model && as_was(old) && same_lists
+            let same = ws.snapshot().counts_as(old.snapshot());
+            delta.is_empty() && files.is_empty() && !model && as_was(old) && same
         });
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {

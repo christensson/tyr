@@ -240,8 +240,15 @@ pub(crate) struct Run {
     pub(crate) turn: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
     kept: Kept,
-    /// It is to be judged beside the answers that do not wait for it ([`Hub::judge_beside`]).
+    /// Held by an answer that looks and does not judge: two of them must not take each other
+    /// for a judgement, which would be waited for and told, and so asked after again.
+    peeks: Mutex<()>,
+    /// It is judged, or is to be, beside the answers that do not wait for it
+    /// ([`Hub::judge_beside`]); the windows are told after that.
     beside: std::sync::atomic::AtomicBool,
+    /// How long a look at the files takes at least.
+    #[cfg(test)]
+    pub(crate) slow: Mutex<Duration>,
 }
 
 #[derive(Default)]
@@ -329,7 +336,10 @@ impl Run {
             turn: Default::default(),
             state: Default::default(),
             kept,
+            peeks: Default::default(),
             beside: Default::default(),
+            #[cfg(test)]
+            slow: Default::default(),
         }
     }
 
@@ -348,6 +358,8 @@ impl Run {
         find: bool,
         tell: impl Fn(Option<String>),
     ) -> (Option<(Files, By)>, Option<&'static str>) {
+        #[cfg(test)]
+        std::thread::sleep(*self.slow.lock().unwrap());
         let args = &self.named.args;
         // Before it is judged by it: a commit made meanwhile has the next question judge again.
         let history = history(ws);
@@ -411,6 +423,7 @@ impl Run {
     /// judgement under way waited for. It has its doubt whenever it may not be the results of now.
     fn peek(&self, ws: Workspace, unread: bool, tell: impl Fn(Option<String>)) -> (Shown, bool) {
         let ws = ws.opened_as(&self.named.opened);
+        let _peek = self.peeks.lock().unwrap_or_else(PoisonError::into_inner);
         let mine = self.turn.try_lock();
         let known = self.state().watch.files().is_some();
         let (due, stale) = match mine {
@@ -596,14 +609,13 @@ impl Hub {
     /// Have `run` judged where it is to be, after whoever does so now, and tell its windows.
     fn judge_beside(self: &Arc<Self>, p: &Arc<Project>, run: &Arc<Run>) {
         use std::sync::atomic::Ordering::SeqCst;
-        // One that waits for its turn judges for all who ask until then.
+        // The windows that ask until it is done are told then, and ask again.
         if run.beside.swap(true, SeqCst) {
             return;
         }
         let (hub, p, run) = (self.clone(), p.clone(), run.clone());
         tokio::spawn(async move {
             let turn = run.turn.clone().lock_owned().await;
-            run.beside.store(false, SeqCst);
             let work = {
                 let (hub, p, run) = (hub.clone(), p.clone(), run.clone());
                 move || {
@@ -615,8 +627,11 @@ impl Hub {
                     Some(run.bring_up(&ws, unread, true, tell))
                 }
             };
+            let done = hub.reading(work).await;
+            // Before they are told: who asks upon it looks anew.
+            run.beside.store(false, SeqCst);
             // Not after one that failed: asked again, it would fail again.
-            if let Ok(Some(stale)) = hub.reading(work).await {
+            if let Ok(Some(stale)) = done {
                 hub.tell_of_run(&run, &p, stale.map(str::to_string));
             }
         });
