@@ -2303,7 +2303,15 @@ impl App {
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
             },
-            KeyCode::Char('e') => return self.edit_selected(),
+            KeyCode::Char('e') => {
+                if self.perspective == Perspective::Impact
+                    && let Some(row @ NonItem::Other(_)) = self.selected_row()
+                {
+                    self.status = row.refusal(&WizardKind::SetField);
+                    return Action::None;
+                }
+                return self.edit_selected();
+            }
             KeyCode::Char('a') => self.start(WizardKind::Link),
             KeyCode::Char('c') => self.start(WizardKind::Child),
             KeyCode::Char('n') => self.start(WizardKind::Sibling),

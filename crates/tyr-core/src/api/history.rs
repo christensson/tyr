@@ -25,7 +25,7 @@ mod item;
 mod model;
 mod next;
 mod reach;
-pub use document::{Derived, DocumentChange};
+pub use document::{Derived, DocumentChange, document_name};
 use item::Place;
 pub(super) use item::{ItemReads, ItemWalk};
 #[cfg(test)]
@@ -1152,7 +1152,11 @@ fn classify(
     }
     if only.is_none() {
         let documents = document::changed(&project.model, None, vs);
-        changed.extend((documents.into_iter()).filter(|c| scope.contains(&c.item.file)));
+        // As `diff`: one that moved by its old and its new place.
+        changed.extend(documents.into_iter().filter(|c| {
+            let was = c.document.moved.as_ref().map(|m| &m.from);
+            scope.contains(&c.item.file) || was.is_some_and(|f| scope.contains(f))
+        }));
     }
     changed.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     changed
@@ -2115,6 +2119,14 @@ fn of_the_commit(
     sides: &[Vec<FileChange>],
     mut changed: impl FnMut(&[FileChange]) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)>,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    // Two documents may have one id by mistake (a copied file): their path tells them apart.
+    fn key(i: &ItemSummary) -> (String, Option<String>) {
+        let file = document::is_document(i).then(|| i.file.clone());
+        (i.id.clone(), file)
+    }
+    fn same(a: &ItemSummary, b: &ItemSummary) -> bool {
+        a.id == b.id && (a.file == b.file || !document::is_document(a))
+    }
     // The fewest files first: mostly they alone tell that the merge changed nothing itself.
     let mut order: Vec<usize> = (0..sides.len()).collect();
     order.sort_by_key(|&k| sides[k].len());
@@ -2122,7 +2134,7 @@ fn of_the_commit(
     for k in order {
         let (mut items, diffs) = changed(&sides[k])?;
         if let Some((_, before, _)) = found.last() {
-            items.retain(|c| before.iter().any(|b| b.item.id == c.item.id));
+            items.retain(|c| before.iter().any(|b| same(&b.item, &c.item)));
         }
         if items.is_empty() {
             return Ok((Vec::new(), Vec::new()));
@@ -2130,23 +2142,23 @@ fn of_the_commit(
         found.push((k, items, diffs));
     }
     // The last has the items that all have.
-    let own: HashSet<String> = (found.last().iter())
-        .flat_map(|(_, items, _)| items.iter().map(|c| c.item.id.clone()))
+    let own: HashSet<(String, Option<String>)> = (found.last().iter())
+        .flat_map(|(_, items, _)| items.iter().map(|c| key(&c.item)))
         .collect();
     found.sort_by_key(|(k, ..)| *k);
     let (mut items, mut diffs) = (Vec::new(), Vec::new());
     for c in found.first().map_or(&[][..], |f| &f.1) {
-        if !own.contains(&c.item.id) {
+        if !own.contains(&key(&c.item)) {
             continue;
         }
         let (c, of) = (found.iter())
             .find_map(|(_, items, diffs)| {
-                let c = items.iter().find(|o| o.item.id == c.item.id)?;
+                let c = items.iter().find(|o| same(&o.item, &c.item))?;
                 (c.change != Change::Added).then_some((c, diffs))
             })
             .unwrap_or((c, &found[0].2));
         items.push(c.clone());
-        diffs.extend(of.iter().filter(|d| d.item.id == c.item.id).cloned());
+        diffs.extend(of.iter().filter(|d| same(&d.item, &c.item)).cloned());
     }
     Ok((items, diffs))
 }

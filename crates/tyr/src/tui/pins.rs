@@ -92,6 +92,9 @@ impl App {
     /// else the document open in Document.
     fn pin_target(&self) -> Option<Target> {
         if let Some((k, path)) = self.tree_doc() {
+            // Impact lists a document that is gone too.
+            let w = self.ws.snapshot().world();
+            w.member(k)?.project.doc(&path)?;
             return Some(Target::Doc(k, path));
         }
         if let Some(f) = self.focus {

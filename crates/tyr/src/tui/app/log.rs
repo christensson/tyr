@@ -321,14 +321,9 @@ impl App {
     /// its own to open.
     pub(super) fn open_document_diff(&mut self, d: &ItemSummary, mut diff: DiffView) -> Action {
         // One of the project `diff` is asked of is named as there.
-        let project = d
-            .project
-            .as_ref()
-            .filter(|p| diff.project.as_ref() != Some(*p));
-        diff.item = Some(match project {
-            Some(p) => format!("{p}:{}", d.file),
-            None => d.file.clone(),
-        });
+        let mut d = d.clone();
+        d.project = d.project.filter(|p| diff.project.as_ref() != Some(p));
+        diff.item = Some(tyr_core::api::history::document_name(&d));
         let item = (self.focus.filter(|f| f.is_local())).map(|f| self.ws.item_ref(f).id.clone());
         self.open_history(Subject::Project, item, diff, true, false)
     }

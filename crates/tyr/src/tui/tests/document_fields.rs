@@ -67,9 +67,24 @@ fn a_changed_document_in_impact() {
     let s = screen(&app, 160, 30);
     assert!(s.contains("tyr-doc"), "{s}");
     assert!(footer(&app, 200, 30).contains("read it"), "{s}");
+    // The keys act on the document, not on the item in focus.
+    assert!(app.focus.is_some());
+    let row = app::NonItem::Document(0, "a.md".into());
+    assert_eq!(app.new_item_at(), Some(row));
+    match app.handle_key(key(KeyCode::Char('e'))) {
+        Action::Edit(path, 1, _) => assert!(path.ends_with("a.md"), "{path:?}"),
+        a => panic!("{a:?}"),
+    }
+    press(&mut app, KeyCode::Char('a'));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(
+        app.status.contains("a document is selected"),
+        "{}",
+        app.status
+    );
     press(&mut app, KeyCode::Char('d'));
     assert_eq!(app.perspective, Perspective::Log, "{}", app.status);
-    assert_eq!(hist(&app).diff.item.as_deref(), Some("a.md"));
+    assert_eq!(hist(&app).diff.item.as_deref(), Some("./a.md"));
     let s = screen(&app, 160, 30);
     assert!(s.contains("~ state: draft → approved"), "{s}");
     let line = "  changes key of 1 item ";
@@ -87,7 +102,7 @@ fn a_changed_document_in_impact() {
 /// </tyr-item>
 #[test]
 fn a_changed_document_in_the_log() {
-    let Some((_d, mut app)) = approved() else {
+    let Some((d, mut app)) = approved() else {
         return;
     };
     press(&mut app, KeyCode::Char('7'));
@@ -101,7 +116,7 @@ fn a_changed_document_in_the_log() {
     assert!(s.contains(row), "{s}");
     press(&mut app, KeyCode::Char('d'));
     assert_eq!(app.perspective, Perspective::Log);
-    assert_eq!(hist(&app).diff.item.as_deref(), Some("a.md"));
+    assert_eq!(hist(&app).diff.item.as_deref(), Some("./a.md"));
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.perspective, Perspective::Document, "{}", app.status);
@@ -115,4 +130,28 @@ fn a_changed_document_in_the_log() {
     assert_eq!(app.perspective, Perspective::Log, "{}", app.status);
     let gone = "gone.md is not in the project any more";
     assert!(app.status.contains(gone), "{}", app.status);
+
+    // Gone in Impact: no key acts on the item in focus instead.
+    assert!(git(d.path(), &["reset", "-q", "--hard"]));
+    std::fs::remove_file(d.path().join("a.md")).unwrap();
+    let other =
+        "<tyr-item id=\"bbbbbbbb-0000-4000-8000-000000000001\" type=\"req\">\nB.\n</tyr-item>\n";
+    std::fs::write(d.path().join("b.md"), other).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Char('6'));
+    while app.tree_doc().is_none() {
+        press(&mut app, KeyCode::Down);
+    }
+    assert!(app.focus.is_some());
+    for c in ['e', ' ', 'n', 'a', 'p'] {
+        app.status.clear();
+        assert_eq!(app.handle_key(key(KeyCode::Char(c))), Action::None, "{c}");
+        assert!(matches!(app.mode, Mode::Browse), "{c}");
+        let said = ["a document that is gone is selected", "nothing to pin"];
+        assert!(
+            said.iter().any(|s| app.status.contains(s)),
+            "{c}: {}",
+            app.status
+        );
+    }
 }

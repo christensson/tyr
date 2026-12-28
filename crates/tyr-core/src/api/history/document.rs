@@ -9,7 +9,8 @@ use crate::api::diff::{FieldDiff, ItemChange, Moved, doc_field_diffs, unchanged}
 use crate::model::DOC_TYPE;
 use crate::scan::Document;
 
-/// Which derived fields of a document's items read a field of the document that changed. One
+/// Which derived fields of a document's items read a field of the document that changed (as
+/// `list`, without the obsolete ones). One
 /// cause, said with the document: an item's own lines are the same, so it is not listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Derived {
@@ -268,7 +269,9 @@ fn derived(model: &Model, changed: &[FieldDiff], items: &[Item]) -> Option<Deriv
         let own = follow(def, BTreeSet::new(), Some(&of_doc));
         let n = match own.is_empty() {
             true => 0,
-            false => items.iter().filter(|it| it.item_type == def.name).count(),
+            false => (items.iter())
+                .filter(|it| it.item_type == def.name && !it.obsolete)
+                .count(),
         };
         if n > 0 {
             fields.extend(own);
@@ -364,6 +367,20 @@ pub(super) fn changed(model: &Model, pid: Option<&str>, vs: &Versions) -> Vec<Ch
             review: None,
         })
         .collect()
+}
+
+/// What names the changed document `item` in `diff`, never an item whose key reads like a
+/// path: the id its tag gives, which alone tells two documents that were at one path apart,
+/// else `./PATH`; with its project (`PROJECT:./PATH`) for another one's.
+pub fn document_name(item: &ItemSummary) -> String {
+    let name = match item.short_id.is_empty() {
+        true => format!("./{}", item.file),
+        false => item.id.clone(),
+    };
+    match &item.project {
+        Some(p) => format!("{p}:{name}"),
+        None => name,
+    }
 }
 
 /// Whether `item` is a document, not an item of a version.
@@ -800,6 +817,15 @@ mod tests {
         };
         assert!(diff(&ws, &bad).is_err());
 
+        // The old place too, in `log` and `impact`.
+        let args = LogArgs {
+            paths: vec!["a".into()],
+            ..Default::default()
+        };
+        let r = log(&ws, &args).unwrap();
+        let there = ["modified c/z.md moved from a/r.md, state: a → b"];
+        assert_eq!(listed(&r.commits[0].changed), there);
+
         let changed = |args: &LogArgs| -> Vec<Vec<String>> {
             let r = log(&ws, args).unwrap();
             r.commits.iter().map(|c| listed(&c.changed)).collect()
@@ -861,6 +887,86 @@ mod tests {
         let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
         assert_eq!(subjects(&ws)[0].0, "Merged");
         assert_eq!(subjects(&ws)[0].1, ["modified c/z.md state: c → d"]);
+    }
+
+    /// <tyr-item id="6a0e13a5-cf4f-4c61-8dc9-60a13f3b9d44" type="unittest">
+    /// Documents that are easily taken for others: of two that stood at one path each is found
+    /// by its id, whole or as printed, and the one there now by the path; one named as an
+    /// item's key is found by `./PATH`; two with one id by mistake are listed once each, with
+    /// their own values, also by the reports; and the items counted are those `list` shows,
+    /// without the obsolete ones.
+    /// <tyr-link type="verifies" target="6f0602b6-98c2-4ee9-a76f-d3a6c8e4c1a1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn documents_are_not_taken_for_others() {
+        if !has_git() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        git(dir, &["init", "-q"]);
+        let named = |path: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"test\" key=\"{path}\">\nT.\n</tyr-item>\n",
+                id(9)
+            )
+        };
+        let same_id = |state: &str| doc(&format!("id=\"{}\" state=\"{state}\"", id(77)), "");
+        let old = "<tyr-item id=\"00000003-0000-4000-8000-000000000000\" type=\"req\"";
+        let reqs = items("req", 1..4).replace(old, &format!("{old} obsolete=\"true\""));
+        let files = |new: bool| {
+            let of = |a: &'static str, b: &'static str| if new { b } else { a };
+            let tag = format!("id=\"{}\" owner=\"{}\"", of(A, B), of("ana", "bo"));
+            vec![
+                ("r.md", doc(&tag, "")),
+                ("k.md", doc(&format!("domain=\"{}\"", of("A", "B")), &reqs)),
+                ("t.md", named("k.md")),
+                ("x.md", same_id(of("x", "xx"))),
+                ("y.md", same_id(of("y", "yy"))),
+            ]
+        };
+        commit(dir, &files(false));
+        commit(dir, &files(true));
+        let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let ask = |name: &str| {
+            let args = DiffArgs {
+                item: Some(name.into()),
+                base: Some("HEAD~1".into()),
+                ..Default::default()
+            };
+            let r = diff(&ws, &args).unwrap();
+            assert_eq!(r.items.len(), 1, "{name}");
+            let d = &r.items[0];
+            format!("{:?} {}", d.change, DocumentChange::of(d).words(true))
+        };
+        for name in [B, &B[..8], "r.md", "./r.md"] {
+            assert!(ask(name).starts_with("Added"), "{name}: {}", ask(name));
+        }
+        for name in [A, &A[..8]] {
+            assert!(ask(name).starts_with("Removed"), "{name}: {}", ask(name));
+        }
+        let key = "Modified domain: A → B (changes key, mark of 2 items)";
+        assert_eq!(ask("./k.md"), key);
+        assert_eq!(ask("k.md"), "Unchanged ", "the item");
+
+        let args = LogArgs {
+            fields: vec!["state".into()],
+            patch: true,
+            limit: Some(1),
+            ..Default::default()
+        };
+        let r = log(&ws, &args).unwrap();
+        let both = ["modified x.md state: x → xx", "modified y.md state: y → yy"];
+        assert_eq!(listed(&r.commits[0].changed), both);
+        assert_eq!(r.commits[0].diffs.len(), 2);
+        let args = crate::api::report::ReportArgs {
+            since: Some("HEAD~1".into()),
+            ..Default::default()
+        };
+        let r = crate::api::report::report(&ws, &args).unwrap();
+        let rows = serde_json::to_value(&r).unwrap()["since"]["changed"]["rows"].clone();
+        let y = (rows.as_array().unwrap().iter()).find(|r| r["item"]["file"] == "y.md");
+        assert_eq!(y.unwrap()["fields"][0]["new"], "yy", "{rows}");
     }
 
     /// <tyr-item id="e2c9dbf4-73e6-4b5a-9c86-4b8f2dafae33" type="unittest">

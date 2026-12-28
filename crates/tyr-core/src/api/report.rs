@@ -1198,7 +1198,8 @@ fn baseline(
                 let change = change_of(i)?;
                 let parts = super::diff::parts(i);
                 let same = |c: &&super::history::ChangedItem| {
-                    c.is_document() && c.item.id == i.item.id && c.item.project == i.item.project
+                    let of = |i: &ItemSummary| (i.id.clone(), i.file.clone(), i.project.clone());
+                    of(&c.item) == of(&i.item)
                 };
                 (change != Change::Modified || !parts.is_empty() || i.formatting_only).then(|| {
                     SinceItem {

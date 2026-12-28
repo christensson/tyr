@@ -23,13 +23,10 @@ pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
 }
 
 /// What Impact chooses the row of `item` by, and asks its diff with: its id; a document's
-/// path, `PROJECT:PATH` for one of another project (this one may have a file of that name).
+/// name, which no item has.
 pub fn row_id(item: &Value) -> String {
     match super::diff::is_document(item) {
-        true => match item["project"].as_str() {
-            Some(p) => format!("{p}:{}", item["file"].as_str().unwrap_or("")),
-            None => item["file"].as_str().unwrap_or("").to_string(),
-        },
+        true => super::diff::document_name(item),
         false => item["id"].as_str().unwrap_or("").to_string(),
     }
 }

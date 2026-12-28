@@ -1476,9 +1476,9 @@ fn shown_names(
 fn item_target(ws: &Workspace, targets: &[String]) -> Result<Option<String>> {
     match targets {
         [t] if !is_path(ws, t) => {
-            // `PROJECT:PATH` names another project's document.
+            // `PROJECT:PATH` names a project's document.
             let other = (t.rsplit_once(':'))
-                .is_some_and(|(p, _)| matches!(ws.project_index(p), Ok(Some(k)) if k > 0));
+                .is_some_and(|(p, _)| matches!(ws.project_index(p), Ok(Some(_))));
             if !other
                 && ws.resolve_any(t).is_err()
                 && let Some(e) = missing_path(ws, t)

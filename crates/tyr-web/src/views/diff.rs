@@ -361,6 +361,23 @@ pub fn is_document(item: &Value) -> bool {
     item["type"] == tyr_core::model::DOC_TYPE
 }
 
+/// What names the document `item` in `diff`, and its row (the core's rule).
+pub fn document_name(item: &Value) -> String {
+    let text = |k: &str| item[k].as_str().unwrap_or("").to_string();
+    history::document_name(&tyr_core::api::ItemSummary {
+        id: text("id"),
+        short_id: text("short_id"),
+        file: text("file"),
+        project: item["project"].as_str().map(str::to_string),
+        key: None,
+        item_type: String::new(),
+        title: String::new(),
+        line: 0,
+        end_line: 0,
+        obsolete: false,
+    })
+}
+
 /// Where the chip of the document `item` goes: Document, in the project it is in (`here`: the
 /// address now). `None` for one of a project not served here.
 pub fn document_route(item: &Value, served: &[String], here: &Route) -> Option<Route> {

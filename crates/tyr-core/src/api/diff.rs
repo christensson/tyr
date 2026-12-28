@@ -618,9 +618,24 @@ fn one_document(
     let path = here.map_or(name.trim_start_matches("./"), |d| &d.key);
     let id = canonical_id(name);
     let mut all = super::history::document::diffs(&project.model, pid, v, sel);
-    let at = (all.iter().position(|d| d.item.file == path))
-        .or_else(|| (all.iter()).position(|d| d.moved.as_ref().is_some_and(|m| m.from == path)))
-        .or_else(|| (all.iter()).position(|d| !d.item.short_id.is_empty() && d.item.id == id));
+    // By its id, whole or a prefix as `diff` prints it; else by its path, the one there now
+    // before the one that was.
+    let has_id = |d: &ItemDiff| !d.item.short_id.is_empty() && d.item.id == id;
+    let begins =
+        |d: &ItemDiff| id.len() >= 8 && !d.item.short_id.is_empty() && d.item.id.starts_with(&id);
+    let find = |f: &dyn Fn(&ItemDiff) -> bool| {
+        let there = all
+            .iter()
+            .position(|d| d.change != ItemChange::Removed && f(d));
+        there.or_else(|| all.iter().position(f))
+    };
+    let mut prefixed = all.iter().filter(|d| begins(d)).map(|d| &d.item.id);
+    let first = prefixed.next();
+    let unique = prefixed.all(|i| Some(i) == first);
+    let at = find(&has_id)
+        .or_else(|| find(&|d| d.item.file == path))
+        .or_else(|| find(&|d| d.moved.as_ref().is_some_and(|m| m.from == path)))
+        .or_else(|| find(&|d| unique && begins(d)));
     match at {
         Some(at) => Some(all.swap_remove(at)),
         None => here.map(|d| unchanged(super::list::summary_of(d, pid))),
@@ -655,8 +670,8 @@ fn external_doc(
         .filter(|c| in_project(model, &c.path))
         .collect();
     let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
-    let id = canonical_id(name);
-    let here = (m.project.docs.iter()).position(|d| d.key == name || d.id == id);
+    let (id, path) = (canonical_id(name), name.trim_start_matches("./"));
+    let here = (m.project.docs.iter()).position(|d| d.key == path || d.id == id);
     let Some(d) = one_document(m.project, Some(pid), &v, here, name, sel) else {
         bail!(
             NotFound,

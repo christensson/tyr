@@ -1679,8 +1679,8 @@ mod tests {
 
     /// <tyr-item id="59c02d94-be3f-4b70-98ca-9ff064eb2d77" type="unittest">
     /// A document whose fields changed: its chip goes to Document, in its own project where
-    /// that is served and nowhere otherwise, the focus as it was; Impact's row is known by the
-    /// path, with the project for another one's, and says the new values and the derived fields
+    /// that is served and nowhere otherwise, the focus as it was; Impact's row is known by its
+    /// path, `./r.md`, with the project for another one's, or by the id its tag gives, and says the new values and the derived fields
     /// of its items, in the terminal's words, as its diff does. The focused item's row is
     /// not taken while the document's is chosen, but as soon as the focus moves.
     /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
@@ -1715,8 +1715,12 @@ mod tests {
         let to = document_route(&there, &served, &at).unwrap();
         assert_eq!((to.project.as_str(), to.item), ("demo/lib", None));
         assert_eq!(document_route(&there, &served[..1], &at), None);
-        assert_eq!(impact::row_id(&here), "r.md");
-        assert_eq!(impact::row_id(&there), "demo/lib:r.md");
+        assert_eq!(impact::row_id(&here), "./r.md");
+        assert_eq!(impact::row_id(&there), "demo/lib:./r.md");
+        there["id"] = json!("cccccccc-0000-4000-8000-000000000001");
+        there["short_id"] = json!("cccccccc");
+        let id = "demo/lib:cccccccc-0000-4000-8000-000000000001";
+        assert_eq!(impact::row_id(&there), id);
         assert_eq!(impact::row_id(&json!({"id": "x", "type": "req"})), "x");
 
         let c = json!({"change": "modified", "affects": false, "parts": ["fields"],

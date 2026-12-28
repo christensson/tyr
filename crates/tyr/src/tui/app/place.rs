@@ -460,7 +460,7 @@ impl App {
 
     /// The row with the keys, when it is no item: in Document a heading or a file of the
     /// outline, or one heading chosen with `V`; in Browse a file, folder or project of the
-    /// tree.
+    /// tree; in Impact a changed document.
     pub(in crate::tui) fn selected_row(&self) -> Option<NonItem> {
         if self.perspective == Perspective::Document
             && let Some(h) = self.chosen_heading()
@@ -496,6 +496,16 @@ impl App {
                     }
                     RowKind::More { .. } | RowKind::Note(_) => Some(NonItem::Other("no item")),
                 }
+            }
+            // A changed document's row; one that is gone takes nothing.
+            Perspective::Impact => {
+                let (k, path) = self.tree_doc()?;
+                let there = (self.ws.snapshot().world().member(k))
+                    .is_some_and(|m| m.project.doc(&path).is_some());
+                Some(match there {
+                    true => NonItem::Document(k, path),
+                    false => NonItem::Other("a document that is gone"),
+                })
             }
             _ => None,
         }

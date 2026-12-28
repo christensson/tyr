@@ -318,6 +318,7 @@ pub(super) fn change(
             let there = other.project();
             for d in &w.project().docs {
                 if d.raw_fields.is_empty()
+                    || head_ws.project().model.documents.fields.is_empty()
                     || !scope.contains(&d.key)
                     || there.doc(&d.key).is_some()
                     || documents.contains(&d.key)

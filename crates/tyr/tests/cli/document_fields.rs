@@ -121,6 +121,14 @@ fn an_approved_document_shows() {
     let r = tyr(&p, &["check", "--strict"]);
     assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
 
+    // Named with this project's own id.
+    let j = tyr(
+        &p,
+        &["diff", "demo/app:r.md", "-c", "HEAD", "--format", "json"],
+    )
+    .json();
+    assert_eq!(j["items"][0]["fields"][1]["new"], "approved", "{j}");
+
     // Without version control the commands say why they cannot.
     let model = read(&p, "tyr-model.yaml").replace("vcs: git", "vcs: none");
     write_file(&p, "tyr-model.yaml", &model);
@@ -157,6 +165,18 @@ fn reports_list_an_approved_document() {
     let j = tyr(&p, &["report", "--base", "HEAD~1", "--format", "json"]).json();
     assert_eq!(j["changed"]["count"], 1, "{j}");
     assert_eq!(j["impact"]["made_suspect"]["count"], 0, "{j}");
+
+    // Where the model gives documents no fields, no report lists one, also a new file's.
+    let model = read(&p, "tyr-model.yaml");
+    let (a, b) = (
+        model.find("documents:").unwrap(),
+        model.find("items:").unwrap(),
+    );
+    let model = format!("{}{}", &model[..a], &model[b..]).replace("{doc.domain}", "K");
+    write_file(&p, "tyr-model.yaml", &model);
+    write_file(&p, "new.md", "# New\n\n<tyr-doc state=\"draft\"/>\n");
+    let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
+    assert_eq!(j["changed"]["count"], 0, "{j}");
 }
 
 /// <tyr-item id="15fc0327-a619-4e8d-8f19-7eb250d1d266" type="integrationtest">

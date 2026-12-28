@@ -22,16 +22,16 @@ impl App {
 
     /// The actions menu for the focused item.
     fn open_item_actions(&mut self) {
+        let row = self.selected_row();
+        if let Some(row @ NonItem::Other(_)) = &row {
+            self.status = row.refusal(&WizardKind::SetField);
+            return;
+        }
         if let Some((k, path)) = self.tree_doc() {
             return self.open_doc_actions(k, &path);
         }
-        match self.selected_row() {
-            Some(row @ NonItem::Other(_)) => {
-                self.status = row.refusal(&WizardKind::SetField);
-                return;
-            }
-            Some(row) => return self.open_row_actions(&row),
-            None => {}
+        if let Some(row) = row {
+            return self.open_row_actions(&row);
         }
         let Some(f) = self.focus else {
             self.status = "no item in focus: press c to create one".into();
