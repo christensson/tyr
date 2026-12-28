@@ -656,6 +656,14 @@ pub(crate) mod testing {
         assert!(child.wait().unwrap().success(), "git {args:?}");
     }
 
+    /// The `file://` address of the folder `dir`, as git takes it on every system:
+    /// `file:///C:/…` for a Windows path, also for one that `canonicalize` gave (`\\?\C:\…`),
+    /// which git finds nothing at.
+    pub fn file_url(dir: &Path) -> String {
+        let path = crate::store::shown_dir(dir).replace('\\', "/");
+        format!("file:///{}", path.trim_start_matches('/'))
+    }
+
     /// Whether git can be run; tests that need it are skipped without it.
     pub fn has_git() -> bool {
         let ok = super::command_outside_repository("git")

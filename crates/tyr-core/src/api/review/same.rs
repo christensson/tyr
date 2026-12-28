@@ -474,7 +474,7 @@ pub(super) mod tests {
     use crate::api::Access;
     use crate::review::same::Alone::*;
     use crate::review::same::broken;
-    use crate::vcs::testing::{git, has_git};
+    use crate::vcs::testing::{file_url, git, has_git};
 
     /// The model as it was, and as it is: `high` is called `essential`, `uk` `gb`, `soon`
     /// `now`, the field `note` `remark` and the type `need` `demand`; `phase` counts only now,
@@ -1560,7 +1560,7 @@ links:
             git(&dir, &["add", "-A"]);
             git(&dir, &["commit", "-qm", "step", "--allow-empty"]);
         }
-        let from = format!("file://{}", dir.display());
+        let from = file_url(&dir);
         git(t.path(), &["clone", "-q", "--depth", "2", &from, "c"]);
         let r = listed(&clone);
         assert!(r.links[0].reviewed_version.is_some(), "{r:?}");
@@ -1819,7 +1819,7 @@ links:
         }
         write(&dir, "r.md", &item(1, ESSENTIAL, TITLE));
         commit(&dir, "changed");
-        let from = format!("file://{}", dir.display());
+        let from = file_url(&dir);
         git(t.path(), &["clone", "-q", "--depth", "1", &from, "c"]);
         let clone = t.path().join("c");
         let mut ws = open(&clone).watched();

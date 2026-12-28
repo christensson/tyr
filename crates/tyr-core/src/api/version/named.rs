@@ -485,7 +485,7 @@ mod tests {
     use crate::api::shared::{Round, Shared};
     use crate::api::{Access, Workspace};
     use crate::resolver::Locations;
-    use crate::vcs::testing::{git, has_git};
+    use crate::vcs::testing::{file_url, git, has_git};
 
     const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
     const B: &str = "aaaaaaaa-0000-4000-8000-000000000002";
@@ -727,7 +727,7 @@ mod tests {
 
         let old = t.top.join("whole");
         std::fs::rename(&lib, &old).unwrap();
-        let url = format!("file://{}", old.to_string_lossy().replace('\\', "/"));
+        let url = file_url(&old);
         let clone = [
             "clone",
             "-q",
