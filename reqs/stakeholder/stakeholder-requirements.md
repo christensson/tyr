@@ -704,3 +704,16 @@ As an engineer who gets a project from a supplier, a customer or the internet, I
 <tyr-field name="key">STK-54</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5" type="stakeholder-req" priority="should">
+```
+
+### See what a run leaves open where I read requirements
+
+As a developer or tester with a run's results at hand, I need to see in the terminal UI and in the browser which requirements the run leaves open and why, down to the failing test, its run and its line in the log, from the files I name and without mistaking that view for the evidence, so that I can go from a failure to the requirement and its test without another tool.
+
+```xml tyr
+<tyr-field name="key">STK-55</tyr-field>
+</tyr-item>
+```

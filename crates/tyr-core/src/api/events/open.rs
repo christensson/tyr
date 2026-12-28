@@ -20,6 +20,9 @@ pub struct OpenRow {
     pub word: String,
     /// The item's id.
     pub id: String,
+    /// The id of the project the item is of, when it is another one: two projects may hold an
+    /// item of one id.
+    pub project: Option<String>,
     /// The item's name, or the run of the result or the file.
     pub name: String,
     pub title: String,
@@ -80,6 +83,7 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
                     out.push(OpenRow {
                         level: 1,
                         id: i.item.id.clone(),
+                        project: i.item.project.clone(),
                         name: qualified(&i.item),
                         title: i.item.title.clone(),
                         text: rest_words(&rest, !open.is_empty()),
@@ -124,6 +128,7 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
             level: 2,
             word: Verdict::None.word().to_string(),
             id: i.id.clone(),
+            project: i.project.clone(),
             name: qualified(i),
             title: i.title.clone(),
             ..OpenRow::default()
@@ -329,12 +334,14 @@ impl<'a> Section<'a> {
         if above {
             why.push(RESULTS_ABOVE.to_string());
         }
+        let of = ws.summary_ref(l.at);
         out.push(OpenRow {
             level: 2,
             word: l.outcome.word().to_string(),
             id: l.id.clone(),
+            project: of.project,
             name: l.name.clone(),
-            title: ws.summary_ref(l.at).title,
+            title: of.title,
             text: why.join("; "),
             ..OpenRow::default()
         });
@@ -389,6 +396,7 @@ impl<'a> Section<'a> {
             level: 2,
             word: outcome.map_or("", Verdict::word).to_string(),
             id: t.item.id.clone(),
+            project: t.item.project.clone(),
             name: qualified(&t.item),
             title: t.item.title.clone(),
             text: text.join("; "),

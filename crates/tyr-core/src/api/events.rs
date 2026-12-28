@@ -28,6 +28,7 @@ use crate::{Result, bail, err};
 mod external;
 mod open;
 pub(crate) mod outdated;
+pub mod results;
 mod runs;
 pub(crate) mod scope;
 mod stale;
@@ -855,15 +856,7 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
     };
     for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
         let raw = &plain(Path::new(raw));
-        // The `?` of a `\\?\` that stays, as before a network path, is no pattern.
-        let from = if cfg!(windows) && raw.starts_with(r"\\?\") {
-            4
-        } else {
-            0
-        };
-        if let Some(at) = raw[from..].find(['*', '?', '[', '{']) {
-            let fixed = &raw[..from + at];
-            let dir = &fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)];
+        if let Some(dir) = glob_dir(raw) {
             let base = (bases.iter())
                 .find(|b| crate::store::is_dir(&b.join(dir)))
                 .unwrap_or(&bases[0]);
@@ -922,6 +915,18 @@ fn shown(path: &Path) -> String {
         true => path.replace('\\', "/"),
         false => path,
     }
+}
+
+/// The directory a glob names before its first wildcard, as written: `build/logs/`. `None`
+/// for a path that is no glob; the `?` of a `\\?\` that stays on Windows, as before a network
+/// path, makes none.
+fn glob_dir(raw: &str) -> Option<&str> {
+    let from = match cfg!(windows) && raw.starts_with(r"\\?\") {
+        true => 4,
+        false => 0,
+    };
+    let fixed = &raw[..from + raw[from..].find(['*', '?', '[', '{'])?];
+    Some(&fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)])
 }
 
 /// A path as it was given, with `/` between its parts and no `./` before it.

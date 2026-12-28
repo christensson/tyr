@@ -14,13 +14,13 @@ const MODEL: &str = concat!(
 );
 
 /// The id of item `n`.
-fn id(n: u8) -> String {
+pub(super) fn id(n: u8) -> String {
     format!("{n:08x}-0000-4000-8000-000000000000")
 }
 
 /// A project of tests and requirements: `tests` are (number, the requirements it
 /// verifies, obsolete), `reqs` the requirements' numbers.
-fn project(dir: &Path, tests: &[(u8, &[u8], bool)], reqs: &[u8]) {
+pub(super) fn project(dir: &Path, tests: &[(u8, &[u8], bool)], reqs: &[u8]) {
     std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
     let mut text = String::new();
     for r in reqs {
@@ -42,7 +42,7 @@ fn project(dir: &Path, tests: &[(u8, &[u8], bool)], reqs: &[u8]) {
     std::fs::write(dir.join("r.md"), text).unwrap();
 }
 
-fn event(t: u8, status: &str) -> String {
+pub(super) fn event(t: u8, status: &str) -> String {
     format!("<tyr-event target=\"{}\" status=\"{status}\"/>\n", id(t))
 }
 

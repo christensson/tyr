@@ -1,0 +1,322 @@
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use super::*;
+use crate::api::events::tests::{event, id, project};
+use crate::api::events::{Linking, run};
+use crate::api::{Access, cases};
+
+const RUN: &str = "<tyr-event-source type=\"run\"/>\n";
+
+fn opened(dir: &Path) -> Workspace {
+    Workspace::open(dir, Access::ReadOnly).unwrap()
+}
+
+fn named(paths: &[&str]) -> ResultsArgs {
+    ResultsArgs {
+        paths: paths.iter().map(|p| p.to_string()).collect(),
+        head: None,
+    }
+}
+
+fn judged(ws: &Workspace, paths: &[&str]) -> Results {
+    results(ws, &named(paths), &Kept::default())
+}
+
+/// Writes `text` to `path` as if `ago` ago.
+fn write(path: &Path, text: &str, ago: Duration) {
+    std::fs::write(path, text).unwrap();
+    let f = std::fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(SystemTime::now() - ago).unwrap();
+}
+
+const LONG_AGO: Duration = Duration::from_secs(600);
+
+/// A project of a passing and a failing test, and its directory.
+fn two_tests() -> (tempfile::TempDir, std::path::PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let dir = crate::store::canonical(d.path()).unwrap();
+    project(
+        &dir,
+        &[(0x11, &[0x01], false), (0x12, &[0x02], false)],
+        &[1, 2],
+    );
+    std::fs::create_dir(dir.join("logs")).unwrap();
+    (d, dir)
+}
+
+/// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a01" type="unittest">
+/// Over every case with a run's results: the rows that a UI shows start with those of
+/// `tyr events`, `failed` and the verdict are those of `--strict` but for the word `ok`, each
+/// item judged, each target, each problem and each file read is in a row, and what `tyr events`
+/// refuses is refused with its message and shows no row.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_ui_shows_all_that_events_says() {
+    let (mut shown, mut passed) = (0, 0);
+    for name in cases::case_names() {
+        let dir = cases::cases_dir().join(&name);
+        let text = std::fs::read_to_string(dir.join("expected.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let args: Vec<String> = serde_json::from_value(v["args"].clone()).unwrap_or_default();
+        let paths = cases::event_paths(&args);
+        let Ok(ws) = Workspace::open(&dir, Access::ReadOnly) else {
+            continue;
+        };
+        if paths.is_empty() {
+            continue;
+        }
+        let args = EventsArgs {
+            paths: paths.clone(),
+            strict: true,
+            ..Default::default()
+        };
+        let ui = ResultsArgs { paths, head: None };
+        let ui = results(&ws, &ui, &Kept::default());
+        let r = match run(&ws, &args) {
+            Ok(r) => r,
+            Err(e) => {
+                assert_eq!(ui.refused, Some(e.message), "{name}");
+                assert!(ui.rows.is_empty() && ui.verdict.is_empty(), "{name}");
+                continue;
+            }
+        };
+        shown += 1;
+        assert_eq!(ui.refused, None, "{name}");
+        assert_eq!(ui.failed, !r.ok, "{name}");
+        let first = if r.ok {
+            passed += 1;
+            "nothing open"
+        } else {
+            r.overall().word()
+        };
+        assert_eq!(
+            ui.verdict,
+            format!("{first}: {}", verdict_words(&r)),
+            "{name}"
+        );
+        let rows = open(&ws, &r);
+        assert_eq!(ui.rows[..rows.len()], rows, "{name}");
+        // The group each row is in.
+        let mut group = "";
+        let rows: Vec<(&str, &OpenRow)> = (ui.rows.iter())
+            .map(|r| {
+                if r.level == 0 {
+                    group = &r.word;
+                }
+                (group, r)
+            })
+            .collect();
+        for (k, (group, row)) in rows.iter().enumerate().filter(|(_, r)| r.1.level == 0) {
+            let below = rows[k + 1..].iter().take_while(|r| r.1.level > 0);
+            let top = below.clone().map(|r| r.1.level).min().unwrap();
+            let n = below.filter(|r| r.1.level == top).count();
+            assert_eq!(row.text, n.to_string(), "{name}: {group}");
+            assert_eq!(
+                k < ui.open,
+                open_group(group),
+                "{name}: {group}: {}",
+                ui.open
+            );
+        }
+        for t in &r.types {
+            for i in t.through.iter().flat_map(|x| &x.items) {
+                let here = |(group, r): &&(&str, &OpenRow)| {
+                    r.level == 1 && r.id == i.item.id && *group == i.status.word()
+                };
+                assert!(rows.iter().any(|r| here(&r)), "{name}: {}", i.item.id);
+                // Beside an item that is not open, each target with its outcome.
+                for l in i.targets.iter().filter(|_| i.status.accepted()) {
+                    let says = |l: &Linking, r: &OpenRow| match l.out_of_scope {
+                        Some(_) => r.word == Status::OutOfScope.word(),
+                        None => r.word == l.outcome.word(),
+                    };
+                    let found = |(_, r): &(&str, &OpenRow)| r.id == l.id && says(l, r);
+                    assert!(rows.iter().any(found), "{name}: {}", l.id);
+                }
+            }
+            for t in &t.targets {
+                let found = |(_, r): &(&str, &OpenRow)| r.level == 2 && r.id == t.item.id;
+                assert!(rows.iter().any(found), "{name}: target {}", t.item.id);
+            }
+        }
+        let of = |word: &str| rows.iter().filter(|r| r.0 == word && r.1.level > 0).count();
+        assert_eq!(of(PROBLEMS), r.diagnostics.len(), "{name}");
+        assert_eq!(of(FILES), r.files.len(), "{name}");
+    }
+    assert!(shown > 40 && passed > 2, "{shown} {passed}");
+}
+
+/// Whether the group `word` is one of what is open.
+fn open_group(word: &str) -> bool {
+    let after = [
+        super::super::EXCUSED,
+        PROBLEMS,
+        NOTES,
+        FILES,
+        NOT_JUDGED,
+        TARGETS_PASS,
+    ];
+    !after.contains(&word) && !(Status::ALL.into_iter()).any(|s| s.accepted() && s.word() == word)
+}
+
+/// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a02" type="unittest">
+/// An answer is out of date once a file it was made of was written again (also in the same
+/// length), is gone, or is back, or another one matches a glob or a name; files written a
+/// moment ago are waited for, at most 15 s, and judged once more where they were read as they
+/// were written; one pattern of two that finds nothing is refused, as on the command line.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn result_files_that_change_are_judged_again() {
+    let (_d, dir) = two_tests();
+    let ws = opened(&dir);
+    let paths = ["logs/*.log".to_string(), "more/b.xml".to_string()];
+    let log = dir.join("logs/a.log");
+    let judge = Next::Judge { changed: true };
+    let look = |w: &mut Watch, walk| {
+        let now = w.files().unwrap().again(&ws, &paths[..1], walk);
+        (w.looked(&now), now)
+    };
+
+    write(&log, &(RUN.to_string() + &event(0x11, "passed")), LONG_AGO);
+    let mut w = Watch::default();
+    let now = Files::find(&ws, &paths[..1]);
+    assert_eq!(w.looked(&now), Next::Judge { changed: false });
+    w.judged(now);
+    assert_eq!(look(&mut w, false).0, Next::Stands);
+
+    // Written again in the same length, just now: waited for, then judged.
+    write(
+        &log,
+        &(RUN.to_string() + &event(0x11, "failed")),
+        Duration::ZERO,
+    );
+    let (next, mut now) = look(&mut w, false);
+    assert_eq!(next, Next::Wait);
+    // It goes on being written: judged all the same in the end.
+    now.taken += LONGEST_WAIT - Duration::from_secs(1);
+    now.found.as_mut().unwrap()[0].1 = Some((now.taken, 1));
+    assert_eq!(w.looked(&now), Next::Wait);
+    now.taken += Duration::from_secs(1);
+    now.found.as_mut().unwrap()[0].1 = Some((now.taken, 2));
+    assert_eq!(w.looked(&now), judge);
+    // Judged as it was written: once more when it has settled, though it looks the same.
+    w.judged(now.clone());
+    now.taken += Duration::from_secs(1);
+    assert_eq!(w.looked(&now), Next::Stands);
+    now.taken += Duration::from_secs(5);
+    assert_eq!(w.looked(&now), Next::Judge { changed: false });
+    w.judged(now.clone());
+    now.taken += Duration::from_secs(5);
+    assert_eq!(w.looked(&now), Next::Stands);
+
+    // Another file, one gone, the last one gone, and back.
+    write(&log, RUN, LONG_AGO);
+    w.judged(Files::find(&ws, &paths[..1]));
+    let other = dir.join("logs/b.log");
+    write(&other, RUN, LONG_AGO);
+    let (next, now) = look(&mut w, false);
+    assert_eq!(next, judge);
+    w.judged(now);
+    std::fs::remove_file(&other).unwrap();
+    let (next, now) = look(&mut w, false);
+    assert_eq!(next, judge);
+    w.judged(now);
+    std::fs::remove_dir_all(dir.join("logs")).unwrap();
+    let (next, now) = look(&mut w, false);
+    assert_eq!(next, judge);
+    w.judged(now);
+    let gone = judged(&ws, &["logs/*.log"]);
+    assert_eq!(gone.refused.unwrap(), "no file matches 'logs/*.log'");
+    assert!(gone.rows.is_empty());
+    assert_eq!(look(&mut w, false).0, Next::Stands);
+    std::fs::create_dir(dir.join("logs")).unwrap();
+    write(&log, RUN, LONG_AGO);
+    assert_eq!(look(&mut w, false).0, judge);
+
+    // One of two names finds nothing: refused, until it is there.
+    let half = Files::find(&ws, &paths);
+    let r = judged(&ws, &["logs/*.log", "more/b.xml"]);
+    assert_eq!(r.refused.unwrap(), "no such file: more/b.xml");
+    w.judged(half);
+    std::fs::create_dir(dir.join("more")).unwrap();
+    write(&dir.join("more/b.xml"), RUN, LONG_AGO);
+    let now = w.files().unwrap().again(&ws, &paths, false);
+    assert_eq!(w.looked(&now), judge);
+}
+
+/// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a03" type="unittest">
+/// The command beside the rows quotes what a shell would take apart and leaves out empty names;
+/// a row's file is found wherever it was named from: the project, a folder in it or outside.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn files_named_from_anywhere_are_found() {
+    let (_d, dir) = two_tests();
+    let outside = tempfile::tempdir().unwrap();
+    let outside = crate::store::canonical(outside.path()).unwrap();
+    let failed = RUN.to_string() + &event(0x12, "failed");
+    write(&dir.join("logs/a run.log"), &failed, LONG_AGO);
+    write(&outside.join("o.log"), &failed, LONG_AGO);
+    let o = outside.join("o.log").display().to_string();
+    for (from, name) in [
+        (&dir, "logs/a run.log"),
+        (&dir.join("logs"), "a run.log"),
+        (&dir.join("logs"), "*.log"),
+        (&dir, o.as_str()),
+    ] {
+        let ws = opened(from);
+        let r = judged(&ws, &[name, " "]);
+        assert_eq!(r.refused, None);
+        assert_eq!(
+            r.command,
+            format!("tyr events {} --strict", command_word(name))
+        );
+        let row = r.rows.iter().find(|r| r.level == 3).unwrap();
+        let path = r.path(&row.file).unwrap();
+        assert_eq!(row.line, 2);
+        assert!(crate::store::is_file(path), "{path:?}");
+    }
+    assert_eq!(command_word("a run.log"), "\"a run.log\"");
+}
+
+/// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a04" type="unittest">
+/// The row selected before is found again after a run is judged anew: the same item below the
+/// same one, though rows came before it, also where a test stands at two items; else none.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_selected_row_is_found_again() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = crate::store::canonical(d.path()).unwrap();
+    project(
+        &dir,
+        &[(0x11, &[0x01, 0x02], false), (0x12, &[0x03], false)],
+        &[1, 2, 3],
+    );
+    let log = dir.join("a.log");
+    let ws = opened(&dir);
+    write(&log, &(RUN.to_string() + &event(0x11, "failed")), LONG_AGO);
+    let was = judged(&ws, &["a.log"]);
+    let more = RUN.to_string() + &event(0x12, "failed") + &event(0x11, "failed");
+    write(&log, &more, LONG_AGO);
+    let now = judged(&ws, &["a.log"]);
+    let above = |rows: &[OpenRow], k: usize| {
+        let at = rows[..k].iter().rposition(|r| r.level == 1);
+        rows[at.unwrap()].id.clone()
+    };
+    let at: Vec<usize> = (0..was.rows.len())
+        .filter(|&k| was.rows[k].level == 2 && was.rows[k].id == id(0x11))
+        .collect();
+    assert_eq!(at.len(), 2);
+    for k in at {
+        let n = now.row_again(&was.rows, k).unwrap();
+        assert_eq!(now.rows[n].id, id(0x11));
+        assert_eq!(above(&now.rows, n), above(&was.rows, k));
+    }
+    write(&log, RUN, LONG_AGO);
+    let result = was.rows.iter().position(|r| r.level == 3).unwrap();
+    assert_eq!(judged(&ws, &["a.log"]).row_again(&was.rows, result), None);
+}

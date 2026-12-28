@@ -8,7 +8,7 @@ Records of a run that annotate items, such as test results, read from the run's 
 
 ### Event tags
 
-tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files `tyr events` is given, whatever their format, also XML-escaped (`&lt;tyr-event …/&gt;`); a self-closing source shall apply to the events after it until the next source, and a wrapping source (`<tyr-event-source …>` … `</tyr-event-source>`) to the events inside it; in a file read as XML (named `.xml`, or whose first character other than white space is `<`), tags in comments shall be skipped and tags in CDATA sections read; a closing source tag shall close only a source written in the same form, raw or escaped. The scan, `tyr check` and the UIs shall never read events.
+tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files `tyr events` is given, whatever their format, also XML-escaped (`&lt;tyr-event …/&gt;`); a self-closing source shall apply to the events after it until the next source, and a wrapping source (`<tyr-event-source …>` … `</tyr-event-source>`) to the events inside it; in a file read as XML (named `.xml`, or whose first character other than white space is `<`), tags in comments shall be skipped and tags in CDATA sections read; a closing source tag shall close only a source written in the same form, raw or escaped. The scan and `tyr check` shall never read events; a UI shall read them only from the files the user named to it (SW-EVT-20).
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-1</tyr-field>
@@ -268,6 +268,22 @@ The version shall be read from version control alone, so that nothing in the wor
 ```xml tyr
 <tyr-field name="key">SW-EVT-19</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1316a5ad-b88a-44eb-b351-83e4d5edbe13" type="sw-req" status="implemented">
+```
+
+### Results for the UIs
+
+The core shall give a UI what the result files named to it say as the rows and lines to draw, so that the terminal and web UIs show the same: the verdict of `tyr events --strict` with its counts, but for a run that passes "nothing open" in place of `ok`; first the rows of SW-EVT-18, then the problems, notes and files read, then the items and targets that are not open, so that every item and target judged is in a row; what a reader must know whatever row is in sight (runs made on another commit, problems and notes); by which version of the project it was judged; and the command whose output is the evidence, quoted for a shell. Files that `tyr events` refuses shall give that refusal and no row.
+
+It shall say when an answer is out of date: when a file it was made of changed, is gone or is back, or another one matches a name given. Files written less than 2 s before they were looked at shall count as written still, and be judged once they stay as they are, after at most 15 s.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-20</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
 </tyr-item>
 ```
 

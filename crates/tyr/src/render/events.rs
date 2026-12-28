@@ -3,12 +3,16 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::words::first_names;
-pub use tyr_core::api::events::words::{linking_words, qualified, target_words};
+use tyr_core::api::events::words::{
+    Counts, counts_text, judged_line, verdict_words, without_result,
+};
+pub use tyr_core::api::events::words::{
+    linking_words, outdated_lines, qualified, section_counts, target_words,
+};
 use tyr_core::api::events::{
     CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
     SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
 };
-use tyr_core::api::report::VersionInfo;
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
 /// `tail` more, fits the terminal (at least 20 columns of title are kept).
@@ -59,47 +63,6 @@ fn status_word(s: &Styles, i: &StatusRow) -> String {
         Some(r) => format!("{} ({})", status(s, i.status), letter(r)),
         None => status(s, i.status),
     }
-}
-
-/// What to do about the outdated passes listed: a line per reason, the first one named.
-pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
-    let rows = (t.through.iter())
-        .flat_map(|x| x.items.iter())
-        .filter(|i| i.status == Status::OutdatedPass);
-    let (suspect, changed): (Vec<_>, Vec<_>) = rows
-        .flat_map(|i| i.targets.iter().map(move |l| (qualified(&i.item), l)))
-        .filter(|(_, l)| l.outdated())
-        .partition(|(_, l)| l.suspect);
-    let more = |n: usize| match n {
-        0 | 1 => String::new(),
-        n => format!(" (and {} more)", n - 1),
-    };
-    let mut out = Vec::new();
-    if let Some((item, l)) = suspect.first() {
-        let test = &l.name;
-        let how = match l.is_local() {
-            true => format!(" (`tyr review {test} --to {item}`)"),
-            false => ", in the test's project".to_string(),
-        };
-        // Changed since the run too, only another run ends it.
-        let then = match l.changed_since.is_empty() {
-            true => "then run it again if it changed",
-            false => "then run it again",
-        };
-        out.push(format!(
-            "outdated: judge {test} against {item} again{how}, {then}{}",
-            more(suspect.len())
-        ));
-    }
-    if let Some((_, l)) = changed.first() {
-        out.push(format!(
-            "outdated: run {} again: {} changed since it passed{}",
-            l.name,
-            l.changed.join(" and "),
-            more(changed.len())
-        ));
-    }
-    out
 }
 
 /// A rule of `out_of_scope`: lettered, in words, its reason, the sources it holds for and
@@ -153,8 +116,6 @@ fn fields_text(
         .collect::<Vec<_>>()
         .join(" ")
 }
-
-type Counts<K> = BTreeMap<K, usize>;
 
 /// Counts per value of the `group_by` fields as rows of cells: the names of the columns, a
 /// row per group (`-` for none) and one for all, which counts each item once. The columns
@@ -386,75 +347,6 @@ pub fn source_counts(src: &SourceRow) -> String {
         count_of(src.events, "event"),
         count_of(src.targets, "target")
     )
-}
-
-/// The targets without an event: "4 without a result, 1 of them linked to nothing: T-4".
-fn without_result(t: &TypeSection) -> Option<String> {
-    let w = t.without_result.as_ref()?;
-    let names: Vec<String> = w.unlinked.iter().map(qualified).collect();
-    Some(match names.len() {
-        0 => format!("{} without a result", w.count),
-        n if n == w.count => format!(
-            "{n} without a result, linked to nothing: {}",
-            first_names(&names)
-        ),
-        n => format!(
-            "{} without a result, {n} of them linked to nothing: {}",
-            w.count,
-            first_names(&names)
-        ),
-    })
-}
-
-/// The counts of a section in one line: its targets per outcome (or in all) and those
-/// without a result, then its items per status through each link.
-pub fn section_counts(t: &TypeSection) -> String {
-    let items: Vec<_> = (t.through.iter())
-        .map(|x| (x.link.as_str(), x.item_count(), &x.counts))
-        .collect();
-    counts_text(
-        (t.target_count(), &t.counts),
-        without_result(t),
-        &items,
-        false,
-    )
-}
-
-/// Targets, then the items through each link, each with how many per outcome or status;
-/// `view`: of a filtered output, where the items out of scope are not listed.
-fn counts_text(
-    (targets, outcomes): (usize, &Counts<Verdict>),
-    without: Option<String>,
-    items: &[(&str, usize, &Counts<Status>)],
-    view: bool,
-) -> String {
-    let per: Vec<String> = (outcomes.iter())
-        .map(|(v, n)| format!("{n} {}", v.word()))
-        .collect();
-    let mut parts = vec![match per.is_empty() {
-        true => count_of(targets, "target"),
-        false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
-    }];
-    parts.extend(without);
-    for (link, count, counts) in items {
-        let per: Vec<String> = (Status::ALL.iter())
-            .filter_map(|st| counts.get(st).map(|n| (st, n)))
-            .map(|(st, n)| match view && *st == Status::OutOfScope {
-                true => format!("{n} {} (not listed)", st.word()),
-                false => format!("{n} {}", st.word()),
-            })
-            .collect();
-        parts.push(format!(
-            "{} through {link}: {}",
-            count_of(*count, "item"),
-            if per.is_empty() {
-                "none".to_string()
-            } else {
-                per.join(", ")
-            }
-        ));
-    }
-    parts.join("; ")
 }
 
 /// With a query, what of a section it matches and what it does not, a line each; `None`
@@ -967,22 +859,6 @@ fn section_in_short(s: &Styles, t: &TypeSection, out: &mut String) {
     totals_text(s, t, out);
 }
 
-/// The version a run is judged at, and the version of each other project then: "judged at v0.9
-/// (2ab7576c0d1e): its requirements, tests and model; demo/lib at 0427f7fd3b1c (version v2.0)".
-fn judged_line(h: &VersionInfo) -> String {
-    let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
-    let commit = (h.commit.as_deref()).map_or(String::new(), |c| format!(" ({})", short(c)));
-    let others: String = (h.externals.iter())
-        .map(|e| match (&e.commit, &e.version) {
-            (Some(c), Some(v)) => format!("; {} at {} ({})", e.id, short(c), v.words()),
-            (Some(c), None) => format!("; {} at {}", e.id, short(c)),
-            (None, _) => format!("; {}: version then not known", e.id),
-        })
-        .collect();
-    let what = "its requirements, tests and model";
-    format!("judged at {}{commit}: {what}{others}", h.rev)
-}
-
 impl Text for EventsResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -1048,33 +924,12 @@ impl Text for EventsResult {
         // that something in them does not pass, or that they hold nothing, for whoever
         // reads it in a CI log.
         let overall = self.overall();
-        let said_first = matches!(overall, Overall::NotAllPass | Overall::NoEvents);
         let status = match overall {
             Overall::Ok => s.ok(overall.word()),
             Overall::Failed => s.err(overall.word()),
             Overall::NotAllPass | Overall::NoEvents => s.warn(overall.word()),
         };
-        let not_pass = self.strict && !self.all_pass;
-        out.push_str(&format!(
-            "{status}: {} in {}; {}, {}{}{}{}\n",
-            count_of(self.event_count(), "event"),
-            count_of(self.files.len(), "file"),
-            count_of(self.errors, "error"),
-            count_of(self.warnings, "warning"),
-            match (not_pass, self.query.is_some() && self.matching_pass()) {
-                (false, true) if said_first => "; all that match pass, --strict fails on the rest",
-                (false, _) if said_first => "; --strict fails on it",
-                (false, _) => "",
-                (true, false) => "; not all pass",
-                (true, true) => "; not all pass, though all that match do",
-            },
-            if self.query.is_some() {
-                "; filtered, judged as a whole"
-            } else {
-                ""
-            },
-            (self.head.as_ref()).map_or(String::new(), |h| format!("; judged at {}", h.rev)),
-        ));
+        out.push_str(&format!("{status}: {}\n", verdict_words(self)));
         out
     }
 }

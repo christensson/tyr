@@ -417,6 +417,12 @@ pub fn stamp(path: &Path) -> Stamp {
     Some((m.modified().ok()?, m.len()))
 }
 
+/// The stamp of what `path` leads to, links followed; `None` when it cannot be looked at.
+pub(crate) fn stamp_followed(path: &Path) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 /// The stamp of an entry of a walk: from the entry's own metadata, which on Unix costs no
 /// further look; on Windows the path's ([`stamp`]), as a look takes it, since a directory
 /// listing's times can lag the file's.
