@@ -121,7 +121,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
   `diff.rs`, `resolver.rs` (externals), `vcs/` (`Reads`: the files looked at past git's word, ADR
-  0061; `vcs/watched.rs` what the UIs look at to notice a commit or a moved tag, without git; `vcs/across.rs` which version of
+  0061; `vcs/once.rs` each question to git once per command, and what ends that, ADR 0007;
+  `vcs/watched.rs` what the UIs look at to notice a commit or a moved tag, without git; `vcs/across.rs` which version of
   another project stands for a revision of this one). No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
@@ -338,6 +339,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
   just created is not in the web index yet: focus it by the result's `key`.
+- `vcs::once()` keeps git's answers for one command or request: hold it on the stack of that, never
+  in a value that outlives it, and in a UI only after the state of the history
+  (`vcs::Watched`) that its answer is kept by was noted (ADR 0007, "Each question once").
 - `CHANGELOG.md` merges and rebases without a conflict (`merge=union`), keeping both sides'
   lines. Read its diff afterwards: where both sides changed the same entry, lines of
   different entries mix, and an entry can end up in a section released meanwhile.

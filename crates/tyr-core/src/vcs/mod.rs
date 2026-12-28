@@ -14,9 +14,12 @@ use crate::{Result, bail};
 
 pub mod across;
 mod git;
+mod once;
 mod watched;
 
 pub use git::{Git, parse_diff, parse_raw_log};
+pub use once::{Once, keep_nothing, once};
+pub(crate) use once::{forget, forget_work_tree};
 pub use watched::{State, Watched};
 
 /// Files that say what a scan leaves out.
@@ -706,21 +709,29 @@ pub fn command_outside_repository(program: impl AsRef<std::ffi::OsStr>) -> Comma
 
 #[cfg(test)]
 thread_local! {
-    /// The git runs on this thread (their arguments after git's own), for tests to count.
-    static RUNS: std::cell::RefCell<Vec<Vec<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The git runs on this thread, for tests to count.
+    static RUNS: std::cell::RefCell<Vec<Run>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Where git ran, and its arguments after git's own.
 #[cfg(test)]
-fn record(args: &[&str]) {
-    RUNS.with(|r| {
-        r.borrow_mut()
-            .push(args.iter().map(|a| a.to_string()).collect())
-    });
+pub(crate) type Run = (std::path::PathBuf, Vec<String>);
+
+#[cfg(test)]
+fn record(root: &Path, args: &[&str]) {
+    let args = args.iter().map(|a| a.to_string()).collect();
+    RUNS.with(|r| r.borrow_mut().push((root.to_path_buf(), args)));
 }
 
 /// The git runs on this thread since the last call.
 #[cfg(test)]
 pub(crate) fn take_runs() -> Vec<Vec<String>> {
+    take_runs_in().into_iter().map(|(_, args)| args).collect()
+}
+
+/// [`take_runs`], each with the folder it ran in.
+#[cfg(test)]
+pub(crate) fn take_runs_in() -> Vec<Run> {
     RUNS.with(|r| std::mem::take(&mut *r.borrow_mut()))
 }
 

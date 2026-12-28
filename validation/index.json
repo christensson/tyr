@@ -1631,12 +1631,13 @@
     },
     {
       "case": "report-change-input",
-      "hash": "b1ac0a4ef1deb7b5",
+      "hash": "e18f99d358632f9d",
       "id": "b5714be9-00a0-47a3-8b29-565ae6c60ed7",
       "title": "An input project's changes and what they ask here",
       "verifies": [
         "SW-REP-5",
-        "SW-REP-6"
+        "SW-REP-6",
+        "SW-VCS-23"
       ]
     },
     {
@@ -1712,13 +1713,14 @@
     },
     {
       "case": "run-time/hidden-changes",
-      "hash": "bae07d2b4ffd4421",
+      "hash": "6e8947e0a1646d5f",
       "id": "76bdf172-d9c7-422c-934e-d921394e86d3",
       "title": "A change that git was told not to look at, built at run time",
       "verifies": [
         "SW-VCS-22",
         "SW-EVT-15",
-        "SW-REP-5"
+        "SW-REP-5",
+        "SW-VCS-23"
       ]
     },
     {
@@ -4120,6 +4122,20 @@
         "U5",
         "U7"
       ]
+    },
+    {
+      "cases": [
+        "report-change-input",
+        "run-time/hidden-changes"
+      ],
+      "hash": "cd60ec88f663cdd5",
+      "id": "71f95ec6-688c-47be-ad47-379a4df7236b",
+      "key": "SW-VCS-23",
+      "title": "One state for one command",
+      "uses": [
+        "U5",
+        "U7"
+      ]
     }
   ],
   "uses": [
@@ -4236,7 +4252,8 @@
         "SW-REP-5",
         "SW-REP-6",
         "SW-REP-7",
-        "SW-VCS-22"
+        "SW-VCS-22",
+        "SW-VCS-23"
       ],
       "use": "U5"
     },
@@ -4265,7 +4282,8 @@
         "SW-MODEL-29",
         "SW-MODEL-25",
         "SW-LIST-15",
-        "SW-VCS-22"
+        "SW-VCS-22",
+        "SW-VCS-23"
       ],
       "use": "U7"
     }

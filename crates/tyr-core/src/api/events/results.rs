@@ -462,7 +462,11 @@ pub fn results(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> Results {
 }
 
 /// [`results`], with what they say of each item.
+///
+/// The state of the history that the answer is kept by is to be noted before this is called: it
+/// asks version control once, at its start.
 pub fn judged(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> (Results, ByItem) {
+    let _once = crate::vcs::once();
     let command = command(ws, args);
     match judge(ws, args, kept) {
         Ok((r, by_item)) => (Results { command, ..r }, by_item),

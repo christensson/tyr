@@ -4,7 +4,8 @@
 //! repository paths. Output is read as UTF-8, lossily, and CRLF line ends are accepted.
 //!
 //! File contents come from one `git cat-file --batch` process, started on first use and
-//! kept for the life of the [`Git`] value, rather than one `git show` per file. History is
+//! kept for the life of the [`Git`] value (shared by those of one folder within a command,
+//! [`once`]), rather than one `git show` per file. History is
 //! read from a single `git log --raw` as it runs, and the process is stopped when the
 //! caller has enough. Content handles are blob ids.
 
@@ -13,20 +14,24 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+use std::rc::Rc;
 
 use super::{
     Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Reads, Ref,
-    RefKind, Revision, Vcs, WatchPaths, When,
+    RefKind, Revision, Vcs, WatchPaths, When, once,
 };
 use crate::{Result, bail, err};
 
 pub struct Git {
     root: PathBuf,
-    cat: RefCell<Option<CatFile>>,
+    cat: Cat,
 }
 
+/// A `git cat-file --batch`, once it was needed.
+pub(super) type Cat = Rc<RefCell<Option<CatFile>>>;
+
 /// A running `git cat-file --batch`.
-struct CatFile {
+pub(super) struct CatFile {
     child: Child,
     stdin: ChildStdin,
     out: BufReader<ChildStdout>,
@@ -315,7 +320,7 @@ impl Git {
     pub fn find(root: &Path) -> Result<Option<Git>> {
         let g = Git {
             root: root.to_path_buf(),
-            cat: RefCell::new(None),
+            cat: once::cat(root),
         };
         let out = g.run_raw(&["rev-parse", "--is-inside-work-tree"])?;
         if out.status.success() {
@@ -427,7 +432,7 @@ impl Git {
     /// programs that git would start.
     fn command(&self, args: &[&str]) -> Command {
         #[cfg(test)]
-        super::record(args);
+        super::record(&self.root, args);
         let mut c = Command::new("git");
         c.arg("-C")
             .arg(&self.root)
@@ -453,13 +458,20 @@ impl Git {
         c
     }
 
-    fn run_raw(&self, args: &[&str]) -> Result<Output> {
-        self.command(args).output().map_err(|e| {
+    /// What git answers, asked once for as long as a [`once::Once`] lives.
+    fn run_raw(&self, args: &[&str]) -> Result<Rc<Output>> {
+        if let Some(out) = once::kept(&self.root, args) {
+            return Ok(out);
+        }
+        let out = self.command(args).output().map_err(|e| {
             err!(
                 NotFound,
                 "cannot run git ({e}); install it or put it on PATH, or set `vcs: none` in the model"
             )
-        })
+        })?;
+        let out = Rc::new(out);
+        once::keep(&self.root, args, &out);
+        Ok(out)
     }
 
     /// Run git and return its standard output; a failure is an error with git's message.
@@ -724,7 +736,9 @@ impl Git {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    fn check_rev(&self, rev: &str) -> Result<()> {
+    /// The id of the commit that `rev` names. What is asked of it goes by the id: the name may
+    /// be another commit's a moment later.
+    fn commit(&self, rev: &str) -> Result<String> {
         if rev.starts_with('-') {
             bail!(InvalidInput, "invalid revision '{rev}'");
         }
@@ -737,7 +751,21 @@ impl Git {
         if !out.status.success() {
             bail!(NotFound, "unknown revision '{rev}'");
         }
-        Ok(())
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// `rev` by its commit's id while answers are kept, so that all parts of a command read one
+    /// commit; as given otherwise, or when it names none.
+    fn by_id(&self, rev: &str) -> String {
+        // An id, or the version before one: the same tomorrow.
+        let fixed = |rev: &str| {
+            let id = rev.split(['^', '~']).next().unwrap_or_default();
+            matches!(id.len(), 40 | 64) && id.chars().all(|c| c.is_ascii_hexdigit())
+        };
+        if !once::keeping() || fixed(rev) {
+            return rev.to_string();
+        }
+        self.commit(rev).unwrap_or_else(|_| rev.to_string())
     }
 
     /// The newest commit, from the last one, that changed how often `-S` argument `search`
@@ -745,9 +773,10 @@ impl Git {
     /// none, no commit yet, or the history ends before it (a shallow clone).
     fn pickaxe(&self, path: &str, search: &str, regex: bool) -> Result<Option<String>> {
         let file = format!("./{path}");
+        let head = self.by_id("HEAD");
         let mut args = vec![
             "log",
-            "HEAD",
+            &head,
             search,
             // A file renamed shows as written where it got its name: the caller checks
             // the commit it gets, and goes on from there.
@@ -888,6 +917,7 @@ impl Vcs for Git {
     }
 
     fn moved_away(&self, names: &[&str]) -> Result<Vec<(String, String)>> {
+        let head = self.by_id("HEAD");
         let specs: Vec<String> = (names.iter())
             .map(|n| format!(":(top,glob)**/{n}"))
             .collect();
@@ -901,7 +931,7 @@ impl Vcs for Git {
             "--no-relative",
             "-z",
             "--format=%H",
-            "HEAD",
+            &head,
             "--",
         ];
         args.extend(specs.iter().map(String::as_str));
@@ -1027,12 +1057,13 @@ impl Vcs for Git {
     }
 
     fn differing(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>> {
-        Ok(self.compared(base, head, reads, false)?.0)
+        let (base, head) = (self.by_id(base), head.map(|h| self.by_id(h)));
+        Ok(self.compared(&base, head.as_deref(), reads, false)?.0)
     }
 
     fn nested(&self, rev: &str) -> Result<Vec<(String, String)>> {
-        self.check_rev(rev)?;
-        let all = self.run(&["ls-tree", "-r", "-z", rev, "--", "."])?;
+        let id = self.commit(rev)?;
+        let all = self.run(&["ls-tree", "-r", "-z", &id, "--", "."])?;
         // `160000 commit <id>\t<path>`
         Ok((all.split('\0'))
             .filter_map(|l| {
@@ -1164,19 +1195,17 @@ impl Vcs for Git {
     }
 
     fn describe(&self) -> Result<Option<String>> {
-        if self.start(None)?.is_none() {
+        let Some(id) = self.start(None)? else {
             return Ok(None);
-        }
-        let name = self.run(&["describe", "--tags", "--always", "--abbrev=8"])?;
+        };
+        let name = self.run(&["describe", "--tags", "--always", "--abbrev=8", &id])?;
         Ok(Some(name.trim().to_string()).filter(|n| !n.is_empty()))
     }
 
     fn changed(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>> {
-        self.check_rev(base)?;
-        if let Some(h) = head {
-            self.check_rev(h)?;
-        }
-        let (mut changes, look) = self.compared(base, head, reads, head.is_none())?;
+        let base = self.commit(base)?;
+        let to = head.map(|h| self.commit(h)).transpose()?;
+        let (mut changes, look) = self.compared(&base, to.as_deref(), reads, head.is_none())?;
         // Files git does not track yet are new in the working tree.
         for path in look.untracked.into_iter().chain(look.ignored) {
             // Taken out of the index but there still: a change of the file, not a new one.
@@ -1207,7 +1236,7 @@ impl Vcs for Git {
         if rev.starts_with('-') {
             bail!(InvalidInput, "invalid revision '{rev}'");
         }
-        self.cat(&format!("{rev}:./{path}"))
+        self.cat(&format!("{}:./{path}", self.by_id(rev)))
     }
 
     fn read_at_with_handle(
@@ -1218,12 +1247,12 @@ impl Vcs for Git {
         if rev.starts_with('-') {
             bail!(InvalidInput, "invalid revision '{rev}'");
         }
-        let blob = self.cat_with_id(&format!("{rev}:./{path}"))?;
+        let blob = self.cat_with_id(&format!("{}:./{path}", self.by_id(rev)))?;
         Ok(blob.map(|(id, text)| (Some(id), text)))
     }
 
     fn show(&self, rev: &str) -> Result<CommitChanges> {
-        self.check_rev(rev)?;
+        let id = self.commit(rev)?;
         let out = self.run(&[
             "log",
             "-1",
@@ -1234,7 +1263,7 @@ impl Vcs for Git {
             "--no-renames",
             "--diff-merges=first-parent",
             "--format=%x1e%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
-            rev,
+            &id,
             "--",
         ])?;
         match parse_raw_log(&out).into_iter().next() {
@@ -1260,8 +1289,8 @@ impl Vcs for Git {
     }
 
     fn files_at(&self, rev: &str) -> Result<Option<std::collections::HashSet<String>>> {
-        self.check_rev(rev)?;
-        let files = self.run(&["ls-tree", "-r", "--name-only", "-z", rev, "--", "."])?;
+        let id = self.commit(rev)?;
+        let files = self.run(&["ls-tree", "-r", "--name-only", "-z", &id, "--", "."])?;
         Ok(Some(
             (files.split('\0'))
                 .filter(|f| !f.is_empty())
@@ -1271,8 +1300,7 @@ impl Vcs for Git {
     }
 
     fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Path) -> bool) -> Result<bool> {
-        self.check_rev(from)?;
-        self.check_rev(to)?;
+        let (from, to) = (&*self.commit(from)?, &*self.commit(to)?);
         let top = self.run(&["rev-parse", "--show-toplevel"])?;
         let top = Path::new(top.trim_end_matches(['\r', '\n']));
         // `:100644 100644 <old> <new> M\tpath`: a plain file added or written.
@@ -1326,7 +1354,7 @@ impl Vcs for Git {
     }
 
     fn export(&self, rev: &str, dir: &Path) -> Result<PathBuf> {
-        self.check_rev(rev)?;
+        let rev = &*self.commit(rev)?;
         let prefix = self.run(&["rev-parse", "--show-prefix"])?;
         let files = self.run(&["ls-tree", "-r", "--name-only", "-z", rev, "--", "."])?;
         // A temporary index of its own, in `dir` (hidden: no scan reads it): the
@@ -1347,7 +1375,7 @@ impl Vcs for Git {
     }
 
     fn nested_commit(&self, rev: &str, path: &str) -> Result<Option<String>> {
-        self.check_rev(rev)?;
+        let rev = &*self.commit(rev)?;
         // Beside or above the repository, not in it: git refuses such a path.
         let depth = self.run(&["rev-parse", "--show-prefix"])?;
         let depth = depth.trim().split('/').filter(|p| !p.is_empty()).count();

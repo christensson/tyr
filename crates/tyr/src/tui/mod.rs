@@ -204,6 +204,8 @@ pub fn prepare(
     view: Start,
     mouse: bool,
 ) -> Result<App> {
+    // It goes on while the history changes.
+    tyr_core::vcs::keep_nothing();
     let mut app = App::new(ws, start)?;
     app.mouse = mouse;
     app.walk_every = crate::config::walk_every();

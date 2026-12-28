@@ -3215,6 +3215,7 @@ Malfunction it reveals: An external project read as it is now when the base is m
 <tyr-field name="case">report-change-input</tyr-field>
 <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
 <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+<tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"/>
 </tyr-item>
 ```
 
@@ -3910,6 +3911,7 @@ Malfunction it reveals: a pass of an earlier wording shown as a pass of the pres
 <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"/>
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+<tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"/>
 </tyr-item>
 ```
 

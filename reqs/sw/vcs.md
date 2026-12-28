@@ -330,6 +330,27 @@ This shall take at most one more run of git for a comparison, and none for each 
 ```
 
 ```xml tyr
+<tyr-item id="71f95ec6-688c-47be-ad47-379a4df7236b" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### One state for one command
+
+Within one command, or one operation asked of a server, tyr shall ask version control each question once, so that every part of an answer speaks of the same commit and the same files, those at its start, and the number of times it starts git does not grow with the items. A command that waits for the user or goes on while the history changes (`tyr tui`, `--tui`, `tyr webui`, `tyr mcp`, `tyr edit`, `create --edit`) is none of these as a whole; each operation a server runs is one, and so is each judgement of test results and each Impact of the terminal UI.
+
+Nothing of it shall be kept for the next command or operation: a commit, a switched branch, a moved tag, a file changed, added to the index or marked there shows in it. Once tyr wrote a file, what git says of the work tree shall be asked anew within the same command, and once it got the write lock, everything, since another writer may have been there. What tyr looks at itself, past git's word (SW-VCS-22), shall be looked at each time, by what git said once. At most 32 MB of answers shall be kept; what is more is asked again.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-23</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="54fe6f2f-6a55-4bef-a6f7-04de25662adb" type="sw-req" status="implemented">
 ```
 

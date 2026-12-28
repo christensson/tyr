@@ -304,7 +304,10 @@ fn tyr_main() -> ExitCode {
         ColorArg::Always => anstream::ColorChoice::Always,
         ColorArg::Never => anstream::ColorChoice::Never,
     });
+    // What a command says is of the state at its start.
+    let once = ends_by_itself(&matches).then(tyr_core::vcs::once);
     let failed = run(cli);
+    drop(once);
     match failed {
         Ok(code) => code,
         Err(e) => {
@@ -317,6 +320,17 @@ fn tyr_main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Whether a command runs to its end without waiting for anyone, so that git may be asked each
+/// question once for it: not a server, a terminal UI or one that opens an editor, during which
+/// the history changes.
+fn ends_by_itself(matches: &clap::ArgMatches) -> bool {
+    let Some((name, given)) = matches.subcommand() else {
+        return false;
+    };
+    let flag = |f: &str| matches!(given.try_get_one::<bool>(f), Ok(Some(true)));
+    !(["tui", "webui", "mcp", "edit"].contains(&name) || flag("tui") || flag("edit"))
 }
 
 /// An error of the operations, which name their arguments as JSON and MCP do
@@ -2871,7 +2885,7 @@ fn completions(shell: &str) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::{command_elsewhere, operation, writes};
+    use super::{command_elsewhere, ends_by_itself, operation, writes};
     use clap::CommandFactory;
 
     /// <tyr-item id="248b3d40-409f-40e9-98d0-927ea28e93d7" type="unittest">
@@ -3361,6 +3375,54 @@ mod tests {
                 op.name
             );
         }
+    }
+
+    /// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a11" type="unittest">
+    /// What git answers is kept over a whole command only when it ends by itself: not for a server,
+    /// a terminal UI, also one that any command opens with `--tui`, or an editor.
+    /// <tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_waits_for_the_user_keeps_no_answers() {
+        let ends = |line: &str| {
+            let words = ["tyr"].into_iter().chain(line.split(' '));
+            let m = crate::cli::Cli::command_with_logo(None).try_get_matches_from(words);
+            ends_by_itself(&m.unwrap_or_else(|e| panic!("{line}: {e}")))
+        };
+        for line in [
+            "report --base v1",
+            "events r.log",
+            "log",
+            "check",
+            "set A-1 k=v",
+            "create req a.md",
+        ] {
+            assert!(ends(line), "{line}");
+        }
+        for line in [
+            "tui",
+            "webui",
+            "mcp",
+            "mcp --port 0",
+            "edit A-1",
+            "create req a.md --edit",
+        ] {
+            assert!(!ends(line), "{line}");
+        }
+        let mut with_tui = 0;
+        for c in crate::cli::Cli::command().get_subcommands() {
+            if c.get_arguments().any(|a| a.get_long() == Some("tui")) {
+                let item = if ["show", "doc", "trace", "events"].contains(&c.get_name()) {
+                    " A-1"
+                } else {
+                    ""
+                };
+                let line = format!("{}{item} --tui", c.get_name());
+                assert!(!ends(&line), "{line}");
+                with_tui += 1;
+            }
+        }
+        assert!(with_tui > 5);
     }
 
     /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">

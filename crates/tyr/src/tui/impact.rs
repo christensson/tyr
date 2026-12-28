@@ -73,6 +73,7 @@ impl Drop for AfterCompute {
 impl Impact {
     /// Compare the working tree with `base` (the last commit when `None`), within `paths`.
     pub fn compute(ws: &Workspace, base: Option<String>, paths: &[String]) -> Impact {
+        let _once = tyr_core::vcs::once();
         #[cfg(test)]
         let _then = AfterCompute;
         let mut r = Impact {

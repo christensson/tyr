@@ -22,6 +22,7 @@ pub fn recording_writes<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>
 
 /// Note that tyr wrote or removed `path` (see [`recording_writes`] and [`written_since`]).
 fn record(path: &Path) {
+    crate::vcs::forget_work_tree();
     WRITTEN.with(|w| {
         if let Some(w) = w.borrow_mut().as_mut() {
             w.push(path.to_path_buf());

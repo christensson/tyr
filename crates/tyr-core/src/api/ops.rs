@@ -124,6 +124,7 @@ impl Operation {
         // Only a write's phases are traced.
         let op = writes.then(|| crate::lock::span("op"));
         let offered = writes.then(|| ws.offer_parses());
+        let once = crate::vcs::once();
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -131,7 +132,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        drop((op, offered));
+        drop((once, op, offered));
         if writes {
             // A failed write puts its files back; refresh either way. A model left invalid
             // by a write keeps the last snapshot. Nothing to read when the operation's last
@@ -228,6 +229,7 @@ impl Operation {
         let from = crate::edit::mark();
         let op = crate::lock::span("op");
         let offered = ws.offer_parses();
+        let once = crate::vcs::once();
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -235,7 +237,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        drop((op, offered));
+        drop((once, op, offered));
         // A failed write puts its files back: read again either way. A model left
         // invalid keeps the last snapshot, and `now`: what was written is unread.
         let whole = matches!(self.run, Runner::Dir(_));
@@ -287,6 +289,8 @@ impl Operation {
             self.allowed(access, why.as_deref())?;
         }
         let _doing = crate::lock::cut_off::doing(self.name);
+        // The opening too: what it asks of the versions named is asked again by a report.
+        let _once = crate::vcs::once();
         let lock = if !writes {
             None
         } else {

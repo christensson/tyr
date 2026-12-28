@@ -750,6 +750,11 @@ pre-release and builds from source.
   Important were all blue, and Warning and Caution yellow. In a diff the bar has the colour.
 - A `tyr webui` or `tyr mcp --port` where nothing changes no longer starts `git`; it did twice every
   2 s for each project with `vcs: git`.
+- Commands, MCP tools and the server's operations start `git` far less often: each question is asked
+  once per command, so that all parts of a report speak of the same commit, the one at its start. `tyr
+  report --base` on a product with five linked projects starts it 60 times, not 160. A
+  `tyr webui` or `tyr mcp --port` where nothing changes starts it no more at all; it did twice every 2 s
+  for each project with `vcs: git`.
 - Both UIs say `Linked` and `Not linked` of a rule's items in Check's coverage and in the Model, no
   longer `Covered` and `not covered`, and the terminal UI marks a rule met in full neither green nor
   with `✓`: a link is no test result. `tyr coverage`, its JSON and the view Coverage keep their names.

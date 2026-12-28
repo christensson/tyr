@@ -1352,3 +1352,35 @@ async fn an_idle_server_asks_git_nothing() {
         assert_eq!(asked(&hub), served);
     }
 }
+
+/// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a10" type="unittest">
+/// Of two requests to a server the second sees what happened to the history between them, though
+/// no file changed: a commit, a moved tag and a switched branch.
+/// <tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_request_sees_the_history() {
+    let f = Family::new(1);
+    f.git(&["tag", "v1"]);
+    f.edit("product/reqs/a.md", "shall start", "shall stop");
+    let hub = f.serve().await;
+    let home = hub.home().id.clone();
+    let changed = |base: Option<&'static str>| {
+        let (hub, home) = (hub.clone(), home.clone());
+        async move {
+            let args = json!({ "base": base });
+            let who = Principal::local();
+            let (r, _) = hub.run(&home, "impact", args, Source::Web, &who).await;
+            r.unwrap()["changed"].as_array().unwrap().len()
+        }
+    };
+    assert_eq!((changed(None).await, changed(Some("v1")).await), (1, 1));
+    f.git(&["commit", "-qam", "two"]);
+    assert_eq!((changed(None).await, changed(Some("v1")).await), (0, 1));
+    f.git(&["tag", "-f", "v1"]);
+    assert_eq!(changed(Some("v1")).await, 0);
+    f.git(&["tag", "-f", "v1", "HEAD~1"]);
+    f.git(&["checkout", "-q", "--orphan", "other"]);
+    f.git(&["commit", "-qm", "alone"]);
+    assert_eq!((changed(None).await, changed(Some("v1")).await), (0, 1));
+}

@@ -102,3 +102,38 @@ The limit: an item that moved over **two** commits (copied first and deleted lat
 deleted first and put back in another file later) begins anew at the second. `tyr move` and
 any move in one commit are followed; `tyr log` of the project shows the rest. To look further
 would cost a search through all files (`git log -S`, 1 to 3 s) for every item's first commit.
+
+## Each question once (amended 2026-12)
+
+`report --base` of a product with five linked projects started git 170 times and asked 60 different
+questions. Within one command each is now asked once (`vcs::once()`, SW-VCS-23): `Git::run_raw` keeps
+git's output by folder and arguments for as long as the guard lives, and the `git cat-file` of a
+folder is shared. The dangerous error is an answer kept too long, such as a pass that is out of date
+counted as current. So:
+
+| Answer | Kept | Ended by |
+|---|---|---|
+| Where the repository is, whether it is cut off | one command | its end |
+| The commit that `HEAD`, a branch or a tag names | one command, so that all parts speak of one commit | its end, never across commands, looks or requests |
+| What a commit holds or changed | one command | its end |
+| The work tree: `diff`, `ls-files`, `status` | one command | its end, or a file tyr writes in it |
+| All of them | | the write lock gained: another writer may have been there while it was waited for |
+| git that could not be started; a comparison with an index of tyr's own | never | |
+
+- **Why a command.** The items come from a snapshot read before the first question. The first
+  answer is the nearest to it: a third `git diff` a second later saw a change that the other parts
+  had not, and the report contradicted itself. A report describes the state at its start.
+- **A name is resolved once**, then git is asked by the commit's id, also for a file.
+- **Git's output is kept, not what tyr made of it.** The looks past git's word (ADR 0061) are made
+  each time, with the files that the caller reads.
+- **Without a guard nothing is kept**: a caller that forgets it is slow, not wrong. The guard is
+  held by `Operation::run` (the server and MCP: one for each call), by the command line for a command
+  that ends by itself, by each judgement of results and each Impact of the terminal UI. What a UI
+  keeps an answer by, the state of the history (ADR 0030), is noted before the guard begins. A
+  terminal UI drops any guard around it when it starts.
+- At most 32 MB of answers and 16 `git cat-file` are kept; what is more is asked as before.
+
+Turned down: one `git diff` for all projects of a repository, split by tyr (a wrong split is a missed
+change); answers kept in the server between requests, by the time of `HEAD` (the dangerous error,
+for what this saves already); one `git log -S` for all files of a review (only long lists of
+suspect links would gain).

@@ -438,6 +438,9 @@ project not available whose links at the base are not known.
 `--summary` gives the counts only (and the table of `--group-by`), `--limit N` at most N
 rows per list, `--section` only those sections.
 
+A report describes the state at its start: a file changed or a commit made while it runs is not in
+it, in none of its parts.
+
 ### Reports that name their source
 
 A report kept as evidence (a CI artifact, a baseline's record) should say which tyr, model

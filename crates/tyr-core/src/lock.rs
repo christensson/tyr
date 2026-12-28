@@ -738,6 +738,8 @@ impl WriteLock {
             lock.traced = Some((Instant::now(), k));
         }
         lock.left = cut_off::held(&lock.root, &path, lock.ticket);
+        // What git said before is of before another writer let the lock go.
+        crate::vcs::forget();
         Ok(lock)
     }
 
