@@ -664,6 +664,10 @@ pub(super) fn attributes_of(doc: &Doc, starts: &[usize]) -> Vec<Attribute> {
     let text = &doc.text;
     let (comments, strings) = doc.comments();
     let csharp = doc.format.name() == "csharp";
+    // One that never ends is looked for to the file's end once; those after it only so many
+    // lines on, or a file of them would take the square of its length.
+    const NEAR: usize = 200;
+    let mut unclosed = false;
     let mut out: Vec<Attribute> = Vec::new();
     let mut k = 0;
     while k < starts.len() {
@@ -679,7 +683,11 @@ pub(super) fn attributes_of(doc: &Doc, starts: &[usize]) -> Vec<Attribute> {
         }
         let mut at = starts[first] + (line.len() - t.len());
         let begun = at;
-        while let Some(end) = attribute_end(text, comments, strings, at, csharp) {
+        let until = match unclosed {
+            true => starts.get(first + NEAR).copied().unwrap_or(text.len()),
+            false => text.len(),
+        };
+        while let Some(end) = attribute_end(&text[..until], comments, strings, at, csharp) {
             at = end + (line_at(text, end).len() - line_at(text, end).trim_start().len());
         }
         let last = starts.partition_point(|&s| s <= at) - 1;
@@ -688,7 +696,10 @@ pub(super) fn attributes_of(doc: &Doc, starts: &[usize]) -> Vec<Attribute> {
             let code = !rest.is_empty() && !comment_line(text, comments, at);
             out.push(Attribute { first, last, code });
             k = last + 1;
-        } else if attribute_line(line) {
+            continue;
+        }
+        unclosed |= attribute_kind(t, csharp).is_some();
+        if attribute_line(line) {
             // One whose arguments never end, or `[…]` on one line.
             let (last, code) = (first, false);
             out.push(Attribute { first, last, code });
@@ -703,9 +714,31 @@ pub(super) fn in_string(strings: &[Range<usize>], ls: usize) -> bool {
     strings.get(next).is_some_and(|r| r.start < ls)
 }
 
+/// What an [`Attribute`] is written as: `@name(…)`, `template <…>`, `#[…]`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Decorator,
+    Template,
+    Bracket,
+}
+
+/// What of these `t` starts with. `[…]` is one in C# alone (`csharp`): elsewhere a list may
+/// start so.
+fn attribute_kind(t: &str, csharp: bool) -> Option<Kind> {
+    if t.starts_with('@') && t[1..].starts_with(|c: char| !c.is_whitespace()) {
+        return Some(Kind::Decorator);
+    }
+    if t.strip_prefix("template")
+        .is_some_and(|t| t.trim_start().starts_with('<'))
+    {
+        return Some(Kind::Template);
+    }
+    let bracket = t.starts_with("#[") || t.starts_with("#![") || (csharp && t.starts_with('['));
+    bracket.then_some(Kind::Bracket)
+}
+
 /// Where the attribute, decorator or template's head ends that starts at `at`, its brackets
 /// counted outside comments and strings; `None` when none starts there, or it never ends.
-/// `[…]` is one in C# alone (`csharp`): elsewhere a list may start so.
 fn attribute_end(
     text: &str,
     comments: &[Range<usize>],
@@ -714,48 +747,55 @@ fn attribute_end(
     csharp: bool,
 ) -> Option<usize> {
     let t = &text[at..];
-    let decorator = t.starts_with('@') && t[1..].starts_with(|c: char| !c.is_whitespace());
-    let template = t.strip_prefix("template").map(str::trim_start);
-    let template = template.is_some_and(|t| t.starts_with('<'));
-    let bracket = t.starts_with("#[") || t.starts_with("#![") || (csharp && t.starts_with('['));
-    if !decorator && !template && !bracket {
-        return None;
-    }
+    let kind = attribute_kind(t, csharp)?;
+    let (decorator, template) = (kind == Kind::Decorator, kind == Kind::Template);
+    let bracket = kind == Kind::Bracket;
     // Past the comment or string that starts at `i`.
     let past = |ranges: &[Range<usize>], i: usize| {
         let r = ranges.get(ranges.partition_point(|r| r.end <= i))?;
         (r.start <= i).then_some(r.end)
     };
-    let mut depth = 0usize;
+    // The brackets open at `i`. `<` and `>` are some in a template's head alone, and there not
+    // among others: `(N > 4)` compares.
+    let mut open: Vec<char> = Vec::new();
     let mut i = at;
     while i < text.len() {
+        #[cfg(test)]
+        crate::growth::step();
         if let Some(end) = past(comments, i).or_else(|| past(strings, i)) {
             i = end;
             continue;
         }
         let c = text[i..].chars().next()?;
         match c {
-            '(' | '[' | '{' => depth += 1,
-            '<' if template => depth += 1,
+            '(' | '[' | '{' => open.push(c),
             ')' | ']' | '}' => {
                 // The end of what it stands in: `@a` as the last of a list.
-                if depth == 0 {
+                if open.pop().is_none() {
                     return Some(i);
                 }
-                depth -= 1;
-                if depth == 0 && bracket {
+                if open.is_empty() && bracket {
                     return Some(i + 1);
                 }
             }
-            '>' if template && !text[..i].ends_with(['-', '=']) => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(i + 1);
+            '<' | '>' if template && open.last().is_none_or(|&o| o == '<') => {
+                let next = text[i + 1..].chars().next();
+                match c {
+                    // `N <= 8`, `1 << N`, `N >= 8`, `->`.
+                    '<' if matches!(next, Some('=' | '<')) => i += 1,
+                    '>' if next == Some('=') || text[..i].ends_with(['-', '=']) => {}
+                    '<' => open.push(c),
+                    _ => {
+                        open.pop();
+                        if open.is_empty() {
+                            return Some(i + 1);
+                        }
+                    }
                 }
             }
             // `@Test (…)` too.
             c if decorator
-                && depth == 0
+                && open.is_empty()
                 && c.is_whitespace()
                 && !line_at(text, i).trim_start().starts_with('(') =>
             {
@@ -765,7 +805,7 @@ fn attribute_end(
         }
         i += c.len_utf8();
     }
-    (decorator && depth == 0).then_some(text.len())
+    (decorator && open.is_empty()).then_some(text.len())
 }
 
 /// The attributes and decorators over the code on line `k` (0-based), the nearest first; the

@@ -1126,7 +1126,11 @@ impl App {
         self.reload_written()?;
         self.focus_id(&w.origin, false);
         let m = (r.moved.first()).ok_or_else(|| anyhow::anyhow!("item not found"))?;
-        Ok(with_findings(moved(m, r.unchanged), &r.findings))
+        let mut said = moved(m, r.unchanged);
+        if !r.files_empty.is_empty() {
+            said.push_str(&format!(" · empty now: {}", r.files_empty.join(", ")));
+        }
+        Ok(with_findings(said, &r.findings))
     }
 
     /// The status of a project without items: how to make the first.

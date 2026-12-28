@@ -552,6 +552,13 @@ mod tests {
         let cs =
             "[InlineData(1,\n  2)]\n[Theory]\nvoid Boils() {}\nint[] a =\n[\n  1\n];\nint b;\n";
         let cpp = "template <typename T,\n          int N>\nvoid test_a(T t) {}\n";
+        // What compares or shifts in a template's head is no bracket.
+        let heads = concat!(
+            "template <typename T, typename = enable_if_t<(sizeof(T) > 4)>>\nvoid test_a(T t) {}\n",
+            "template <int N, bool B = (N <= 8), int M = (1 << N)>\nvoid test_b() {}\n",
+            "template <int N, bool B = N <= 8, typename T = A<B<int>>>\nvoid test_c() {}\n",
+            "void test_d() { return a > b; }\n",
+        );
         let java = "@Test(\n    timeout = 1\n) void a() {}\n";
         for (file, mark, code, want) in [
             ("a.py", "#", py.as_str(), vec![(1, below, "def test_c")]),
@@ -559,6 +566,17 @@ mod tests {
             ("a.cs", "//", cs, vec![(1, 4, "void Boils")]),
             ("a.cpp", "//", cpp, vec![(1, 3, "void test_a")]),
             ("a.java", "//", java, vec![(1, 3, "void a")]),
+            (
+                "b.cpp",
+                "//",
+                heads,
+                vec![
+                    (1, 2, "void test_a"),
+                    (3, 4, "void test_b"),
+                    (5, 6, "void test_c"),
+                    (7, 7, "void test_d"),
+                ],
+            ),
         ] {
             let path = m.root.join(file);
             let item = format!("\n{mark} <tyr-item id=\"{A}\" type=\"test\">One</tyr-item>\n");
@@ -583,6 +601,33 @@ mod tests {
                     assert_eq!(below.as_deref(), Some(name), "{file}:{l}");
                 }
             }
+        }
+    }
+
+    /// <tyr-item id="d1f9d942-2148-4f01-bdf9-0d04b3d67d84" type="unittest">
+    /// The attributes of a file 16 times as long are found in less than 64 times the counted
+    /// steps (quadratic: 256 times), also where none of their brackets ever ends.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn attributes_are_found_in_linear_time() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        for (file, line) in [
+            ("a.py", "@a(\n"),
+            ("a.py", "@a(1)\n"),
+            ("a.cpp", "template <a\n"),
+        ] {
+            let of =
+                |lines: usize| Doc::from_text(&m, &m.root.join(file), line.repeat(lines)).unwrap();
+            let (small, large) = (of(1000), of(16_000));
+            let look = |doc: &Doc, n: usize| {
+                assert_eq!(attributes_of(doc, &line_starts(&doc.text)).len(), n);
+            };
+            let n = if file == "a.cpp" { 0 } else { 1 };
+            let g =
+                crate::growth::growth(1000, || look(&small, 1000 * n), || look(&large, 16_000 * n));
+            assert!(g.ratio() < crate::growth::LIMIT, "{line}: {g}");
         }
     }
 }

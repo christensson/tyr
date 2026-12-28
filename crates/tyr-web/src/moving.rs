@@ -832,6 +832,9 @@ pub fn form(name: Signal<String>) -> AnyView {
                         crate::itemize::land(&ids[0], f, to["line"].as_u64());
                     }
                     AT.set(None);
+                    if let Some(f) = v["files_empty"][0].as_str() {
+                        store().toast(format!("{f} is empty now; it stays"), false);
+                    }
                 }
                 Err(e) if ours => st().1.set(e.message),
                 Err(e) => store().toast(e.message, true),

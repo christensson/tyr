@@ -458,9 +458,10 @@ the terminal UI: `m` in the actions menu.
 
 Out of a source file only comment lines and blank lines go, never code. Where more than the item
 stands on its lines (code or other text beside its tags or between them, another item), below a
-line that ends in `\`, and in a text of a YAML file (`run: |`), the move is refused, and the message
+line that ends in `\`, and in a text of a YAML file (`run: |`, or quotes over several lines), the move is refused, and the message
 names the line and the lines to edit. A comment that a tool reads (`eslint-disable-next-line`)
-above the item stays, and then stands above the code.
+above the item stays, and then stands above the code. What is a comment is read by the language's
+format: for a YAML-like file, set `syntax: yaml`, since `comments:` of your own knows no such texts.
 
 ### `tyr review`
 

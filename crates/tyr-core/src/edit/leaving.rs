@@ -220,6 +220,14 @@ impl<'a> Leaving<'a> {
             .all(|t| t.is_empty() || star(t) || self.line_mark(t))
     }
 
+    /// Where the line at `at` stands, in a YAML file.
+    fn yaml_line(&self, at: usize) -> YamlLine {
+        match self.doc.format.name() {
+            "yaml" => yaml_line(&self.doc.text, &self.doc.comments().0, at),
+            _ => YamlLine::Other,
+        }
+    }
+
     /// The lines that go, each checked to be the item's or a mark.
     fn lines(&self) -> Result<Range<usize>> {
         let (doc, text) = (self.doc, &self.doc.text);
@@ -317,7 +325,7 @@ impl<'a> Leaving<'a> {
                 on(ls)
             )));
         }
-        if doc.format.name() == "yaml" && in_yaml_text(text, &doc.comments().0, own.start) {
+        if self.yaml_line(own.start) == YamlLine::Text {
             return Err(self.refuse("it stands in a text of the YAML file"));
         }
         Ok(span)
@@ -396,6 +404,13 @@ impl<'a> Leaving<'a> {
             top = self.start_of(top - 1);
             above += 1;
         }
+        // The blank lines above are a value's: with one more below, it would read otherwise.
+        if self.yaml_line(top) == YamlLine::Kept {
+            while end < text.len() && self.blank(end..self.below(end)) {
+                end = self.below(end);
+            }
+            return span.start..end;
+        }
         if end == text.len() {
             return top..end;
         }
@@ -408,11 +423,22 @@ impl<'a> Leaving<'a> {
     }
 }
 
-/// Whether the line of the YAML file `text` that starts at `at` stands in a block scalar
-/// (`run: |`), whose text a `#` belongs to.
-fn in_yaml_text(text: &str, comments: &[Range<usize>], at: usize) -> bool {
-    // The column of the node the open scalar belongs to, and of its text once that began.
-    let mut scalar: Option<(isize, Option<usize>)> = None;
+/// Where a line of a YAML file stands.
+#[derive(Debug, PartialEq, Eq)]
+enum YamlLine {
+    /// In a text a `#` belongs to: a block scalar (`run: |`), or quotes open since a line above.
+    Text,
+    /// Right below a block scalar that keeps the blank lines after it (`|+`).
+    Kept,
+    Other,
+}
+
+/// Where the line of the YAML file `text` stands that starts at `at`.
+fn yaml_line(text: &str, comments: &[Range<usize>], at: usize) -> YamlLine {
+    // The column of the node the open scalar belongs to, of its text once that began, and
+    // whether it keeps blank lines.
+    let mut scalar: Option<(isize, Option<usize>, bool)> = None;
+    let mut quote: Option<char> = None;
     let mut ls = 0;
     for line in text.split_inclusive('\n') {
         let here = ls;
@@ -421,18 +447,30 @@ fn in_yaml_text(text: &str, comments: &[Range<usize>], at: usize) -> bool {
         if line.is_empty() {
             continue;
         }
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        if let Some((node, column)) = scalar {
-            if column.map_or(indent as isize > node, |c| indent >= c) {
-                if here >= at {
-                    return true;
-                }
-                scalar = Some((node, Some(column.unwrap_or(indent))));
-                continue;
+        if let Some(q) = quote {
+            if here >= at {
+                return YamlLine::Text;
             }
+            if closed_at(line, q).is_some() {
+                quote = None;
+            }
+            continue;
+        }
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if let Some((node, column, keeps)) = scalar
+            && column.map_or(indent as isize > node, |c| indent >= c)
+        {
+            if here >= at {
+                return YamlLine::Text;
+            }
+            scalar = Some((node, Some(column.unwrap_or(indent)), keeps));
+            continue;
         }
         if here >= at {
-            return false;
+            return match scalar {
+                Some((.., true)) => YamlLine::Kept,
+                _ => YamlLine::Other,
+            };
         }
         // Without the comment at its end.
         let next = comments.get(comments.partition_point(|c| c.end <= here));
@@ -440,9 +478,54 @@ fn in_yaml_text(text: &str, comments: &[Range<usize>], at: usize) -> bool {
             Some(c) => &line[..c.start.saturating_sub(here).min(line.len())],
             None => line,
         };
-        scalar = yaml_text_below(code);
+        quote = left_open(code);
+        scalar = yaml_text_below(code).map(|(node, column)| {
+            let mark = code.split_whitespace().last().unwrap_or_default();
+            (node, column, mark.contains('+'))
+        });
     }
-    false
+    YamlLine::Other
+}
+
+/// Where the quotes `q` end in `text`, which starts inside them.
+fn closed_at(text: &str, q: char) -> Option<usize> {
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' if q == '"' => drop(chars.next()),
+            '\'' if q == c && chars.peek().is_some_and(|(_, n)| *n == q) => drop(chars.next()),
+            _ if c == q => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The quotes that the line `code` of a YAML file opens for a value and does not close; those
+/// within a plain value (`don't`) are text.
+fn left_open(code: &str) -> Option<char> {
+    let mut at = 0;
+    while let Some(p) = code[at..].find(['"', '\'']) {
+        let (before, rest) = code.split_at(at + p);
+        let q = rest.chars().next()?;
+        let value = match before.trim_end() {
+            "" => true,
+            b if b.ends_with(['[', '{', ',']) => true,
+            b if b.len() == before.len() => false,
+            b => {
+                let last = b.split_whitespace().last().unwrap_or_default();
+                b.ends_with([':', '-', '?']) || last.starts_with(['!', '&'])
+            }
+        };
+        at += p + 1;
+        if value {
+            match closed_at(&code[at..], q) {
+                Some(end) => at += end + 1,
+                None => return Some(q),
+            }
+        }
+    }
+    None
 }
 
 /// Whether the line `code` of a YAML file opens a block scalar: the column of the node it
@@ -596,6 +679,15 @@ mod tests {
                 " on: push\n jobs:\n   - run: |\n       # text\n       make\n-  # <A\n-  # >>\n   - name: x | y\n",
             ),
             (
+                "kept.yaml",
+                " a: |+\n   text\n \n-# <A\n-# >>\n-\n-\n b: don't\n",
+            ),
+            ("end.yaml", " a: |+\n   text\n \n-# <A\n-# >>\n"),
+            (
+                "quotes.yaml",
+                " a: \"x # y\n   z\"\n b: don't\n c: [ 'it''s' ]\n-# <A\n-# >>\n d: 1\n",
+            ),
+            (
                 "key.yaml",
                 " a:\n   - run: |\n       make\n-    # <A\n-    # >>\n     name: x\n",
             ),
@@ -722,6 +814,18 @@ mod tests {
             ),
             ("t.yml", "- |\n # <A\n # >>\n", yaml, "2-3"),
             ("u.yml", "--- |\n# <A\n# >>\n", yaml, "2-3"),
+            (
+                "v.yml",
+                "a: \"x \\\" y\n  # <A\n  # >>\n  z\"\n",
+                yaml,
+                "2-3",
+            ),
+            (
+                "w.yml",
+                "- !!str 'it''s\n  # <A\n  # >>\n  z'\n",
+                yaml,
+                "2-3",
+            ),
         ];
         for (file, text, why, lines) in cases {
             for nl in ["\n", "\r\n"] {

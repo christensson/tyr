@@ -66,7 +66,7 @@ struct Doc {
     /// Where its block comments open and close, built when first asked for.
     blocks: std::cell::OnceCell<BlockIndex>,
     /// [`Doc::comments`], found when first asked for.
-    comments: std::cell::OnceCell<(Vec<Range<usize>>, Vec<Range<usize>>)>,
+    comments: std::cell::OnceCell<Comments>,
     /// Which item an edit by id is of, where several of the file have the id
     /// ([`Which::nth`]).
     nth: Option<usize>,
@@ -74,6 +74,9 @@ struct Doc {
     /// that was not read from a file.
     disk: Option<OnDisk>,
 }
+
+/// The comments of a source file and its string literals, each in their order.
+type Comments = (Vec<Range<usize>>, Vec<Range<usize>>);
 
 /// What a file held when an edit read it, kept until the edit writes ([`Was`]).
 #[derive(Clone)]
@@ -563,7 +566,7 @@ impl Doc {
 
     /// The comments of a source file, markers included, and its string literals; none in
     /// Markdown.
-    fn comments(&self) -> &(Vec<Range<usize>>, Vec<Range<usize>>) {
+    fn comments(&self) -> &Comments {
         self.comments.get_or_init(|| match self.format.comments() {
             Some(spec) => crate::formats::comment::comment_ranges(spec, &self.text),
             None => (Vec::new(), Vec::new()),
