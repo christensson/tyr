@@ -76,7 +76,7 @@ pub fn with<T>(flag: &Flag, f: impl FnOnce() -> T) -> Option<T> {
 }
 
 /// End this thread's read when it is to stop. Without a flag this costs next to nothing.
-pub(crate) fn here() {
+pub fn here() {
     if asked() {
         resume_unwind(Box::new(Stopped));
     }

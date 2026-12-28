@@ -13,6 +13,7 @@ pub mod auth;
 pub mod hub;
 pub mod point;
 pub mod results;
+mod using;
 mod watch;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -260,6 +261,7 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
+                .route("/api/v1/projects/{project}/ops/users", post(users))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -746,6 +748,21 @@ async fn how_far(
         Err(refused) => return *refused,
     };
     let (out, revision) = app.hub.how_far(&project, ask).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/users`: the projects that use this one and how far each is, some at a time
+/// ([`Using`](tyr_core::api::how_far::Using)), for the web UI's first page.
+async fn users(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let ask = match asked("users", &body) {
+        Ok(ask) => ask,
+        Err(refused) => return *refused,
+    };
+    let (out, revision) = app.hub.using(&project, ask).await;
     answer(out, revision)
 }
 

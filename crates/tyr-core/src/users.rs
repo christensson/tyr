@@ -118,6 +118,33 @@ impl<'w, 'a> Users<'w, 'a> {
         }
     }
 
+    /// The listed projects that do use this one, in the order of their ids: an item there links
+    /// into one here, or their model takes a definition from this one. Being listed says
+    /// nothing: a project lists also those it only takes from. Those of [`Users::unknown`] may
+    /// use it too.
+    pub fn using(&self) -> Vec<&'a str> {
+        let own = self.w.ids[0];
+        let linked: BTreeSet<usize> = (self.w.cross.incoming.iter())
+            .filter(|(to, _)| to.project == 0)
+            .flat_map(|(_, from)| from.iter().map(|(src, _)| src.project))
+            .collect();
+        let takes = |k: usize| {
+            let Some(m) = self.w.member(k) else {
+                return false;
+            };
+            let from = |t: &crate::model::shared::Taken| {
+                own == Some(t.home.as_str()) || t.through().into_iter().any(|p| own == Some(p))
+            };
+            m.project.model.taken.iter().any(from)
+        };
+        let mut ids: Vec<&'a str> = (self.loaded.iter())
+            .filter(|&&k| linked.contains(&k) || takes(k))
+            .filter_map(|&k| self.w.ids[k])
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// The items of other projects whose links meet a rule for item `i` of this project,
     /// each once, in the order of the projects.
     pub fn linking(&self, i: usize, counts: Counts) -> Vec<ItemRef> {
@@ -381,5 +408,71 @@ mod tests {
         // Not where nothing lacks the link.
         let some = product(&format!("{gone}{lists}"));
         assert_eq!(counted(&top, &some, &both), (yes, vec![]));
+    }
+
+    /// <tyr-item id="1eb74044-3aa4-48e7-b4f7-76853c204af8" type="unittest">
+    /// A project uses this one when an item there links to one here, by any link type, or when it
+    /// takes a definition from here, also through a third project; a listed project that does
+    /// neither does not, nor one this project uses, nor one that only a third project lists.
+    /// <tyr-link type="verifies" target="f06a8896-306a-471e-86b4-f2b4ebff6a90"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn being_listed_is_not_using() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let files = "files:\n  - {name: markdown, tags: hidden}\n";
+        let types = "field_types:\n  - {name: level, type: enum, values: [low, high]}\nitems:\n  - name: need\n";
+        let ext = |ids: &[&str]| -> String {
+            let list = ids
+                .iter()
+                .map(|i| format!("  - {{id: {i}, path: ../{i}}}\n"));
+            format!("externals:\n{}", list.collect::<String>())
+        };
+        let takes = "externals:\n  - {id: p, path: ../p, uses: {field_types: [level]}}\n";
+        let link = |to: &str| {
+            format!(
+                "<tyr-item id=\"cccccccc-{ID}\" type=\"need\">\nN\n<tyr-link type=\"see\" project=\"{to}\" target=\"aaaaaaaa-{ID}\"/>\n</tyr-item>\n"
+            )
+        };
+        let see = |to: &str| format!("links:\n  - {{name: see, from: need, to: '{to}:need'}}\n");
+        let through = "externals:\n  - {id: taker, path: ../taker, uses: {field_types: [level]}}\n  - {id: p, path: ../p}\n";
+        for (id, model, text) in [
+            (
+                "p",
+                ext(&["linker", "taker", "through", "idle", "used", "away"]) + types + &see("used"),
+                format!(
+                    "<tyr-item id=\"aaaaaaaa-{ID}\" type=\"need\">\nN\n</tyr-item>\n\n{}",
+                    link("used")
+                ),
+            ),
+            ("linker", ext(&["p"]) + types + &see("p"), link("p")),
+            (
+                "taker",
+                format!("{takes}items: [{{name: x}}]\n"),
+                String::new(),
+            ),
+            (
+                "through",
+                format!("{through}items: [{{name: x}}]\n"),
+                String::new(),
+            ),
+            ("idle", ext(&["p", "far"]) + types, String::new()),
+            (
+                "used",
+                types.to_string(),
+                format!("<tyr-item id=\"aaaaaaaa-{ID}\" type=\"need\">\nN\n</tyr-item>\n"),
+            ),
+            ("far", ext(&["p"]) + types + &see("p"), link("p")),
+        ] {
+            std::fs::create_dir_all(top.join(id)).unwrap();
+            let model = format!("id: {id}\n{files}{model}");
+            std::fs::write(top.join(id).join("tyr-model.yaml"), model).unwrap();
+            std::fs::write(top.join(id).join("a.md"), text).unwrap();
+        }
+        let ws = Workspace::open(&top.join("p"), Access::ReadOnly).unwrap();
+        let world = ws.snapshot().world();
+        let users = super::Users::new(&world);
+        assert_eq!(users.unknown, ["away"]);
+        assert_eq!(users.using(), ["linker", "taker", "through"]);
     }
 }

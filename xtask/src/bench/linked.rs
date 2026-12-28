@@ -8,6 +8,9 @@
 //!
 //! - the time until the server says where it is, and its memory then;
 //! - its processor time while nothing happens (20 s);
+//! - the product's first page: the time until its own numbers, until the first ten rows of the
+//!   projects that use it and until the last, then all rows again, and again after a write in
+//!   one of them;
 //! - for a file of the product changed outside, and then one of a variant: the time until
 //!   the changed project shows it, and until every project does that shows it at all;
 //! - for a write in the product, and in a variant: the time until it is answered, the same
@@ -146,6 +149,7 @@ fn measure(env: &Env, opts: &Options, top: &Path, over: &Arc<AtomicBool>) -> Res
         let share = (b - a) / t0.elapsed().as_secs_f64() * 100.0;
         println!("idle: {share:.1} % of a processor");
     }
+    first_page(&server, opts, pid)?;
     let variant = format!("{:03}", opts.projects);
     let places = [
         ("the product", "bench/product".to_string(), "product".into()),
@@ -212,6 +216,62 @@ fn measure(env: &Env, opts: &Options, top: &Path, over: &Arc<AtomicBool>) -> Res
         "at the end {}, at most {}",
         megabytes(memory(pid, "VmRSS")),
         megabytes(memory(pid, "VmHWM"))
+    );
+    Ok(())
+}
+
+/// `ops/{op}` of the project `id`: its status and answer.
+fn op(server: &Server, id: &str, op: &str, args: &str) -> Result<(u16, String), String> {
+    let (code, _, body) = http(
+        server.port,
+        &format!("/api/v1/projects/{}/ops/{op}", id.replace('/', "%2F")),
+        &[("Authorization", &format!("Bearer {}", server.web))],
+        args,
+    )?;
+    Ok((code, body))
+}
+
+/// What the product's first page asks for, as it does: the rows of the others ten at a time.
+fn first_page(server: &Server, opts: &Options, pid: u32) -> Result<(), String> {
+    let product = "bench/product";
+    let t = Instant::now();
+    let (code, body) = op(server, product, "how_far", "{}")?;
+    if code == 404 {
+        println!("the first page: this tyr has none that says how far the project is");
+        return Ok(());
+    }
+    if code != 200 {
+        return Err(format!("how_far: {code} {body}"));
+    }
+    let own = t.elapsed();
+    let rows = || -> Result<(Duration, Duration), String> {
+        let (t, mut first) = (Instant::now(), None);
+        for from in (0..opts.projects).step_by(10) {
+            let (code, body) = op(server, product, "users", &format!(r#"{{"from":{from}}}"#))?;
+            if code != 200 {
+                return Err(format!("users: {code} {body}"));
+            }
+            first.get_or_insert(t.elapsed());
+        }
+        Ok((first.unwrap_or_default(), t.elapsed()))
+    };
+    let (first, last) = rows()?;
+    let again = rows()?.1;
+    let set = r#"{"item":"REQ-15","fields":{"status":"review"}}"#;
+    let (code, body) = op(server, "bench/v001", "set", set)?;
+    if code != 200 {
+        return Err(format!("set: {code} {body}"));
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    println!(
+        "the first page after {} s, the projects that use it: first rows after {} s, the last after \
+         {} s; again {} s, after a write in one {} s; then {}",
+        seconds(own),
+        seconds(first),
+        seconds(last),
+        seconds(again),
+        seconds(rows()?.1),
+        megabytes(memory(pid, "VmRSS"))
     );
     Ok(())
 }

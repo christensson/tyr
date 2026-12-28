@@ -65,6 +65,8 @@ pub struct Project {
     pins: Mutex<Option<tyr_core::pins::Watch>>,
     /// What the last write left when it was cut off, as last looked at with the files.
     cut_off: Mutex<Option<String>>,
+    /// How far it is, for the first page of a project it uses.
+    pub(crate) counted: crate::using::Counted,
 }
 
 struct State {
@@ -74,6 +76,9 @@ struct State {
     /// Why its files can't be read since the workspace was published, when they can't.
     broken: Option<Broken>,
     revision: u64,
+    /// The last revision at which its own numbers may have changed: a change of a project
+    /// that only one of its externals lists raises `revision` alone.
+    counted_at: u64,
     /// The file times the published workspace was read at.
     disk: Arc<DiskState>,
     vcs_disk: VcsState,
@@ -89,6 +94,20 @@ impl Project {
                 NotFound,
                 "project '{}' is not available: {}",
                 self.id,
+                s.unavailable.as_deref().unwrap_or("not loaded")
+            )),
+        }
+    }
+
+    /// The workspace as last published, and which numbers it has: the same as long as nothing
+    /// changed that they come from.
+    pub(crate) fn to_count(&self) -> tyr_core::Result<(Workspace, u64)> {
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match &s.ws {
+            Some(ws) => Ok((ws.clone(), s.counted_at)),
+            None => Err(tyr_core::err!(
+                NotFound,
+                "{}",
                 s.unavailable.as_deref().unwrap_or("not loaded")
             )),
         }
@@ -261,6 +280,9 @@ pub struct Hub {
     pub(crate) reading: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(crate) stopped: Arc<std::sync::atomic::AtomicUsize>,
+    /// The projects counted for the first page of one they use, each time.
+    #[cfg(test)]
+    pub(crate) counts: Mutex<Vec<String>>,
 }
 
 /// The files the version control of the project changes with the history, with their times.
@@ -420,6 +442,8 @@ impl Hub {
             reading: Mutex::new(None),
             #[cfg(test)]
             stopped: Default::default(),
+            #[cfg(test)]
+            counts: Default::default(),
         })
     }
 
@@ -855,6 +879,10 @@ impl Hub {
             ),
             _ => (Vec::new(), changed),
         };
+        let others_only = old.as_ref().is_some_and(|old| {
+            let same_lists = old.snapshot().lists_the_same(ws.snapshot());
+            delta.is_empty() && files.is_empty() && !model && as_was(old) && same_lists
+        });
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {
             hook();
@@ -872,6 +900,9 @@ impl Hub {
         };
         s.revision += 1;
         let revision = s.revision;
+        if !others_only {
+            s.counted_at = revision;
+        }
         drop(s);
         self.emit(Event::Changed {
             project: p.id.clone(),
@@ -1290,11 +1321,13 @@ impl Project {
             readonly_here: false,
             pins: Mutex::new(pins),
             cut_off: Mutex::default(),
+            counted: Default::default(),
             state: Mutex::new(State {
                 ws,
                 unavailable,
                 broken: None,
                 revision: first_revision(),
+                counted_at: 0,
                 disk: Default::default(),
                 vcs_disk: Vec::new(),
             }),

@@ -11,8 +11,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 mod tested;
+mod using;
 
 pub use tested::{Run, Tested, TestedSources, TestedType};
+pub use using::{NOT_SERVED, UNREAD, Using, UsingRow, in_order, not_available, short};
 
 use super::Workspace;
 use super::coverage::RuleCoverage;

@@ -290,6 +290,26 @@ impl Snapshot {
         named(self).eq(named(other))
     }
 
+    /// Whether the opened project finds the same projects as in `other` among those its model
+    /// lists itself, the only ones its check, coverage and reviews may differ by
+    /// ([`crate::users::Listed`]): each the very same copy, or missing for the same reason.
+    pub fn lists_the_same(&self, other: &Snapshot) -> bool {
+        fn listed(s: &Snapshot) -> impl Iterator<Item = &External> {
+            s.externals.iter().filter(|e| e.direct)
+        }
+        let same = |(a, b): (&External, &External)| {
+            a.id == b.id
+                && match (&a.state, &b.state) {
+                    (ExternalState::Loaded(a), ExternalState::Loaded(b)) => {
+                        Arc::ptr_eq(&a.project, &b.project)
+                    }
+                    (ExternalState::Unavailable(a), ExternalState::Unavailable(b)) => a == b,
+                    _ => false,
+                }
+        };
+        listed(self).count() == listed(other).count() && listed(self).zip(listed(other)).all(same)
+    }
+
     /// The check of this state, computed on first use and kept ([`check::Checked`]).
     pub(crate) fn checked(&self) -> &check::Checked {
         self.memo.checked.get_or_init(|| check::Checked::new(self))

@@ -5,6 +5,7 @@ use super::*;
 use crate::hub::check_counts;
 use serde_json::{Value, json};
 use std::sync::Weak;
+use tyr_core::api::how_far::{Row, Using, short};
 use tyr_core::api::shared::Counts;
 use tyr_core::api::{Access, Workspace, ops};
 
@@ -206,11 +207,14 @@ fn same_as_fresh(hub: &Hub, of: &[Arc<crate::hub::Project>], when: &str) {
                 // Of one or two of them each time: git takes most of the time.
                 let git = of.len() == 1 || (n + when.len()).is_multiple_of(4);
                 let a = answers(&ws, &ids, git);
+                let row = own(&fresh);
                 let b = answers(&fresh.at_root(), &ids, git);
                 assert_eq!(a.len(), b.len(), "{when}: {}", p.id);
                 for ((asked, a), (_, b)) in a.iter().zip(&b) {
                     assert_eq!(a, b, "{when}: {}: {asked}", p.id);
                 }
+                // Its row on the page of a project it uses is not one of before.
+                assert_eq!(hub.counted(p), Ok(row), "{when}: {}", p.id);
             }
         }
     }
@@ -1150,4 +1154,126 @@ async fn each_project_is_told_about_its_version() {
     assert_eq!(rows(&both), ["x/product"]);
     assert_eq!((differs("x/v1"), differs("x/v4")), (true, true));
     fresh("a tag and a file").await;
+}
+
+/// The projects that use `project`, from row `from` on, as a browser reads them.
+async fn using(hub: &Arc<Hub>, project: &str, from: usize) -> Using {
+    let ask = crate::using::AskUsing { from };
+    let (v, _) = hub.using(project, ask).await;
+    Using::read(&v.unwrap()).unwrap()
+}
+
+fn ids(u: &Using) -> Vec<&str> {
+    u.rows.iter().map(|r| r.id.as_str()).collect()
+}
+
+/// What a project's own page would say in one row.
+fn own(ws: &Workspace) -> Row {
+    let info = tyr_core::api::info::run(ws, &Default::default()).unwrap();
+    short(ws, &info)
+}
+
+/// The same of the project `id`, loaded anew.
+fn fresh_row(hub: &Hub, id: &str) -> Row {
+    let dir = hub.project(id).unwrap().dir.clone();
+    own(&Workspace::open(&dir, Access::ReadOnly).unwrap())
+}
+
+/// <tyr-item id="c608f46c-be7b-4136-a103-051e285ab65d" type="unittest">
+/// A product's first page lists the projects that use it, ten at a time, each with the numbers a
+/// load of that project gives; a project that uses it only by a taken type is among them, one it
+/// only lists is not, and a variant does not list its product. They are counted once: after a
+/// change of one project that one alone is counted again, with its new numbers.
+/// <tyr-link type="verifies" target="f06a8896-306a-471e-86b4-f2b4ebff6a90"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_product_lists_the_projects_that_use_it() {
+    let f = Family::new(12);
+    f.write("lone/tyr-model.yaml", &model("x/lone", STATUS, "", ""));
+    f.write("lone/a.md", &item(77, 1, "draft", ""));
+    f.edit(
+        "product/tyr-model.yaml",
+        "externals:\n",
+        "externals:\n  - {id: x/lone, path: ../lone}\n  - {id: x/common, path: ../common}\n",
+    );
+    let hub = f.serve().await;
+    let first = using(&hub, "x/product", 0).await;
+    assert_eq!(
+        (first.total, first.next, first.rows.len()),
+        (13, Some(10), 10)
+    );
+    let rest = using(&hub, "x/product", 10).await;
+    assert_eq!((rest.total, rest.next), (13, None));
+    let mut want: Vec<String> = (1..=12).map(|n| format!("x/v{n}")).collect();
+    want.push("x/common".into());
+    want.sort();
+    assert_eq!([ids(&first), ids(&rest)].concat(), want);
+    for r in first.rows.iter().chain(&rest.rows) {
+        assert_eq!(r.said, Ok(fresh_row(&hub, &r.id)), "{}", r.id);
+    }
+    assert_eq!(using(&hub, "x/product", 99).await.next, None);
+    let counted = |hub: &Hub| std::mem::take(&mut *hub.counts.lock().unwrap());
+    let mut all = counted(&hub);
+    all.sort();
+    assert_eq!(all, want, "each once");
+    using(&hub, "x/product", 0).await;
+    assert!(counted(&hub).is_empty());
+
+    f.edit("v5/a.md", "status=\"draft\"", "status=\"wrong\"");
+    look(&hub).await;
+    let now = using(&hub, "x/product", 0).await;
+    using(&hub, "x/product", 10).await;
+    assert_eq!(counted(&hub), ["x/v5"]);
+    let v5 = |u: &Using| u.rows.iter().find(|r| r.id == "x/v5").unwrap().clone();
+    assert_eq!(v5(&now).said, Ok(fresh_row(&hub, "x/v5")));
+    assert_ne!(v5(&now), v5(&first));
+
+    let variant = using(&hub, "x/v1", 0).await;
+    assert_eq!((variant.total, variant.rows.len()), (0, 0), "{variant:?}");
+}
+
+/// <tyr-item id="5a1e1868-4945-426a-b5ab-75eeb1d894fa" type="unittest">
+/// A listed project that is not available stands among those that use this one, with why and no
+/// number, since nobody can tell; so does one whose files can't be read any more, though its
+/// older numbers were counted; put right, both have their numbers. The same rows are there in a
+/// server started in one of them.
+/// <tyr-link type="verifies" target="f06a8896-306a-471e-86b4-f2b4ebff6a90"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_is_not_known_has_no_numbers() {
+    let f = Family::new(3);
+    let hub = f.serve().await;
+    assert!(
+        using(&hub, "_", 0)
+            .await
+            .rows
+            .iter()
+            .all(|r| r.said.is_ok())
+    );
+    std::fs::rename(f.path("v1"), f.path("away1")).unwrap();
+    let good = f.read("v3/tyr-model.yaml");
+    f.write("v3/tyr-model.yaml", "items: [");
+    look(&hub).await;
+    let u = using(&hub, "_", 0).await;
+    assert_eq!(ids(&u), ["x/v1", "x/v2", "x/v3"]);
+    let why = |k: usize| u.rows[k].said.clone().unwrap_err();
+    assert!(why(0).starts_with("not available: "), "{}", why(0));
+    assert!(why(0).ends_with("; it may use this project"), "{}", why(0));
+    assert!(u.rows[1].said.is_ok());
+    assert!(u.rows[2].said.is_err(), "{u:?}");
+
+    std::fs::rename(f.path("away1"), f.path("v1")).unwrap();
+    f.write("v3/tyr-model.yaml", &good);
+    look(&hub).await;
+    look(&hub).await;
+    let u = using(&hub, "_", 0).await;
+    for r in &u.rows {
+        assert_eq!(r.said, Ok(fresh_row(&hub, &r.id)), "{}", r.id);
+    }
+
+    // The server of a variant counts the others for the product's page too.
+    let hub = f.serve_from("v3").await;
+    let u = using(&hub, "x/product", 0).await;
+    assert_eq!(ids(&u), ["x/v1", "x/v2", "x/v3"]);
+    assert!(u.rows.iter().all(|r| r.said == Ok(fresh_row(&hub, &r.id))));
 }

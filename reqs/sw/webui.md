@@ -1002,3 +1002,22 @@ Without an item chosen the web UI shall show the project, first how far it is: t
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f06a8896-306a-471e-86b4-f2b4ebff6a90" type="sw-req" status="implemented">
+```
+
+### The projects that use this one, in the web UI
+
+Below what a project holds, its first page shall list the projects that use it: those its model lists that hold a link to one of its items or take a definition from it, also through a third project. A project it only lists is not among them; one that is not available is, since nobody can tell.
+
+- A row shall have the project's name, a link to its first page, and in short how far it is: its required links, those to review, its errors and warnings. The numbers shall be those that project's own page has.
+- One that is not available, or whose files can't be read any more, shall have the reason in place of every number.
+- The page shall not wait for the list. The rows shall come ten at a time after the page's own numbers, say how many are counted, and end when the page is left. Ten show, the others on request; once all are counted, those not known come first, then those with errors.
+- A project shall be counted again only after a change of it or of a project its model lists.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-69</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
