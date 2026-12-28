@@ -317,7 +317,11 @@ is in `docs/architecture.md` and `docs/adr/`.
   sides (`.gitattributes`), or a field renamed on one of them would go unseen.
 - Web: a new form or box that asks the server again before it is answered asks through
   `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource`, or `resource_for` where another choice ends the read before (never `LocalResource::new`,
-  which loses a choice made while the view opens). The answer to a write is never dropped.
+  which loses a choice made while the view opens, or one that wakes a view reading it too). The answer to a write is never dropped.
+- Web: the items (`Store::index`) mostly come after what a view reads. What is drawn by them
+  untracked calls `Store::track_names` and is set by a closure (`inner_html=move || …`), or it
+  stays as drawn without them. A form that opens takes the keyboard by `keyboard::to`, `within` or
+  `drawn`, never from a timer or the next frame: a letter typed before that is lost.
 - Web: a signal read in the body of a view (`edit::writable()`), not in a `part` or a memo, has
   the whole perspective made anew at each change of it: what is chosen and scrolled to is lost.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address

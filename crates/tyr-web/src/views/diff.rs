@@ -206,16 +206,48 @@ pub fn rich_html(old: &[Leaf], new: &[Leaf], context: usize, side: bool) -> (Str
 /// A text, or a long field's Markdown, as rich text; a note with a way to the Markdown when
 /// only the Markdown changed.
 fn rich_text(old: &str, new: &str, what: Read, context: usize, side: bool) -> AnyView {
-    let leaves = |t: &str| crate::shell::markdown_leaves(t, what);
-    let (html, otherwise) = rich_html(&leaves(old), &leaves(new), context, side);
-    let note = (!otherwise).then(|| {
-        view! {
+    let (old, new, what) = (old.to_string(), new.to_string(), Reads::of(what));
+    // Compared again when the items its references name come or are called otherwise; the rest
+    // of the diff is not drawn again for that.
+    let read = crate::effects::memo(move || {
+        let leaves = |t: &str| crate::shell::markdown_leaves(t, what.read());
+        rich_html(&leaves(&old), &leaves(&new), context, side)
+    });
+    let otherwise = crate::effects::memo(move || read.with(|r| r.1));
+    view! {
+        {part(move || (!otherwise.get()).then(|| view! {
             <p class="diff-note">"Only the Markdown changed, not what it shows."
                 <button class="sm" on:click=move |_| set_diff_rich(false)>"Markdown"</button></p>
-        }
-    });
-    view! { {note}<div class="diff-text md rdiff" on:click=follow_refs inner_html=html></div> }
+        }))}
+        <div class="diff-text md rdiff" on:click=follow_refs inner_html=move || read.with(|r| r.0.clone())></div>
+    }
         .into_any()
+}
+
+/// A [`Read`] kept for reading again.
+#[derive(Clone)]
+enum Reads {
+    Item(String),
+    Field(String, String),
+    Other,
+}
+
+impl Reads {
+    fn of(what: Read) -> Reads {
+        match what {
+            Read::Item(id) => Reads::Item(id.into()),
+            Read::Field(id, name) => Reads::Field(id.into(), name.into()),
+            Read::Prose | Read::Other => Reads::Other,
+        }
+    }
+
+    fn read(&self) -> Read<'_> {
+        match self {
+            Reads::Item(id) => Read::Item(id),
+            Reads::Field(id, name) => Read::Field(id, name),
+            Reads::Other => Read::Other,
+        }
+    }
 }
 
 /// The changed fields of a diff's item: the long values, each whole with its change as a
@@ -248,7 +280,7 @@ fn long_field(d: &Value, f: &FieldDiff, t: &TextDiff, side: bool, rich: bool) ->
             .any(|s| s.name == f.name && s.ty == "markdown");
     let shown = match id {
         Some(id) if rich && markdown => {
-            untrack(|| rich_text(&t.old, &t.new, Read::Field(id, &f.name), usize::MAX, side))
+            rich_text(&t.old, &t.new, Read::Field(id, &f.name), usize::MAX, side)
         }
         _ => {
             let hunks = (t.hunks.iter())
@@ -458,15 +490,12 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         {prose_words(&d, true).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
                     {(!hunks.is_empty()).then(|| if rich {
-                        // Not redrawn when another project changes (`markdown_leaves` follows them).
-                        untrack(|| {
-                            let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
-                                (None, Some(id)) => Read::Item(id),
-                                _ => Read::Other,
-                            };
-                            let text = |k: &str| d["text"][k].as_str().unwrap_or("");
-                            rich_text(text("old"), text("new"), what, CONTEXT, side)
-                        })
+                        let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
+                            (None, Some(id)) => Read::Item(id),
+                            _ => Read::Other,
+                        };
+                        let text = |k: &str| d["text"][k].as_str().unwrap_or("");
+                        rich_text(text("old"), text("new"), what, CONTEXT, side)
                     } else {
                         view! { <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div> }.into_any()
                     })}

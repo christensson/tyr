@@ -8,6 +8,10 @@
 /// that starts with a key. Answers the item's key (or short id), for an in-app link.
 pub trait Resolve {
     fn item(&self, target: &str) -> Option<(String, String)>;
+    /// Whether the items are read: before, one not found is not missing.
+    fn read(&self) -> bool {
+        true
+    }
     /// For a link's address that names a Markdown file of the project relative to the
     /// document read: the in-app address that opens it, the file and the anchor.
     fn doc(&self, _url: &str) -> Option<(String, String, String)> {
@@ -1380,15 +1384,17 @@ fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     };
     Some(match r.item(target) {
         Some((key, title)) => (item_link(&key, &inline(shown, r), Some(&title)), len),
-        // Another project's item: this one's index, which lacks it, says nothing about it.
-        None if attr(head, "project").is_some() => {
+        // Another project's item, or the items are not read yet: the index, which lacks it,
+        // says nothing about it.
+        None if attr(head, "project").is_some() || !r.read() => {
             let shown = match inner.trim() {
-                "" => target.chars().take(8).collect(),
+                "" => escape(&target.chars().take(8).collect::<String>()),
                 _ => inline(shown, r),
             };
-            let project = escape(attr(head, "project").unwrap_or(""));
-            let html = format!("<span class=\"ref\" title=\"in {project}\">{shown}</span>");
-            (html, len)
+            let title = attr(head, "project")
+                .map(|p| format!(" title=\"in {}\"", escape(p)))
+                .unwrap_or_default();
+            (format!("<span class=\"ref\"{title}>{shown}</span>"), len)
         }
         None => (
             format!(
@@ -2182,5 +2188,37 @@ mod tests {
         assert!(render("## C#", &(), false).contains(">C#</h2>"));
         assert!(render("## Fix \\#", &(), false).contains(">Fix #</h2>"));
         assert!(render("## Fix ##", &(), false).contains(">Fix</h2>"));
+    }
+
+    /// <tyr-item id="c86be40c-bf42-43e5-b559-37406ca35c0d" type="unittest">
+    /// A reference to an item not found is missing only once the items are read: before, it shows
+    /// its text, else its short id, neither as missing nor as a link.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn missing_only_once_the_items_are_read() {
+        /// The items, before they are read.
+        struct Unread;
+        impl Resolve for Unread {
+            fn item(&self, _: &str) -> Option<(String, String)> {
+                None
+            }
+            fn read(&self) -> bool {
+                false
+            }
+        }
+        let gone = "See <tyr-ref target=\"deadbeef-0000\">SW-9</tyr-ref>.";
+        let bare = "See <tyr-ref target=\"deadbeef-0000\"/>.";
+        let html = render(gone, &Unread, false);
+        assert!(html.contains("<span class=\"ref\">SW-9</span>"), "{html}");
+        let html = render(bare, &Unread, false);
+        assert!(
+            html.contains("<span class=\"ref\">deadbeef</span>"),
+            "{html}"
+        );
+        for text in [gone, bare] {
+            let html = render(text, &(), false);
+            assert!(html.contains("class=\"ref missing\""), "{html}");
+        }
     }
 }

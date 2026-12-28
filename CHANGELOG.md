@@ -901,6 +901,16 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI shows a page opened by its address as when you go there in the app. A document showed
+  references to existing items as missing and kept doing so, the item pane's links to other items led to the
+  document shown, and 2 (Document) pressed before the items were read opened the list of documents.
+  A reference to an item that does not exist is still marked.
+- In the web UI's Document opened by its address, the next document chosen, by a link, Go to or Back,
+  is shown. The first one after opening the page was not read, and the old one stayed under the new address.
+- A letter typed right as a form of the web UI opens (Add link, the fields, a text, a new item, a list of
+  choices, the query builder, Ctrl+F) goes into it. The first ones were lost.
+- ↑ ↓ in the web UI's Search start at the focused item also when the page is opened by its address with a
+  query of more than 200 matches; they started at the first match.
 - `tyr move` out of a source file deleted code that stood between an item's tags. It now takes
   comment lines and blank lines only, and refuses, naming the line, where an item shares its lines
   with code, other text or another item, below a line that ends in `\`, and in a text of a YAML

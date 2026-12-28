@@ -290,17 +290,13 @@ pub(crate) fn field_blocks(
             let edit = (kind == "markdown")
                 .then(|| crate::edit::edit_field_button(id, n))
                 .flatten();
-            let text = crate::edit::value_text(v);
-            let body = if kind == "markdown" {
-                let html = markdown_read(&text, false, Read::Field(id, n));
-                view! { <div class="md" inner_html=html></div> }.into_any()
-            } else {
-                view! { <div class="plain" inner_html=crate::shell::plain_read(&text, id, n)></div> }.into_any()
-            };
+            let markdown = kind == "markdown";
+            let class = if markdown { "md" } else { "plain" };
+            let html = crate::shell::value_read(v, markdown, id, n);
             view! {
                 <section class="field-block">
                     <h4 class="laid-name">{crate::words::name_view(ty, n)}{edit}</h4>
-                    {body}
+                    <div class=class inner_html=html></div>
                 </section>
             }
         })

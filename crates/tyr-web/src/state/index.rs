@@ -361,6 +361,20 @@ pub fn names_an_item(i: &Index, others: &[Names], s: &str) -> bool {
     )
 }
 
+/// Whether an item of `new` is called otherwise than in `old`, is somewhere else or of another
+/// type, or was not there: what a text's references, autolinks and links are drawn by.
+pub fn called_otherwise(old: &Index, new: &Index) -> bool {
+    let same = |a: &Row, b: &Row| {
+        a.id == b.id
+            && a.key == b.key
+            && a.title == b.title
+            && a.names == b.names
+            && a.ty == b.ty
+            && a.file == b.file
+    };
+    old.rows.len() != new.rows.len() || (old.rows.iter().zip(&new.rows)).any(|(a, b)| !same(a, b))
+}
+
 /// The ids of `old`'s items that `new` lacks.
 pub fn gone(old: &Index, new: &Index) -> Vec<String> {
     (old.rows.iter())

@@ -37,11 +37,28 @@ use requests::*;
 use top_bar::*;
 
 /// Names items for the Markdown renderer.
-pub struct Names<'a>(pub &'a Index);
+pub struct Names<'a> {
+    index: &'a Index,
+    /// It holds the project shown: not yet at first, nor after a switch, when the one before
+    /// may have an item of the same key.
+    here: bool,
+}
+
+impl<'a> Names<'a> {
+    pub fn of(index: &'a Index) -> Names<'a> {
+        let here = store().index_here();
+        Names { index, here }
+    }
+}
 
 impl md::Resolve for Names<'_> {
     fn item(&self, target: &str) -> Option<(String, String)> {
-        self.0.named(target).map(|r| (r.name(), r.title()))
+        let row = self.index.named(target).filter(|_| self.here);
+        row.map(|r| (r.name(), r.title()))
+    }
+
+    fn read(&self) -> bool {
+        self.here
     }
 }
 
@@ -53,6 +70,10 @@ pub struct InDoc<'a>(pub Names<'a>, pub String, pub String);
 impl md::Resolve for InDoc<'_> {
     fn item(&self, target: &str) -> Option<(String, String)> {
         self.0.item(target)
+    }
+
+    fn read(&self) -> bool {
+        self.0.read()
     }
 
     fn doc(&self, url: &str) -> Option<(String, String, String)> {
@@ -90,6 +111,10 @@ impl md::Resolve for Reading<'_> {
         self.inner.item(target)
     }
 
+    fn read(&self) -> bool {
+        self.inner.read()
+    }
+
     fn doc(&self, url: &str) -> Option<(String, String, String)> {
         self.inner.doc(url)
     }
@@ -104,7 +129,7 @@ impl md::Resolve for Reading<'_> {
 pub fn markdown(text: &str, skip_title: bool) -> String {
     store()
         .index
-        .with_untracked(|i| md::render(text, &Names(i), skip_title))
+        .with_untracked(|i| md::render(text, &Names::of(i), skip_title))
 }
 
 /// What a text read in a view is, for the autolinks that apply to it (ADR 0031).
@@ -123,7 +148,7 @@ pub enum Read<'a> {
 /// A text's leaves for reading, as [`markdown_read`] renders it (a rich diff's blocks).
 pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
     let s = store();
-    s.track_others();
+    s.track_names();
     let links = s.autolinks.get_value();
     s.index.with_untracked(|i| {
         let which = links.as_ref().and_then(|l| which(l, i, what));
@@ -132,22 +157,22 @@ pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
             links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
             &|k| s.names_an_item(i, k),
         );
-        md::leaves(&text, &Names(i))
+        md::leaves(&text, &Names::of(i))
     })
 }
 
 /// Render Markdown for reading: [`markdown`] with the project's autolinks as links.
 pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
     let s = store();
-    s.track_others();
+    s.track_names();
     let links = s.autolinks.get_value();
     s.index.with_untracked(|i| {
         let which = links.as_ref().and_then(|l| which(l, i, what));
-        let names = Names(i);
+        let names = Names::of(i);
         let in_doc;
         let r: &dyn md::Resolve = match (what, s.route.with_untracked(|r| r.file.clone())) {
             (Read::Prose, Some(f)) => {
-                in_doc = InDoc(Names(i), s.project(), f);
+                in_doc = InDoc(Names::of(i), s.project(), f);
                 &in_doc
             }
             _ => &names,
@@ -175,7 +200,7 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
 /// A `text` field's value for reading, as HTML: escaped, its autolinks links.
 pub fn plain_read(text: &str, id: &str, field: &str) -> String {
     let s = store();
-    s.track_others();
+    s.track_names();
     let Some(links) = s.autolinks.get_value() else {
         return md::escape(text);
     };
@@ -184,6 +209,21 @@ pub fn plain_read(text: &str, id: &str, field: &str) -> String {
             Some(w) => md::plain_read(text, &links.rules.find(text, w, &|k| s.names_an_item(i, k))),
             None => md::escape(text),
         })
+}
+
+/// The value `v` of the field `name` of item `id` for reading, as HTML read again when the
+/// items it names are: [`markdown_read`], or [`plain_read`] for plain text.
+pub fn value_read(
+    v: &Value,
+    markdown: bool,
+    id: &str,
+    name: &str,
+) -> impl Fn() -> String + Send + 'static {
+    let (text, id, name) = (crate::edit::value_text(v), id.to_string(), name.to_string());
+    move || match markdown {
+        true => markdown_read(&text, false, Read::Field(&id, &name)),
+        false => plain_read(&text, &id, &name),
+    }
 }
 
 /// The rules that apply to `what`; `None` for none.
@@ -369,8 +409,13 @@ pub fn persp_icon(p: Persp) -> Icon {
 pub fn item_chip(name: String, title: String) -> AnyView {
     let s = store();
     let n = name.clone();
-    // Its address, for hovering and opening in a new tab; a click focuses here.
-    let href = s.focus_route(&name).url();
+    // Its address, for hovering and opening in a new tab; a click focuses here. In Document it
+    // names the item's file, which the index knows, once it is read.
+    let to = name.clone();
+    let href = move || {
+        s.track_names();
+        s.focus_route(&to).url()
+    };
     view! {
         <a class="chip" href=href title=title on:click=move |ev| { ev.stop_propagation(); if opens_elsewhere(&ev) { return; } ev.prevent_default(); s.focus(&n); }>{name}</a>
     }
@@ -925,7 +970,14 @@ mod tests {
     #[test]
     fn prose_links_open_other_documents() {
         let index = Index::default();
-        let r = InDoc(Names(&index), "tyr/x".into(), "docs/adr/a.md".into());
+        let r = InDoc(
+            Names {
+                index: &index,
+                here: true,
+            },
+            "tyr/x".into(),
+            "docs/adr/a.md".into(),
+        );
         let html = md::render(
             "[B](b.md#set-up), [out](../../../x.md), [code](../src/x.rs) and [web](https://x.org/b.md).",
             &r,
@@ -948,7 +1000,14 @@ mod tests {
             "{html}"
         );
         // Elsewhere (an item's text), a relative link stays inert.
-        let html = md::render("[B](b.md)", &Names(&index), false);
+        let html = md::render(
+            "[B](b.md)",
+            &Names {
+                index: &index,
+                here: true,
+            },
+            false,
+        );
         assert!(html.contains("<span class=\"link\""), "{html}");
     }
 

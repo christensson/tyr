@@ -60,7 +60,8 @@ fn request_card(r: PointRequest, now: u64) -> AnyView {
     let s = store();
     let (seen, n, next) = progress(&r);
     let id = r.request.clone();
-    let html = r.message.as_deref().map(|m| markdown(m, false));
+    // A message may come before the items it names.
+    let html = (r.message.clone()).map(|m| move || markdown_read(&m, false, Read::Other));
     let places = r.targets.iter().enumerate().map(|(k, t)| {
         let m = r.marks.get(k).cloned().unwrap_or_default();
         let r2 = r.clone();

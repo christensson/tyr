@@ -65,8 +65,9 @@ pub struct Store {
     /// The projects whose names are being read, so that a burst of changes reads each once.
     /// Whether another read was asked for meanwhile.
     pub others_reading: StoredValue<HashMap<String, bool>>,
-    /// Bumped when names of other projects come: reading views draw again with them.
-    pub others_rev: RwSignal<u64>,
+    /// Bumped when what the items are called changes, here or in another project, and when
+    /// they come ([`Store::track_names`]): reading views draw again with them.
+    pub names_rev: RwSignal<u64>,
     pub diags: RwSignal<Vec<Diag>>,
     /// What only `tyr check --strict` finds: no problems, so nothing counts or marks them.
     pub only_strict: RwSignal<Vec<Diag>>,
@@ -249,6 +250,21 @@ fn take(project: &str, shown: &str, rev: u64, ours: Option<u64>) -> bool {
     project == shown && ours.is_none_or(|ours| rev >= ours)
 }
 
+/// Whether `r` goes to the document of an item, which is known only once the items are `read`.
+fn waits_for_file(r: &Route, read: bool) -> bool {
+    !read && r.persp == Persp::Document && r.file.is_none() && r.item.is_some()
+}
+
+/// Where focusing `item` goes from `r` while the items are not read: which file it is in is
+/// not known, and it is not the one shown.
+fn unread_route(mut r: Route, item: &str) -> Route {
+    r.item = Some(item.to_string());
+    if r.persp == Persp::Document {
+        r.file = None;
+    }
+    r
+}
+
 /// `doc` without a file: every document.
 #[derive(Debug, Default, Deserialize)]
 pub struct DocList {
@@ -340,7 +356,7 @@ impl Store {
             display,
             others: StoredValue::new(Vec::new()),
             others_reading: StoredValue::new(HashMap::new()),
-            others_rev: RwSignal::new(0),
+            names_rev: RwSignal::new(0),
             diags,
             only_strict: RwSignal::new(Vec::new()),
             cut_off: RwSignal::new(None),
@@ -494,7 +510,17 @@ impl Store {
         if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
             let _ = h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
         }
+        self.ask_doc(&r);
         self.route.set(r);
+    }
+
+    /// Going to an item's document before the items are read, which say which it is:
+    /// [`Store::put_index`] opens it then.
+    fn ask_doc(&self, r: &Route) {
+        let read = self.index_of.with_value(|p| *p == r.project);
+        if waits_for_file(r, read) {
+            self.doc_asked.set_value(true);
+        }
     }
 
     /// The name of the served project `id`, as the top bar shows it; else its id.
@@ -525,6 +551,7 @@ impl Store {
         if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
             let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
         }
+        self.ask_doc(&r);
         self.route.set(r);
     }
 
@@ -548,6 +575,9 @@ impl Store {
     /// Where focusing `item` goes: this perspective (Document follows the item's file).
     pub fn focus_route(&self, item: &str) -> Route {
         let mut r = self.route.get_untracked();
+        if !self.index_here() {
+            return unread_route(r, item);
+        }
         let (key, file) = self.index.with_untracked(|i| {
             i.find(item)
                 .map_or((None, None), |x| (x.key.clone(), Some(x.file.clone())))
@@ -661,7 +691,8 @@ impl Store {
         }
         r.persp = p;
         if p == Persp::Document && r.file.is_none() {
-            r.file = r.item.as_ref().and_then(|i| {
+            let item = r.item.as_ref().filter(|_| self.index_here());
+            r.file = item.and_then(|i| {
                 self.index
                     .with_untracked(|x| x.find(i).map(|r| r.file.clone()))
             });
@@ -901,9 +932,11 @@ impl Store {
             .with(|f| (f.iter().filter(|x| x.0 == id).map(|x| x.1.clone())).collect())
     }
 
-    /// Track the other projects' names, for a reading view that skips them.
-    pub fn track_others(&self) {
-        self.others_rev.track();
+    /// Track what the items are called and where they are, here and in the other projects:
+    /// what is drawn by the index read untracked is drawn again when that changes, first when
+    /// the items come, and not with every change of the project.
+    pub fn track_names(&self) {
+        self.names_rev.track();
     }
 
     /// Read again the names of the other served projects' items whose revision is not
@@ -977,7 +1010,7 @@ impl Store {
                         }
                     });
                     if stored {
-                        s.others_rev.update(|n| *n += 1);
+                        s.names_rev.update(|n| *n += 1);
                     }
                 }
                 if again {
@@ -1093,6 +1126,9 @@ impl Store {
         let old = (self.index).try_update_untracked(|i| std::mem::replace(i, idx));
         self.index.notify();
         let old = old.filter(|_| same).unwrap_or_default();
+        if !same || (self.index).with_untracked(|i| called_otherwise(&old, i)) {
+            self.names_rev.update(|n| *n += 1);
+        }
         let now = |n: &str| {
             (self.index).with_untracked(|i| i.renamed_from(&old, n).or_else(|| i.renamed_to(n)))
         };
@@ -1544,8 +1580,9 @@ impl Store {
         let (vcs, review) = served
             .as_ref()
             .map_or((false, false), |p| (p.vcs, p.review));
-        // The index is the shown project's: another project's places are named as given.
-        let here = self.project() == project;
+        // The index is the shown project's, once it is read: until then, and another
+        // project's, places are named as given.
+        let here = self.project() == project && self.index_here();
         let (route, pick, note) = self.index.with_untracked(|i| {
             if here {
                 place_route(&place, &project, i, vcs, review)
@@ -1553,9 +1590,6 @@ impl Store {
                 place_route(&place, &project, &Index::default(), vcs, review)
             }
         });
-        self.doc_asked.set_value(
-            !here && route.persp == Persp::Document && route.file.is_none() && route.item.is_some(),
-        );
         self.requests.update(|v| {
             if let Some(m) = v
                 .iter_mut()
@@ -2292,5 +2326,76 @@ mod tests {
         assert_eq!(gone(&old, &new), ["a", "b"]);
         assert!(feed.forget(&gone(&old, &new)));
         assert!(feed.fresh.is_empty());
+    }
+
+    /// <tyr-item id="cdd316cc-5601-47de-9ceb-8e1106fca538" type="unittest">
+    /// Texts are drawn again when the items come and when one is called otherwise, moved to another
+    /// file, added or removed, not when only its lines, links or status change; each way to read a
+    /// text follows that.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn texts_follow_what_the_items_are_called() {
+        let of = |rows: Vec<Row>| {
+            let mut i = Index::default();
+            i.rows = rows;
+            i
+        };
+        let rows = || vec![row("a", "SW-1", &[]), row("b", "SW-2", &[("refines", "a")])];
+        let old = of(rows());
+        assert!(called_otherwise(&Index::default(), &old));
+        assert!(!called_otherwise(&old, &of(rows())));
+        let changed = |f: fn(&mut Row)| {
+            let mut r = rows();
+            f(&mut r[0]);
+            called_otherwise(&old, &of(r))
+        };
+        assert!(changed(|r| r.key = Some("SW-9".into())));
+        assert!(changed(|r| r.title = Some("Other".into())));
+        assert!(changed(|r| r.file = "b.md".into()));
+        assert!(changed(|r| r.ty = "u".into()));
+        assert!(!changed(|r| r.line = 7));
+        assert!(!changed(|r| r.status = Some("done".into())));
+        assert!(!changed(|r| r.links.clear()));
+        assert!(called_otherwise(&old, &of(rows()[..1].to_vec())));
+        let shell = include_str!("shell.rs");
+        for f in [
+            "markdown_read",
+            "markdown_leaves",
+            "plain_read",
+            "item_chip",
+        ] {
+            let at = shell.find(&format!("fn {f}(")).expect(f);
+            let body = &shell[at..at + shell[at..].find("\n}\n").unwrap()];
+            assert!(body.contains("track_names()"), "{f}");
+        }
+    }
+
+    /// <tyr-item id="c86f3bf4-3b63-4dc9-9ff5-110e4f097586" type="unittest">
+    /// Going to an item in Document before the items are read names no document, least of all the
+    /// one shown, and is asked for again once they are; elsewhere, or with the document named, there
+    /// is nothing to wait for.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_items_document_waits_for_the_items() {
+        let mut r = Route {
+            persp: Persp::Document,
+            file: Some("a.md".into()),
+            ..Route::default()
+        };
+        assert!(!waits_for_file(&r, false));
+        r.item = Some("SW-1".into());
+        assert!(!waits_for_file(&r, false));
+        let to = unread_route(r.clone(), "SW-2");
+        assert_eq!(
+            (to.item.as_deref(), to.file.as_deref()),
+            (Some("SW-2"), None)
+        );
+        assert!(waits_for_file(&to, false) && !waits_for_file(&to, true));
+        r.persp = Persp::Browse;
+        let to = unread_route(r, "SW-2");
+        assert_eq!(to.item.as_deref(), Some("SW-2"));
+        assert!(!waits_for_file(&to, false));
     }
 }

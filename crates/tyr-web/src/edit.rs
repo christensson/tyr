@@ -434,15 +434,15 @@ pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
     let tall = tall(&t);
     let open = RwSignal::new(false);
     let cut = move || tall && !open.get();
-    let body = if kind == "markdown" {
-        let html = crate::shell::markdown_read(&t, false, crate::shell::Read::Field(id, name));
-        view! { <div class="md long-value" class:clamped=cut inner_html=html></div> }.into_any()
+    let markdown = kind == "markdown";
+    let class = if markdown {
+        "md long-value"
     } else {
-        let html = crate::shell::plain_read(&t, id, name);
-        view! { <div class="long-value plain" class:clamped=cut inner_html=html></div> }.into_any()
+        "long-value plain"
     };
+    let html = crate::shell::value_read(v, markdown, id, name);
     view! {
-        {body}
+        <div class=class class:clamped=cut inner_html=html></div>
         {tall.then(|| view! {
             <button class="sm ghost show-all" aria-expanded=move || open.get().to_string()
                 on:click=move |ev| { ev.stop_propagation(); open.update(|o| *o = !*o); }>
@@ -1748,9 +1748,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     let named = StoredValue::new(name.clone());
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
-    let obsolete = s
-        .index
-        .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
+    let obsolete = v["obsolete"] == true;
     let Asking {
         confirm,
         retiring,
@@ -1832,7 +1830,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         false => obsolete.then_some("This item is obsolete: bring it back to link to it"),
     };
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
-    let back = crate::itemize::turn_back_blocked(v);
+    // Followed: the items that link to it may come after it.
+    let back = crate::itemize::turn_back_blocked(v).get();
     let id3 = id.clone();
     let new_from = StoredValue::new((id.clone(), name.clone()));
     let after = move |down| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, down));

@@ -1234,7 +1234,8 @@ fn doc_body(
                                 return view! { <div class="prose md" id=id><p class="muted">{why}</p></div> }.into_any();
                             }
                             if !editable {
-                                let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { prose_read(t) };
+                                let t = t.to_string();
+                                let html = move || if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(&t)) } else { prose_read(&t) };
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
                             }
                             let (f, t, hash) = (file.clone(), t.to_string(), p["hash"].as_str().map(str::to_string));
@@ -1295,9 +1296,6 @@ fn doc_body(
                             let id = id.clone();
                             move |t: &str| markdown_read(t, false, if id.is_empty() { Read::Other } else { Read::Item(&id) })
                         };
-                        // One with queries is drawn in its body's own closure: the check, read
-                        // after the document, says which of them fail.
-                        let html = (!text.contains("<tyr-query")).then(|| read(&text));
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
                         // elsewhere and nothing on the left; the key when `doc` gives none.
@@ -1337,7 +1335,9 @@ fn doc_body(
                                 <span class="margin-tools">{ed_here.button(name.clone(), focused)}{ed_here.move_button(name.clone())}</span>
                             }
                         });
-                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone().unwrap_or_else(|| read(&text)), &laid, obsolete, &id7));
+                        // Read in its own closure: the items it refers to and the check, which
+                        // says which of its queries fail, may come after the document.
+                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(read(&text), &laid, obsolete, &id7));
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
                         view! {

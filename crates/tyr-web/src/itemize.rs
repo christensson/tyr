@@ -449,7 +449,7 @@ fn prose_blocks(
 /// the last block chosen, or where a new item goes, while it is open there, the blocks after
 /// that one below the form. `can_new`: its headings get New item, and each the menu of its chapter.
 pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
-    let button = |at: usize| {
+    let button = move |at: usize| {
         DRAWN.with(|d| {
             let d = d.borrow();
             let h = d.heads.iter().find(|h| h.line == at)?;
@@ -460,8 +460,13 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
             Some(new + &crate::chapters::button(h))
         })
     };
-    let read = |t: &str| markdown_read(t, false, Read::Prose);
-    let blocks = prose_blocks(line, text, &read, &button);
+    let text = text.to_string();
+    // What the references read follows the items, which may come after the document. Set in
+    // the elements below: an open form between them is not drawn again.
+    let blocks = crate::effects::memo(move || {
+        let read = |t: &str| markdown_read(t, false, Read::Prose);
+        prose_blocks(line, &text, &read, &button)
+    });
     let (state, choice) = (st(), st().choice);
     // The block the form follows, and whether that is a chapter's: changes only as a form
     // opens, closes or moves.
@@ -482,20 +487,26 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
     });
     view! {
         {crate::effects::part(move || {
-            let n = blocks.len();
+            let n = blocks.with_untracked(Vec::len);
             let after = after.get();
             let cut = after.map_or(n, |(b, _)| (b + 1).min(n));
-            // New nodes: the chosen blocks are marked again, when this part holds them.
-            if choice.with_untracked(|c| c.as_ref().is_some_and(|c| c.line == line)) {
-                request_animation_frame(show_chosen);
-            }
-            let md = |html: String| view! { <div class="md" data-part=line.to_string() inner_html=html></div> };
-            let rest = (cut < n).then(|| md(blocks[cut..].concat()));
+            let md = |from: usize, to: usize| {
+                let choice = choice.clone();
+                let html = move || {
+                    // New nodes: the chosen blocks are marked again, when this part holds them.
+                    if choice.with_untracked(|c| c.as_ref().is_some_and(|c| c.line == line)) {
+                        request_animation_frame(show_chosen);
+                    }
+                    blocks.with(|b| b[from.min(b.len())..to.min(b.len())].concat())
+                };
+                view! { <div class="md" data-part=line.to_string() inner_html=html></div> }
+            };
+            let rest = (cut < n).then(|| md(cut, n));
             let form = after.map(|(_, chapter)| match chapter {
                 true => crate::chapters::form(),
                 false => form_body(),
             });
-            view! { {md(blocks[..cut].concat())} {form} {rest} }
+            view! { {md(0, cut)} {form} {rest} }
         })}
     }
     .into_any()
@@ -959,27 +970,25 @@ pub fn turn_back(ids: Vec<String>) {
 
 /// Whether item `v` (as `show` gives it) may be turned back into text: in a Markdown
 /// file of this project, nothing linking to it. Else why not.
-pub fn turn_back_blocked(v: &Value) -> Option<String> {
-    let file = v["file"].as_str().unwrap_or("");
-    if !is_markdown(file) {
-        return Some("It is in a source file: its text has no place as prose".into());
-    }
-    let id = v["id"].as_str().unwrap_or("");
-    let from: Vec<String> = store().index.with_untracked(|i| {
-        (i.rows.iter())
-            .filter(|r| {
-                r.links
-                    .iter()
-                    .any(|l| l.project.is_none() && l.target == id)
+pub fn turn_back_blocked(v: &Value) -> Memo<Option<String>> {
+    let in_code = !is_markdown(v["file"].as_str().unwrap_or(""));
+    let id = v["id"].as_str().unwrap_or("").to_string();
+    crate::effects::memo(move || {
+        if in_code {
+            return Some("It is in a source file: its text has no place as prose".into());
+        }
+        store().index.with(|i| {
+            let links = |r: &&crate::state::Row| {
+                (r.links.iter()).any(|l| l.project.is_none() && l.target == id)
+            };
+            let mut from = i.rows.iter().filter(links);
+            let one = from.next()?.name();
+            Some(match from.count() {
+                0 => format!("{one} links to it"),
+                n => format!("{one} and {n} more link to it"),
             })
-            .map(|r| r.name())
-            .collect()
-    });
-    match from.as_slice() {
-        [] => None,
-        [one] => Some(format!("{one} links to it")),
-        [one, ..] => Some(format!("{one} and {} more link to it", from.len() - 1)),
-    }
+        })
+    })
 }
 
 /// Whether `path` matches the glob `pat` (`*`, `**`, `?`); a pattern with other
