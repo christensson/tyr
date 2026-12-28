@@ -105,7 +105,7 @@ would cost a search through all files (`git log -S`, 1 to 3 s) for every item's 
 
 ## Each question once (amended 2026-12)
 
-`report --base` of a product with five linked projects started git 170 times and asked 60 different
+`report --base` of a product with five linked projects started git 160 times and asked 60 different
 questions. Within one command each is now asked once (`vcs::once()`, SW-VCS-23): `Git::run_raw` keeps
 git's output by folder and arguments for as long as the guard lives, and the `git cat-file` of a
 folder is shared. The dangerous error is an answer kept too long, such as a pass that is out of date
@@ -117,12 +117,16 @@ counted as current. So:
 | The commit that `HEAD`, a branch or a tag names | one command, so that all parts speak of one commit | its end, never across commands, looks or requests |
 | What a commit holds or changed | one command | its end |
 | The work tree: `diff`, `ls-files`, `status` | one command | its end, or a file tyr writes in it |
-| All of them | | the write lock gained: another writer may have been there while it was waited for |
+| All of them | | the write lock gained: another writer may have been there while it was waited for; results read from a pipe (`tests \| tyr events /dev/stdin`): the tests ran meanwhile |
 | git that could not be started; a comparison with an index of tyr's own | never | |
 
 - **Why a command.** The items come from a snapshot read before the first question. The first
   answer is the nearest to it: a third `git diff` a second later saw a change that the other parts
   had not, and the report contradicted itself. A report describes the state at its start.
+- **A commit between two questions.** `HEAD~1` is counted from the commit that `HEAD` was first.
+  `git status` compares with the commit that `HEAD` is by then, and says which: is that another
+  one, tyr compares the files with the commit it has, so that a change committed meanwhile is not
+  taken for no change. Two names of one branch (`HEAD` and `main`) are still two questions.
 - **A name is resolved once**, then git is asked by the commit's id, also for a file.
 - **Git's output is kept, not what tyr made of it.** The looks past git's word (ADR 0061) are made
   each time, with the files that the caller reads.

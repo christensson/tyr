@@ -207,8 +207,9 @@ pub(super) type Place = Vec<(PathBuf, DotGit)>;
 /// A `.git`, as far as it says which repository it is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum DotGit {
-    /// A further work tree or a submodule: where the repository is.
-    File(String),
+    /// A further work tree or a submodule: where the repository is, as written and where that
+    /// leads.
+    File(String, Option<PathBuf>),
     /// The folder it leads to, and whether it has what git asks for: while it is being made, git
     /// looks further up.
     Folder(PathBuf, bool),
@@ -222,7 +223,7 @@ pub(super) fn place(root: &Path) -> Place {
     let mut found = Place::new();
     for git in root.ancestors().map(|d| d.join(".git")) {
         let (dot, last) = if crate::store::is_dir(&git) {
-            let whole = crate::store::present(&git.join("HEAD"))
+            let whole = names_a_commit(&git.join("HEAD"))
                 && ["objects", "refs"]
                     .iter()
                     .all(|d| crate::store::is_dir(&git.join(d)));
@@ -230,8 +231,10 @@ pub(super) fn place(root: &Path) -> Place {
             (DotGit::Folder(real, whole), whole)
         } else if crate::store::is_file(&git) {
             let text = crate::store::read_string(&git).unwrap_or_default();
-            let whole = text.starts_with("gitdir: ");
-            (DotGit::File(text), whole)
+            let to = text.strip_prefix("gitdir: ").map(|t| t.trim_end());
+            let leads = to.and_then(|t| crate::store::canonical(&git.with_file_name(t)).ok());
+            let whole = to.is_some();
+            (DotGit::File(text, leads), whole)
         } else {
             continue;
         };
@@ -241,6 +244,19 @@ pub(super) fn place(root: &Path) -> Place {
         }
     }
     found
+}
+
+/// Whether the `HEAD` file at `path` is one git accepts: of a branch, born or not, or a commit.
+fn names_a_commit(path: &Path) -> bool {
+    let Ok(text) = crate::store::read_string(path) else {
+        // A link to a branch that has no commit yet, as git once wrote it.
+        return crate::store::present(path);
+    };
+    let id = text.trim_end();
+    match text.strip_prefix("ref:") {
+        Some(branch) => branch.trim_start().starts_with("refs/"),
+        None => matches!(id.len(), 40 | 64) && id.chars().all(|c| c.is_ascii_hexdigit()),
+    }
 }
 
 /// Settings by which git would take a changed file for unchanged: a file monitor's word
@@ -738,20 +754,30 @@ impl Git {
 
     /// The id of the commit that `rev` names. What is asked of it goes by the id: the name may
     /// be another commit's a moment later.
-    fn commit(&self, rev: &str) -> Result<String> {
+    pub(super) fn commit(&self, rev: &str) -> Result<String> {
         if rev.starts_with('-') {
             bail!(InvalidInput, "invalid revision '{rev}'");
         }
-        let out = self.run_raw(&[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{rev}^{{commit}}"),
-        ])?;
-        if !out.status.success() {
-            bail!(NotFound, "unknown revision '{rev}'");
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        let ask = |rev: &str| -> Result<Option<String>> {
+            let commit = format!("{rev}^{{commit}}");
+            let out = self.run_raw(&["rev-parse", "--verify", "--quiet", &commit])?;
+            let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            Ok(out.status.success().then_some(id))
+        };
+        // `HEAD~1` is counted from the commit that `HEAD` was first in this command.
+        let counted = rev.find(['~', '^']).map(|i| rev.split_at(i));
+        let found = match counted {
+            Some((name, steps))
+                if once::keeping() && !name.is_empty() && !rev.contains([':', '{', ' ']) =>
+            {
+                match ask(if name == "@" { "HEAD" } else { name })? {
+                    Some(id) => ask(&format!("{id}{steps}"))?,
+                    None => None,
+                }
+            }
+            _ => ask(if rev == "@" { "HEAD" } else { rev })?,
+        };
+        found.ok_or_else(|| err!(NotFound, "unknown revision '{rev}'"))
     }
 
     /// `rev` by its commit's id while answers are kept, so that all parts of a command read one
@@ -990,7 +1016,12 @@ impl Vcs for Git {
         };
         // The refs are shared by the work trees of a repository; a further one has a HEAD and an
         // index of its own.
-        let (own, shared) = (self.root.join(&dirs[0]), self.root.join(&dirs[1]));
+        // By one name for all projects of a repository: git's is relative to the project.
+        let real = |dir: &PathBuf| {
+            let dir = self.root.join(dir);
+            crate::store::canonical(&dir).unwrap_or(dir)
+        };
+        let (own, shared) = (real(&dirs[0]), real(&dirs[1]));
         WatchPaths {
             files: vec![
                 own.join("HEAD"),
@@ -1167,17 +1198,25 @@ impl Vcs for Git {
         let commit = self.start(None)?;
         // `.` is the project's root (`-C`): another project's changes in the repository
         // do not count. A file not added yet counts: the scan reads it.
+        // With `--branch` it says which commit it compared with: a commit that landed since
+        // `commit` was read (kept for a whole command) would make its changes look like none.
         let status = self.run(&[
             "status",
-            "--porcelain",
+            "--porcelain=v2",
+            "--branch",
             "--untracked-files=normal",
             "--",
             ".",
         ])?;
+        let with = (status.lines()).find_map(|l| l.strip_prefix("# branch.oid "));
+        let changed = match &commit {
+            Some(id) if with != Some(id.as_str()) => !self.changed(id, None, reads)?.is_empty(),
+            _ => status.lines().any(|l| !l.starts_with('#')),
+        };
         let look = self.look(reads)?;
         Ok(Revision {
             commit,
-            dirty: !status.trim().is_empty()
+            dirty: changed
                 || !look.gone.is_empty()
                 || !look.ignored.is_empty()
                 || !self.unwatched(&look, false)?.is_empty(),

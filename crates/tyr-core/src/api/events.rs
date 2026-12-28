@@ -1105,6 +1105,10 @@ impl<'a> Judged<'a> {
     fn file(&mut self, path: &Path, label: String) -> Result<()> {
         let bytes = crate::store::read(path)
             .map_err(|e| err!(Io, "cannot read {}: {e}", path.display()))?;
+        if !crate::store::is_file(path) {
+            // A pipe: the tests ran while it was read, and a commit may have landed meanwhile.
+            crate::vcs::forget();
+        }
         let sha256 = crate::model::sha256_hex(&bytes);
         let Ok(text) = std::str::from_utf8(&bytes) else {
             self.diagnostic(

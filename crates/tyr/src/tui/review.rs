@@ -69,6 +69,8 @@ impl Looking {
             .name("review groups".into())
             .stack_size(crate::STACK_SIZE)
             .spawn(move || {
+                // All links by one commit, that which the versions found are remembered by.
+                let _once = tyr_core::vcs::once();
                 if let Some(r) = tyr_core::stop::with(&flag, || review::run(&mut ws, &args)) {
                     // Nobody waits for it any more.
                     let _ = tell.send(r);
@@ -247,7 +249,9 @@ impl ReviewView {
             reviewed_version: false,
             ..self.args(paths)
         };
+        let once = tyr_core::vcs::once();
         let r = review::run(ws, &args)?;
+        drop(once);
         self.looked.clear();
         let mut known: HashMap<_, _> = (self.links.drain(..))
             .map(|l| (key(&l), (l.group, l.changed)))
@@ -646,7 +650,10 @@ impl ReviewView {
             to: Some(target(l)),
             ..ReviewArgs::default()
         };
-        let r = match review::run(ws, &args) {
+        let once = tyr_core::vcs::once();
+        let r = review::run(ws, &args);
+        drop(once);
+        let r = match r {
             Ok(r) => r,
             Err(e) => {
                 self.follow();

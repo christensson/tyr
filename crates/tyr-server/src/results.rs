@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tyr_core::api::events::results::{
     self, ByItem, FILES_CHANGED, Files, Kept, LOOKING, NONE_NAMED_WEB, Next, PROJECT_CHANGED,
@@ -234,14 +234,17 @@ impl Runs {
     }
 }
 
+/// How long until git is asked again where the history is of a project in no repository.
+const ASK_AGAIN: Duration = Duration::from_secs(15);
+
 /// The run named, and what it was last judged as.
 pub(crate) struct Run {
     pub named: Named,
     /// Held by who looks or judges, until that is done.
     pub(crate) turn: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
-    /// Where the histories are that it is judged by, found once.
-    history: Mutex<Watched>,
+    /// Where the histories are, and when git was last asked again for a project in no repository.
+    history: Mutex<(Watched, Option<Instant>)>,
     kept: Kept,
     /// Held by an answer that looks and does not judge: two of them must not take each other
     /// for a judgement, which would be waited for and told, and so asked after again.
@@ -412,8 +415,13 @@ impl Run {
     fn history(&self, ws: &Workspace) -> VcsState {
         let world = ws.snapshot().world();
         let models = (world.members.iter().flatten()).map(|m| &m.project.model);
-        let mut w = self.history.lock().unwrap_or_else(PoisonError::into_inner);
-        w.look(models, true)
+        let mut h = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let (watched, asked) = &mut *h;
+        let walk = asked.is_none_or(|t| t.elapsed() >= ASK_AGAIN);
+        if walk {
+            *asked = Some(Instant::now());
+        }
+        watched.look(models, walk)
     }
 
     /// What the results are now: judged when they are out of date, unless the files are
@@ -681,12 +689,12 @@ pub(crate) fn watch(hub: Arc<Hub>, look: Duration, walk: Duration) {
     tokio::spawn(async move {
         let mut looks = tokio::time::interval(look);
         looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut walked = std::time::Instant::now();
+        let mut walked = Instant::now();
         loop {
             looks.tick().await;
             let walks = walked.elapsed() >= walk;
             if walks {
-                walked = std::time::Instant::now();
+                walked = Instant::now();
             }
             let hub = hub.clone();
             let _ = tokio::task::spawn_blocking(move || hub.look_at_results(walks)).await;

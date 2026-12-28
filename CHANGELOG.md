@@ -748,8 +748,6 @@ pre-release and builds from source.
 - Alerts in the web UI have a colour and an icon for each kind, as the terminal UI has the colours:
   Note blue, Tip green, Important violet, Warning yellow, Caution red. Before, Note, Tip and
   Important were all blue, and Warning and Caution yellow. In a diff the bar has the colour.
-- A `tyr webui` or `tyr mcp --port` where nothing changes no longer starts `git`; it did twice every
-  2 s for each project with `vcs: git`.
 - Commands, MCP tools and the server's operations start `git` far less often: each question is asked
   once per command, so that all parts of a report speak of the same commit, the one at its start. `tyr
   report --base` on a product with five linked projects starts it 60 times, not 160. A

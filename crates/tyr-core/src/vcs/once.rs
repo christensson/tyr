@@ -6,7 +6,7 @@
 //! that a report does not see. So nothing is kept without a [`Once`], which lives on the stack
 //! of what it is for; a write ends what it may change ([`forget_work_tree`]), and a write lock
 //! gained ends all ([`forget`]), since another writer may have been there while it was waited
-//! for. A caller without a [`Once`] is slow, never wrong.
+//! for, and so does a pipe read to its end. A caller without a [`Once`] is slow, never wrong.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -434,6 +434,85 @@ mod tests {
             );
         }
         assert_eq!(take_runs().len(), 0);
+    }
+
+    /// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a13" type="unittest">
+    /// A commit that lands between two questions of one command: a pass of a requirement that was
+    /// changed and not committed at the first is not counted as current by it, and `HEAD~1` and
+    /// `@~1` are counted from the commit that `HEAD` was first.
+    /// <tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_commit_between_two_questions_hides_no_change() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let dir = top(&d);
+        project(&dir, 2, "vcs: git\n");
+        git(&dir, &["init", "-q"]);
+        let first = commit(&dir);
+        let second = commit(&dir);
+        requirements(&dir, 2, "Within 5 s.");
+        run(&dir, 2, &[&second]);
+        let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let git_of = Git::open(&dir).unwrap();
+        let _once = once();
+        assert_eq!(git_of.last_commit().unwrap(), Some(second.clone()));
+        let third = commit(&dir);
+        let r = git_of
+            .revision(&Reads::new(&ws.project().model, &ws.project().known_files))
+            .unwrap();
+        assert_eq!((r.commit, r.dirty), (Some(second.clone()), true));
+        let (outdated, noted) = judged(&ws);
+        assert!(outdated == 2 || noted, "a pass of what it was before");
+        for rev in ["HEAD~1", "@~1", "HEAD^", "@^"] {
+            assert_eq!(git_of.commit(rev).unwrap(), first, "{rev}");
+        }
+        forget();
+        assert_eq!(git_of.commit("HEAD~1").unwrap(), second);
+        assert_eq!(git_of.commit("@").unwrap(), third);
+        assert!(git_of.commit("nothing~1").is_err());
+    }
+
+    /// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a14" type="unittest" runs_on="linux, macos">
+    /// Results read from a pipe, whose tests run for long: a requirement changed at the start and
+    /// committed before the pipe ends makes the passes of the commit before out of date, although
+    /// git was asked for the last commit before the read.
+    /// <tyr-link type="verifies" target="71f95ec6-688c-47be-ad47-379a4df7236b"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn what_waits_for_a_pipe_asks_again() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let dir = top(&d);
+        project(&dir, 2, "vcs: git\n");
+        git(&dir, &["init", "-q"]);
+        let first = commit(&dir);
+        requirements(&dir, 2, "Within 5 s.");
+        run(&dir, 2, &[&first]);
+        let (log, pipe) = (dir.join(".git/run.log"), dir.join(".git/pipe"));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let _once = once();
+        assert_eq!(Git::open(&dir).unwrap().last_commit().unwrap(), Some(first));
+        let (repo, to) = (dir.clone(), pipe.clone());
+        let tests = std::thread::spawn(move || {
+            commit(&repo);
+            std::fs::write(to, std::fs::read(log).unwrap()).unwrap();
+        });
+        let args = EventsArgs {
+            paths: vec![".git/pipe".into()],
+            ..Default::default()
+        };
+        let r = judge_with(&ws, &args, &mut Default::default()).unwrap();
+        tests.join().unwrap();
+        let counts = &r.types[0].through[0].counts;
+        assert_eq!(counts.get(&Status::OutdatedPass), Some(&2), "{counts:?}");
     }
 
     /// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a04" type="unittest">
