@@ -317,6 +317,8 @@ fn agents_requests_are_answered() {
         rx,
         answers,
         about: String::new(),
+        stop: Box::new(|| {}),
+        ended: std::sync::mpsc::channel().1,
     };
     app.set_perspective(app::Perspective::Browse);
     app.handle_key(key(KeyCode::Char('?')));
@@ -395,6 +397,8 @@ fn a_commit_is_noticed() {
         rx,
         answers,
         about: String::new(),
+        stop: Box::new(|| {}),
+        ended: std::sync::mpsc::channel().1,
     };
     // An empty commit, from the MCP server's watch.
     assert!(git(&p, &["commit", "-q", "--allow-empty", "-m", "Fourth"]));

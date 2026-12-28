@@ -375,6 +375,9 @@ impl TyrServer {
         let op = find(name)?;
         project_is_text(&args)?;
         let writes = op.writes(&args);
+        // Until it is answered, and until its work is done if its client goes away: the
+        // terminal UI beside it waits for both before it quits.
+        let under_way = writes.then(|| hub.write_under_way());
         // The hub's project, when the hub can run this call in it.
         let routed = match args.get("project") {
             // `_`, the hub's name of the opened project, is no project id here, as on stdio.
@@ -398,7 +401,9 @@ impl TyrServer {
             let name = name.to_string();
             let actor = who.name.clone();
             let reads = op.stoppable(&args);
+            let working = under_way.clone();
             let run = move || {
+                let _working = working;
                 let _as = tyr_core::lock::trace_as("http");
                 server.call(&name, args, &actor)
             };
@@ -431,8 +436,10 @@ impl TyrServer {
             access: None,
         };
         let files = self.files;
+        let working = under_way.clone();
         let (out, _) = hub
             .run_then(&id, op.name, args, &by, move |out| {
+                let _working = working;
                 finish(out, writes, files)
             })
             .await;

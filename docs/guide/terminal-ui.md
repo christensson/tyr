@@ -611,7 +611,9 @@ until you open it (`Enter` focuses its first item), look at its items, or mark a
 not listed; when it made the check here worse, the status line says so ("A change in Pump: check
 finds 2 more warnings"). With `tyr tui --mcp` the terminal UI
 also serves an assistant over MCP ([MCP server](mcp-server.md)). Without it, it cannot tell
-an agent's write from any other: everything not done in it counts as on disk.
+an agent's write from any other: everything not done in it counts as on disk. `q` waits for a
+write the assistant asked for until it is made and answered (30 s at most), and after a second
+says so.
 
 An agent can point you at places with [`tyr point`](mcp-server.md): the header counts the
 requests, and `!` shows them. A link that was reviewed meanwhile opens its item in Browse, the

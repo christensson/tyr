@@ -49,6 +49,24 @@ pub struct Link {
     pub answers: std::sync::mpsc::Sender<serde_json::Value>,
     /// Where the MCP endpoint is and its token, for `P`.
     pub about: String,
+    /// Tells the server to stop: it takes no new connection.
+    pub stop: Box<dyn FnOnce() + Send>,
+    /// Told once no write of an agent is under way any more, and its answer is sent.
+    pub ended: std::sync::mpsc::Receiver<()>,
+}
+
+impl Link {
+    /// Stop the server, and wait for the writes agents asked for: at most 30 s, saying on
+    /// standard error after one that it waits. The terminal is the user's again by then.
+    fn end(self) {
+        use std::sync::mpsc::RecvTimeoutError::Timeout;
+        use std::time::Duration;
+        (self.stop)();
+        if let Err(Timeout) = self.ended.recv_timeout(Duration::from_secs(1)) {
+            eprintln!("waiting for an agent's write to finish");
+            let _ = self.ended.recv_timeout(Duration::from_secs(29));
+        }
+    }
 }
 
 /// The view the TUI opens in.
@@ -211,6 +229,9 @@ pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     let result = event_loop(&mut terminal, &mut app, link.as_ref());
     set_mouse(false);
     ratatui::restore();
+    if let Some(link) = link {
+        link.end();
+    }
     result
 }
 

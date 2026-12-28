@@ -755,7 +755,8 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
 /// terminal UI runs. The UI cannot print, so the address goes into its registration (for
 /// `tyr point`; removed when the [`Registration`] is dropped, as the terminal UI quits) and
 /// into what [`crate::tui::Link`] says; writes through MCP and on disk reach the UI at
-/// once, and so do requests to point the user at places, which it answers.
+/// once, and so do requests to point the user at places, which it answers. Stopped by the
+/// link, it says so once no write of an agent is under way and its answer is sent.
 #[cfg(all(feature = "tui", feature = "mcp-http"))]
 pub fn tui_server(
     dir: &Path,
@@ -771,6 +772,8 @@ pub fn tui_server(
     let (to_ui, rx) = std::sync::mpsc::channel::<Incoming>();
     let (answers, from_ui) = std::sync::mpsc::channel::<serde_json::Value>();
     let (ready, started) = std::sync::mpsc::channel::<Result<(String, Registration)>>();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (at_end, ended) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -872,14 +875,50 @@ pub fn tui_server(
                     let _ = tyr_server::point::answer_to(&hub, &a);
                 }
             });
-            let _ = server.run().await;
+            let hub = server.hub.clone();
+            #[cfg(test)]
+            tests::HUBS
+                .lock()
+                .unwrap()
+                .push((root.clone(), hub.clone()));
+            let (stop_serving, no_more) = tokio::sync::oneshot::channel::<()>();
+            let serving =
+                server.run_until(async move { drop(no_more.await) }, tyr_server::READS_END);
+            // An agent that listens for events keeps its connection open for good: the server
+            // is not waited for, but the writes are.
+            let writes = async {
+                let _ = stopped.await;
+                let _ = stop_serving.send(());
+                if hub.writes_end().await {
+                    tokio::time::sleep(ANSWER_SENT).await;
+                }
+            };
+            tokio::select! {
+                _ = serving => { hub.writes_end().await; }
+                _ = writes => {}
+            }
+            let _ = at_end.send(());
         });
     });
     let (about, registration) = started
         .recv()
         .map_err(|_| anyhow::anyhow!("the MCP server stopped before it started"))??;
-    Ok((crate::tui::Link { rx, answers, about }, registration))
+    let link = crate::tui::Link {
+        rx,
+        answers,
+        about,
+        stop: Box::new(move || {
+            let _ = stop.send(());
+        }),
+        ended,
+    };
+    Ok((link, registration))
 }
+
+/// How long the answer to an agent's write gets on its way out, once the write is done and the
+/// terminal UI quits.
+#[cfg(all(feature = "tui", feature = "mcp-http"))]
+const ANSWER_SENT: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[cfg(all(test, feature = "tui", feature = "mcp-http", feature = "webui"))]
 mod tests {
@@ -895,6 +934,87 @@ mod tests {
                 copy_dir(&e.path(), &t);
             } else {
                 std::fs::copy(e.path(), t).unwrap();
+            }
+        }
+    }
+
+    /// The hubs of the servers [`tui_server`] started, by their projects: a test sees a write
+    /// under way there.
+    pub(super) static HUBS: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<tyr_server::Hub>)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    /// <tyr-item id="030c4ed0-d518-40f0-878f-e56e9012604d" type="unittest">
+    /// Quitting the terminal UI while an agent's `tyr_create` waits for the write lock lets it
+    /// finish: the UI goes on once the call is answered, and the item is in the file, also with
+    /// an event stream of the agent open, which never ends by itself. With no write under way, that
+    /// stream does not hold it up either.
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn quitting_waits_for_an_agents_write() {
+        let long = std::time::Duration::from_secs(30);
+        for writes in [true, false] {
+            let (_tmp, root) = brake();
+            let (link, _registration) = tui_server(&root, false, false, false, None).unwrap();
+            let token = link.about.rsplit("token ").next().unwrap().to_string();
+            let at = link.about.find("127.0.0.1:").unwrap() + "127.0.0.1:".len();
+            let port: u16 = (link.about[at..].split('/').next())
+                .unwrap()
+                .parse()
+                .unwrap();
+            let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+            let answer = post(port, "/mcp", &token, init).1;
+            let session = (answer.lines())
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case("mcp-session-id"))
+                .unwrap()
+                .1
+                .trim()
+                .to_string();
+            // The token's header carries the session's too.
+            let token = format!("{token}\r\nMcp-Session-Id: {session}");
+            let ready = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+            post(port, "/mcp", &token, ready);
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let listen = format!(
+                "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nAccept: text/event-stream\r\n\r\n"
+            );
+            stream.write_all(listen.as_bytes()).unwrap();
+            let mut first = [0u8; 12];
+            stream.read_exact(&mut first).unwrap();
+            assert_eq!(&first, b"HTTP/1.1 200");
+            let hub = (HUBS.lock().unwrap().iter())
+                .find(|(r, _)| *r == root)
+                .unwrap()
+                .1
+                .clone();
+            let mut call = None;
+            if writes {
+                let held = tyr_core::lock::WriteLock::acquire(&root).unwrap();
+                let body = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tyr_create","arguments":{"type":"sw_req","title":"Written at the end","text":"The unit shall end well.","fields":{"key":"SW-BRK-#","asil":"B"},"file":"requirements/software/brake-sw.md"}}}"#;
+                call = Some(std::thread::spawn(move || {
+                    post(port, "/mcp", &token, body).1
+                }));
+                let until = std::time::Instant::now() + long;
+                while !hub.writing() {
+                    assert!(std::time::Instant::now() < until, "the call never came");
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                (link.stop)();
+                let early = link
+                    .ended
+                    .recv_timeout(std::time::Duration::from_millis(100));
+                assert!(early.is_err(), "it did not wait");
+                drop(held);
+            } else {
+                (link.stop)();
+            }
+            link.ended.recv_timeout(long).unwrap();
+            if let Some(call) = call {
+                let answer = call.join().unwrap();
+                assert!(answer.contains(r#""isError":false"#), "{answer}");
+                let text = std::fs::read_to_string(root.join("requirements/software/brake-sw.md"));
+                assert!(text.unwrap().contains("Written at the end"));
             }
         }
     }

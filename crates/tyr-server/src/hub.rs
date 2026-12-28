@@ -159,6 +159,11 @@ impl Drop for Queued<'_> {
     }
 }
 
+/// An assistant's call that writes, counted as under way while a clone of it lives
+/// ([`Hub::write_under_way`]).
+#[derive(Clone)]
+pub struct UnderWay(#[allow(dead_code)] Arc<()>);
+
 /// The hub's gate held ([`Hub::enter`]); letting it go tells the reads waiting for it
 /// ([`Hub::look_before_read`]).
 pub(crate) struct Gate {
@@ -214,6 +219,8 @@ pub struct Hub {
     released: Arc<tokio::sync::Notify>,
     /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
     pub(crate) queued: std::sync::atomic::AtomicUsize,
+    /// Held by every write counted as under way ([`Hub::write_under_way`]), and here.
+    under_way: Arc<()>,
     /// The paths the watcher's events named that no rescan has looked at yet: a read that
     /// looks first looks at them too (a file that gained its first tag).
     pub(crate) pending: Mutex<BTreeSet<PathBuf>>,
@@ -381,6 +388,7 @@ impl Hub {
             gate: Default::default(),
             released: Default::default(),
             queued: Default::default(),
+            under_way: Default::default(),
             pending: Default::default(),
             listed: Default::default(),
             stopping: Default::default(),
@@ -664,6 +672,27 @@ impl Hub {
     /// The server stops: end the reads that still run, and those that come.
     pub(crate) fn stop_reads(&self) {
         self.stopping.send_replace(true);
+    }
+
+    /// Count a call that writes as under way until the last clone of what this gives is
+    /// dropped: held by the call until it is answered, and by its work, which goes on when the
+    /// client went away.
+    pub fn write_under_way(&self) -> UnderWay {
+        UnderWay(self.under_way.clone())
+    }
+
+    /// Whether a counted write is under way ([`Hub::write_under_way`]).
+    pub fn writing(&self) -> bool {
+        Arc::strong_count(&self.under_way) > 1
+    }
+
+    /// Wait until no counted write is under way; whether one was.
+    pub async fn writes_end(&self) -> bool {
+        let was = self.writing();
+        while self.writing() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        was
     }
 
     /// `ws` of the project `p`, which for an external is seen from the served project: a

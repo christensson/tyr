@@ -37,7 +37,7 @@ pub use address::Address;
 
 pub use auth::{Authenticator, LocalSession, Principal};
 pub use axum;
-pub use hub::{By, Hub};
+pub use hub::{By, Hub, UnderWay};
 
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -141,7 +141,7 @@ pub(crate) struct App {
 }
 
 /// How long the reads under way may go on once the server is told to stop: most end in it.
-const READS_END: Duration = Duration::from_secs(2);
+pub const READS_END: Duration = Duration::from_secs(2);
 
 /// Ctrl+C, or on Unix SIGTERM.
 async fn stopped() {
@@ -282,7 +282,7 @@ impl Server {
     }
 
     /// [`Server::run`], until `stopped`; the reads still running `reads_end` later are ended.
-    async fn run_until(
+    pub async fn run_until(
         self,
         stopped: impl Future<Output = ()> + Send + 'static,
         reads_end: Duration,
