@@ -196,11 +196,16 @@ pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     let root = app.ws.project().model.root.clone();
     let mut terminal = ratatui::init();
     std::thread::spawn(move || stop_without_terminal(&root));
-    // ratatui restores the terminal on a panic; the mouse is given back first.
+    // ratatui restores the terminal on a panic; the mouse is given back first. A thread that
+    // panics beside this one ends alone: the UI goes on, and writing to its screen would
+    // break it.
     let restore = std::panic::take_hook();
+    let ui = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        set_mouse(false);
-        restore(info);
+        if std::thread::current().id() == ui {
+            set_mouse(false);
+            restore(info);
+        }
     }));
     set_mouse(app.mouse);
     let result = event_loop(&mut terminal, &mut app, link.as_ref());

@@ -122,9 +122,9 @@ fn draw_group(f: &mut Frame, app: &App, r: &ReviewView, k: usize, area: Rect) {
         .collect();
     let height = inner.height as usize;
     let total = head.len() + rows.len();
-    let most = total.saturating_sub(height).min(u16::MAX as usize);
-    r.target_max.set(most as u16);
-    let top = (r.target_scroll as usize).min(most);
+    let most = total.saturating_sub(height);
+    r.target_max.set(most);
+    let top = r.target_scroll.min(most);
     let accent = Style::new().fg(ACCENT);
     let drawn = |&(target, i): &(bool, usize)| {
         let l = &r.links[i];
@@ -463,8 +463,8 @@ fn draw_review_item(
     let b = block(title, r.pane == RevPane::Item);
     let inner = b.inner(area);
     r.item_max
-        .set((rows.len() as u16).saturating_sub(inner.height));
-    let top = r.item_scroll.min(r.item_max.get());
+        .set(rows.len().saturating_sub(inner.height as usize));
+    let top = r.item_scroll.min(r.item_max.get()) as u16;
     let mut hits = app.hits.borrow_mut();
     hits.text = Some(inner);
     for (n, url) in links {
@@ -737,8 +737,8 @@ fn draw_review_target(
             d.scroll
         }
         None => {
-            r.target_max.set(max);
-            r.target_scroll
+            r.target_max.set(max as usize);
+            r.target_scroll.min(max as usize) as u16
         }
     };
     app.hits.borrow_mut().diff = Some(inner);

@@ -299,6 +299,11 @@ pub trait Vcs {
     fn cut_off(&self) -> Result<bool> {
         Ok(false)
     }
+    /// Where a history that was cut off begins, `None` for a whole one: another answer once
+    /// more of it was fetched.
+    fn begins(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// Every version of the files called one of `names`, in any directory of the repository,
     /// that a commit deleted or moved away: the commit that made each, and its text. For what
     /// a file was before its directory was renamed.

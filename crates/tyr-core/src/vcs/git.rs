@@ -431,6 +431,7 @@ impl Git {
         found: &mut std::collections::HashMap<String, String>,
     ) -> Result<()> {
         while let [first, rest @ ..] = left.as_slice() {
+            crate::stop::here();
             let commit = if rest.is_empty() {
                 self.pickaxe(path, &format!("-S{first}"), false)?
             } else {
@@ -522,6 +523,18 @@ impl Vcs for Git {
     fn cut_off(&self) -> Result<bool> {
         let said = self.run(&["rev-parse", "--is-shallow-repository"])?;
         Ok(said.trim() == "true")
+    }
+
+    fn begins(&self) -> Result<Option<String>> {
+        if !self.cut_off()? {
+            return Ok(None);
+        }
+        // The commits whose parents are left out.
+        let file = self.run(&["rev-parse", "--git-path", "shallow"])?;
+        let file = self.root.join(file.trim_end_matches(['\r', '\n']));
+        // Unreadable, the clone is still known as cut off.
+        let text = crate::store::read_if_present(&file).ok().flatten();
+        Ok(Some(text.unwrap_or_default()))
     }
 
     fn moved_away(&self, names: &[&str]) -> Result<Vec<(String, String)>> {

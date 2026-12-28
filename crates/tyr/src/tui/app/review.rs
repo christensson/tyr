@@ -18,9 +18,11 @@ impl App {
         let want = self.focused_id();
         match &mut self.rev {
             Some(r) => {
+                // Still the item focused beside the group selected: that stays.
+                let want = want.filter(|id| r.beside_group.as_ref() != Some(id));
                 if r.loading {
                     r.want = want;
-                } else if let Some(id) = want.filter(|id| r.beside_group.as_ref() != Some(id)) {
+                } else if let Some(id) = want {
                     r.select_item(&id);
                 }
                 r.pane = if r.list {
@@ -48,8 +50,10 @@ impl App {
     pub(super) fn review_key(&mut self, key: KeyEvent) -> Option<Action> {
         use super::review::Pane as RevPane;
         let r = self.rev.as_mut()?;
+        // The user is at work on what is selected.
+        r.touched = true;
         // Pressed for what stood there before a rescan.
-        if std::mem::take(&mut r.moved) && matches!(key.code, KeyCode::Char('R' | 'x')) {
+        if matches!(key.code, KeyCode::Char('R' | 'x')) && std::mem::take(&mut r.moved) {
             self.status = format!(
                 "what you had selected waits no more, another link is selected: look, then {}",
                 if key.code == KeyCode::Char('R') {
@@ -63,9 +67,6 @@ impl App {
         if let Some(k) = r.small()
             && let Some(done) = self.group_key(k, key)
         {
-            if let Some(r) = &mut self.rev {
-                r.touched = true;
-            }
             self.follow_review();
             return Some(done);
         }
@@ -101,7 +102,6 @@ impl App {
                 return Some(Action::None);
             }
             KeyCode::Char('R') => {
-                r.touched = true;
                 return Some(self.review_one());
             }
             KeyCode::Char('f') => return Some(self.open_narrow()),
@@ -158,7 +158,6 @@ impl App {
             _ => None,
         };
         if let Some(by) = step {
-            r.touched = true;
             if r.step(by) {
                 self.follow_review();
                 return Some(Action::Load);
@@ -181,8 +180,8 @@ impl App {
             match key.code {
                 KeyCode::Up | KeyCode::Char('k') => *scroll = (*scroll).min(max).saturating_sub(1),
                 KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1).min(max),
-                KeyCode::PageUp => *scroll = (*scroll).min(max).saturating_sub(page as u16),
-                KeyCode::PageDown => *scroll = scroll.saturating_add(page as u16).min(max),
+                KeyCode::PageUp => *scroll = (*scroll).min(max).saturating_sub(page as usize),
+                KeyCode::PageDown => *scroll = scroll.saturating_add(page as usize).min(max),
                 KeyCode::Home | KeyCode::Char('g') => *scroll = 0,
                 KeyCode::End | KeyCode::Char('G') => *scroll = max,
                 _ => {}
@@ -244,9 +243,6 @@ impl App {
             }
             Ok(d) => {
                 self.marked += d.links.len();
-                if let Some(r) = &mut self.rev {
-                    r.own = true;
-                }
                 let left = groups::left(before.saturating_sub(d.links.len()));
                 with_findings(format!("reviewed {what}; {left}"), &d.findings)
             }
@@ -317,6 +313,7 @@ impl App {
         let (Some(answer), Some(l)) =
             (answer, self.rev.as_ref().and_then(|r| r.current()).cloned())
         else {
+            self.status = "no link is selected now: choose one, then x".into();
             return Action::None;
         };
         if judged(&l) != *link {

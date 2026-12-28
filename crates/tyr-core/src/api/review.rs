@@ -392,19 +392,17 @@ pub struct Listed<'a> {
 /// while its links are reviewed) and with what changed in the target, then the unreviewed
 /// links. Each with its links, as places in `links`.
 pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
-    let mut targets: Vec<&Listed> = Vec::new();
-    for l in links.iter().filter(|l| l.suspect && !l.grouped) {
-        if !targets.iter().any(|t| t.target == l.target) {
-            targets.push(l);
+    // The links to each target, looked up: a project can have thousands of targets.
+    let mut of: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, l) in links.iter().enumerate() {
+        if l.suspect && !l.grouped {
+            of.entry(l.target).or_default().push(i);
         }
     }
-    targets.sort_by_key(|t| t.place);
-    let these = |f: &dyn Fn(&Listed) -> bool| -> Vec<usize> {
-        (0..links.len()).filter(|&i| f(&links[i])).collect()
-    };
-    let mut out: Vec<(String, Vec<usize>)> = (targets.iter())
-        .map(|t| {
-            let these = these(&|l| l.suspect && !l.grouped && l.target == t.target);
+    let mut targets: Vec<Vec<usize>> = of.into_values().collect();
+    targets.sort_by_key(|these| (links[these[0]].place, these[0]));
+    let mut out: Vec<(String, Vec<usize>)> = (targets.into_iter())
+        .map(|these| {
             // Links reviewed against different versions: all that changed since any of them.
             let mut changed: Vec<&str> = Vec::new();
             for part in these.iter().flat_map(|&i| links[i].changed) {
@@ -416,10 +414,11 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
                 true => String::new(),
                 false => format!(": {}", changed.join(", ")),
             };
-            (format!("{} changed (suspect){what}", t.name), these)
+            let name = links[these[0]].name;
+            (format!("{name} changed (suspect){what}"), these)
         })
         .collect();
-    let never = these(&|l| !l.suspect);
+    let never: Vec<usize> = (0..links.len()).filter(|&i| !links[i].suspect).collect();
     if !never.is_empty() {
         out.push(("Unreviewed".to_string(), never));
     }
@@ -442,7 +441,7 @@ pub fn group_changed(kind: &str, message: &str) -> Option<&'static str> {
 }
 
 /// What the UIs say to `R` and `x` on a group while the groups are worked out.
-pub const STILL_LOOKING: &str = "still looking for equal changes: look, then R";
+pub const STILL_LOOKING: &str = "still looking for equal changes: try again in a moment";
 
 /// What the UIs say to `R` while the target's change is still read: nothing of it was shown.
 pub const STILL_READING: &str = "still reading what changed: look, then R";

@@ -18,7 +18,7 @@ use crate::vcs::Vcs;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AsOf {
     commit: Option<String>,
-    cut_off: bool,
+    begins: Option<String>,
     model: String,
     taken: Vec<Taken>,
 }
@@ -27,15 +27,15 @@ impl AsOf {
     pub(super) fn now(vcs: &dyn Vcs, model: &Model) -> Result<AsOf> {
         Ok(AsOf {
             commit: vcs.last_commit()?,
-            cut_off: vcs.cut_off()?,
+            begins: vcs.begins()?,
             model: model.sha256.clone(),
             taken: model.taken.clone(),
         })
     }
 }
 
-/// A question about a target: its id, its file, the hash of what it holds, the fingerprint a
-/// link records of it, and the commit that wrote that.
+/// A question about a target: its id, its file, what it holds and what its references name, the
+/// fingerprint a link records of it, and the commit that wrote that.
 pub(super) type Question = (String, String, String, String, Option<String>);
 
 /// The answers of one project.

@@ -139,11 +139,11 @@ pub struct ReviewView {
     /// What changed in the selected link's target, when its reviewed version is known.
     pub diff: Option<DiffView>,
     /// The scroll of the item pane, and how far it can scroll (set when drawn).
-    pub item_scroll: u16,
-    pub item_max: Cell<u16>,
+    pub item_scroll: usize,
+    pub item_max: Cell<usize>,
     /// The scroll of the target pane, when it shows the target as it is.
-    pub target_scroll: u16,
-    pub target_max: Cell<u16>,
+    pub target_scroll: usize,
+    pub target_max: Cell<usize>,
     /// The list is still to be read (see `App::load`).
     pub loading: bool,
     /// The item to select once the list is read: the focused item when Review was entered.
@@ -620,7 +620,7 @@ impl ReviewView {
         };
         match found {
             Some(r) if r != self.sel => {
-                self.sel = r;
+                (self.sel, self.moved) = (r, false);
                 self.follow();
                 true
             }

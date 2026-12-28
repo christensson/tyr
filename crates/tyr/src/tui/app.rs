@@ -2367,11 +2367,8 @@ impl App {
                     Some(d) => d.scroll_by(n as i32),
                     None => {
                         let max = r.target_max.get();
-                        r.target_scroll = r
-                            .target_scroll
-                            .min(max)
-                            .saturating_add_signed(n as i16)
-                            .min(max);
+                        r.target_scroll =
+                            r.target_scroll.min(max).saturating_add_signed(n).min(max);
                     }
                 }
             }
@@ -2905,6 +2902,12 @@ impl App {
             }
         };
         drop(offered);
+        if done.is_ok()
+            && let Some(r) = &mut self.rev
+        {
+            // What the list lacks then went by the user's own doing.
+            r.own = true;
+        }
         let read = self.reload_unread();
         self.before_write = None;
         done.and_then(|d| read.map(|()| d))

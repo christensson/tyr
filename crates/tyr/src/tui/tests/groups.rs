@@ -447,6 +447,10 @@ fn a_changed_group_is_not_marked() {
     mark(16);
     rescan(&mut app);
     assert_eq!(rev(&app).current().unwrap().item.id, test_id(32));
+    // Another pane is no answer, and no other choice.
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('R'));
     assert!(app.status.ends_with("look, then R"), "{}", app.status);
     assert_eq!(waiting(d.path()), 10);
@@ -467,6 +471,11 @@ fn a_changed_group_is_not_marked() {
     assert!(app.status.ends_with("look, then x"), "{}", app.status);
     press(&mut app, KeyCode::Char('x'));
     assert!(matches!(app.mode, Mode::Actions(_)));
+    // The user's own removal is no surprise.
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("removed"), "{}", app.status);
+    assert!(!rev(&app).moved);
 }
 
 /// <tyr-item id="d3b99e58-994f-4f6e-8868-eaccfa1ca5b4" type="unittest">
@@ -511,6 +520,17 @@ fn a_link_chosen_stays_when_groups_are_found() {
     );
     assert!(now.group.is_some());
     assert!(review_rows(&app)[1].starts_with("v priority"));
+
+    // So does one asked about with `x`, the menu open meanwhile.
+    let ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+    let mut asked = App::new(ws, Some(&req_id(0))).unwrap();
+    asked.group_wait = Duration::ZERO;
+    press(&mut asked, KeyCode::Char('5'));
+    asked.handle_key(key(KeyCode::Char('x')));
+    asked.group_wait = found;
+    asked.load();
+    press(&mut asked, KeyCode::Char('g'));
+    assert!(asked.status.contains("suspect"), "{}", asked.status);
 
     // After a write the groups are looked for again: those shown answer nothing meanwhile.
     press(&mut app, KeyCode::Left);
@@ -682,6 +702,11 @@ fn ways_into_the_groups() {
     assert_eq!(rev(&app).small(), Some(1), "{:?}", review_rows(&app));
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Char('1'));
+    press(&mut app, KeyCode::Char('5'));
+    assert_eq!(rev(&app).small(), Some(0));
+    // Also after a rescan meanwhile.
+    press(&mut app, KeyCode::Char('1'));
+    app.reload().unwrap();
     press(&mut app, KeyCode::Char('5'));
     assert_eq!(rev(&app).small(), Some(0));
 

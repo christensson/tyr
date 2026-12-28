@@ -115,9 +115,6 @@ impl App {
         let msg = match done {
             Ok(d) => {
                 self.marked += d.links.len();
-                if let Some(r) = &mut self.rev {
-                    r.own = true;
-                }
                 let left = left(before.saturating_sub(d.links.len()));
                 with_findings(format!("{}; {left}", g.reviewed()), &d.findings)
             }

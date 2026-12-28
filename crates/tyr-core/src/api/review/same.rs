@@ -196,7 +196,10 @@ pub(super) fn judged(ws: &Workspace, pending: &[Pending]) -> Result<Vec<Option<A
                 };
                 let it = w.item(p.target);
                 let (id, file, start) = (it.id.clone(), it.file.clone(), key.2.clone());
-                let q = (id, file, it.hash(), recorded.clone(), start);
+                // What its references name is no part of its hash, and changes with the keys
+                // of other items.
+                let holds = format!("{} {:?}", it.hash(), it.ref_targets);
+                let q = (id, file, holds, recorded.clone(), start);
                 let known = (kept.judged(&model.root, as_of, &q)).filter(|j| {
                     j.as_ref()
                         .is_none_or(|j| key_stands(&w, p.target, &j.change))
@@ -1752,5 +1755,59 @@ links:
             };
             assert_eq!(run(&mut ws, &args).unwrap().links.len(), c.links);
         }
+    }
+
+    /// <tyr-item id="389c7357-ea4d-4be7-b6d3-0706ca93d47f" type="unittest">
+    /// What was kept of a target is not used once a reference in it, written by key, names
+    /// another item, though no byte of the target changed, nor once more of a shallow clone's
+    /// history was fetched.
+    /// <tyr-link type="verifies" target="f40dffaf-c18f-4021-aaa4-b57feb12c263"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_was_found_is_asked_again() {
+        if !has_git() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("p");
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        let see = |target: &str| format!("{TITLE}\n\nSee <tyr-ref target=\"{target}\"/>.");
+        let named = |a: &str, b: &str| {
+            let one = |n: usize, key: &str| item(n, &format!("key=\"{key}\""), TITLE);
+            one(20, a) + &one(21, b)
+        };
+        write(&dir, "tyr-model.yaml", &model(0));
+        write(&dir, "r.md", &item(1, HIGH, &see(&id(20))));
+        write(&dir, "n.md", &named("R-20", "R-21"));
+        write(&dir, "t.md", &test(1, &id(1)));
+        all(&dir);
+        commit(&dir, "reviewed");
+        write(&dir, "tyr-model.yaml", &model(2));
+        write(&dir, "r.md", &item(1, ESSENTIAL, &see("R-20")));
+        let mut ws = open(&dir).watched();
+        let groups = |ws: &mut Workspace| run(ws, &ReviewArgs::default()).unwrap().groups.len();
+        assert_eq!(groups(&mut ws), 1);
+        write(&dir, "n.md", &named("R-22", "R-20"));
+        ws.refresh().unwrap();
+        assert_eq!((groups(&mut ws), listed(&dir).groups.len()), (0, 0));
+
+        for name in ["second", "third"] {
+            git(&dir, &["commit", "-qm", name, "--allow-empty"]);
+        }
+        write(&dir, "r.md", &item(1, ESSENTIAL, TITLE));
+        commit(&dir, "changed");
+        let from = format!("file://{}", dir.display());
+        git(t.path(), &["clone", "-q", "--depth", "1", &from, "c"]);
+        let clone = t.path().join("c");
+        let mut ws = open(&clone).watched();
+        let mut found = || {
+            let r = run(&mut ws, &ReviewArgs::default()).unwrap();
+            r.links[0].reviewed_version.is_some()
+        };
+        assert!(!found());
+        git(&clone, &["fetch", "-q", "--depth", "4"]);
+        git(&clone, &["rev-parse", "HEAD~3"]);
+        assert!(found());
     }
 }
