@@ -133,7 +133,11 @@ pub fn in_parts(mut doc: DocResult, max: usize, text: &dyn Fn(&DocPart) -> usize
     let all = std::mem::take(&mut doc.parts);
     doc.lines = Some(doc.total_lines);
     if doc.from.is_none() && doc.markdown {
-        (doc.headings, doc.headings_left_out) = headings(&all);
+        (doc.headings, doc.headings_left_out) = headings(&all, max / 4);
+    }
+    // They stand in every part: their long values leave it no room.
+    if serde_json::to_string(&doc.fields).map_or(0, |j| j.len()) > max / 4 {
+        doc.fields.values_mut().for_each(cut_field);
     }
     // What stands around the parts, and the line that names the next.
     let head = serde_json::to_string(&doc).map_or(0, |j| j.len()) + 400;
@@ -250,21 +254,28 @@ fn split(
     size: &dyn Fn(&DocPart) -> usize,
 ) -> Option<(DocPart, Option<FromLine>)> {
     if let Some(t) = &p.table {
+        let mut none = p.clone();
+        none.table.iter_mut().for_each(|t| t.rows.clear());
         let with = |n: usize| {
-            let mut p = p.clone();
-            if let Some(t) = &mut p.table {
-                t.rows.truncate(n);
+            let mut p = none.clone();
+            if let Some(own) = &mut p.table {
+                own.rows = t.rows[..n].to_vec();
             }
             p
         };
+        // The rows that fit by their data alone: the text of more need not be laid.
+        let mut data = 0;
+        let few = (t.rows.iter())
+            .take_while(|r| {
+                data += serde_json::to_string(r).map_or(0, |j| j.len() + 1);
+                data <= room
+            })
+            .count();
         let after = |n: usize| FromLine {
             skip: at.skip + n,
             ..at
         };
-        // A row takes ten bytes at least.
-        let n = most((t.rows.len() - 1).min(room / 10), |n| {
-            size(&with(n)) <= room
-        });
+        let n = most(few.min(t.rows.len() - 1), |n| size(&with(n)) <= room);
         if n > 0 {
             return Some((with(n), Some(after(n))));
         }
@@ -371,16 +382,28 @@ fn good_cut(text: &str, n: usize, markdown: bool) -> usize {
         .unwrap_or(n)
 }
 
+/// `s` cut to a readable length, saying how much is left out and, in `whole`, where it is.
+fn cut_long(s: &mut String, whole: &str) {
+    let more = s.chars().count().saturating_sub(LONG_VALUE);
+    if more > 0 {
+        s.truncate(byte_of(s, LONG_VALUE));
+        s.push_str(&format!("… ({more} more characters{whole})"));
+    }
+}
+
+/// A document's field with its long texts cut.
+fn cut_field(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::String(s) => cut_long(s, " in the file's `<tyr-doc>`"),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(cut_field),
+        _ => {}
+    }
+}
+
 /// `p` with each cell of its rows and each value its item's layout places cut to a readable
 /// length, saying how much is left out.
 fn shortened(mut p: DocPart) -> DocPart {
-    let cut = |s: &mut String| {
-        let more = s.chars().count().saturating_sub(LONG_VALUE);
-        if more > 0 {
-            s.truncate(byte_of(s, LONG_VALUE));
-            s.push_str(&format!("… ({more} more characters: `tyr show` the item)"));
-        }
-    };
+    let cut = |s: &mut String| cut_long(s, ": `tyr show` the item");
     for r in p.table.iter_mut().flat_map(|t| &mut t.rows) {
         r.cells.iter_mut().for_each(cut);
         if let Some(t) = r.item.as_mut().and_then(|it| it.text.as_mut()) {
@@ -399,9 +422,9 @@ fn shortened(mut p: DocPart) -> DocPart {
     p
 }
 
-/// The headings of the prose `parts`, the higher levels first where there are too many, in
-/// file order, and how many are left out.
-fn headings(parts: &[DocPart]) -> (Vec<DocHeading>, usize) {
+/// The headings of the prose `parts` that take at most `max` bytes, the higher levels first
+/// where there are too many, in file order, and how many are left out.
+fn headings(parts: &[DocPart], max: usize) -> (Vec<DocHeading>, usize) {
     let mut found: Vec<DocHeading> = Vec::new();
     for p in parts.iter().filter(|p| is_prose(p)) {
         let text = p.text.as_deref().unwrap_or_default();
@@ -417,17 +440,137 @@ fn headings(parts: &[DocPart]) -> (Vec<DocHeading>, usize) {
         );
     }
     let all = found.len();
-    let deepest = (1..=6)
-        .rev()
-        .find(|l| found.iter().filter(|h| h.level <= *l).count() <= MOST_HEADINGS);
+    let size = |h: &DocHeading| serde_json::to_string(h).map_or(0, |j| j.len() + 1);
+    let deepest = (1..=6).rev().find(|l| {
+        let kept = || found.iter().filter(|h| h.level <= *l);
+        kept().count() <= MOST_HEADINGS && kept().map(size).sum::<usize>() <= max
+    });
     match deepest {
         Some(l) if found.iter().any(|h| h.level <= l) => found.retain(|h| h.level <= l),
         _ => {
             let top = found.iter().map(|h| h.level).min();
             found.retain(|h| Some(h.level) == top);
-            found.truncate(MOST_HEADINGS);
+            let mut taken = 0;
+            let fit = (found.iter().take(MOST_HEADINGS))
+                .take_while(|h| {
+                    taken += size(h);
+                    taken <= max
+                })
+                .count();
+            found.truncate(fit);
         }
     }
     let left_out = all - found.len();
     (found, left_out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(text: &str) -> DocResult {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "documents:\n  fields:\n    - {name: owner, type: string}\nitems:\n  - name: req\n",
+        )
+        .unwrap();
+        std::fs::write(d.path().join("a.md"), text).unwrap();
+        let ws = crate::api::Workspace::open(d.path(), crate::api::Access::ReadOnly).unwrap();
+        let args = super::super::DocArgs {
+            file: Some("a.md".into()),
+            item_text: true,
+            ..Default::default()
+        };
+        super::super::run_doc(&ws, &args).unwrap()
+    }
+
+    fn text_size(p: &DocPart) -> usize {
+        p.text.as_ref().map_or(10, |t| t.len() + 10)
+    }
+
+    /// <tyr-item id="be50dde3-c2b7-406c-be03-6d5e73a19cba" type="unittest">
+    /// Where a document has more than 100 headings, the higher levels are listed, or the first
+    /// 100 of one level, and how many are left out is said; a heading in a code block is none.
+    /// <tyr-link type="verifies" target="f770d495-a836-47d4-8f52-a23fde07fea8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_headings_that_fit() {
+        let mut text = String::from("# T\n\n```sh\n# no heading\n```\n");
+        for n in 0..50 {
+            text.push_str(&format!("\n## C{n}\n\n### A\n\nx\n\n### B\n"));
+        }
+        let r = in_parts(doc(&text), 40_000, &text_size);
+        assert_eq!((r.headings.len(), r.headings_left_out), (51, 100));
+        assert!(r.headings.iter().all(|h| h.level < 3));
+        let flat: String = (0..130).map(|n| format!("# H{n}\n\n")).collect();
+        let r = in_parts(doc(&flat), 40_000, &text_size);
+        assert_eq!((r.headings.len(), r.headings_left_out), (100, 30));
+        let last = &r.headings[99];
+        assert_eq!((last.line, last.text.as_str()), (199, "H99"));
+        // Long ones, and the document's own long fields, leave room for the text.
+        let wide = "見出し".repeat(40);
+        let mut text = format!("<tyr-doc owner=\"{}\"/>\n\n", "o".repeat(36_000));
+        (0..99).for_each(|n| text.push_str(&format!("## {n}{wide}\n\nText.\n\n")));
+        let r = in_parts(doc(&text), 40_000, &text_size);
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.len() <= 40_000, "{}", json.len());
+        assert_eq!(r.headings.len() + r.headings_left_out, 99);
+        assert!(r.headings.len() > 20 && r.headings_left_out > 20);
+    }
+
+    /// <tyr-item id="01f8fd89-0e14-464c-9931-5562618eee77" type="unittest">
+    /// Prose is cut before a heading where one stands late in the part, else at a blank line,
+    /// a line or a word, never within a character; a row of a table larger than an answer is
+    /// given with its value cut, saying by how much, and the next part goes on after it.
+    /// <tyr-link type="verifies" target="f770d495-a836-47d4-8f52-a23fde07fea8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn cut_where_a_reader_would() {
+        let line = "åäö ".repeat(20);
+        let more = line.repeat(20);
+        let cases = [
+            (format!("{line}\n\n{line}\n## Next\n\n{more}"), "## Next"),
+            (format!("{line}\n{line}\n\nNew {more}"), "New "),
+            (format!("{line}\n{line}\nNew {more}"), "New "),
+            (format!("a {more}"), "åäö "),
+        ];
+        let words = |t: &str| t.split_whitespace().map(String::from).collect::<Vec<_>>();
+        for (text, next) in cases {
+            let p = DocPart {
+                line: 1,
+                text: Some(text.clone()),
+                ..Default::default()
+            };
+            let at = FromLine { line: 1, skip: 0 };
+            let (first, then) = split(&p, at, 450, true, true, &text_size).unwrap();
+            let (first, then) = (first.text.unwrap(), then.unwrap());
+            assert!(text.starts_with(&first) && first.len() <= 450);
+            let rest = prose_from(&p, then.line, then.skip).text.unwrap();
+            assert!(rest.starts_with(next), "{next}: {rest}");
+            assert_eq!([words(&first), words(&rest)].concat(), words(&text));
+        }
+        let long = "x".repeat(9000);
+        let mut text = String::new();
+        for n in 1..=2 {
+            text.push_str(&format!(
+                "<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"req\">\n{long}{n}\n</tyr-item>\n\n"
+            ));
+        }
+        text.push_str("<tyr-table columns=\"title\">\n<tyr-query q=\"true\"/>\n</tyr-table>\n");
+        let whole = doc(&text);
+        let table = whole.parts.iter().find(|p| p.table.is_some()).unwrap();
+        let at = FromLine {
+            line: table.line,
+            skip: 0,
+        };
+        let size = |p: &DocPart| serde_json::to_string(p).unwrap().len();
+        let (row, then) = split(table, at, 3000, true, true, &size).unwrap();
+        assert_eq!(then, Some(FromLine { skip: 1, ..at }));
+        let cell = &row.table.unwrap().rows[0].cells[0];
+        assert!(
+            cell.contains("… (") && cell.contains("more characters"),
+            "{cell}"
+        );
+    }
 }

@@ -148,18 +148,39 @@ impl Asked {
 
     /// How to ask the tool for less than `out`.
     fn narrower(&self, out: &Output) -> String {
-        // No argument makes one item shorter: its document gives its text in parts.
         if let Output::Show(r) = out {
             let it = &r.summary;
             let project = match it.project.as_ref().or(self.project.as_ref()) {
                 Some(p) => format!("--project {} ", command_word(p)),
                 None => String::new(),
             };
-            return format!(
-                "read its text in parts with `tyr {project}doc {} --item-text --from-line {}`",
-                command_word(&it.file),
-                it.line
-            );
+            let size = |v: Value| v.to_string().len();
+            let links = size(serde_json::json!([r.links_out, r.links_in]));
+            let rest = size(serde_json::json!([
+                r.fields,
+                r.refs,
+                r.referenced_by,
+                r.listed_by
+            ]));
+            // No argument makes one item shorter: what is long in it is read elsewhere.
+            return if r.data.len() >= links.max(rest) {
+                format!(
+                    "read its text in parts with `tyr {project}doc {} --item-text --from-line {}`",
+                    command_word(&it.file),
+                    it.line
+                )
+            } else if links >= rest {
+                let name = it.key.as_ref().unwrap_or(&it.id);
+                format!(
+                    "its links are what is long; list the items at their other end in pieces with `tyr {project}list --linked-to {} --limit 100`",
+                    command_word(name)
+                )
+            } else {
+                format!(
+                    "its fields and references are what is long, and only the file has them whole: {}:{}",
+                    it.file, it.line
+                )
+            };
         }
         let how = (NARROWER.iter().find(|(name, _)| *name == self.op))
             .map_or("ask for less", |(_, how)| how);

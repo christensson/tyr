@@ -3196,6 +3196,51 @@ fn a_write_cut_off_is_said_over_mcp() {
     assert!(r["content"][0]["text"].as_str().unwrap().contains(note));
 }
 
+/// <tyr-item id="5910a64c-fadf-4baa-b5b2-ae564c4aade8" type="integrationtest">
+/// An item too long to show names what is long in it and the call that gives that: its text
+/// in parts, its links in pieces, or the file that has its field.
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_is_long_in_an_item() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: note, type: string}\nlinks:\n  - {name: refines, from: req, to: req}\n",
+    )
+    .unwrap();
+    let id = |n: usize| format!("{n:08x}-0000-4000-8000-000000000000");
+    let long = "word ".repeat(12_000);
+    let mut text = format!(
+        "<tyr-item id=\"{}\" type=\"req\" key=\"TEXT\">\n{long}\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\" key=\"FIELD\" note=\"{long}\">\nF\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\" key=\"LINKS\">\nL\n</tyr-item>\n",
+        id(1),
+        id(2),
+        id(3)
+    );
+    for n in 0..1000 {
+        text.push_str(&format!(
+            "\n<tyr-item id=\"{}\" type=\"req\">\nItem {n}\n<tyr-link type=\"refines\" target=\"{}\"/>\n</tyr-item>\n",
+            id(n + 10),
+            id(3)
+        ));
+    }
+    std::fs::write(d.path().join("a.md"), text).unwrap();
+    let mut c = Client::start(d.path(), true);
+    for (item, how) in [
+        ("TEXT", "`tyr_doc (a.md, item_text: true, from_line: 1)`"),
+        ("FIELD", "only the file has them whole: a.md:5"),
+        ("LINKS", "`tyr_list (linked_to: LINKS, limit: 100)`"),
+    ] {
+        let r = c.call("tyr_show", json!({"item": item}));
+        assert_eq!(r["isError"], true, "{item}");
+        let said = r["content"][0]["text"].as_str().unwrap();
+        assert!(said.ends_with(how), "{said}");
+    }
+    let r = c.call("tyr_list", json!({"linked_to": "LINKS", "limit": 100}));
+    let said = r["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("100 of 1000"), "{said}");
+}
+
 /// <tyr-item id="d7258ece-aba3-48e5-812a-b6827eb61f31" type="integrationtest">
 /// A document larger than an answer comes in parts, each under 40 kB: following `next_line`
 /// gives every line, table row, item and item text once, also a line of 60 kB, an item of

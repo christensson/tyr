@@ -568,9 +568,14 @@ fn args<T: Arguments>(v: Value) -> Result<T> {
 /// was read from: serde names neither the argument nor its type in words.
 pub fn said<T: Arguments>(e: &serde_json::Error, v: &Value) -> String {
     let e = e.to_string();
-    if ["invalid type", "invalid value", "data did not match"]
-        .iter()
-        .any(|start| e.starts_with(start))
+    if [
+        "invalid type",
+        "invalid value",
+        "unknown variant",
+        "data did not match",
+    ]
+    .iter()
+    .any(|start| e.starts_with(start))
     {
         let schema = schema::<T>();
         let at = e.rfind(" at line ").map_or("", |k| &e[k..]);
@@ -637,6 +642,12 @@ fn wrong_type(root: &Value, schema: &Value, v: &Value) -> Option<(String, String
             Some((format!(" entry {}{inner}", n + 1), wrong))
         });
     }
+    // One text for a list of texts.
+    if let (Value::String(_), Some(form)) = (v, may_be("array"))
+        && texts(root, form)
+    {
+        return wrong_type(root, &form["items"], v);
+    }
     if forms.iter().any(|f| fits(root, f, v)) {
         return None;
     }
@@ -682,8 +693,8 @@ fn fits(root: &Value, schema: &Value, v: &Value) -> bool {
             "number" => v.is_number(),
             "string" => v.is_string(),
             "boolean" => v.is_boolean(),
-            // One text stands for a list of one; null, as left out, for none.
-            "array" => v.is_array() || v.is_null() || v.is_string() && texts(root, schema),
+            // Null, as left out, stands for none.
+            "array" => v.is_array() || v.is_null(),
             "object" => v.is_object(),
             "null" => v.is_null(),
             _ => true,
@@ -1227,6 +1238,15 @@ mod tests {
             e.message,
             "invalid arguments: `depth`: expected a number or `all`, got \"al\""
         );
+        for wrong in [json!("nope"), json!(["nope"])] {
+            let e = args::<crate::api::report::ReportArgs>(json!({"sections": wrong}));
+            let said = e.err().unwrap().message;
+            assert!(said.starts_with("invalid arguments: `sections`"), "{said}");
+            assert!(
+                said.contains("`verdict`") && said.ends_with("got \"nope\""),
+                "{said}"
+            );
+        }
         let review = find("review").unwrap();
         assert!(review.writes(&json!({"items": "SW-BRK-1"})));
         assert!(!review.writes(&json!({"items": []})) && !review.writes(&json!({})));

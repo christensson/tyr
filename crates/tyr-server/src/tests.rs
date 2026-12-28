@@ -1927,7 +1927,7 @@ async fn requests_are_kept_and_marked() {
         .collect();
     assert!(links.len() >= 2, "{v}");
     let (from, ty, to) = links[0].clone();
-    let (from2, ty2, to2) = links[1].clone();
+    let (from2, _, to2) = links[1].clone();
     let mut rx = hub.subscribe(&Principal::local());
     let ask = |targets: serde_json::Value| {
         serde_json::json!({"from": "a test", "message": "Look", "targets": targets}).to_string()
@@ -1952,7 +1952,7 @@ async fn requests_are_kept_and_marked() {
         ask(serde_json::json!([{"kind": "link", "from": from2, "to": to2}])),
     )
     .await;
-    assert_eq!(a["request"].as_str().map(str::len).is_some(), true, "{a}");
+    assert!(a["request"].is_string(), "{a}");
     let seen_req = a["request"].as_str().unwrap().to_string();
     let (s, _) = post(
         "/api/v1/point/answer",
