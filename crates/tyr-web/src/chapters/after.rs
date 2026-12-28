@@ -72,6 +72,35 @@ pub(super) fn changed(was: &Moved, change: impl FnOnce(&mut Moved)) -> Option<Op
     (now != *was).then(|| left.then_some(now))
 }
 
+/// The bar after `next`, another chapter's change: the links before it are still to change.
+pub(super) fn with_links(mut next: Moved, before: Option<Moved>) -> Moved {
+    let same = |m: &Moved| m.project == next.project;
+    for l in before.filter(same).map_or_else(Vec::new, |m| m.links) {
+        let known = |n: &LostLink| (&n.file, &n.link) == (&l.file, &l.link);
+        if !next.links.iter().any(known) {
+            next.links.push(l);
+        }
+    }
+    next
+}
+
+/// A chapter's change was written: the bar says it.
+pub(super) fn tell(next: Option<Moved>) {
+    let Some(next) = next else { return };
+    let moved = st().moved;
+    moved.set(Some(with_links(next, moved.get_untracked())));
+    ask_links();
+}
+
+/// A form opens: the words go. It takes the keyboard itself.
+pub(super) fn form_opens() {
+    let moved = st().moved;
+    let now = moved.get_untracked();
+    if let Some(now) = now.and_then(|m| changed(&m, another_write)) {
+        moved.set(now);
+    }
+}
+
 /// What the bar says is [`changed`].
 fn say(change: impl FnOnce(&mut Moved)) {
     let s = st();

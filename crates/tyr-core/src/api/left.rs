@@ -26,7 +26,8 @@ impl<'a> From<&'a Diagnostic> for Reported<'a> {
 /// The lines of `said`, a write's findings, that still hold when the check reports `now`,
 /// after a fix of `file`; before the write it reported `was`. A line that names `tyr check
 /// --fix` is looked for among those of the file; one counting the texts out of date anywhere
-/// counts them anew, and goes when there are no more than before the write. What a fix does
+/// counts them anew, and goes when there are no more than there were in other files before
+/// the write. What a fix does
 /// not mend stays.
 pub fn left(said: &[String], file: &str, was: &[Reported], now: &[Reported]) -> Vec<String> {
     let count = |all: &[Reported], code: &str| all.iter().filter(|d| d.code == code).count();
@@ -34,7 +35,9 @@ pub fn left(said: &[String], file: &str, was: &[Reported], now: &[Reported]) -> 
         .filter_map(|line| {
             if let Some((code, _)) = stale_count(line) {
                 let n = count(now, code);
-                return (n > count(was, code)).then(|| stale_line(code, n))?;
+                // What the fix mended in the file is no part of what was there elsewhere.
+                let before = was.iter().filter(|d| d.code == code && d.file != file);
+                return (n > before.count()).then(|| stale_line(code, n))?;
             }
             if !line.contains("`tyr check --fix`") {
                 return Some(line.clone());
@@ -126,6 +129,18 @@ mod tests {
             list,
             "warning[stale-query]: 1 list is out of date (`tyr check --fix`)"
         );
+        // A text of the file that was out of date before, and is mended, makes up for none
+        // elsewhere.
+        let stale = |file| Reported {
+            file,
+            code: "stale-query",
+            message: "",
+        };
+        let two = ["warning[stale-query]: 2 lists are out of date (`tyr check --fix`)".to_string()];
+        let one = super::left(&two, "a.md", &[stale("a.md")], &[stale("list.md")]);
+        assert_eq!(one, std::slice::from_ref(list));
+        let old = [stale("list.md")];
+        assert!(super::left(&two, "a.md", &old, &old).is_empty());
         // Nothing fixed: all of it holds. The list was out of date before.
         let text = format!("Again, see <tyr-ref target=\"{b}\"/>.");
         let args = json!({"item": "R-1", "title": "One again", "text": text});

@@ -446,7 +446,7 @@ fn put(m: Asking, name: String) {
     LAND.set(None);
     SENT.set(false);
     crate::itemize::unchoose();
-    s.moved.set(None);
+    after::form_opens();
     s.said.set(String::new());
     s.looked.set(None);
     s.draft.set(name);
@@ -985,6 +985,19 @@ mod tests {
         assert!(left.words.is_empty() && left.links == m.links);
         assert!(changed(&left, next).is_none());
         assert!(changed(&left, |m| m.links.clear()).unwrap().is_none());
+        // Another chapter's change adds its own, each link once.
+        v["links"][0]["link"] = json!("a.md#power");
+        let second = moved_of("p", &v, &Asking::default()).unwrap();
+        let both = after::with_links(second.clone(), Some(left.clone()));
+        let of = |m: &Moved| m.links.iter().map(|l| l.link.clone()).collect::<Vec<_>>();
+        assert_eq!(of(&both), ["a.md#power", "a.md#heating"]);
+        assert_eq!(both.words, second.words);
+        assert_eq!(of(&after::with_links(second, Some(both))).len(), 2);
+        // Asked again at each revision of the project, and after a chapter's own write.
+        let code = include_str!("chapters/after.rs");
+        assert!(code.contains("store().rev.track();\n        ask_links();"));
+        let tell = &code[code.find("fn tell(").unwrap()..];
+        assert!(tell[..tell.find("\n}\n").unwrap()].contains("ask_links();"));
         // Every write of this window, the model's too.
         let state = include_str!("state.rs");
         let written = &state[state.find("pub fn written(").unwrap()..];

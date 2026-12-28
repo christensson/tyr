@@ -433,7 +433,7 @@ pub(super) fn go(ready: bool) {
                 if here {
                     land(&project, &v, &m);
                 }
-                state.moved.set(moved_of(&project, &v, &m));
+                after::tell(moved_of(&project, &v, &m));
             }
             Err(e) => {
                 if ours {

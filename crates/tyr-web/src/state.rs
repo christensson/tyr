@@ -229,6 +229,21 @@ struct Queue {
     busy: bool,
 }
 
+impl Queue {
+    /// What is read in this round: all of it, and the changes told after it.
+    fn take(&mut self) -> (bool, Vec<(String, Change)>, Vec<Activity>) {
+        let q = std::mem::take(self);
+        self.busy = q.busy;
+        (q.full, q.changes, q.told)
+    }
+
+    /// The changes could not be read: the whole project is, and `told` after that.
+    fn failed(&mut self, told: Vec<Activity>) {
+        self.full = true;
+        self.told.splice(0..0, told);
+    }
+}
+
 /// A change as its event told it.
 #[derive(Clone)]
 pub struct Change {
@@ -486,8 +501,14 @@ impl Store {
 
     /// No write waits for another writer any more, as far as this window knows.
     pub fn waited(&self) {
-        if self.toasts.with_untracked(|t| t.iter().any(|x| x.waiting)) {
-            self.toasts.update(|t| t.retain(|x| !x.waiting));
+        let on = |x: &Toast| crate::keyboard::is_in(&format!(".toast[data-n=\"{}\"]", x.n));
+        let waiting = self
+            .toasts
+            .with_untracked(|t| t.iter().find(|x| x.waiting).map(on));
+        let Some(had) = waiting else { return };
+        self.toasts.update(|t| t.retain(|x| !x.waiting));
+        if had {
+            crate::keyboard::after(&[".toast .toast-close"]);
         }
     }
 
@@ -871,16 +892,8 @@ impl Store {
         spawn_local(async move {
             loop {
                 // What comes while these are read waits for the next round, its notice too.
-                let (full, changes, told) = s
-                    .queue
-                    .try_update_value(|q| {
-                        (
-                            std::mem::take(&mut q.full),
-                            std::mem::take(&mut q.changes),
-                            std::mem::take(&mut q.told),
-                        )
-                    })
-                    .unwrap_or_default();
+                let (full, changes, told) =
+                    s.queue.try_update_value(Queue::take).unwrap_or_default();
                 if !full && changes.is_empty() {
                     break;
                 }
@@ -915,10 +928,7 @@ impl Store {
                 {
                     s.tell_others(&told);
                 } else {
-                    s.queue.update_value(|q| {
-                        q.full = true;
-                        q.told.splice(0..0, told);
-                    });
+                    s.queue.update_value(|q| q.failed(told));
                 }
             }
             s.queue.update_value(|q| q.busy = false);
@@ -1690,6 +1700,43 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="5de2d9b7-0e2c-44fd-89a3-a53bbe6a8155" type="unittest">
+    /// A change by another is told once, after the items it added are read: not when it comes,
+    /// not with what was asked for before it came, and after a read that failed with the next.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_is_told_once_it_is_read() {
+        let row = |n| Activity {
+            n,
+            ..Activity::from_delta(0, By::Disk, "", "p", &Delta::default(), &[], |_| {
+                String::new()
+            })
+        };
+        let mut q = Queue {
+            busy: true,
+            told: vec![row(1)],
+            ..Queue::default()
+        };
+        let (full, _, told) = q.take();
+        assert!(!full && q.busy && q.told.is_empty());
+        q.told.push(row(2));
+        q.failed(told);
+        let (full, _, told) = q.take();
+        assert!(full && q.take().2.is_empty());
+        assert_eq!(told.iter().map(|a| a.n).collect::<Vec<_>>(), [1, 2]);
+        let code = include_str!("state.rs");
+        let of = |f: &str| {
+            let at = &code[code.find(f).unwrap()..];
+            &at[..at.find("\n    }\n").unwrap()]
+        };
+        let pump = of("    fn pump(");
+        let at = |t: &str| pump.find(t).unwrap();
+        assert!(at("read_all(") < at("tell_others(&told)"));
+        assert_eq!(pump.matches("tell_others(&told)").count(), 2);
+        assert!(of("    pub fn on_event(").contains("q.told.push(row.clone())"));
     }
 
     /// <tyr-item id="ad05e5b5-4bc1-4f98-b90b-ff8e1c5656d6" type="unittest">
