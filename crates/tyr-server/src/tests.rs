@@ -495,6 +495,57 @@ async fn the_likely_items_downstream_are_read() {
     assert!(tyr_core::api::ops::find("downstream").is_err());
 }
 
+/// <tyr-item id="ef99ad8b-64f2-446b-adbc-f2736e30186a" type="unittest">
+/// The web UI's Review reads the groups of the links to review, and what they can be narrowed
+/// to, from the server: a query leaves the links of the items it finds, one with a mistake is
+/// refused, as are arguments it does not know. Neither is in the registry.
+/// <tyr-link type="verifies" target="341fe634-bb24-4a69-a1a4-34a2e44e5d09"></tyr-link>
+/// <tyr-link type="verifies" target="40b61202-92bd-4e24-a37c-7c5177bd5f03"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn groups_and_what_narrows_them_are_read() {
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |op: &'static str, body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                &format!("/api/v1/projects/_/ops/{op}"),
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let read = |r: &str| serde_json::from_str::<serde_json::Value>(r).unwrap()["result"].clone();
+    let r = ask("groups", "{}").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        read(&r.body),
+        serde_json::json!({"groups": [], "alone": []})
+    );
+    let r = ask("narrow", "{}").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(read(&r.body)["links"].is_null(), "{}", r.body);
+    let r = ask("narrow", r#"{"query":"type == 'note'"}"#).await;
+    assert_eq!(read(&r.body)["links"], serde_json::json!([]), "{}", r.body);
+    for (op, body) in [
+        ("narrow", r#"{"query":"type =="}"#),
+        ("groups", r#"{"query":"type =="}"#),
+        ("groups", r#"{"group":"g"}"#),
+    ] {
+        let r = ask(op, body).await;
+        assert!(r.body.contains("invalid-input"), "{op} {body}: {}", r.body);
+    }
+    assert!(
+        tyr_core::api::ops::operations()
+            .iter()
+            .all(|o| !["groups", "narrow"].contains(&o.name))
+    );
+}
+
 /// <tyr-item id="021f9fbe-98a1-49dc-8e43-4a2b2a40b109" type="unittest">
 /// The web UI reads what Review shows of a link beside its change as an operation, of one state
 /// of the project: the target's hash, which `review` then takes as `expected`, its text and its

@@ -2,7 +2,7 @@
 //! and its target.
 
 use super::*;
-use tyr_core::api::review::card;
+use tyr_core::api::review::{card, narrow as core_narrow};
 
 /// The width under which the list stands above the panes, not beside them.
 const STACKED: u16 = 90;
@@ -231,10 +231,7 @@ fn review_empty(app: &App, r: &ReviewView) -> Vec<Line<'static>> {
         return vec![Line::from("reading links to review…")];
     }
     let mut out = vec![Line::from(match &r.narrow {
-        Some(n) => format!(
-            "Nothing to review {}. F shows all {}.",
-            n.words, app.to_review
-        ),
+        Some(n) => core_narrow::empty(app.to_review, &n.words),
         None => "Nothing to review.".into(),
     })];
     for l in r.elsewhere_lines() {
@@ -253,7 +250,7 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect, others
     let title = if r.loading && r.links.is_empty() {
         " Review ".to_string()
     } else if let Some(only) = &r.narrow {
-        let title = format!("{n} of {} links to review, {}", app.to_review, only.words);
+        let title = core_narrow::heading(n, app.to_review, &only.words);
         let room = (area.width as usize).saturating_sub(4).max(1);
         match Span::raw(&title).width() > room {
             true => format!(" {} ", cut(&title, room)),
@@ -356,7 +353,7 @@ fn below_left(app: &App, r: &ReviewView, width: u16, taken: usize) -> String {
     let room = (width as usize).saturating_sub(2 + taken);
     let said = match (r.finding_groups() && !r.loading, app.marked) {
         (true, _) => [
-            " looking for equal changes… ".to_string(),
+            format!(" {} ", tyr_core::api::review::LOOKING),
             " looking… ".into(),
         ],
         (false, 0) => return String::new(),

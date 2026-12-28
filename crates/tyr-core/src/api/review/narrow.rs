@@ -47,6 +47,16 @@ impl Choice {
     }
 }
 
+/// The heading over a narrowed list: `42 of 1287 links to review, in tests/pump/`.
+pub fn heading(shown: usize, all: usize, words: &str) -> String {
+    format!("{shown} of {all} links to review, {words}")
+}
+
+/// What stands in place of a narrowed list with nothing in it.
+pub fn empty(all: usize, words: &str) -> String {
+    format!("Nothing to review {words}. F shows all {all}.")
+}
+
 /// The same for a query somebody wrote.
 pub fn found_by(query: &str) -> String {
     format!("found by {query}")

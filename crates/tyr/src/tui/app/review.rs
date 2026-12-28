@@ -54,14 +54,12 @@ impl App {
         r.touched = true;
         // Pressed for what stood there before a rescan.
         if matches!(key.code, KeyCode::Char('R' | 'x')) && std::mem::take(&mut r.moved) {
-            self.status = format!(
-                "what you had selected waits no more, another link is selected: look, then {}",
-                if key.code == KeyCode::Char('R') {
-                    "R"
-                } else {
-                    "x"
-                }
-            );
+            let key = if key.code == KeyCode::Char('R') {
+                "R"
+            } else {
+                "x"
+            };
+            self.status = tyr_core::api::review::another_selected(key);
             return Some(Action::None);
         }
         if let Some(k) = r.small()
@@ -243,7 +241,8 @@ impl App {
             }
             Ok(d) => {
                 self.marked += d.links.len();
-                let left = groups::left(before.saturating_sub(d.links.len()));
+                let left =
+                    tyr_core::api::review::still_waiting(before.saturating_sub(d.links.len()));
                 with_findings(format!("reviewed {what}; {left}"), &d.findings)
             }
             Err(e) => {

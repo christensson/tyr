@@ -67,13 +67,13 @@ impl App {
             return Action::None;
         };
         let look = Look::new(
-            format!("Mark {} reviewed?", g.counts()),
+            g.asks(),
             vec![
                 (Tone::Main, g.words.clone()),
                 (Tone::Faint, g.explained()),
                 (Tone::Main, core::all_hold(false).into()),
             ],
-            Some(format!("mark {} reviewed", links(g.links))),
+            Some(g.marks()),
         );
         self.mode = Mode::MarkGroup(GroupQuestion {
             group: Box::new(g),
@@ -115,7 +115,7 @@ impl App {
         let msg = match done {
             Ok(d) => {
                 self.marked += d.links.len();
-                let left = left(before.saturating_sub(d.links.len()));
+                let left = core::still_waiting(before.saturating_sub(d.links.len()));
                 with_findings(format!("{}; {left}", g.reviewed()), &d.findings)
             }
             Err(e) => {
@@ -185,10 +185,9 @@ impl App {
             }
             GroupAnswer::Leave => {
                 let g = &r.groups[k];
-                let stay = if g.links == 1 { "stays" } else { "stay" };
-                let mut said = format!("{} {stay} suspect: {}", links(g.links), g.words);
+                let mut said = g.stays();
                 if !r.past_group() {
-                    said.push_str("; nothing comes after them");
+                    said.push_str(core::NOTHING_AFTER);
                 }
                 self.status = said;
             }
@@ -264,7 +263,7 @@ impl App {
         let Some(r) = &mut self.rev else {
             return Ok(());
         };
-        self.status = format!("{n} of {} to review, {words}", links(self.to_review));
+        self.status = narrow::heading(n, self.to_review, &words);
         r.narrow = Some(super::review::Narrow { query, words });
         (r.loading, r.own) = (true, true);
         Ok(())
@@ -291,12 +290,4 @@ impl App {
 /// `1 link`, `2 links`.
 fn links(n: usize) -> String {
     super::many::counted(n, "link")
-}
-
-/// What is said after links were marked: how many of the list are left.
-pub(super) fn left(n: usize) -> String {
-    match n {
-        0 => "nothing left to review".into(),
-        n => format!("{n} left"),
-    }
 }

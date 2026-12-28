@@ -2496,7 +2496,7 @@ impl App {
         if let Some(r) = &mut self.rev
             && let Err(e) = r.look(&self.ws, &self.scope_paths)
         {
-            self.status = format!("cannot look for equal changes: {e}");
+            self.status = tyr_core::api::review::cannot_look(&e.to_string());
         }
         self.read_chosen();
         if self.take_groups() {
@@ -2519,14 +2519,14 @@ impl App {
                 }
                 // Read by a rescan, not by what this UI wrote.
                 if changed && !self.status.contains("look again") {
-                    let said = "the group shown changed: look again";
+                    let said = tyr_core::api::review::GROUP_CHANGED;
                     self.status = match self.status.is_empty() {
                         true => said.into(),
                         false => format!("{} · {said}", self.status),
                     };
                 }
             }
-            Err(e) => self.status = format!("cannot look for equal changes: {}", e.message),
+            Err(e) => self.status = tyr_core::api::review::cannot_look(&e.message),
         }
         true
     }

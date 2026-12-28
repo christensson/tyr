@@ -20,6 +20,7 @@ pub mod card;
 pub(in crate::api) mod kept;
 pub mod narrow;
 mod same;
+pub mod shown;
 pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -441,7 +442,33 @@ pub fn changed_while_read(name: &str, kind: &str, message: &str) -> Option<Strin
 /// more: `None` for a refusal (of kind `kind`, `message`) with another reason.
 pub fn group_changed(kind: &str, message: &str) -> Option<&'static str> {
     (kind == crate::ErrorKind::Conflict.name() && message.starts_with(same::NO_GROUP))
-        .then_some("the group changed while you read it: look again, then R")
+        .then_some(GROUP_REFUSED)
+}
+
+/// What they say then, and when the group changes while its question is open.
+pub const GROUP_REFUSED: &str = "the group changed while you read it: look again, then R";
+
+/// What the UIs say when a rescan changed the group that is selected.
+pub const GROUP_CHANGED: &str = "the group shown changed: look again";
+
+/// What the UIs say to the first `key` (`R`, `x`) pressed after what was selected left the
+/// list by another's write: it was meant for that, not for the link that stands there now.
+pub fn another_selected(key: &str) -> String {
+    format!("what you had selected waits no more, another link is selected: look, then {key}")
+}
+
+/// What the UIs say once links were marked: how many of the list are left.
+pub fn still_waiting(n: usize) -> String {
+    match n {
+        0 => "nothing left to review".into(),
+        n => format!("{n} left"),
+    }
+}
+
+/// What the UIs' lists say while the groups are worked out, and why they could not be.
+pub const LOOKING: &str = "looking for equal changes…";
+pub fn cannot_look(why: &str) -> String {
+    format!("cannot look for equal changes: {why}")
 }
 
 /// What the UIs say to `R` and `x` on a group while the groups are worked out.
@@ -482,6 +509,10 @@ pub fn all_hold(narrow: bool) -> &'static str {
         true => "All still true?",
     }
 }
+
+/// What is added to what the UIs say of a group left suspect ([`ReviewGroup::stays`]) that is
+/// the last of the list.
+pub const NOTHING_AFTER: &str = "; nothing comes after them";
 
 /// The heading of the `n` other links to the target, `name`: `Other links to K-7 (2)`.
 pub fn others(name: &str, n: usize) -> String {

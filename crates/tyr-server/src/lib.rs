@@ -28,8 +28,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
-    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs, OpAnswer,
-    PlacesArgs, Source,
+    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs, NarrowArgs,
+    OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -235,6 +235,8 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
+                .route("/api/v1/projects/{project}/ops/groups", post(groups))
+                .route("/api/v1/projects/{project}/ops/narrow", post(narrow))
                 .route(
                     "/api/v1/projects/{project}/ops/downstream",
                     post(downstream),
@@ -559,6 +561,56 @@ async fn judged(
             .map_err(|e| tyr_core::err!(InvalidInput, "judged: {e}"))?;
         let v = tyr_core::api::review::card::judged(ws, &a.item, &a.link, &a.target)?;
         serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/groups`: the links to review with the same small change, for the web UI's Review
+/// ([`tyr_core::api::review::shown::groups`]). It reads the history, and ends when nobody waits
+/// for it any more.
+async fn groups(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let read = |ws: &tyr_core::api::Workspace, a: NarrowArgs| {
+        serde_json::to_value(tyr_core::api::review::shown::groups(ws, a.query)?)
+            .map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    narrowed(app, project, &body, read).await
+}
+
+/// `POST …/ops/narrow`: what that list can be narrowed to, or the links a query leaves
+/// ([`tyr_core::api::review::shown::narrowed`]).
+async fn narrow(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let read = |ws: &tyr_core::api::Workspace, a: NarrowArgs| {
+        serde_json::to_value(tyr_core::api::review::shown::narrowed(ws, a.query)?)
+            .map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    narrowed(app, project, &body, read).await
+}
+
+async fn narrowed(
+    app: App,
+    project: String,
+    body: &[u8],
+    read: impl FnOnce(&tyr_core::api::Workspace, NarrowArgs) -> tyr_core::Result<serde_json::Value>
+    + Send
+    + 'static,
+) -> Response {
+    let args = match body_of(body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let a = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "links to review: {e}"))?;
+        read(ws, a)
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

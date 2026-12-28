@@ -313,6 +313,50 @@ The web UI's Review perspective shall show, beside the list of links to review, 
 ```
 
 ```xml tyr
+<tyr-item id="341fe634-bb24-4a69-a1a4-34a2e44e5d09" type="sw-req" status="implemented">
+```
+
+### Links with the same small change in the browser
+
+The web UI's Review shall show each group of links with the same small change (SW-CLI-26) as one row, with its change in words and the number of its links, above the links to judge one by one, each part under the heading `tyr review --list` gives it; without a group there shall be no such headings. The heading over the links to a target shall say what changed in it, where that is known. The list shall appear without waiting for the groups, saying that they are looked for (`looking for equal changes…`); until they are found, or when they cannot be, every link shall stand by itself, and what cannot be read be said. For a chosen group one card shall stand in place of the two of a link: the change in words, then every item it was made to, with the key it had, and under each the links to it. A click or a key shall open the group, its links standing below it as rows that name item and target, to be judged one by one as any link, and close it. A link the user chose shall stay chosen when its group is found, the group opened, so that an answer meant for the link never goes to the group; Review opened on one link, from another view or a request, shall open its group. An open group shall stay open while its links are marked. What is open, chosen and shown shall be kept while another perspective is looked at.
+
+Going to the next row of a list of thousands of links shall take no longer than in a short one: only the rows in sight, and some on either side, shall be drawn.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-62</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="52ec8eaa-4bcb-48d7-abab-1a6620db741e" type="sw-req" status="implemented">
+```
+
+### Mark a group in the browser
+
+Marking a chosen group, by its button or the key that marks a link, shall ask first, in the core's words, naming the change, the number of links and of items and that nothing else changed. Only the button of that question shall mark them: the keyboard shall go to the question, not to the button, the key or the first button pressed again shall do nothing more, and the second click of a double click shall answer nothing. It shall mark the group that was shown, as `tyr review --group ID` does with what narrows the list (SW-CLI-27): when one of its links or targets changed since, nothing shall be written, a message say so in the core's words, and the list be read again; when the group changes while the question is open, the question shall close and say so. A group whose links are not all in the list shown, or while groups are looked for, shall answer nothing and say why. Once marked, its links shall leave the list at once and a message say what was marked and how many are left. When what was chosen is gone from the list by another's write, the first answer shall answer nothing for what is chosen in its place, and say so, also for a single link. **No…** (`x`) on a group shall offer to judge its links one by one, which opens it on the first, and to leave them suspect and go on, which writes nothing. In a read-only project groups shall be listed, and marking say why it cannot be done. The list shall say how many links were marked since the page opened.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-63</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="40b61202-92bd-4e24-a37c-7c5177bd5f03" type="sw-req" status="implemented">
+```
+
+### Narrow the links to review in the browser
+
+**Show only…** (`f`) in Review shall narrow its list to the links written in items of a type, in a folder or in a document, each offered with the number of its links where it leaves some out, or in the items a CEL query finds, and **Show all** (`F`) shall show all links again. The heading shall say how many of all links to review are shown and which (`42 of 1287 links to review, in tests/pump/`). The groups shall be those of the links shown, so that marking one marks no link left out. An empty narrowed list shall say how to show all. A query with a mistake shall stay in its field with what is wrong; one that a later model refuses shall be dropped, saying so. Review opened on a link that is left out shall show all links.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-64</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="1d0eaa33-09e6-4148-9eb4-6c26a5956964" type="sw-req" status="implemented">
 ```
 

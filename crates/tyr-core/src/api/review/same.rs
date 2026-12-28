@@ -61,15 +61,29 @@ pub struct GroupTarget {
 impl ReviewGroup {
     /// `450 links to 150 items`, in the words every front end uses.
     pub fn counts(&self) -> String {
-        let n = |n: usize, what: &str| match n {
-            1 => format!("1 {what}"),
-            n => format!("{n} {what}s"),
-        };
         format!(
             "{} to {}",
-            n(self.links, "link"),
-            n(self.targets.len(), "item")
+            counted(self.links, "link"),
+            counted(self.targets.len(), "item")
         )
+    }
+
+    /// The question before its links are marked, in both UIs: `Mark 450 links to 150 items
+    /// reviewed?`.
+    pub fn asks(&self) -> String {
+        format!("Mark {} reviewed?", self.counts())
+    }
+
+    /// What answers it: `mark 450 links reviewed`.
+    pub fn marks(&self) -> String {
+        format!("mark {} reviewed", counted(self.links, "link"))
+    }
+
+    /// What is said once they are left as they are.
+    pub fn stays(&self) -> String {
+        let stay = if self.links == 1 { "stays" } else { "stay" };
+        let links = counted(self.links, "link");
+        format!("{links} {stay} suspect: {}", self.words)
     }
 
     /// The change, told to whoever judges it, and that nothing else changed.
@@ -89,6 +103,14 @@ impl ReviewGroup {
             false => ", nothing else",
         };
         format!("reviewed {}: {}{only}", self.counts(), self.words)
+    }
+}
+
+/// `1 link`, `2 links`.
+fn counted(n: usize, what: &str) -> String {
+    match n {
+        1 => format!("1 {what}"),
+        n => format!("{n} {what}s"),
     }
 }
 
@@ -444,7 +466,7 @@ pub(super) fn named(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use super::super::{ReviewResult, pending, run};
@@ -457,7 +479,7 @@ mod tests {
     /// The model as it was, and as it is: `high` is called `essential`, `uk` `gb`, `soon`
     /// `now`, the field `note` `remark` and the type `need` `demand`; `phase` counts only now,
     /// and `stage` had both its values for one commit between.
-    fn model(version: usize) -> String {
+    pub(in crate::api::review) fn model(version: usize) -> String {
         let pick = |of: [&'static str; 3]| of[version];
         let (priority, urgency) = (
             pick(["high", "high", "essential"]),
@@ -497,11 +519,11 @@ links:
         )
     }
 
-    fn id(n: usize) -> String {
+    pub(in crate::api::review) fn id(n: usize) -> String {
         format!("{n:08x}-1111-4111-8111-111111111111")
     }
 
-    fn item(n: usize, attrs: &str, text: &str) -> String {
+    pub(in crate::api::review) fn item(n: usize, attrs: &str, text: &str) -> String {
         // The type and the key, unless the row gives them.
         let or = |name: &str, value: String| match attrs.contains(&format!("{name}=")) {
             true => String::new(),
@@ -514,23 +536,23 @@ links:
         )
     }
 
-    fn test(n: usize, target: &str) -> String {
+    pub(in crate::api::review) fn test(n: usize, target: &str) -> String {
         format!(
             "<tyr-item id=\"{}\" type=\"test\">\n\nTest {n}.\n\n<tyr-link type=\"verifies\" target=\"{target}\"/>\n\n</tyr-item>\n\n",
             id(1000 + n)
         )
     }
 
-    fn write(dir: &Path, file: &str, text: &str) {
+    pub(in crate::api::review) fn write(dir: &Path, file: &str, text: &str) {
         std::fs::write(dir.join(file), text).unwrap();
     }
 
-    fn commit(dir: &Path, name: &str) {
+    pub(in crate::api::review) fn commit(dir: &Path, name: &str) {
         git(dir, &["add", "-A"]);
         git(dir, &["commit", "-qm", name]);
     }
 
-    fn open(dir: &Path) -> Workspace {
+    pub(in crate::api::review) fn open(dir: &Path) -> Workspace {
         Workspace::open(dir, Access::ReadWrite).unwrap()
     }
 
@@ -542,7 +564,7 @@ links:
         review(dir, ReviewArgs::default()).unwrap()
     }
 
-    fn all(dir: &Path) {
+    pub(in crate::api::review) fn all(dir: &Path) {
         let args = ReviewArgs {
             items: vec![".".into()],
             ..Default::default()

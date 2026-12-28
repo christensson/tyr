@@ -57,6 +57,17 @@ pub struct JudgedArgs {
     pub target: String,
 }
 
+/// The links to review that the web UI's Review shows: those of the items `query` finds, all
+/// without one. `POST …/ops/groups` answers with their groups
+/// ([`Shown`](super::review::shown::Shown)), `…/ops/narrow` with those links, else with what
+/// the list can be narrowed to ([`Narrowed`](super::review::shown::Narrowed)).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NarrowArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+}
+
 /// What a new item downstream of another may be.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Way {
