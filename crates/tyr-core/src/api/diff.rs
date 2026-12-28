@@ -639,10 +639,13 @@ impl<'v> Home<'v> {
         (op, pid): (&str, &str),
         rev: &str,
     ) -> Result<String> {
-        if self.across.same(ext) || self.across.same_commit(rev, ext)? {
+        if self.across.same(ext) {
             return Ok(rev.to_string());
         }
         let Some(version) = self.named_at(rev, pid)? else {
+            if self.across.same_commit(rev, ext)? {
+                return Ok(rev.to_string());
+            }
             bail!(
                 NotAllowed,
                 "it is in another repository, where {rev} is not this project's commit \
@@ -705,6 +708,13 @@ fn external_diffs(
             } else {
                 // A commit here is none there: what it changed is the version named.
                 let before = home.vcs.before(rev);
+                if home.vcs.show(&before).is_err() {
+                    bail!(
+                        NotAllowed,
+                        "it is in another repository, and {rev} has no commit before it that \
+                         could name the version it changed from"
+                    );
+                }
                 then = home.there(vcs.as_ref(), &model.root, ("diff", pid), &before)?;
                 now = Some(there);
                 let head = now.as_deref();

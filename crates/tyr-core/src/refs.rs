@@ -885,6 +885,22 @@ pub struct QueryFix {
     pub lines: Vec<String>,
 }
 
+/// Whether query `q` of the opened project looks in a copy that is not the version the model
+/// names: `check --fix` leaves its text, which may be that of the version, as it is.
+fn query_waits(w: &World, q: &crate::scan::RefQuery) -> bool {
+    query_project(w, 0, q.spec.project.as_deref()).is_ok_and(|k| w.other_version(k))
+}
+
+/// As [`query_waits`], of table `li`.
+fn table_waits(w: &World, li: usize) -> bool {
+    let own = w.own().project;
+    let other = |p: &Option<String>| {
+        (p.as_deref().and_then(|p| w.index_of(p))).is_some_and(|k| w.other_version(k))
+    };
+    (own.queries.iter()).any(|q| q.list == li && query_waits(w, q))
+        || (own.refs.iter()).any(|r| r.list == Some(li) && other(&r.project))
+}
+
 /// The queries of the opened project whose text is not what they find, by file.
 pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
     let own = w.own().project;
@@ -905,7 +921,9 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
             continue;
         };
         let lines = query_lines(w, q, &rows);
-        if q.content.as_deref().unwrap_or_default() != lines.as_slice() {
+        if q.content.as_deref().unwrap_or_default() != lines.as_slice()
+            && (lines.is_empty() || !query_waits(w, q))
+        {
             out.entry(q.file.clone())
                 .or_default()
                 .push(QueryFix { nth: n, lines });
@@ -1111,6 +1129,10 @@ pub fn check_queries(
                 "<tyr-query>'s text is out of date: {}; `tyr check --fix` rewrites it",
                 query_difference(have, &lines)
             )
+        };
+        let message = match query_waits(w, q) && !lines.is_empty() {
+            true => crate::check::first_get_it(&message),
+            false => message,
         };
         out.push(d(Severity::Warning, Code::StaleQuery, message));
     }
@@ -1646,7 +1668,7 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
             continue;
         }
         let lines = table_lines(w, l, &table_rows(w, 0, li));
-        if compared(&lines) != l.content {
+        if compared(&lines) != l.content && (lines.is_empty() || !table_waits(w, li)) {
             out.entry(l.file.clone())
                 .or_default()
                 .push(TableFix { nth: n, lines });
@@ -1690,6 +1712,10 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
                  `tyr check --fix` rewrites all text after its last child",
                 if rows.len() == 1 { "is" } else { "are" }
             )
+        };
+        let message = match table_waits(w, li) && own.model.writes_results(&l.file) {
+            true => crate::check::first_get_it(&message),
+            false => message,
         };
         out.push(Diagnostic {
             item: None,
@@ -2138,7 +2164,7 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<RefFix>> {
             continue;
         };
         let content = expected(w, r, item);
-        if by_key || !holds(r, &content) {
+        if !w.other_version(item.project) && (by_key || !holds(r, &content)) {
             out.entry(r.file.clone()).or_default().push(RefFix {
                 nth: n,
                 target: by_key.then(|| w.item(item).id.clone()),
@@ -2357,6 +2383,10 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
             }
         };
         if let Some(message) = message {
+            let message = match w.other_version(item.project) {
+                true => crate::check::first_get_it(&message),
+                false => message,
+            };
             out.push(d(Severity::Warning, Code::StaleRef, message));
         }
     }

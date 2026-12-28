@@ -170,8 +170,12 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
                     None => (None, None),
                 },
             };
+            // `check` says to get the version named first: what stands there may be right. An
+            // id is the same in every version.
+            let waits = found.is_some_and(|r| w.other_version(r.project));
+            let target = target.filter(|_| !waits || uuid::Uuid::parse_str(&l.target).is_ok());
             let text = match found {
-                Some(r) if p.model.link_text => {
+                Some(r) if p.model.link_text && !waits => {
                     Some(text_for(w, r)).filter(|t| l.text.as_deref() != Some(t.as_str()))
                 }
                 _ => None,

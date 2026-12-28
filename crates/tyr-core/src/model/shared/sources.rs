@@ -115,10 +115,14 @@ pub struct Repositories<'a> {
     /// By a source's directory: how to read it at a revision, when it is in the repository
     /// of `vcs`.
     opened: std::cell::RefCell<BTreeMap<PathBuf, Option<SourceVcs>>>,
-    /// By a source's directory, a revision and the version named there: what stands for the
+    /// By the directories of a project and of a source it takes from, a revision and the
+    /// version named there: what stands for the
     /// revision in the source's own repository.
-    named: std::cell::RefCell<BTreeMap<(PathBuf, String, String), Elsewhere>>,
+    named: std::cell::RefCell<BTreeMap<Taken, Elsewhere>>,
 }
+
+/// The directories of a project and of a source it takes from, a revision, a version.
+type Taken = ([PathBuf; 2], String, String);
 
 /// How to read a source in another repository at the version named of it, or why it cannot
 /// be.
@@ -240,12 +244,22 @@ impl Sources for AtRevision<'_> {
                 }
                 (None, None) => Err(NOT_HERE.to_string()),
                 (None, Some(v)) => {
-                    let key = (now.dir.clone(), self.rev.clone(), v.to_string());
+                    let key = (
+                        [declaring_root, &now.dir].map(Path::to_path_buf),
+                        self.rev.clone(),
+                        v.to_string(),
+                    );
                     let known = self.repositories.named.borrow().get(&key).cloned();
                     known.unwrap_or_else(|| {
                         let of = (declaring_root, self.rev.as_str());
-                        let e =
-                            Repositories::elsewhere(self.repositories.vcs, of, &now.dir, version);
+                        // From the project that takes from it, which may not be the opened one;
+                        // one in no repository of ours was read as it is now, at no revision.
+                        let e = match self.repositories.same(declaring_root) {
+                            Some(own) => {
+                                Repositories::elsewhere(own.as_ref(), of, &now.dir, version)
+                            }
+                            None => Err(NOT_HERE.to_string()),
+                        };
                         (self.repositories.named.borrow_mut()).insert(key, e.clone());
                         e
                     })

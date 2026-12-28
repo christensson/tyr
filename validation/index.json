@@ -2314,11 +2314,11 @@
         "SW-CHECK-9"
       ],
       "found_in": "0.2.0",
-      "hash": "beb67cb2d738bf0c",
+      "hash": "5b5c69d5d8e2cdf4",
       "id": "64fb6d7c-af79-4705-98cb-f7a38ef50737",
       "key": "KI-20",
       "kind": "limit",
-      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
+      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Where the model names the `version` of that project, `tyr check` warns `external-version-differs` when the copy is not that version; without it, notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: name the version and gate with `--require-externals`, hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
       "title": "Links and values are judged against the copy of another project that is there",
       "uses": [
         "U2",
@@ -3716,7 +3716,7 @@
         "external-version-differs",
         "report-change-external-version"
       ],
-      "hash": "b850f5895ce17b8f",
+      "hash": "a3c01894c7dc2176",
       "id": "4ecf029e-dda6-4ada-b243-509f25394b64",
       "key": "SW-PROJ-14",
       "title": "The version of another project",
@@ -3837,7 +3837,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "1dd9bcfd3b562d62",
+      "hash": "499b97a706e3a6b6",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",

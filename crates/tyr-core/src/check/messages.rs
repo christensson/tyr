@@ -17,9 +17,20 @@ pub(crate) const FIRST_GET_IT: &str =
 /// whether the copy is the version named: the same finding in two versions of a project has
 /// the same rest.
 pub(crate) fn without_the_copy(message: &str) -> &str {
-    let ends = [FIRST_GET_IT, ". Is that copy up to date (`tyr projects`"];
+    let ends = [
+        FIRST_GET_IT,
+        ". Is that copy up to date (`tyr projects`",
+        ": read both items, then confirm",
+        " (link_text: true; `tyr check --fix`",
+        "; `tyr check --fix`",
+    ];
     let at = ends.iter().filter_map(|e| message.find(e)).min();
     &message[..at.unwrap_or(message.len())]
+}
+
+/// `message` with [`FIRST_GET_IT`] in the place of its advice.
+pub(crate) fn first_get_it(message: &str) -> String {
+    format!("{}{FIRST_GET_IT}", without_the_copy(message))
 }
 
 /// The files with an unresolved merge conflict, of each project of the world: found once
@@ -149,6 +160,9 @@ pub(super) fn review_diags(
                 Some(c) => {
                     format!("reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits): {c}")
                 }
+                None if there.other_version => format!(
+                    "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits){FIRST_GET_IT}"
+                ),
                 None => format!(
                     "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits): read \
                      both items, then confirm the link again (`tyr review {from} --to {to_command}`)"
@@ -217,6 +231,10 @@ pub(super) fn review_diags(
             Code::UnreviewedLink,
             match conflict {
                 Some(c) => format!("'{}' link to {to} has not been reviewed: {c}", l.link_type),
+                None if there.other_version => format!(
+                    "'{}' link to {to} has not been reviewed{FIRST_GET_IT}",
+                    l.link_type
+                ),
                 None => format!(
                     "'{}' link to {to} has not been reviewed: read both items, then confirm it \
                      (`tyr review {from} --to {to_command}`)",

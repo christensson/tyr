@@ -287,3 +287,151 @@ fn what_an_older_copy_lacks_is_not_put_down_to_this_project() {
         assert!(!r.stdout.contains(code), "{code}: {}", r.stdout);
     }
 }
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0d" type="integrationtest">
+/// While the copy is another version, `check --fix` leaves a reference's and a list's text as
+/// written, since it may be the version's, and an unreviewed link is not to be confirmed. With
+/// the version there, both are written.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn text_of_another_version_is_not_written() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let doc = format!(
+        "# Doc\n\nSee <tyr-ref target=\"{A}\" project=\"x/lib\" show=\"title\">Old</tyr-ref>.\n\n\
+         <tyr-list>\n<tyr-query q=\"type == 'need'\" project=\"x/lib\">\n- Old\n</tyr-query>\n</tyr-list>\n"
+    );
+    write_file(&app, "doc.md", &doc);
+    let t = read(&app, "t.md");
+    let at = t.find(" reviewed=\"").expect("a reviewed link");
+    let end = at + 11 + t[at + 11..].find('"').unwrap() + 1;
+    write_file(&app, "t.md", &format!("{}{}", &t[..at], &t[end..]));
+    let r = tyr(&app, &["check"]);
+    for code in ["unreviewed-link", "stale-ref", "stale-query"] {
+        let l = (r.stdout.lines().find(|l| l.contains(&format!("[{code}]"))))
+            .unwrap_or_else(|| panic!("{code}: {}", r.stdout));
+        assert!(l.ends_with("(see `external-version-differs`)"), "{l}");
+        assert!(!l.contains("`tyr "), "{l}");
+    }
+    tyr(&app, &["check", "--fix"]);
+    assert_eq!(read(&app, "doc.md"), doc);
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    tyr(&app, &["check", "--fix"]);
+    let now = read(&app, "doc.md");
+    assert!(
+        now.contains("Stop in 5 s.") && !now.contains("Old"),
+        "{now}"
+    );
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0e" type="integrationtest">
+/// What an old commit was made against: the version its model names, also where the other
+/// project is a further work tree of the same repository, whose history has that commit; and
+/// the commit a submodule is recorded at before the version named, also of a project in a
+/// directory of the submodule.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_stands_for_an_old_commit() {
+    let Some((d, lib, _app)) = two(", version: v1.0") else {
+        return;
+    };
+    let top = common::real_path(d.path());
+    // One repository, a work tree of it beside it at v1.0.
+    write_file(
+        &lib,
+        "app/tyr-model.yaml",
+        &app_model(", version: v1.0").replace("../lib", "../../old"),
+    );
+    assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "app"]));
+    let old = top.join("old");
+    assert!(git(
+        &lib,
+        &["worktree", "add", "-q", old.to_str().unwrap(), "v1.0"]
+    ));
+    let one = git_out(&lib, &["rev-parse", "v1.0"]);
+    let app = lib.join("app");
+    for base in ["HEAD".to_string(), git_out(&lib, &["rev-parse", "HEAD"])] {
+        let r = json(&app, &["report", "--base", &base]);
+        assert_eq!(r["base"]["externals"][0]["commit"], *one, "{base}");
+        for op in ["impact", "diff"] {
+            let j = json(&app, &[op, "--base", &base]).to_string();
+            assert!(!j.contains("N-1"), "{base} {op}: {j}");
+        }
+    }
+
+    // A submodule recorded at v2.0 with the project in a directory of it, named at v1.0.
+    let whole = top.join("whole");
+    let sub = whole.join("ext");
+    write_file(&sub, "proj/tyr-model.yaml", &lib_model("low, high"));
+    write_file(&sub, "proj/n.md", &need(A, "N-1", "One."));
+    let save = |name: &str| {
+        git(&sub, &["add", "-A"])
+            && git(&sub, &["commit", "-qm", name])
+            && git(&sub, &["tag", name])
+    };
+    assert!(git(&sub, &["init", "-q"]) && save("v1.0"));
+    write_file(&sub, "proj/n.md", &need(A, "N-1", "Two."));
+    assert!(save("v2.0"));
+    let model = app_model(", version: v1.0").replace("../lib", "ext/proj");
+    write_file(&whole, "tyr-model.yaml", &model);
+    assert!(git(&whole, &["init", "-q"]) && git(&whole, &["add", "-A"]));
+    assert!(git(&whole, &["commit", "-qm", "base"]));
+    let r = json(&whole, &["report", "--base", "HEAD"]);
+    let e = &r["base"]["externals"][0];
+    assert_eq!(e["commit"], *git_out(&sub, &["rev-parse", "v2.0"]), "{e}");
+    assert_eq!(e["version"]["copy"], "differs", "{e}");
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0f" type="integrationtest">
+/// A definition taken through a second project from a submodule is read at the commit the
+/// submodule was recorded at, whichever of the two projects is opened.
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_definition_taken_through_a_second_project() {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    let platform = top.join("libs/platform");
+    let ext = platform.join("ext");
+    let save =
+        |dir: &Path, name: &str| git(dir, &["add", "-A"]) && git(dir, &["commit", "-qm", name]);
+    write_file(&ext, "tyr-model.yaml", &lib_model("low"));
+    if !(git(&ext, &["init", "-q"]) && save(&ext, "one") && git(&ext, &["tag", "v1.0"])) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    write_file(&ext, "tyr-model.yaml", &lib_model("low, two"));
+    assert!(save(&ext, "two"));
+    let takes = |id: &str, from: &str| {
+        format!(
+            "id: {id}\nvcs: git\nexternals:\n  - {{{from}, uses: {{field_types: [level]}}}}\n\
+             items:\n  - name: test\n    fields: [{{name: level, type: level}}]\n"
+        )
+    };
+    write_file(
+        &platform,
+        "tyr-model.yaml",
+        &takes("x/platform", "id: x/lib, path: ext, version: v1.0"),
+    );
+    let app = top.join("app");
+    write_file(
+        &app,
+        "tyr-model.yaml",
+        &takes("x/app", "id: x/platform, path: ../libs/platform"),
+    );
+    assert!(git(&top, &["init", "-q"]) && save(&top, "base"));
+    write_file(&ext, "tyr-model.yaml", &lib_model("low, two, top"));
+    for dir in [&platform, &app] {
+        let j = json(dir, &["diff", "--base", "HEAD"])["model"].to_string();
+        assert!(
+            j.contains("two") && j.contains("top"),
+            "{}: {j}",
+            dir.display()
+        );
+        assert!(!j.contains("[\\\"low\\\"]"), "{}: {j}", dir.display());
+    }
+}

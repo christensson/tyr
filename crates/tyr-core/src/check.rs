@@ -9,7 +9,7 @@ use crate::scan::{Item, Project};
 
 mod messages;
 
-pub(crate) use messages::{Conflicts, FIRST_GET_IT, without_the_copy};
+pub(crate) use messages::{Conflicts, FIRST_GET_IT, first_get_it, without_the_copy};
 use messages::{Copies, There, dangling_link, duplicate_id, obsolete_message, review_diags};
 
 /// What a `link-not-allowed` message adds: the link types allowed between the two types,
@@ -153,6 +153,10 @@ fn link_by_key(
             ),
             "`tyr check --fix` there gives it one, then `tyr check --fix` here writes it",
         ),
+        (_, k) if w.other_version(k) => (
+            project,
+            "first get the version of that project that this model names (see `external-version-differs`)",
+        ),
         (id, _) => (format!(": {id}{project}"), "`tyr check --fix` writes it"),
     };
     diag(
@@ -194,16 +198,20 @@ fn stale_link_text(
         Some(t) => format!("has the text '{t}', but its target's key is {want}"),
         None => format!("has no text; it is to carry its target's key, {want}"),
     };
+    let message = format!(
+        "'{}' link to {want} {what} (link_text: true; `tyr check --fix` writes it)",
+        l.link_type
+    );
     out.push(diag(
         it,
         l.line,
         l.col,
         Severity::Warning,
         Code::StaleLinkText,
-        format!(
-            "'{}' link to {want} {what} (link_text: true; `tyr check --fix` writes it)",
-            l.link_type
-        ),
+        match w.other_version(r.project) {
+            true => first_get_it(&message),
+            false => message,
+        },
     ));
 }
 

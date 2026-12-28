@@ -23,13 +23,14 @@ merge conflicts. One line in the model, written by a person, is neither.
   is as before.
 - **What is compared is the content**, not the commit: the model file and every file with a tyr
   tag, line ends aside, the files here that are untracked or missing included. A later commit
-  that changed the README is still v2.0; an uncommitted change is not.
+  that changed the README is still v2.0; an uncommitted change is not. A submodule is compared
+  with the commit the version records for it, in the same way.
 - **A match is never claimed that was not checked.** The states are the same, another, not in
   the copy's history, and not compared, with the reason (no `vcs`, no repository, a name that
   can move). All but the first give one warning, `external-version-differs`, at the model; an
   error with `--require-externals`, as for a project that is not there.
 - **A message judged against another version gives no command**: it says to get the version
-  first. The severity stays, as nobody knows yet whether the link is right.
+  first, and `check --fix` writes no text taken from that copy. The severity stays, as nobody knows yet whether the link is right.
 - **A version belongs to the project that names it.** The state is kept with the workspace's
   own list of externals, never with the shared copy (ADR 0056); a server's round keeps what it
   compared, so that twenty projects naming one version of a copy cost one comparison. Only the
@@ -39,8 +40,8 @@ merge conflicts. One line in the model, written by a person, is neither.
   changed.
 - **It tells what stands for an old commit.** `report --base`, `diff`, `impact` and the
   definitions a model takes ask one place (`vcs/across.rs`): the same repository is read at the
-  commit; a nested one at the commit recorded for it; one with the same commit there; else the
-  version that the model *at that commit* names. Where none is known the project is taken as it
+  commit; a nested one at the commit recorded for it; else the version that the model *at that
+  commit* names; without one, the same commit in another copy of this history. Where none is known the project is taken as it
   is now, or left out, saying so, as before.
 
 ## Alternatives turned down
@@ -59,6 +60,7 @@ merge conflicts. One line in the model, written by a person, is neither.
 
 - A project that names versions runs git a few times when it opens; nothing while nothing moved.
 - A tag that was moved is compared as what it names now. Naming the commit rules that out.
+- A submodule that is not checked out makes the copy "not compared": what it holds is not known.
 - An ignore rule from outside the project's directory, such as the user's own git settings, is
   not compared.
 - The recorded version of a run of events is left to a later change.

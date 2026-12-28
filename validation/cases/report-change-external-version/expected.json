@@ -116,7 +116,7 @@
             "col": 1,
             "file": "tyr-model.yaml",
             "line": 1,
-            "message": "project 'lib': the copy here is not version <base>, which this model names: links and values are judged against other texts. Get that version (`tyr projects` shows where the copy is and its commit), or name the one you mean under `externals`",
+            "message": "project 'lib': the copy here is at version <base>, which this model names, but has uncommitted changes (files not added count): links and values are judged against other texts. Set them aside there, or name the version that has them (`tyr projects` shows where the copy is)",
             "severity": "warning"
           }
         ]
@@ -133,7 +133,8 @@
           "version": {
             "commit": "<base>",
             "copy": "differs",
-            "name": "<base>"
+            "name": "<base>",
+            "problem": "it is at that version, with uncommitted changes"
           }
         },
         {
@@ -238,7 +239,8 @@
           "version": {
             "commit": "<base>",
             "copy": "differs",
-            "name": "<base>"
+            "name": "<base>",
+            "problem": "it is at that version, with uncommitted changes"
           }
         },
         {
@@ -352,7 +354,8 @@
           "version": {
             "commit": "<base>",
             "copy": "differs",
-            "name": "<base>"
+            "name": "<base>",
+            "problem": "it is at that version, with uncommitted changes"
           }
         },
         {
@@ -409,7 +412,7 @@
             "col": 1,
             "file": "tyr-model.yaml",
             "line": 1,
-            "message": "project 'lib': the copy here is not version <base>, which this model names: links and values are judged against other texts. Get that version (`tyr projects` shows where the copy is and its commit), or name the one you mean under `externals`",
+            "message": "project 'lib': the copy here is at version <base>, which this model names, but has uncommitted changes (files not added count): links and values are judged against other texts. Set them aside there, or name the version that has them (`tyr projects` shows where the copy is)",
             "severity": "warning"
           }
         ]

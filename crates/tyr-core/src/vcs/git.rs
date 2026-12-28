@@ -618,6 +618,9 @@ impl Vcs for Git {
             Ok(Some(id).filter(|id| out.status.success() && !id.is_empty()))
         };
         let commit = |of: &str| object(&format!("{of}^{{commit}}"));
+        let name = (name.strip_prefix("refs/tags/"))
+            .or_else(|| name.strip_prefix("tags/"))
+            .unwrap_or(name);
         // A whole id before a tag, and a tag before a branch of its name: as git reads them.
         let is_id = |t: &str| t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit());
         if !(name.len() >= 40 && is_id(name))
@@ -637,6 +640,7 @@ impl Vcs for Git {
                 Ok(Named::Commit(id))
             }
             Some(_) => Ok(Named::Moves),
+            None if object(&format!("refs/tags/{name}"))?.is_some() => Ok(Named::NoCommit),
             None => {
                 // A branch that only the repository it was cloned from has.
                 let branch = format!("refs/remotes/*/{name}");
@@ -661,12 +665,45 @@ impl Vcs for Git {
             "--no-color",
             "--no-renames",
             "--no-ext-diff",
+            "--ignore-submodules=none",
         ];
         args.push(base);
         args.extend(head);
         args.push("--");
-        Ok((self.run(&args)?.lines())
+        let mut out: Vec<FileChange> = (self.run(&args)?.lines())
             .filter_map(parse_raw_line)
+            .collect();
+        if head.is_none() {
+            // `H` is a file git compares; `S` (skip-worktree) and a small letter
+            // (assume-unchanged) one it takes for unchanged.
+            for f in self.run(&["ls-files", "-v", "-z"])?.split('\0') {
+                let Some((flag, path)) = f.split_once(' ') else {
+                    continue;
+                };
+                if flag.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()) {
+                    out.push(FileChange {
+                        path: path.to_string(),
+                        status: FileStatus::Modified,
+                        hunks: Vec::new(),
+                        old: None,
+                        new: None,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn nested(&self, rev: &str) -> Result<Vec<(String, String)>> {
+        self.check_rev(rev)?;
+        let all = self.run(&["ls-tree", "-r", "-z", rev, "--", "."])?;
+        // `160000 commit <id>\t<path>`
+        Ok((all.split('\0'))
+            .filter_map(|l| {
+                let (meta, path) = l.split_once('\t')?;
+                let id = meta.strip_prefix("160000 commit ")?;
+                Some((path.to_string(), id.trim().to_string()))
+            })
             .collect())
     }
 
@@ -676,6 +713,9 @@ impl Vcs for Git {
             return Vec::new();
         };
         let dir = self.root.join(dir.trim_end_matches(['\r', '\n']));
+        // A further work tree notes its fetches in a directory of its own.
+        let fetch = self.run(&["rev-parse", "--git-path", "FETCH_HEAD"]);
+        let fetch = fetch.map(|f| self.root.join(f.trim_end_matches(['\r', '\n'])));
         [
             "packed-refs",
             "reftable/tables.list",
@@ -684,8 +724,14 @@ impl Vcs for Git {
         ]
         .into_iter()
         .map(String::from)
-        .chain(["tags", "heads"].map(|k| format!("refs/{k}/{name}")))
+        .chain(["tags", "heads"].map(|k| {
+            format!(
+                "refs/{k}/{}",
+                name.trim_start_matches("refs/").trim_start_matches("tags/")
+            )
+        }))
         .map(|p| p.split('/').fold(dir.clone(), |d, part| d.join(part)))
+        .chain(fetch)
         .collect()
     }
 

@@ -75,7 +75,13 @@ impl NamedVersion {
         let name = &self.name;
         Some(match (self.copy, &self.problem) {
             (CopyIs::Same, _) => return None,
-            (CopyIs::Differs, _) => format!(
+            (CopyIs::Differs, Some(_)) => format!(
+                "project '{id}': the copy here is at version {name}, which this model names, but has \
+                 uncommitted changes (files not added count): links and values are judged against \
+                 other texts. Set them aside there, or name the version that has them \
+                 (`tyr projects` shows where the copy is)"
+            ),
+            (CopyIs::Differs, None) => format!(
                 "project '{id}': the copy here is not version {name}, which this model names: links and \
                  values are judged against other texts. Get that version (`tyr projects` shows \
                  where the copy is and its commit), or name the one you mean under `externals`"
@@ -229,6 +235,15 @@ fn find(
                 format!("'{name}' can move, as a branch does: name a tag or a commit"),
             ));
         }
+        Named::NoCommit => {
+            return Ok(not_compared(
+                name,
+                format!(
+                    "'{name}' is a tag of something else than a commit: name a tag or a commit \
+                     of its history"
+                ),
+            ));
+        }
         Named::Missing { shallow } => {
             return Ok(NamedVersion {
                 name: name.to_string(),
@@ -240,102 +255,225 @@ fn find(
             });
         }
     };
-    let same = at == Some(commit.as_str()) || same_texts(project, &*vcs, &commit, at)?;
+    let found = match at == Some(commit.as_str()) {
+        true => Texts::Same,
+        false => Side::of(project).against(&*vcs, &commit, at)?,
+    };
+    let (copy, problem) = match found {
+        Texts::Same => (CopyIs::Same, None),
+        // At its commit, so what differs is not committed.
+        Texts::Differ if at.is_none() && vcs.show(vcs.head())?.commit.id == commit => (
+            CopyIs::Differs,
+            Some("it is at that version, with uncommitted changes".to_string()),
+        ),
+        Texts::Differ => (CopyIs::Differs, None),
+        Texts::Unknown(why) => (CopyIs::NotCompared, Some(why)),
+    };
     Ok(NamedVersion {
         name: name.to_string(),
         commit: Some(commit),
-        copy: match same {
-            true => CopyIs::Same,
-            false => CopyIs::Differs,
-        },
-        problem: None,
+        copy,
+        problem,
     })
+}
+
+/// What a comparison of texts gives.
+enum Texts {
+    Same,
+    Differ,
+    /// Why it is not known.
+    Unknown(String),
 }
 
 /// Files that say what a scan leaves out.
 const IGNORE_FILES: [&str; 2] = [".gitignore", ".tyrignore"];
 
-/// Whether `project`, read as it is now or at commit `at`, holds the texts that commit
-/// `version` has: its model, and every file with a tag in one of the two, line ends aside.
-fn same_texts(project: &Project, vcs: &dyn Vcs, version: &str, at: Option<&str>) -> Result<bool> {
-    let model = &project.model;
-    let model_file = model.rel_path(&model.model_path);
-    let known = |p: &str| (project.known_files.binary_search_by(|k| k.as_str().cmp(p))).is_ok();
-    let in_project = |p: &str| crate::api::history::in_project(model, p);
-    let tagged = |t: &Option<String>| t.as_deref().is_some_and(|t| t.contains("<tyr-"));
-    let lines = |t: Option<String>| t.map(|t| t.replace("\r\n", "\n"));
-    let mut ignores = false;
-    let changes = vcs.differing(version, at)?;
-    for c in &changes {
-        crate::stop::here();
-        let own = c.path == model_file;
-        let name = c.path.rsplit('/').next().unwrap_or(&c.path);
-        if !own && IGNORE_FILES.contains(&name) {
-            ignores = true;
-            continue;
-        }
-        if !own && !in_project(&c.path) {
-            continue;
-        }
-        let then = match c.status {
-            FileStatus::Added => None,
-            _ => vcs.read_at(Some(version), &c.path)?,
-        };
-        if !own && !known(&c.path) && !tagged(&then) {
-            continue;
-        }
-        let now = match c.status {
-            FileStatus::Deleted => None,
-            _ => vcs.read_at(at, &c.path)?,
-        };
-        if lines(then) != lines(now) {
-            return Ok(false);
+/// The project compared, or the part of it in a repository nested there (a submodule).
+struct Side<'a> {
+    project: &'a Project,
+    /// The part's directory with a `/` after it, empty for the project's own.
+    part: String,
+}
+
+impl Side<'_> {
+    fn of(project: &Project) -> Side<'_> {
+        Side {
+            project,
+            part: String::new(),
         }
     }
-    // What the comparison does not name: a file here that version control ignores or does not
-    // track yet, and one the version has that a sparse checkout left out.
-    if let Some(there) = vcs.files_at(version)? {
-        // A repository nested here (a submodule) stands there as one path.
-        let nested = |f: &str| {
-            let dir = (f.match_indices('/'))
-                .map(|(i, _)| &f[..i])
-                .find(|d| there.contains(*d));
-            dir.is_some_and(|d| changes.iter().all(|c| c.path != d))
-        };
-        if (project.known_files.iter()).any(|f| !there.contains(f) && !nested(f)) {
-            return Ok(false);
+
+    /// The files of the part with tags, by their paths in it.
+    fn known(&self) -> impl Iterator<Item = &str> {
+        (self.project.known_files.iter()).filter_map(|f| f.strip_prefix(self.part.as_str()))
+    }
+
+    fn knows(&self, path: &str) -> bool {
+        let path = format!("{}{path}", self.part);
+        self.project.known_files.binary_search(&path).is_ok()
+    }
+
+    /// The texts of the project, read as it is now or at commit `at`, against those that
+    /// commit `version` has: its model, and every file with a tag in one of the two, line
+    /// ends aside.
+    fn against(&self, vcs: &dyn Vcs, version: &str, at: Option<&str>) -> Result<Texts> {
+        let model = &self.project.model;
+        let whole = self.part.is_empty();
+        let model_file = model.rel_path(&model.model_path);
+        if whole
+            && at.is_none()
+            && let Some(crate::store::Stands::Link) = crate::store::stands(&model.model_path)
+        {
+            return Ok(Texts::Unknown(
+                "its model file is a symbolic link, whose target is not compared".into(),
+            ));
         }
-        let mut dirs = HashSet::new();
-        for f in there.iter().filter(|_| at.is_none()) {
+        let in_project =
+            |p: &str| crate::api::history::in_project(model, &format!("{}{p}", self.part));
+        let tagged = |t: &Option<String>| t.as_deref().is_some_and(|t| t.contains("<tyr-"));
+        let lines = |t: Option<String>| t.map(|t| t.replace("\r\n", "\n"));
+        let nested = vcs.nested(version)?;
+        // Other rules of what a scan leaves out; a file that these may leave out.
+        let (mut ignores, mut unsure) = (false, false);
+        for c in vcs.differing(version, at)? {
             crate::stop::here();
-            let path = model.root.join(f);
-            // An ignore file here that is not in version control.
-            let dir = f.rsplit_once('/').map_or("", |(d, _)| d);
-            ignores |= dirs.insert(dir)
-                && IGNORE_FILES.iter().any(|i| {
-                    let at = [dir, i].join("/");
-                    !there.contains(at.trim_start_matches('/'))
-                        && crate::store::present(&path.with_file_name(i))
-                });
-            if model.file_type_for(&path).is_some()
-                && !crate::store::present(&path)
-                && in_project(f)
-                && tagged(&vcs.read_at(Some(version), f)?)
-            {
-                return Ok(false);
+            if nested.iter().any(|(p, _)| *p == c.path) {
+                continue;
+            }
+            let own = whole && c.path == model_file;
+            let name = c.path.rsplit('/').next().unwrap_or(&c.path);
+            if !own && IGNORE_FILES.contains(&name) {
+                ignores = true;
+                continue;
+            }
+            if !own && !in_project(&c.path) {
+                continue;
+            }
+            let read = |gone: FileStatus, rev: Option<&str>| match c.status == gone {
+                true => Ok(None),
+                false => vcs.read_at(rev, &c.path),
+            };
+            let then = read(FileStatus::Added, Some(version))?;
+            let looked = own || self.knows(&c.path);
+            if !looked && !tagged(&then) {
+                continue;
+            }
+            let now = read(FileStatus::Deleted, at)?;
+            // With tags here and not known, it is left out here; there too, as the rules
+            // are the same.
+            if !looked && at.is_none() && tagged(&now) {
+                continue;
+            }
+            if lines(then) != lines(now) {
+                // One git was told not to look at is not read at the version below either.
+                let hidden = c.status == FileStatus::Modified && c.old.is_none();
+                if looked || hidden {
+                    return Ok(Texts::Differ);
+                }
+                unsure = true;
             }
         }
-    }
-    // Other ignore files may leave out a file that is the same in both.
-    if ignores {
-        return Ok(
+        // What the comparison does not name: a file here that version control ignores or does
+        // not track yet, and an ignore file that is not in it.
+        let there = vcs.files_at(version)?.unwrap_or_default();
+        let inside = |f: &str| {
+            let within = |p: &str| f.strip_prefix(p).is_some_and(|r| r.starts_with('/'));
+            nested.iter().any(|(p, _)| within(p))
+        };
+        if self.known().any(|f| !there.contains(f) && !inside(f)) {
+            return Ok(Texts::Differ);
+        }
+        if at.is_none() {
+            let dirs: HashSet<&str> = (there.iter())
+                .map(|f| f.rsplit_once('/').map_or("", |(d, _)| d))
+                .collect();
+            let root = model.root.join(&self.part);
+            ignores |= dirs.iter().any(|dir| {
+                IGNORE_FILES.iter().any(|i| {
+                    let file = [dir, *i].join("/");
+                    let file = file.trim_start_matches('/');
+                    !there.contains(file) && crate::store::present(&root.join(file))
+                })
+            });
+        }
+        if (ignores || unsure) && !whole {
+            return Ok(match unsure {
+                true => Texts::Differ,
+                false => Texts::Unknown(format!(
+                    "an ignore file of its submodule '{}' is not that version's",
+                    self.part.trim_end_matches('/')
+                )),
+            });
+        }
+        if ignores || unsure {
+            let own = |p: &Project| -> Vec<String> {
+                (p.known_files.iter().filter(|f| !inside(f)).cloned()).collect()
+            };
             match super::project_at(model, vcs, version, &mut Vec::new())? {
-                Ok(then) => then.known_files == project.known_files,
-                Err(_) => false,
-            },
-        );
+                Ok(then) if own(&then) == own(self.project) => {}
+                _ => return Ok(Texts::Differ),
+            }
+        }
+        self.nested_against(vcs, &nested, at)
     }
-    Ok(true)
+
+    /// The repositories nested here, each against the commit the version records for it.
+    fn nested_against(
+        &self,
+        vcs: &dyn Vcs,
+        nested: &[(String, String)],
+        at: Option<&str>,
+    ) -> Result<Texts> {
+        let model = &self.project.model;
+        let mut unknown = None;
+        let recorded = match at {
+            Some(rev) if !nested.is_empty() => vcs.nested(rev)?,
+            _ => Vec::new(),
+        };
+        for (path, commit) in nested {
+            let part = format!("{}{path}/", self.part);
+            let dir = model.root.join(&part);
+            // Hidden, or a project of its own: not read as part of this one.
+            let apart = |n: &&str| crate::store::is_file(&dir.join(n));
+            if part.split('/').any(|p| p.starts_with('.'))
+                || crate::model::MODEL_NAMES.iter().any(apart)
+            {
+                continue;
+            }
+            let now = recorded.iter().find(|(p, _)| p == path).map(|(_, c)| c);
+            if at.is_some() && now == Some(commit) {
+                continue;
+            }
+            // Not checked out, its directory is in the repository around it.
+            let own = (crate::vcs::git_at(&dir)).filter(|g| g.repository() != vcs.repository());
+            let why = match own {
+                None => "is not checked out, so what it holds is not known",
+                Some(_) if at.is_some() && now.is_none() => "is not in what was compared",
+                Some(g) if !matches!(g.named(commit)?, Named::Commit(_)) => {
+                    "does not have the commit that version records"
+                }
+                Some(g) => {
+                    let side = Side {
+                        project: self.project,
+                        part: part.clone(),
+                    };
+                    match side.against(&*g, commit, now.map(String::as_str))? {
+                        Texts::Same => continue,
+                        Texts::Differ => return Ok(Texts::Differ),
+                        Texts::Unknown(why) => {
+                            unknown.get_or_insert(why);
+                            continue;
+                        }
+                    }
+                }
+            };
+            unknown.get_or_insert(format!(
+                "its submodule '{}' {why}",
+                part.trim_end_matches('/')
+            ));
+        }
+        Ok(unknown.map_or(Texts::Same, Texts::Unknown))
+    }
 }
 
 #[cfg(test)]
@@ -472,10 +610,82 @@ mod tests {
         std::fs::remove_file(lib.join(".tyrignore")).unwrap();
         assert_eq!(is("v2.0"), CopyIs::Same);
 
-        // A file left out of a sparse checkout is no change to git.
+        // Files git was told not to compare; one of them left out (a sparse checkout).
+        for (on, off) in [
+            ("--skip-worktree", "--no-skip-worktree"),
+            ("--assume-unchanged", "--no-assume-unchanged"),
+        ] {
+            git(&lib, &["update-index", on, "n.md"]);
+            assert_eq!(is("v2.0"), CopyIs::Same, "{on}");
+            std::fs::write(lib.join("n.md"), text.replace("3 s", "4 s")).unwrap();
+            assert_eq!(is("v2.0"), CopyIs::Differs, "{on}");
+            std::fs::write(lib.join("n.md"), &text).unwrap();
+            git(&lib, &["update-index", off, "n.md"]);
+        }
         git(&lib, &["update-index", "--skip-worktree", "n.md"]);
         std::fs::remove_file(lib.join("n.md")).unwrap();
         assert_eq!(is("v2.0"), CopyIs::Differs, "a sparse checkout");
+    }
+
+    /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0b" type="unittest">
+    /// Items in a submodule of the copy are compared with the commit the version records: a
+    /// change, a file not tracked and an older submodule make it another version, whatever git
+    /// is set to ignore; a later commit without a tag does not. Not checked out, it is not
+    /// known. A file that the project's own rules leave out counts for nothing.
+    /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_submodule_and_what_is_left_out() {
+        if !has_git() {
+            return;
+        }
+        let t = Two::new();
+        let lib = t.lib();
+        let is = |v: &str| t.against(v).copy;
+        // Left out by the same rule in both.
+        std::fs::write(lib.join(".tyrignore"), "draft/\n").unwrap();
+        std::fs::create_dir(lib.join("draft")).unwrap();
+        let c = "aaaaaaaa-0000-4000-8000-000000000003";
+        std::fs::write(lib.join("draft/d.md"), need(c, "N-3", "One.")).unwrap();
+        // A repository of its own in the copy, recorded as a submodule is.
+        let sub = lib.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let commit = |text: &str| {
+            std::fs::write(sub.join("s.md"), text).unwrap();
+            git(&sub, &["add", "-A"]);
+            git(&sub, &["commit", "-qm", "c"]);
+        };
+        git(&sub, &["init", "-q"]);
+        let d = "aaaaaaaa-0000-4000-8000-000000000004";
+        commit(&need(d, "N-4", "Old."));
+        commit(&need(d, "N-4", "New."));
+        t.commit("three");
+        git(&lib, &["tag", "v3"]);
+        assert_eq!(is("v3"), CopyIs::Same);
+        std::fs::write(lib.join("draft/d.md"), need(c, "N-3", "Two.")).unwrap();
+        assert_eq!(is("v3"), CopyIs::Same, "a file left out in both");
+
+        git(&lib, &["config", "diff.ignoreSubmodules", "all"]);
+        std::fs::write(sub.join("s.md"), need(d, "N-4", "Newer.")).unwrap();
+        assert_eq!(is("v3"), CopyIs::Differs, "a text in the submodule");
+        std::fs::write(sub.join("s.md"), need(d, "N-4", "New.")).unwrap();
+        let e = "aaaaaaaa-0000-4000-8000-000000000005";
+        std::fs::write(sub.join("e.md"), need(e, "N-5", "More.")).unwrap();
+        assert_eq!(is("v3"), CopyIs::Differs, "a file not tracked there");
+        std::fs::write(sub.join("e.md"), "No tags.\n").unwrap();
+        git(&sub, &["add", "-A"]);
+        git(&sub, &["commit", "-qm", "no tags"]);
+        assert_eq!(is("v3"), CopyIs::Same, "a later commit without a tag");
+        std::fs::write(lib.join(".gitignore"), "target/\n").unwrap();
+        assert_eq!(is("v3"), CopyIs::Same, "a rule that leaves out nothing");
+        git(&sub, &["checkout", "-q", "HEAD~2"]);
+        assert_eq!(is("v3"), CopyIs::Differs, "an older submodule");
+
+        std::fs::remove_dir_all(&sub).unwrap();
+        std::fs::create_dir(&sub).unwrap();
+        let n = t.against("v3");
+        assert_eq!(n.copy, CopyIs::NotCompared);
+        assert!(n.problem.unwrap().contains("'sub' is not checked out"));
     }
 
     /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c02" type="unittest">
@@ -503,6 +713,14 @@ mod tests {
         let (copy, w) = says("v9");
         assert_eq!(copy, CopyIs::Lacks);
         assert!(w.contains("probably older"), "{w}");
+        assert_eq!(says("refs/tags/v2.0").0, CopyIs::Same);
+        git(&lib, &["tag", "files", "HEAD^{tree}"]);
+        assert!(says("files").1.contains("something else than a commit"));
+        git(&lib, &["tag", "now"]);
+        let text = std::fs::read_to_string(lib.join("n.md")).unwrap();
+        std::fs::write(lib.join("n.md"), text.replace("3 s", "4 s")).unwrap();
+        assert!(says("now").1.contains("has uncommitted changes"));
+        std::fs::write(lib.join("n.md"), text).unwrap();
         git(&lib, &["tag", "-f", "v2.0", "v1.0"]);
         assert_eq!(says("v2.0").0, CopyIs::Differs, "the tag moved");
         git(&lib, &["branch", "later"]);
@@ -600,5 +818,24 @@ mod tests {
         assert!(!ws.refresh_versions(None));
         let _ = crate::check::check(&ws.snapshot().world());
         assert_eq!(crate::vcs::take_runs().len(), 0, "no version named");
+    }
+
+    /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0c" type="unittest" runs_on="linux, macos">
+    /// A model that is a symbolic link is not compared: git compares the link, not the file.
+    /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_model_is_not_compared() {
+        if !has_git() {
+            return;
+        }
+        let t = Two::new();
+        let lib = t.lib();
+        std::fs::rename(lib.join("tyr-model.yaml"), t.top.join("shared.yaml")).unwrap();
+        std::os::unix::fs::symlink("../shared.yaml", lib.join("tyr-model.yaml")).unwrap();
+        t.commit("link");
+        git(&lib, &["tag", "v3"]);
+        assert_eq!(t.against("v3").copy, CopyIs::NotCompared);
     }
 }

@@ -67,9 +67,9 @@ impl<'v> Across<'v> {
     }
 
     /// The version of the project in `dir`, whose history `other` is, that stands for `rev`:
-    /// first what was there (the same repository, the commit a nested one is recorded at,
-    /// the same commit in another copy), then the one that `version` names, which the model
-    /// names at `rev`.
+    /// what was there in the same repository, or the commit a nested one is recorded at;
+    /// then the one that `version` names, which the model names at `rev`; without a version,
+    /// the same commit in another copy of this history.
     pub fn at(
         &self,
         rev: &str,
@@ -86,19 +86,30 @@ impl<'v> Across<'v> {
         if self.same(other) {
             return there(rev);
         }
-        if let Some(commit) = self.nested(rev, dir)? {
+        // The project may be in a directory of the nested repository.
+        let top = version
+            .and_then(|_| {
+                dir.ancestors()
+                    .find(|d| crate::store::present(&d.join(".git")))
+            })
+            .unwrap_or(dir);
+        if let Some(commit) = self.nested(rev, top)? {
             return there(&commit);
         }
-        if self.same_commit(rev, other)? {
-            return there(rev);
-        }
         let Some(version) = version else {
-            return Ok(Err(Unknown::Unnamed));
+            return match self.same_commit(rev, other)? {
+                true => there(rev),
+                false => Ok(Err(Unknown::Unnamed)),
+            };
         };
         Ok(match other.named(version)? {
             Named::Commit(rev) => Ok(Stands { rev, by_name: true }),
             Named::Moves => Err(Unknown::Named(format!(
                 "'{version}', which the model there names as its version, can move, as a branch does"
+            ))),
+            Named::NoCommit => Err(Unknown::Named(format!(
+                "'{version}', which the model there names as its version, is a tag of something \
+                 else than a commit"
             ))),
             Named::Missing { .. } => Err(Unknown::Named(format!(
                 "the copy here has no version {version}, which the model there names"

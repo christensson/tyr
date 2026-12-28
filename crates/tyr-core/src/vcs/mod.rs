@@ -319,14 +319,20 @@ pub trait Vcs {
     /// What `name`, written in a model as the version of this project, names in its history.
     fn named(&self, name: &str) -> Result<Named>;
 
-    /// The files that differ between revision `base` and `head` (the working tree when
+    /// The files that may differ between revision `base` and `head` (the working tree when
     /// `None`), as [`Vcs::changed`] but without their lines, and without the files version
-    /// control does not track.
+    /// control does not track. Those it was told not to look at in the working tree, such as
+    /// a sparse checkout's, are among them, as modified.
     fn differing(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
+
+    /// The repositories nested at revision `rev` (git submodules), by path, with the commit
+    /// recorded for each.
+    fn nested(&self, rev: &str) -> Result<Vec<(String, String)>>;
 
     /// The files and directories that change when [`Vcs::named`] may give another answer for
     /// `name`: a tag set, moved or fetched, a commit fetched.
     fn naming_paths(&self, name: &str) -> Vec<std::path::PathBuf>;
+
     /// The files and directories whose change means the history or the last commit
     /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch.
     /// Nothing outside this module knows what they are.
@@ -497,6 +503,8 @@ pub enum Named {
     Commit(String),
     /// Something that names another commit tomorrow, such as a branch.
     Moves,
+    /// A tag of something else, such as a file.
+    NoCommit,
     /// Nothing there; `shallow`: the copy holds only a part of the history.
     Missing { shallow: bool },
 }
