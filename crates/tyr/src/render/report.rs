@@ -1387,7 +1387,10 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 count(e.errors, "error"),
                 count(e.warnings, "warning")
             ),
-            &diagnostics(&rows),
+            &match &e.whose_run {
+                Some(line) => format!("{}\n{}\n\n", diagnostics(&rows), spans(line)),
+                None => diagnostics(&rows),
+            },
         );
     }
 }

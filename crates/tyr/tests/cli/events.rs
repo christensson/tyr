@@ -1426,6 +1426,74 @@ fn result_files_as_given() {
     assert!(!r.contains(top.to_str().unwrap()), "{r}");
 }
 
+/// <tyr-item id="e3a95b0f-7c14-4d2e-96f8-1b4d8c6e0a37" type="integrationtest">
+/// A supplier's results read here, all on tests of a listed project whose own model judges
+/// them, are said to be of that project's run with the command that judges them there, which
+/// works as given; with one target of this project of a wrong type, or a project whose model
+/// has no event of them, nothing is said.
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_of_another_project() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let events = concat!(
+        "event_sources:\n  - {name: run, default_event: result}\n",
+        "events:\n  - name: result\n    targets: test\n",
+        "    fields: [{name: status, type: string}]\n",
+        "    outcome: {field: status, pass: [passed]}\n",
+    );
+    let model = |id: &str, more: &str, events: &str| {
+        format!(
+            "id: {id}\n{more}files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: test\n  - name: req\n{events}"
+        )
+    };
+    let externals = "externals:\n  - {id: demo/lib, path: lib}\n";
+    write_file(p, "tyr-model.yaml", &model("demo/app", externals, events));
+    std::fs::create_dir(p.join("lib")).unwrap();
+    write_file(p, "lib/tyr-model.yaml", &model("demo/lib", "", events));
+    let id = |n: u8| format!("a000000{n}-0000-4000-8000-000000000000");
+    let item = |n: u8, ty: &str| {
+        let id = id(n);
+        format!("<tyr-item id=\"{id}\" type=\"{ty}\">\nT{n}\n</tyr-item>\n\n")
+    };
+    write_file(p, "a.md", &item(1, "req"));
+    write_file(p, "lib/a.md", &(item(2, "test") + &item(3, "test")));
+    let log = |of: &[u8]| {
+        let events: String = (of.iter())
+            .map(|n| format!("<tyr-event target=\"{}\" status=\"passed\"/>\n", id(*n)))
+            .collect();
+        write_file(
+            p,
+            "run 1.log",
+            &format!("<tyr-event-source type=\"run\"/>\n{events}"),
+        );
+    };
+    let says = "so this may be a run of that project: `tyr events";
+    log(&[2, 3]);
+    for args in [&["--strict"][..], &["--strict", "--summary"]] {
+        let r = tyr(p, &[&["events", "run 1.log"], args].concat());
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        let line = "the targets of a wrong type are all of demo/lib, so this may be a run of that project: `tyr events \"run 1.log\" --strict --project demo/lib`\n";
+        assert!(r.stdout.contains(line), "{}", r.stdout);
+        assert_eq!(r.stdout.matches("error[event-target-type]").count(), 2);
+    }
+    let there = ["events", "run 1.log", "--strict", "--project", "demo/lib"];
+    let r = tyr(p, &there);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let r = tyr(p, &["report", "--events", "run 1.log"]);
+    assert!(r.stdout.contains(says), "{}", r.stdout);
+    log(&[1, 2, 3]);
+    let r = tyr(p, &["events", "run 1.log"]);
+    assert_eq!(r.stdout.matches("error[event-target-type]").count(), 3);
+    assert!(!r.stdout.contains(says), "{}", r.stdout);
+    log(&[2, 3]);
+    write_file(p, "lib/tyr-model.yaml", &model("demo/lib", "", ""));
+    let r = tyr(p, &["events", "run 1.log"]);
+    assert_eq!(r.stdout.matches("error[event-target-type]").count(), 2);
+    assert!(!r.stdout.contains(says), "{}", r.stdout);
+}
+
 /// <tyr-item id="29ec5225-b95e-4444-95c8-0d98acf1b437" type="integrationtest">
 /// With `--summary` a rule that puts nothing out of scope and that no warning names is only
 /// counted; one that a warning names is shown, with its letter and reason; without the flag each is shown.

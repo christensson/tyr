@@ -700,6 +700,10 @@ report itself exits 0: `tyr events --strict` is the gate.
 
 ## Another project's items
 
+**A run of another project**, such as the results a supplier sends with a library, is judged by
+that project's model: `tyr events run.log --project demo/lib`. Without `--project` its tests are
+targets of a wrong type here, and tyr says whose they are, with the command.
+
 A project that uses a product can judge its runs on the product's tests and requirements.
 [Product lines](product-lines.md) shows it on an example.
 

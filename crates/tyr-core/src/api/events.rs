@@ -602,6 +602,10 @@ pub struct EventsResult {
     /// fields above).
     #[serde(skip)]
     pub open: Option<Vec<OpenRow>>,
+    /// Every target of a wrong type is of this other project, whose model judges them: what to
+    /// ask instead, for text output.
+    #[serde(skip)]
+    pub whose_run: Option<String>,
 }
 
 /// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
@@ -755,6 +759,16 @@ pub(crate) fn judge_with(
         judged.file(path, label)?;
     }
     let mut result = judged.finish(versions);
+    result.whose_run = result.whose_run.map(|id| {
+        let files: Vec<String> = (args.paths.iter())
+            .map(|p| super::command_word(p.trim()))
+            .collect();
+        format!(
+            "the targets of a wrong type are all of {id}, so this may be a run of that project: `tyr events {}{} --project {id}`",
+            files.join(" "),
+            if args.strict { " --strict" } else { "" },
+        )
+    });
     // A selection its rules read, out of date (ADR 0047).
     let shown: Vec<&EventType> = (result.types.iter())
         .filter_map(|t| model.event_type(&t.event_type))
@@ -962,6 +976,8 @@ struct Judged<'a> {
     /// Events read per type, with a target or not.
     read: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
+    /// The targets of a type their event's type does not list.
+    wrong_type: BTreeSet<ItemRef>,
     /// The last commit of each project asked for, by its index in the world, or why it has
     /// none.
     heads: HashMap<usize, std::result::Result<Head, String>>,
@@ -984,6 +1000,7 @@ impl<'a> Judged<'a> {
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],
             diagnostics: Vec::new(),
+            wrong_type: BTreeSet::new(),
             heads: HashMap::new(),
             others: Vec::new(),
             readings: Readings::default(),
@@ -1268,6 +1285,7 @@ impl<'a> Judged<'a> {
         let item_type = self.world.type_name(r, 0);
         if !def.targets_type(&item_type) {
             sound = false;
+            self.wrong_type.insert(r);
             self.diagnostic(
                 at,
                 Severity::Error,
@@ -1371,6 +1389,7 @@ impl<'a> Judged<'a> {
         let mut notes = std::mem::take(&mut self.versions_told);
         notes.extend(self.of_no_run());
         notes.extend(self.unknowns());
+        let whose_run = self.whose_run();
         EventsResult {
             query: None,
             query_problems: Vec::new(),
@@ -1385,7 +1404,23 @@ impl<'a> Judged<'a> {
             ok: false,
             strict: false,
             open: None,
+            whose_run,
         }
+    }
+
+    /// The one other project that all targets of a wrong type are of, by its id, when its own
+    /// model judges events of them: the files are of a run of that project.
+    fn whose_run(&self) -> Option<String> {
+        let first = self.wrong_type.first()?;
+        let k = first.project;
+        let member = self.world.member(k).filter(|_| !first.is_local())?;
+        let judged = |r: &ItemRef| {
+            let ty = &member.project.items[r.item].item_type;
+            (member.project.model.events.iter()).any(|e| e.targets_type(ty))
+        };
+        (self.wrong_type.iter())
+            .all(|r| r.project == k && judged(r))
+            .then(|| self.world.ids[k].map(str::to_string))?
     }
 
     /// The section of event type `def`, the `k`th, and what is found of its rules in this run:

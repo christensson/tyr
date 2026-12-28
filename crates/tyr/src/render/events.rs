@@ -1010,6 +1010,9 @@ impl Text for EventsResult {
                 s.cmd(&d.message)
             ));
         }
+        if let Some(line) = &self.whose_run {
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(line))));
+        }
         if let Some(line) = self.without_events() {
             out.push_str(&format!("{}\n", s.warn(&line)));
         }
