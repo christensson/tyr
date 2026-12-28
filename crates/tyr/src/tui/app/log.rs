@@ -1,4 +1,6 @@
 use super::*;
+use tyr_core::api::ItemSummary;
+use tyr_core::model::DOC_TYPE;
 
 impl App {
     /// The Log of this item or of all items (`z a`).
@@ -47,7 +49,8 @@ impl App {
         };
         if let Some(h) = &mut self.hist {
             let same = match &h.log.subject {
-                Subject::Project => true,
+                // Not when it was opened on one document's diff.
+                Subject::Project => h.diff.item.is_none(),
                 Subject::Item(id) => item.as_ref() == Some(id),
             };
             if same {
@@ -234,8 +237,12 @@ impl App {
                 let item = (h.log.subject == Subject::Project)
                     .then(|| h.diff.result.as_ref()?.items.get(h.item_sel))
                     .flatten()
-                    .map(|d| d.item.id.clone());
-                let Some(id) = item else {
+                    .map(|d| d.item.clone());
+                if let Some(d) = item.as_ref().filter(|i| i.item_type == DOC_TYPE) {
+                    let diff = h.diff.clone();
+                    return Some(self.open_document_diff(d, diff));
+                }
+                let Some(id) = item.map(|i| i.id) else {
                     self.status = match h.log.subject {
                         Subject::Item(_) => "this is the item's diff already",
                         Subject::Project => "select an item in the commit pane first (tab)",
@@ -310,7 +317,42 @@ impl App {
         none_or_swallow(key)
     }
 
-    /// Go to the item selected in the commit pane, in the Browse perspective.
+    /// The project's Log with `diff` narrowed to the document `d`: a document has no log of
+    /// its own to open.
+    pub(super) fn open_document_diff(&mut self, d: &ItemSummary, mut diff: DiffView) -> Action {
+        // One of the project `diff` is asked of is named as there.
+        let project = d
+            .project
+            .as_ref()
+            .filter(|p| diff.project.as_ref() != Some(*p));
+        diff.item = Some(match project {
+            Some(p) => format!("{p}:{}", d.file),
+            None => d.file.clone(),
+        });
+        let item = (self.focus.filter(|f| f.is_local())).map(|f| self.ws.item_ref(f).id.clone());
+        self.open_history(Subject::Project, item, diff, true, false)
+    }
+
+    /// Open the document `d`, whose fields changed, in Document, when it is still there.
+    pub(super) fn open_changed_document(&mut self, d: &ItemSummary) -> Action {
+        let snap = self.ws.snapshot().clone();
+        let w = snap.world();
+        let k = (d.project.as_deref()).map_or(Some(0), |p| w.index_of(p));
+        let there = k.filter(|&k| {
+            w.member(k)
+                .is_some_and(|m| m.project.doc(&d.file).is_some())
+        });
+        let Some(k) = there else {
+            self.status = format!("{} is not in the project any more", d.file);
+            return Action::None;
+        };
+        let a = self.set_perspective(Perspective::Document);
+        self.show_document(k, &d.file);
+        a
+    }
+
+    /// Go to the item selected in the commit pane, in the Browse perspective; to a document
+    /// in Document.
     fn go_to_compared(&mut self) -> Action {
         let Some(h) = &self.hist else {
             return Action::None;
@@ -319,6 +361,10 @@ impl App {
             self.status = "no item to go to".into();
             return Action::None;
         };
+        if d.item.item_type == DOC_TYPE {
+            let d = d.item.clone();
+            return self.open_changed_document(&d);
+        }
         let (id, name) = (
             d.item.id.clone(),
             d.item

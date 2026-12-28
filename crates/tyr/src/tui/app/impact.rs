@@ -30,6 +30,9 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => r.step(-(r.rows.len() as isize)),
             KeyCode::End | KeyCode::Char('G') => r.step(r.rows.len() as isize),
             KeyCode::Enter => {
+                if let Some(d) = r.document().cloned() {
+                    return Some(self.open_changed_document(&d));
+                }
                 self.pane = Pane::Lists;
                 return Some(Action::None);
             }
@@ -46,6 +49,9 @@ impl App {
                     },
                     None => Versions::WorkingTree,
                 };
+                if let Some(d) = r.document().cloned() {
+                    return Some(self.open_document_diff(&d, DiffView::new(None, versions)));
+                }
                 let id = item.id.clone();
                 let v = DiffView::new(Some(id.clone()), versions);
                 return Some(self.open_history(

@@ -450,9 +450,16 @@ impl App {
         }
     }
 
-    /// The document of the tree's selected file row (its project and path), while the
-    /// tree has the keys: the item pane then shows it, and the actions are its.
+    /// The document of the tree's selected file row, or of Impact's selected row (its project
+    /// and path), while that pane has the keys: the item pane then shows it, and the actions
+    /// are its.
     pub fn tree_doc(&self) -> Option<(usize, String)> {
+        if self.perspective == Perspective::Impact && self.pane == Pane::Tree && self.tree.visible {
+            let d = self.impact.as_ref()?.document()?;
+            let project = d.project.as_deref();
+            let k = project.map_or(Some(0), |p| self.ws.snapshot().world().index_of(p))?;
+            return Some((k, d.file.clone()));
+        }
         // Only in Browse: elsewhere the left pane is not the tree of files.
         if self.perspective != Perspective::Browse || self.pane != Pane::Tree || !self.tree.visible
         {

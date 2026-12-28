@@ -474,6 +474,13 @@ fn item_lines(
             out.extend(mddiff::wrap(&line, room));
         }
     }
+    // Of a document: what of its items reads these.
+    if v.show.fields
+        && let Some(x) = &d.derived
+    {
+        let line = Line::styled(format!("  {}", x.words()), dim());
+        out.extend(mddiff::wrap(&line, room));
+    }
     if v.show.links && !d.links.is_empty() {
         out.push(Line::raw(""));
         out.push(heading("Links"));
@@ -821,11 +828,11 @@ mod tests {
                 change: ItemChange::Modified,
                 moved: None,
                 formatting_only: false,
+                derived: None,
                 fields,
                 links: Vec::new(),
                 text_changed: false,
                 prose: None,
-                derived: None,
                 options: Options::default(),
                 text: text.map(|(old, new)| TextDiff {
                     old: old.into(),

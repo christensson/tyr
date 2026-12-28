@@ -302,6 +302,10 @@ as `HEAD~3`. The status line names what was taken: `3 items changed since v1.2 (
 
 `d` shows what changed in the selected item, in the Log.
 
+A document whose [own fields](model.md#documents) changed is a row too, with the new values
+(`status: draft → approved`). The item pane then shows the document, `Enter` opens it in Document
+and `d` shows its change in the Log. In the Log, a document in a commit's list takes the same keys.
+
 ### Log
 
 The history and what changed, in three panes; only with `vcs:` in the model:

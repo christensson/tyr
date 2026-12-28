@@ -1607,7 +1607,7 @@ impl App {
         let (keep, chosen) =
             (self.before_write.take()).unwrap_or_else(|| (self.kept_focus(), self.search_ids()));
         // A document's row stays selected (focusing the item again would reveal it).
-        let doc_row = (self.tree_doc().is_some())
+        let doc_row = (self.perspective == Perspective::Browse && self.tree_doc().is_some())
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
         let kept = self.doc.as_ref().is_some_and(|d| d.kept);
@@ -2258,7 +2258,7 @@ impl App {
             }
             KeyCode::Char('1') => return self.set_perspective(Perspective::Browse),
             KeyCode::Char('2') => {
-                // On a file row of the tree: that document.
+                // On a file row of the tree, or a document's row of Impact: that document.
                 let doc = self.tree_doc();
                 let a = self.set_perspective(Perspective::Document);
                 if let Some((k, path)) = doc {

@@ -9,6 +9,7 @@ use tyr_core::api::Workspace;
 use tyr_core::api::from_text::Prose;
 use tyr_core::api::history::{self, AffectedItem, Change, ImpactArgs};
 use tyr_core::graph::ItemRef;
+use tyr_core::model::DOC_TYPE;
 
 /// A row of the Impact pane.
 #[derive(Debug, Clone)]
@@ -21,9 +22,11 @@ pub enum Row {
     },
     Item {
         item: Box<ItemSummary>,
-        /// The item as it is now, here or in another project; none for a removed one.
+        /// The item as it is now, here or in another project; none for a removed one, nor for
+        /// a document.
         at: Option<ItemRef>,
-        /// Why it is listed, for an affected item: `via SW-1 (refines)`.
+        /// Why it is listed, for an affected item: `via SW-1 (refines)`; the values of a
+        /// document's fields that changed.
         note: String,
         /// Whether its link needs a review: `suspect`, `unreviewed`, `reviewed since`.
         mark: Option<String>,
@@ -112,6 +115,7 @@ impl Impact {
                     item: Box::new(c.item.clone()),
                     // What changed in it; or made from the text, or turned back into it.
                     note: match (&c.prose, change) {
+                        _ if c.is_document() => c.document.words(change == Change::Modified),
                         (Some(_), _) => Prose::row(change == Change::Added),
                         (None, Change::Modified) => {
                             match history::modified_words(&c.parts, c.affects) {
@@ -223,6 +227,11 @@ impl Impact {
             left -= 1;
         }
         self.selected = k;
+    }
+
+    /// The selected row's document, one whose own fields changed.
+    pub fn document(&self) -> Option<&ItemSummary> {
+        (self.current().map(|(item, _)| item)).filter(|i| i.item_type == DOC_TYPE)
     }
 
     /// The selected item: its summary, and the item itself, if it is there.

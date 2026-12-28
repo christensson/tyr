@@ -17,6 +17,7 @@ use super::review::{self, Pane as RevPane, ReviewView};
 use super::tree::{Row, RowKind};
 use super::view;
 use tyr_core::api::diff::{ItemChange, ItemDiff};
+use tyr_core::api::history::DocumentChange;
 use tyr_core::api::place::{At, Place};
 use tyr_core::graph::{item_key, value_text};
 
@@ -772,6 +773,7 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                 mark,
             } => {
                 let mut left = vec![Span::raw("  ")];
+                let document = item.item_type == tyr_core::model::DOC_TYPE;
                 // Another project's item says which: a customer's, say.
                 let mut named = item.key.as_ref().map_or(8, |k| k.chars().count()) + 5;
                 if let Some(p) = &item.project {
@@ -795,12 +797,26 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                     Some((via, link)) if note.starts_with("via ") => (via, link),
                     _ => ("", ""),
                 };
+                let whole = note;
                 let note = [note.as_str(), via, link, ""]
                     .into_iter()
                     .find(|n| n.chars().count() <= room)
                     .unwrap_or("");
+                // A document's new values are what is looked for: cut, not left out.
+                let cut = match document && note.is_empty() && room > 8 {
+                    true => format!("{}…", whole.chars().take(room - 1).collect::<String>()),
+                    false => note.to_string(),
+                };
+                let note = cut.as_str();
                 match at.and_then(|r| Some((w.member(r.project)?.project, w.item(r)))) {
                     Some((p, it)) => left.extend(name_spans(item_key(p, it), it, false, false)),
+                    None if document => {
+                        left.push(Span::styled(
+                            format!("{} ", item.file),
+                            Style::new().fg(ACCENT),
+                        ));
+                        left.push(Span::raw(item.title.clone()));
+                    }
                     // Removed: as it was.
                     None => {
                         if let Some(k) = &item.key {
@@ -1876,6 +1892,14 @@ fn compared_row(d: &ItemDiff) -> Line<'static> {
             Style::new().fg(Color::DarkGray),
         ));
     }
+    // Of a document the new values, as in `tyr log`.
+    let words = DocumentChange::of(d).words(d.change == ItemChange::Modified);
+    if !words.is_empty() {
+        spans.push(Span::styled(
+            format!("  {words}"),
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
     Line::from(spans)
 }
 
@@ -2531,7 +2555,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("↑↓", "item"),
                 ("d", "diff"),
                 ("b", "another base"),
-                ("enter", "to its links"),
+                (
+                    "enter",
+                    match app.impact.as_ref().and_then(|r| r.document()) {
+                        Some(_) => "read it",
+                        None => "to its links",
+                    },
+                ),
                 ("space", "actions"),
                 ("z", "view"),
                 ("1", "browse"),
@@ -3421,7 +3451,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                whether its link needs a review: (suspect), (unreviewed), or\n",
             "                (reviewed since) the change (! and ✓ in a narrow pane), and what\n",
             "                refers to a modified item in its text; d shows what changed in\n",
-            "                the selected item, in the Log\n",
+            "                the selected item, in the Log. A document whose own fields\n",
+            "                changed is listed too: enter opens it in Document\n",
             "  7             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "  8             Model: the model in the words of tyr model, read-only: the\n",

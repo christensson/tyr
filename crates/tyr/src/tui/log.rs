@@ -428,6 +428,10 @@ impl History {
         if v != self.diff.versions || project != self.diff.project || self.diff.result.is_none() {
             self.diff.versions = v;
             self.diff.project = project;
+            // One document's diff was of the versions left: another commit changed others.
+            if self.log.subject == Subject::Project {
+                self.diff.item = None;
+            }
             self.diff.result = None;
             self.diff.loading = true;
             self.diff.note.clear();
