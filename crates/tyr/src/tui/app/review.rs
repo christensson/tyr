@@ -336,10 +336,7 @@ impl App {
             super::review::name(&l.target)
         );
         let moved = self.rev.as_mut().is_some_and(|r| r.step(1));
-        self.status = match moved {
-            true => format!("{link} stays {}", l.state),
-            false => format!("{link} stays {}; it is the last one", l.state),
-        };
+        self.status = tyr_core::api::review::card::left(&link, &l.state, !moved);
         if !moved {
             return Action::None;
         }

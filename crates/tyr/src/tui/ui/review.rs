@@ -2,6 +2,7 @@
 //! and its target.
 
 use super::*;
+use tyr_core::api::review::card;
 
 /// The width under which the list stands above the panes, not beside them.
 const STACKED: u16 = 90;
@@ -276,17 +277,10 @@ fn judged_lines(
     }
     if let Some(c) = r.beside.as_ref().and_then(|b| b.code.as_ref()) {
         lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            format!("Below the comment ({}:{}):", it.file, c.line),
-            dim,
-        ));
+        lines.push(Line::styled(format!("{}:", c.heading(&it.file)), dim));
         lines.extend((c.lines.iter()).map(|t| Line::raw(format!("  {t}"))));
-        if c.more > 0 {
-            let s = if c.more == 1 { "" } else { "s" };
-            lines.push(Line::styled(
-                format!("  … {} more line{s} (2: the whole file)", c.more),
-                dim,
-            ));
+        if let Some(more) = c.more_lines() {
+            lines.push(Line::styled(format!("  … {more} (2: the whole file)"), dim));
         }
     }
     let mut rows = Vec::new();
@@ -347,7 +341,7 @@ fn target_lines(
     l: &tyr_core::api::review::ReviewLink,
     width: u16,
 ) -> Vec<Line<'static>> {
-    use tyr_core::api::review::card::{self, Part};
+    use tyr_core::api::review::card::Part;
     let compared = (r.diff.as_ref()).and_then(|d| d.result.as_ref()?.items.first());
     if r.diff.is_some() && compared.is_none() {
         // Still compared, or in neither version.
@@ -368,28 +362,15 @@ fn target_lines(
     let snap = app.ws.snapshot();
     let world = snap.world();
     let model = &world.member(t.project).unwrap_or(world.own()).project.model;
-    // Its key is in the pane's title.
-    let key = tyr_core::graph::key_in(model, it);
-    let is_key = |k: &str, v: &serde_json::Value| {
-        let def = model.item_type(&it.item_type).and_then(|d| d.field(k));
-        def.is_some_and(|f| f.unique) && Some(value_text(v)) == key
-    };
     // Beside a diff, names and values as it writes them.
     let shown = app.rendered && compared.is_none();
-    let named: Vec<_> = (it.fields.iter()).filter(|(k, v)| !is_key(k, v)).collect();
-    let fields: Vec<card::Field> = (named.iter())
-        .map(|(k, v)| card::Field {
-            name: k,
-            long: tyr_core::diff::is_long(None, Some(&value_text(v))),
-            counts: tyr_core::api::review::counts(model, &it.item_type, k),
-            derived: (model.item_type(&it.item_type).and_then(|d| d.field(k)))
-                .is_some_and(|f| f.derive.is_some()),
-        })
-        .collect();
+    // Without its key, which is in the pane's title.
+    let named = card::fields_now(model, it);
+    let fields: Vec<card::Field> = named.iter().map(card::FieldNow::field).collect();
     let changed: Vec<&str> = compared.map_or(vec![], |d| {
         d.fields.iter().map(|f| f.name.as_str()).collect()
     });
-    let none = review::Beside::default();
+    let none = card::Beside::default();
     let beside = r.beside.as_ref().unwrap_or(&none);
     let types: Vec<&str> = beside.types.iter().map(String::as_str).collect();
     let name = review::name(&l.target);
@@ -434,17 +415,7 @@ fn target_lines(
                     }
                 }
                 for k in these {
-                    let (name, value) = named[k];
-                    let f = &fields[k];
-                    let field = FieldNow {
-                        name,
-                        value,
-                        long: f.long,
-                        counts: f.counts,
-                        shown,
-                        rendered: app.rendered,
-                    };
-                    field.lines(model, &it.item_type, width, &mut out);
+                    field_lines(&named[k], shown, app.rendered, width, &mut out);
                 }
             }
             Part::Others {
@@ -502,77 +473,53 @@ fn not_compared(r: &ReviewView) -> Line<'static> {
     }
 }
 
-/// A field of the target as it is now.
-struct FieldNow<'a> {
-    name: &'a str,
-    value: &'a serde_json::Value,
-    long: bool,
-    counts: bool,
-    /// Its name and value in the model's plain words.
+/// A field of the target as it is now, its value whole, a long one below its name; one that is
+/// no part of a review says so. `shown`: in the model's plain words; `rendered`: its Markdown.
+fn field_lines(
+    f: &card::FieldNow,
     shown: bool,
-    /// Markdown rendered.
     rendered: bool,
-}
-
-impl FieldNow<'_> {
-    /// Its value whole, a long one below its name; one that is no part of a review says so.
-    fn lines(
-        &self,
-        model: &tyr_core::model::Model,
-        item_type: &str,
-        width: u16,
-        out: &mut Vec<Line<'static>>,
-    ) {
-        use tyr_core::model::{FieldKind, WebLink};
-        let faint = Style::new().fg(Color::DarkGray);
-        let def = (model.item_type(item_type)).and_then(|d| d.field(self.name));
-        let name = match self.shown {
-            true => model.field_name(item_type, self.name).into_owned(),
-            false => self.name.to_string(),
-        };
-        // A derived value is computed, never set (ADR 0026).
-        let sign = match def.is_some_and(|d| d.derive.is_some()) {
-            true => " =",
-            false => ":",
-        };
-        let text = match WebLink::from_json(self.value) {
-            Some(l) if l.title != l.url => format!("{} ({})", l.title, l.url),
-            _ if self.shown => model.value_shown(item_type, self.name, self.value),
-            _ => value_text(self.value),
-        };
-        let mut spans = vec![Span::styled(format!("  {name}{sign} "), faint)];
-        if !self.long {
-            spans.push(Span::raw(text.clone()));
-        }
-        if !self.counts {
-            let sep = if self.long { "" } else { " " };
-            let said = tyr_core::api::review::NOT_COUNTED;
-            spans.push(Span::styled(format!("{sep}({said})"), faint));
-        }
-        out.push(Line::from(spans));
-        if !self.long {
-            return;
-        }
-        let markdown = self.rendered && def.is_some_and(|d| matches!(d.kind, FieldKind::Markdown));
-        let room = (width as usize).saturating_sub(4).max(1);
-        let lines = match markdown {
-            true => super::super::markdown::render(&text, room),
-            false => text.lines().map(|l| Line::raw(l.to_string())).collect(),
-        };
-        out.extend(lines.into_iter().map(|l| indented(indented(l))));
+    width: u16,
+    out: &mut Vec<Line<'static>>,
+) {
+    let faint = Style::new().fg(Color::DarkGray);
+    let (name, text) = match shown {
+        true => (&f.label, &f.shown),
+        false => (&f.name, &f.text),
+    };
+    // A derived value is computed, never set (ADR 0026).
+    let sign = if f.derived { " =" } else { ":" };
+    let mut spans = vec![Span::styled(format!("  {name}{sign} "), faint)];
+    if !f.long {
+        spans.push(Span::raw(text.clone()));
     }
+    if !f.counts {
+        let sep = if f.long { "" } else { " " };
+        let said = tyr_core::api::review::NOT_COUNTED;
+        spans.push(Span::styled(format!("{sep}({said})"), faint));
+    }
+    out.push(Line::from(spans));
+    if !f.long {
+        return;
+    }
+    let room = (width as usize).saturating_sub(4).max(1);
+    let lines = match rendered && f.markdown {
+        true => super::super::markdown::render(text, room),
+        false => text.lines().map(|l| Line::raw(l.to_string())).collect(),
+    };
+    out.extend(lines.into_iter().map(|l| indented(indented(l))));
 }
 
 /// The other links to the target, a row each: `verifies ← ab12cd34  Title`, their states in a
 /// column behind the longest title. The end of a row is free for more about the link.
-fn other_lines(rows: &[&review::Other], width: u16, out: &mut Vec<Line<'static>>) {
+fn other_lines(rows: &[&card::Other], width: u16, out: &mut Vec<Line<'static>>) {
     let faint = Style::new().fg(Color::DarkGray);
     let count = |s: &str| Span::raw(s).width();
     // `{:<n$}` counts characters, not the columns they take.
     let padded = |s: &str, to: usize| format!("{s}{}", " ".repeat(to.saturating_sub(count(s))));
     let types = rows.iter().map(|o| count(&o.link_type)).max().unwrap_or(0);
     let names = rows.iter().map(|o| count(&o.name)).max().unwrap_or(0);
-    let state = rows.iter().map(|o| count(o.state)).max().unwrap_or(0);
+    let state = rows.iter().map(|o| count(&o.state)).max().unwrap_or(0);
     let title = rows.iter().map(|o| count(&o.title)).max().unwrap_or(0);
     // Two spaces, the arrow with one on each side, and two before title and state.
     let taken = 2 + types + 3 + names + 2 + 2 + state;
@@ -582,7 +529,7 @@ fn other_lines(rows: &[&review::Other], width: u16, out: &mut Vec<Line<'static>>
             true => cut(&o.title, title),
             false => o.title.clone(),
         };
-        let style = match o.state {
+        let style = match o.state.as_str() {
             "suspect" => Style::new().fg(Color::Yellow),
             _ => faint,
         };
@@ -593,7 +540,7 @@ fn other_lines(rows: &[&review::Other], width: u16, out: &mut Vec<Line<'static>>
                 Style::new().fg(ACCENT),
             ),
             Span::raw(format!("{}  ", padded(&shown, title))),
-            Span::styled(o.state, style),
+            Span::styled(o.state.clone(), style),
         ]));
     }
 }

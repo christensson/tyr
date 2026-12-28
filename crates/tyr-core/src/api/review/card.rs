@@ -2,8 +2,13 @@
 //! target in their order, which of the other links to it are named, and the code below a
 //! test. Each UI only draws them.
 
+use serde::{Deserialize, Serialize};
+
 use super::{UNCHANGED, others};
+use crate::api::Workspace;
 use crate::edit::Below;
+use crate::model::{FieldKind, Model, WebLink};
+use crate::scan::Item;
 
 /// How many of the other links to the target are named; the rest are counted.
 pub const OTHERS_SHOWN: usize = 10;
@@ -108,16 +113,24 @@ pub fn parts(target: &Target, judged: &str) -> Vec<Part> {
     }
     let n = target.others.len();
     if n > 0 {
-        let mut links: Vec<usize> = (0..n).collect();
-        links.sort_by_key(|&i| target.others[i] != judged);
-        links.truncate(OTHERS_SHOWN);
+        let (links, more) = named(target.others, judged);
         out.push(Part::Others {
             heading: others(target.name, n),
-            more: (n > links.len()).then(|| format!("and {} more", n - links.len())),
+            more: (more > 0).then(|| format!("and {more} more")),
             links,
         });
     }
     out
+}
+
+/// Which of the links of the types `others` are named beside one of type `judged`, in order,
+/// and how many are not.
+fn named(others: &[&str], judged: &str) -> (Vec<usize>, usize) {
+    let mut links: Vec<usize> = (0..others.len()).collect();
+    links.sort_by_key(|&i| others[i] != judged);
+    links.truncate(OTHERS_SHOWN);
+    let more = others.len() - links.len();
+    (links, more)
 }
 
 /// What there is to do when the answer is no: the link stays as it is and CI goes on seeing
@@ -172,14 +185,200 @@ pub fn state(link: Option<crate::review::LinkReview>) -> &'static str {
     link.map_or("", |l| l.word().unwrap_or("reviewed"))
 }
 
+/// What is said once [`Answer::Leave`] was given of `link` (`R-1 verifies → K-7`), whose state
+/// is `state`; `last`: no link comes after it.
+pub fn left(link: &str, state: &str, last: bool) -> String {
+    match last {
+        false => format!("{link} stays {state}"),
+        true => format!("{link} stays {state}; it is the last one"),
+    }
+}
+
+/// A field of the target as it is now, with what [`parts`] and the UIs need of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldNow {
+    /// As the model writes it, and in its plain words (ADR 0037).
+    pub name: String,
+    pub label: String,
+    pub value: serde_json::Value,
+    /// Its value as written, and in the model's plain words.
+    pub text: String,
+    pub shown: String,
+    /// See [`Field`].
+    pub long: bool,
+    pub counts: bool,
+    pub derived: bool,
+    pub markdown: bool,
+}
+
+impl FieldNow {
+    pub fn field(&self) -> Field<'_> {
+        Field {
+            name: &self.name,
+            long: self.long,
+            counts: self.counts,
+            derived: self.derived,
+        }
+    }
+}
+
+/// The fields of `it` with a value, by its project's `model`, less its key, which names it.
+pub fn fields_now(model: &Model, it: &Item) -> Vec<FieldNow> {
+    let def = model.item_type(&it.item_type);
+    let key = crate::graph::key_in(model, it);
+    (it.fields.iter())
+        .filter_map(|(name, value)| {
+            let def = def.and_then(|d| d.field(name));
+            let text = crate::graph::value_text(value);
+            if def.is_some_and(|f| f.unique) && Some(&text) == key.as_ref() {
+                return None;
+            }
+            let link = WebLink::from_json(value).filter(|l| l.title != l.url);
+            let linked = link.map(|l| format!("{} ({})", l.title, l.url));
+            Some(FieldNow {
+                label: model.field_name(&it.item_type, name).into_owned(),
+                shown: linked
+                    .clone()
+                    .unwrap_or_else(|| model.value_shown(&it.item_type, name, value)),
+                long: crate::diff::is_long(None, Some(&text)),
+                text: linked.unwrap_or(text),
+                counts: super::counts(model, &it.item_type, name),
+                derived: def.is_some_and(|f| f.derive.is_some()),
+                markdown: def.is_some_and(|f| matches!(f.kind, FieldKind::Markdown)),
+                name: name.clone(),
+                value: value.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Another link to the target: the item it is written in, and its state ([`state`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Other {
+    pub link_type: String,
+    pub id: String,
+    /// Of an item of another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Its key, else its short id, with its project for one of another.
+    pub name: String,
+    pub title: String,
+    pub state: String,
+}
+
+/// What is read of a link beside its two items.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Beside {
+    /// The type of each other link to the target.
+    pub types: Vec<String>,
+    /// Those of them that are named, by their place in `types`.
+    pub others: Vec<(usize, Other)>,
+    /// The code below the comment the link is written in.
+    pub code: Option<Code>,
+}
+
+/// What is read beside the two items of the link of type `link_type` from `item` to `target`,
+/// as [`Workspace::resolve_any`] names them. The state is worked out for the links that are
+/// named alone: each takes the target's fingerprint again.
+pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Beside {
+    let mut out = Beside::default();
+    let from = ws.resolve_any(item).ok();
+    if let Some(i) = from {
+        let it = ws.item_ref(i);
+        // A file that cannot be read has no code to show; what is judged is the item.
+        let below = crate::edit::text_below(&ws.project().model, &it.path, &it.id);
+        out.code = (below.ok().flatten()).and_then(|b| code(&b));
+    }
+    let Ok(t) = ws.resolve_any(target) else {
+        return out;
+    };
+    let w = ws.snapshot().world();
+    let mut links: Vec<_> = (w.edges(t).into_iter())
+        .filter(|e| !e.outgoing)
+        .filter(|e| !(Some(e.other) == from && w.link(e).link_type == link_type))
+        .collect();
+    links.sort_by_key(|e| {
+        let it = w.item(e.other);
+        let ty = w.link(e).link_type.as_str();
+        (ty, e.other.project, it.file.as_str(), it.line)
+    });
+    links.dedup_by(|a, b| a.other == b.other && w.link(a).link_type == w.link(b).link_type);
+    out.types = (links.iter().map(|e| w.link(e).link_type.clone())).collect();
+    let types: Vec<&str> = out.types.iter().map(String::as_str).collect();
+    let (named, _) = named(&types, link_type);
+    out.others = (named.into_iter())
+        .map(|k| {
+            let e = &links[k];
+            let s = ws.summary_ref(e.other);
+            let gone = if s.obsolete { " (obsolete)" } else { "" };
+            let name = s.key.as_ref().unwrap_or(&s.short_id);
+            let other = Other {
+                link_type: types[k].to_string(),
+                name: match &s.project {
+                    Some(p) => format!("{p}:{name}"),
+                    None => name.clone(),
+                },
+                title: format!("{}{gone}", s.title),
+                state: state(crate::review::edge_review(&w, t, e)).to_string(),
+                id: s.id,
+                project: s.project,
+            };
+            (k, other)
+        })
+        .collect();
+    out
+}
+
+/// The target of a link with all that is read beside it, of one state of the project: what a
+/// UI shows of it is what it may mark, by `hash` (`review`'s `expected`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Judged {
+    pub hash: String,
+    #[serde(rename = "type")]
+    pub item_type: String,
+    pub title: String,
+    pub text: String,
+    pub fields: Vec<FieldNow>,
+    pub beside: Beside,
+}
+
+/// The link of type `link_type` from `item` to `target` as it is judged: see [`beside`].
+pub fn judged(ws: &Workspace, item: &str, link_type: &str, target: &str) -> crate::Result<Judged> {
+    let t = ws.resolve_any(target)?;
+    let it = ws.item_ref(t);
+    let w = ws.snapshot().world();
+    let model = &w.member(t.project).unwrap_or(w.own()).project.model;
+    Ok(Judged {
+        hash: it.hash(),
+        item_type: it.item_type.clone(),
+        title: it.title.clone(),
+        text: it.data.clone(),
+        fields: fields_now(model, it),
+        beside: beside(ws, item, link_type, target),
+    })
+}
+
 /// The code below a test's comment: its lines, and how many more it has.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
     /// The 1-based line of its file it starts on.
     pub line: usize,
     /// At most [`CODE_SHOWN`] lines, without the indentation all of them have.
     pub lines: Vec<String>,
     pub more: usize,
+}
+
+impl Code {
+    /// The line over it, of a test in `file`: `Below the comment (tests/boil.cpp:5)`.
+    pub fn heading(&self, file: &str) -> String {
+        format!("Below the comment ({file}:{})", self.line)
+    }
+
+    /// `12 more lines`, when not all are shown.
+    pub fn more_lines(&self) -> Option<String> {
+        let s = if self.more == 1 { "" } else { "s" };
+        (self.more > 0).then(|| format!("{} more line{s}", self.more))
+    }
 }
 
 /// The code at the start of `below`: the attributes, then the function or block they stand

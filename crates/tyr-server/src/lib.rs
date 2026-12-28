@@ -28,7 +28,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
-    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, OpAnswer, PlacesArgs, Source,
+    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs, OpAnswer,
+    PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -233,6 +234,7 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
                 .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
+                .route("/api/v1/projects/{project}/ops/judged", post(judged))
                 .route(
                     "/api/v1/projects/{project}/ops/downstream",
                     post(downstream),
@@ -536,6 +538,27 @@ async fn downstream(
             .map_err(|e| tyr_core::err!(InvalidInput, "downstream: {e}"))?;
         let ways = tyr_core::api::downstream::likely(ws, &args.item)?;
         serde_json::to_value(ways).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/judged`: a link to review with what is read beside its two items
+/// ([`JudgedArgs`]), for the web UI's Review, of one state of the project.
+async fn judged(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let a: JudgedArgs = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "judged: {e}"))?;
+        let v = tyr_core::api::review::card::judged(ws, &a.item, &a.link, &a.target)?;
+        serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

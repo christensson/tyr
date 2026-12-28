@@ -54,7 +54,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
-  `review/card.rs` what Review shows beside its list, in which order, for both UIs,
+  `review/card.rs` what Review shows beside its list, in which order, and its answers, for
+  both UIs (`judged`: read at once with the hash that is marked, `ops/judged`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -112,7 +113,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
   `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
-  `review.rs` `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
+  `review.rs` (`review/card.rs` its cards) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading

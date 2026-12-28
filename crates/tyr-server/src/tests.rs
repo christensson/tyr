@@ -495,6 +495,64 @@ async fn the_likely_items_downstream_are_read() {
     assert!(tyr_core::api::ops::find("downstream").is_err());
 }
 
+/// <tyr-item id="021f9fbe-98a1-49dc-8e43-4a2b2a40b109" type="unittest">
+/// The web UI reads what Review shows of a link beside its change as an operation, of one state
+/// of the project: the target's hash, which `review` then takes as `expected`, its text and its
+/// fields without its key, one that is no part of a review saying so, the other links to it with
+/// their states, and the code below the test's comment. It is in no registry; a target that is
+/// not there and arguments it does not know are refused.
+/// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_is_read_as_it_is_judged() {
+    use tyr_core::api::review::card::Judged;
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |op: &'static str, body: String| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                &format!("/api/v1/projects/_/ops/{op}"),
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body,
+            )
+        })
+    };
+    let link = r#"{"item":"1cb97a70","link":"verifies","target":"SW-BRK-1"}"#;
+    let r = ask("judged", link.to_string()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let j: Judged = serde_json::from_value(v["result"].clone()).unwrap();
+    assert_eq!(
+        (j.item_type.as_str(), j.title.as_str()),
+        ("sw_req", "Pedal to actuator latency")
+    );
+    assert!(j.text.contains("10 ms"), "{}", j.text);
+    let fields: Vec<(&str, bool)> = (j.fields.iter())
+        .map(|f| (f.name.as_str(), f.counts))
+        .collect();
+    assert!(!fields.iter().any(|(n, _)| *n == "key"), "{fields:?}");
+    assert!(fields.contains(&("status", false)), "{fields:?}");
+    assert_eq!(j.beside.types.len(), j.beside.others.len());
+    let code = j.beside.code.as_ref().unwrap();
+    assert!(code.lines[0].contains("test_pedal_latency"), "{code:?}");
+    let mark = format!(
+        r#"{{"items":["1cb97a70"],"to":"SW-BRK-1","link":"verifies","expected":"{}"}}"#,
+        j.hash
+    );
+    let r = ask("review", mark).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let gone = r#"{"item":"1cb97a70","link":"verifies","target":"SW-BRK-99"}"#;
+    let r = ask("judged", gone.to_string()).await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    let r = ask("judged", r#"{"item":"1cb97a70"}"#.to_string()).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("judged").is_err());
+}
+
 /// <tyr-item id="b87cebad-309e-4f42-baf3-975d0ef71b8c" type="unittest">
 /// The web UI finds an item to link to as an operation, in the project and those its model
 /// lists; words of no item find none, and arguments it does not know are refused. It is in

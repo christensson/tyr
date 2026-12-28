@@ -43,6 +43,20 @@ pub struct DownstreamArgs {
     pub item: String,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/judged` takes: a read for the web UI alone as
+/// `places` is. It answers with what Review shows of a link beside its item and what changed
+/// ([`Judged`](super::review::card::Judged)).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JudgedArgs {
+    /// The id of the item the link is written in.
+    pub item: String,
+    /// The link's type.
+    pub link: String,
+    /// The id of its target, `PROJECT:ID` for one of another project.
+    pub target: String,
+}
+
 /// What a new item downstream of another may be.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Way {
