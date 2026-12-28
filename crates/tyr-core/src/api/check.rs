@@ -478,7 +478,8 @@ fn in_conflict(p: &crate::scan::Project) -> std::collections::HashSet<String> {
 struct Left {
     /// Those with a merge conflict, which the check still reports.
     conflicts: std::collections::HashSet<String>,
-    /// Those that may not be written ([`crate::edit::writable`]), by file, with why.
+    /// Those that may not be written ([`crate::edit::writable`]), or not without changing
+    /// their code, by file, with why.
     refused: BTreeMap<String, String>,
 }
 
@@ -490,7 +491,12 @@ impl Left {
             Err(e) if e.kind == ErrorKind::Conflict && self.conflicts.contains(rel) => {
                 Ok(T::default())
             }
-            Err(e) if e.kind == ErrorKind::NotAllowed && self.refuses(ws, rel) => Ok(T::default()),
+            Err(e) if e.kind == ErrorKind::NotAllowed => {
+                if !self.refuses(ws, rel) {
+                    self.refused.insert(rel.to_string(), e.message);
+                }
+                Ok(T::default())
+            }
             done => done,
         }
     }
@@ -604,22 +610,22 @@ fn write_reviewed(
 ) -> Result<Vec<(String, usize)>> {
     let project = ws.project();
     by_item.retain(|&i, _| !left.refuses(ws, &project.items[i].file));
+    let mut changes: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for (i, values) in by_item {
+        let it = &project.items[i];
+        let item = crate::edit::ItemChanges {
+            id: it.id.clone(),
+            changes: vec![crate::edit::Change::Reviewed(values)],
+        };
+        (changes.entry(&it.file).or_default()).push((it.path.clone(), item));
+    }
     let mut files: Vec<(String, usize)> = Vec::new();
-    let items: Vec<usize> = by_item.keys().copied().collect();
-    let changes = (by_item.into_iter())
-        .map(|(i, values)| {
-            let it = &project.items[i];
-            let changes = vec![crate::edit::Change::Reviewed(values)];
-            let id = it.id.clone();
-            (it.path.clone(), crate::edit::ItemChanges { id, changes })
-        })
-        .collect();
-    let written = crate::edit::change_files(&project.model, changes)?;
-    for (i, done) in items.into_iter().zip(written.done) {
-        let (file, n) = (&project.items[i].file, done.iter().sum::<usize>());
-        match files.iter_mut().find(|(f, _)| f == file) {
-            Some((_, m)) => *m += n,
-            None => files.push((file.clone(), n)),
+    for (file, changes) in changes {
+        let written = crate::edit::change_files(&project.model, changes);
+        let done = left.unless(ws, file, written.map(|w| w.done))?;
+        let n = done.iter().flatten().sum::<usize>();
+        if n > 0 {
+            files.push((file.to_string(), n));
         }
     }
     Ok(files)

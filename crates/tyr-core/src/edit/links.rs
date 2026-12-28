@@ -91,7 +91,7 @@ pub(super) fn insert_node(
     match place {
         Place::After(span) => {
             let le = doc.line_end(span.end);
-            if doc.scan_view[span.end..le].trim().is_empty() {
+            if doc.scan_view[span.end..le].trim().is_empty() && doc.goes_on_below(span.end - 1) {
                 let (ls, first) = doc.line_info(span.start);
                 let prefix = doc.prefix(ls, first);
                 // Visible tags are separated by a blank line.
@@ -107,7 +107,7 @@ pub(super) fn insert_node(
         }
         Place::Before(span) => {
             let (ls, first) = doc.line_info(span.start);
-            if first == span.start {
+            if first == span.start && doc.goes_on_at(first) {
                 let prefix = doc.prefix(ls, first);
                 let blank = if visible {
                     format!("{}{nl}", prefix.trim_end())
@@ -126,7 +126,7 @@ pub(super) fn insert_node(
         return (close.start, format!("{tag}{nl}{indent}"));
     }
     let (ls, first) = doc.line_info(close.start);
-    if first == close.start {
+    if first == close.start && doc.goes_on_at(first) {
         // Above the close tag. Code-span tags go before any blank lines that precede it,
         // so the blank line that sets `</tyr-item>` apart is kept; plain Markdown tags join
         // the close tag, as new items write them.
@@ -159,8 +159,12 @@ pub(super) fn insert_node(
         }
         (at, insert)
     } else {
-        // Text before the close tag on the same line: break the line.
-        let prefix = doc.prefix_at(it.open.start);
+        // Text, code or the comment's opener before the close tag on its line: break the line.
+        let of = match doc.goes_on_at(close.start) {
+            true => it.open.start,
+            false => close.start,
+        };
+        let prefix = doc.prefix_at(of);
         (close.start, format!("{nl}{prefix}{shown}{nl}{prefix}"))
     }
 }
@@ -265,7 +269,7 @@ pub(super) fn unlink_edit(
         let (ls, first) = doc.line_info(span.start);
         let le = doc.line_end(span.end);
         let after_blank = doc.scan_view[span.end..le].trim().is_empty();
-        if first == span.start && after_blank {
+        if first == span.start && after_blank && doc.whole_lines(&span) {
             // The node is alone on its line(s): remove the whole lines.
             let end = if le < doc.text.len() { le + 1 } else { le };
             out.replace_range(ls - from..end - from, "");

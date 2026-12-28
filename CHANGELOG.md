@@ -20,8 +20,8 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-24 and KI-26 to KI-30, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24,
-  KI-26 to KI-28 and KI-30 are fixed in this version.
+  KI-1 to KI-24 and KI-26 to KI-31, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24,
+  KI-26 to KI-28, KI-30 and KI-31 are fixed in this version.
 - U5, U7: two versions that one tyr reads at the same moment never mix. A server asked for two
   reports or judged runs with `--head` at once, or for any earlier version whose ignore files
   differ, could write both versions into one temporary directory and answer from the wrong one,
@@ -41,6 +41,11 @@ pre-release and builds from source.
   their items are not judged, and a stamp counts them (`left_out` in JSON). In a clean, full
   checkout nothing changes. New cases `report-change-nested-model` and `run-time/hidden-changes`; no other case
   changed.
+- U3: no edit changes the code of a source file. Where code stood between two tags, such as
+  `</tyr-link>` below the test function, `tyr unlink`, `tyr set`, a changed key and `tyr check
+  --fix` deleted it without a word, and the item went on counting as a test of its requirement
+  (KI-31, found and fixed in 0.2.0). Such an edit is refused now, and `check --fix` leaves
+  that fix out, with a note. No verdict of `check` or `coverage` changed, and no case.
 - U5: `tyr report --base` and `--since` list a document whose own fields changed, such as `status:
   draft` to `approved`, as one changed item of type `tyr-doc`, with the old and new values and the
   derived fields of its items that read them. Such a change was in no report. It makes no link

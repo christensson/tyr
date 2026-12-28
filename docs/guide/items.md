@@ -118,6 +118,12 @@ comment marker inside a string does not start a comment. Any other comment-based
 is declared in the model with `comments:`. Files of other extensions are not read: add an
 extension to a file type in the model with `files:` (see [the model](model.md)).
 
+tyr changes comments only, never code. Put each closing tag above the code, as here: where code
+stands between two tags (`// </tyr-link>` below the function), an edit that would write these tags
+anew, such as `tyr unlink`, is refused and nothing is written, naming the line: `a.rs:4 holds code
+between two tags, which this would change; put the closing tag above the code first (tyr edit
+T-1)`. `tyr check --fix` leaves such a fix out and says so in a note.
+
 ### Comment styles
 
 New items in source files are written in line comments (`// …` on each line) or in one

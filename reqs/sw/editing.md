@@ -695,3 +695,17 @@ A write to a file with an unresolved merge conflict (`conflict-marker`) shall be
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="28846a8a-9079-4b73-976c-826d5c0618af" type="sw-req" status="implemented">
+```
+
+### Never change the code of a source file
+
+An edit of a source file shall change its comments only. Whatever writes it (`create`, `set` with a key's references in other files, `link`, `unlink`, `ref`, `obsolete`, `review`, `move`, `check --fix`), its code (the text without comments and blank lines, a comment of several lines ending no line of code, but in a language where the end of a line can end a statement, such as JavaScript) shall be the same byte for byte before and after. An edit that would change it, such as unlinking where code stands between `<tyr-link>` and `</tyr-link>`, shall be refused before the file is written, as not allowed, naming the file and the line of the code and saying to put the closing tag above it, with the command that opens the item; a text or value that opens or ends a comment and so changes what is code shall be refused too. In a change of several items or files nothing shall be written then, and of items changed together each one that is why shall be named. `check --fix` shall leave out the fix of a file that would change its code, make the others, and name the file in a note. An edit beside code between an item's tags that leaves that code as it is shall be made.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-32</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```

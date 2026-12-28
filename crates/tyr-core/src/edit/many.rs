@@ -93,8 +93,22 @@ pub fn plan_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> FilesPla
         let loaded = writable(model, &path).and_then(|()| Doc::load(model, &path));
         let made = loaded.and_then(|first| {
             let made = changed(model, &first, &here)?;
-            if let Some(now) = &made.now {
-                first.resolves(&now.text, model)?;
+            if let Some(now) = &made.now
+                && let Err(e) = first.may_become(&now.text, model)
+            {
+                let refused = changing_code(model, &first, &here);
+                if refused.is_empty() {
+                    return Err(e);
+                }
+                let now = None;
+                return Ok((
+                    first.text,
+                    Changes {
+                        now,
+                        refused,
+                        ..made
+                    },
+                ));
             }
             Ok((first.text, made))
         });
@@ -167,10 +181,28 @@ pub fn change_items(model: &Model, path: &Path, items: &[ItemChanges]) -> Result
     }
     if let Some(now) = made.now {
         let text = now.text.clone();
-        first.resolves(&text, model)?;
+        first.may_become(&text, model)?;
         write_checked(model, path, first.was()?, &text, now)?;
     }
     Ok(made.done)
+}
+
+/// The items of the source file `first` whose own change would change its code, each with why:
+/// only one that holds code can.
+fn changing_code(
+    model: &Model,
+    first: &Doc,
+    items: &[ItemChanges],
+) -> BTreeMap<usize, crate::Error> {
+    let why = |item: &ItemChanges| {
+        let raw = first.item(&item.id).ok()?;
+        first.code_in(raw.open.start..raw.close.as_ref()?.end)?;
+        let alone = changed(model, first, std::slice::from_ref(item)).ok()?;
+        first.code_changed(&alone.now?.text, model)
+    };
+    (items.iter().enumerate())
+        .filter_map(|(n, item)| Some((n, why(item)?)))
+        .collect()
 }
 
 /// The text of a file with the changes of items made, as [`changed`] gives it.
@@ -533,6 +565,57 @@ mod tests {
         ItemChanges {
             id: id(n),
             changes: vec![Change::Link(link)],
+        }
+    }
+
+    /// <tyr-item id="3f6d9b52-7c1a-4e0b-9a3e-5b8c2d7e4f10" type="unittest">
+    /// Of several items changed together, each that has code between the tags of the link it
+    /// loses refuses the whole change, with the line in the file as it is, also when it takes
+    /// a second pass; the others are not named, and no file is written.
+    /// <tyr-link type="verifies" target="28846a8a-9079-4b73-976c-826d5c0618af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_with_code_between_tags_refuse_the_change() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let item = |n: usize, code: &str| {
+            let (id, to) = (id(n), id(9));
+            format!(
+                "/// <tyr-item id=\"{id}\" type=\"req\">\n/// T.\n/// <tyr-link type=\"refines\" target=\"{to}\">\n{code}/// </tyr-link>\n/// </tyr-item>\nfn f{n}() {{}}\n"
+            )
+        };
+        let files = [
+            (
+                "a.rs",
+                item(1, "") + &item(2, "fn x() {}\n") + &item(3, "fn y() {}\n"),
+            ),
+            ("b.rs", item(4, "")),
+        ];
+        for (f, text) in &files {
+            std::fs::write(d.path().join(f), text).unwrap();
+        }
+        let gone = |n: usize| {
+            let unlink = Change::Unlink {
+                link_type: None,
+                target: id(9),
+            };
+            let changes = vec![status(n, "a").changes.remove(0), unlink];
+            let file = if n == 4 { "b.rs" } else { "a.rs" };
+            (d.path().join(file), ItemChanges { id: id(n), changes })
+        };
+        let plan = plan_files(&m, (1..=4).map(gone).collect());
+        let said: Vec<_> = (plan.refused.iter())
+            .map(|(n, e)| (*n, e.to_string()))
+            .collect();
+        let why = |line, id: usize| {
+            format!(
+                "a.rs:{line} holds code between two tags, which this would change; put the closing tag above the code first (`tyr edit 0000000{id}`)"
+            )
+        };
+        assert_eq!(said, [(1, why(10, 2)), (2, why(17, 3))]);
+        assert!(plan.write(&m).is_err());
+        for (f, text) in &files {
+            assert_eq!(std::fs::read_to_string(d.path().join(f)).unwrap(), *text);
         }
     }
 

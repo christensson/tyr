@@ -56,39 +56,89 @@ pub(super) fn code_differs(
     now.next().map(|_| last)
 }
 
-/// The lines of `text` that hold code, by number (1-based), without their comments.
+/// How many lines of `text` hold code.
+pub(super) fn code_lines(format: &dyn crate::formats::Format, text: &str) -> usize {
+    format
+        .comments()
+        .map_or(0, |spec| code_of(spec, text).len())
+}
+
+/// The lines of `text` that hold code, by number (1-based), without their comments. A comment
+/// of several lines ends no line of code: what stands before and after it is one. But for the
+/// languages where a line's end can end a statement: a break there is kept, as `\n`.
 fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usize, String)> {
     // A byte order mark is the file's, wherever its first line goes.
     let text = text.trim_start_matches('\u{feff}');
     let (comments, strings) = crate::formats::comment::comment_ranges(spec, text);
-    let (mut c, mut s) = (0, 0);
-    let mut at = 0;
     let mut out = Vec::new();
-    for (n, l) in text.split('\n').enumerate() {
-        let end = at + l.len();
-        let mut code = String::new();
-        let mut from = at;
-        while c < comments.len() && comments[c].end <= at {
-            c += 1;
-        }
-        for r in comments[c..].iter().take_while(|r| r.start < end) {
-            code.push_str(&text[from..r.start.max(from)]);
-            from = r.end.clamp(from, end);
-        }
-        code.push_str(&text[from..end]);
-        while s < strings.len() && strings[s].end <= at {
+    let mut s = 0;
+    // The line of code read so far: its number, where it starts, and what it holds.
+    let (mut n, mut start, mut code) = (1, 0, String::new());
+    let mut line = 1;
+    let mut end_line = |n: usize, start: usize, code: &mut String| {
+        while s < strings.len() && strings[s].end <= start {
             s += 1;
         }
-        let in_string = strings.get(s).is_some_and(|r| r.start < at && at < r.end);
+        let in_string = strings.get(s).is_some_and(|r| r.start < start);
         if code.ends_with('\r') {
             code.pop();
         }
-        if in_string || !code.trim().is_empty() {
-            out.push((n + 1, code));
+        // No code follows the break: the line ends there anyway.
+        while let Some(at) = code.rfind('\n').filter(|at| code[*at..].trim().is_empty()) {
+            code.remove(at);
         }
-        at = end + 1;
+        if in_string || !code.trim().is_empty() {
+            out.push((n, std::mem::take(code)));
+        }
+        code.clear();
+    };
+    let breaks = matches!(spec.name.as_ref(), "js" | "ts" | "go" | "kotlin" | "swift");
+    let mut from = 0;
+    let ends = std::iter::once(text.len()..text.len());
+    for c in comments.iter().cloned().chain(ends) {
+        let mut at = from;
+        for part in text[from..c.start].split_inclusive('\n') {
+            if code.trim().is_empty() {
+                n = line;
+            }
+            code.push_str(part.strip_suffix('\n').unwrap_or(part));
+            at += part.len();
+            if part.ends_with('\n') {
+                end_line(n, start, &mut code);
+                line += 1;
+                start = at;
+            }
+        }
+        let more = text[c.clone()].matches('\n').count();
+        if breaks && more > 0 && !code.trim().is_empty() {
+            code.push('\n');
+        }
+        line += more;
+        from = c.end;
     }
+    end_line(n, start, &mut code);
     out
+}
+
+impl Doc {
+    /// The first thing in `range` that stands in no comment.
+    pub(super) fn code_in(&self, range: Range<usize>) -> Option<usize> {
+        let comments = &self.comments().0;
+        let first = comments.partition_point(|c| c.end <= range.start);
+        let mut from = range.start;
+        let gap = |r: Range<usize>| {
+            let t = self.text.get(r.clone())?;
+            let blank = t.len() - t.trim_start().len();
+            (blank < t.len()).then_some(r.start + blank)
+        };
+        for c in comments[first..].iter().take_while(|c| c.start < range.end) {
+            if let Some(at) = gap(from..c.start.max(from)) {
+                return Some(at);
+            }
+            from = c.end;
+        }
+        gap(from..range.end.max(from))
+    }
 }
 
 /// An item about to leave a source file.
@@ -158,23 +208,8 @@ impl<'a> Leaving<'a> {
         self.doc.text[r].trim().is_empty()
     }
 
-    /// The first thing in `range` that stands in no comment.
     fn code_in(&self, range: Range<usize>) -> Option<usize> {
-        let comments = &self.doc.comments().0;
-        let first = comments.partition_point(|c| c.end <= range.start);
-        let mut from = range.start;
-        let gap = |r: Range<usize>| {
-            let t = self.doc.text.get(r.clone())?;
-            let blank = t.len() - t.trim_start().len();
-            (blank < t.len()).then_some(r.start + blank)
-        };
-        for c in comments[first..].iter().take_while(|c| c.start < range.end) {
-            if let Some(at) = gap(from..c.start.max(from)) {
-                return Some(at);
-            }
-            from = c.end;
-        }
-        gap(from..range.end.max(from))
+        self.doc.code_in(range)
     }
 
     /// The comment holding `at`: a block comment, or `None` in a line comment.
@@ -845,7 +880,9 @@ mod tests {
     /// <tyr-item id="88bdc1df-5c13-44c6-96ab-cfde3e2e16de" type="unittest">
     /// The check of the code sees what a rule would miss: a line gone, one more, one that
     /// reads otherwise, a comment that now holds code and one that no longer does, a blank
-    /// line in a string; comments, blank lines outside strings and line ends are no code.
+    /// line in a string; comments, blank lines outside strings and line ends are no code, and
+    /// a comment that takes several lines now leaves the code around it one line, but in
+    /// JavaScript, where that can end a statement.
     /// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -861,6 +898,16 @@ mod tests {
             ("a.c", c, "int a;\n */\nint b; // y\n", Some(4)),
             ("a.c", c, "int a;\nint b; // y\nint c;\n", Some(4)),
             ("a.c", c, "int a;\nint  b;\n", Some(4)),
+            ("a.c", "a; /* x */ b;\n", "a; /* x\n * y\n */ b;\n", None),
+            ("a.c", "  /* x */ b;\n", "  /* x\n */ b;\n", None),
+            ("a.c", "a; /* x */ b;\n", "a; // x\n b;\n", Some(1)),
+            (
+                "a.js",
+                "return /* x */ 1;\n",
+                "return /* x\n */ 1;\n",
+                Some(1),
+            ),
+            ("a.js", "a; /* x */ \nb;\n", "a; /* x\n */ \nb;\n", None),
             ("a.py", "x = '''\n\n'''\n", "x = '''\n'''\n", Some(2)),
             ("a.py", "x = '''\n# a\n'''\n", "x = '''\n'''\n", Some(2)),
             ("a.md", "a", "b", None),
@@ -936,6 +983,96 @@ mod tests {
             }
         }
         assert!(n > 1500, "{n}");
+    }
+
+    /// <tyr-item id="c4dc8a39-1c0e-4f54-9d8e-5d0cf2f0a7b1" type="unittest">
+    /// No edit of an item in the source files of this repository and of the examples is taken
+    /// for one of the code: each gets a field and a link, in memory, and none is refused.
+    /// <tyr-link type="verifies" target="28846a8a-9079-4b73-976c-826d5c0618af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_item_here_can_be_edited() {
+        let mut n = 0;
+        for root in projects() {
+            let (m, files) = sources(&root);
+            let mut items = Vec::new();
+            for (path, _, ids) in files {
+                items.extend(ids.into_iter().map(|id| {
+                    let value = Some("x".to_string());
+                    let field = Change::Field {
+                        name: "x-new".into(),
+                        value,
+                        node: false,
+                    };
+                    let link = Change::Link(NewLink {
+                        link_type: "x-link".into(),
+                        target: B.into(),
+                        project: None,
+                        reviewed: None,
+                        text: None,
+                        unknown: Vec::new(),
+                    });
+                    let changes = vec![field, link];
+                    (path.clone(), ItemChanges { id, changes })
+                }));
+            }
+            n += items.len();
+            let refused = plan_files(&m, items).refused;
+            let why: Vec<String> = refused.iter().map(|(_, e)| e.to_string()).collect();
+            assert!(why.is_empty(), "{why:?}");
+        }
+        assert!(n > 1500, "{n}");
+    }
+
+    /// <tyr-item id="0d9f3f0e-52a7-4c0b-a7bb-8f1b5b0f6c2d" type="unittest">
+    /// An ordinary edit is made wherever an item stands, with LF, CRLF and a byte order mark:
+    /// after code on its line, between code in one block comment that then takes more lines,
+    /// above and around code that no edited tag holds, in a file that is no valid code, in a
+    /// language the model declares. A field, a link and its removal leave the code as it was.
+    /// <tyr-link type="verifies" target="28846a8a-9079-4b73-976c-826d5c0618af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn ordinary_edits_are_made() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        for (file, text) in [
+            ("a.c", "int a; // <A\n// x >>\nint b;\n"),
+            ("b.c", "int a; /* <A x >> */ int b;\n"),
+            ("c.c", "  /* <A x >> */ int b;\n"),
+            ("d.rs", "/// <A\n/// x\nfn a() {}\n/// >>\nfn b() {}\n"),
+            ("e.rs", "fn a( {{ \"b\" '\n/// <A\n/// x >>\n) \"open\n"),
+            ("f.py", "x = '''\n# no\n\n'''  \n# <A\n# x\n# >>\ny = \"\n"),
+            ("g.yml", "a: it's\n# <A\n# x >>\nb: 1 # c\n"),
+            ("h.vhd", "x <= 1; -- <A\n-- x\n-- >>\ny <= \"--\";\n"),
+            ("i.tex", "50% <A\n% x\n% >>\nText.\n"),
+            ("k.c", "int a; // <A\n// x\nint b; // >>\n"),
+            ("l.c", "/** <A */\n/** x */\nint a;\n/** >> */\n"),
+            ("m.rs", "/* <A x >> */\nfn a() {}\n"),
+            ("n.rs", "/* <A\n   x\n   >> */ fn a() {}\n"),
+            ("j.hx", "a <!-- <A x >> --> b\n"),
+        ] {
+            for (bom, nl) in [("", "\n"), ("", "\r\n"), ("\u{feff}", "\n")] {
+                let text = format!("{bom}{}", tags(text).replace('\n', nl));
+                let path = m.root.join(file);
+                std::fs::write(&path, &text).unwrap();
+                let format = m.file_type_for(&path).unwrap().format.clone();
+                let mut last = text.clone();
+                let mut wrote = |what: &str, done: Result<bool>| {
+                    assert!(done.unwrap_or_else(|e| panic!("{file} {what}: {e}")));
+                    let now = std::fs::read_to_string(&path).unwrap();
+                    assert_ne!(now, last, "{file} {what}");
+                    assert_eq!(code_differs(&*format, &text, &now), None, "{now}");
+                    last = now;
+                };
+                wrote("field", set_field(&m, &path, A, "status", Some("x"), false));
+                let link = add_link(&m, &path, A, "verifies", B);
+                wrote("link", link.map(|()| true));
+                let text = replace_text(&m, &path, A, "x", "y", false, false);
+                wrote("text", text);
+                let gone = remove_link(&m, &path, A, Some("verifies"), B);
+                wrote("unlink", gone.map(|l| l.len() == 1));
+            }
+        }
     }
 
     /// <tyr-item id="080adfa4-f7f7-42a3-b7ac-7bfb2739e9ee" type="unittest">

@@ -780,7 +780,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             );
         }
         if from != to {
-            dest.resolves(&out, model)?;
+            dest.may_become(&out, model)?;
             // Cut off between the two, the item is in both files, never in neither.
             both_files(model, to, dest.was()?, &src)?;
             write_checked(model, to, dest.was()?, &out, check)?;
@@ -832,36 +832,16 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     };
     if from != to && crate::store::exists(to) {
         let dest = Doc::load(model, to)?;
-        dest.resolves(&dest.text, model)?;
+        dest.may_become(&dest.text, model)?;
     }
-    // The code around the place the item goes to stays too: a check of the same kind as that
-    // of the file it leaves, after the write, which the caller takes back on an error.
-    let code_kept = |was: &str| {
-        let now = crate::store::read(to)?;
-        let now = String::from_utf8_lossy(&now);
-        let format = to_ft.format.as_ref();
-        match leaving::code_differs(format, was, &now) {
-            None => Ok(()),
-            Some(line) => Err(err!(
-                NotAllowed,
-                "moving {} into {} would change the code on line {line}; edit the files",
-                name_in(model, &src, &raw),
-                model.rel_path(to)
-            )),
-        }
-    };
     if from == to {
         write_source(&src, &rest, model, Some(left))?;
-        insert(&placement)?;
-        return code_kept(&src.text);
+        return insert(&placement).map(drop);
     }
     let there = crate::store::read(to).ok();
     let was = there.as_deref().map_or(Was::Absent, Was::Text);
     both_files(model, to, was, &src)?;
     insert(&placement)?;
-    code_kept(&String::from_utf8_lossy(
-        there.as_deref().unwrap_or_default(),
-    ))?;
     write_source(&src, &rest, model, Some(left))
 }
 

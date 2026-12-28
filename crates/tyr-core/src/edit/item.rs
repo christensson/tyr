@@ -379,7 +379,11 @@ pub fn insert_item(
             let line = open_line(&out, written(model, &check, item, problems)?);
             let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
                 .ok_or_else(|| unpaired(path))?;
-            was.as_ref().unwrap_or(&check).resolves(&out, model)?;
+            let was = match was {
+                Some(was) => was,
+                None => Doc::from_text(model, path, text)?,
+            };
+            was.may_become(&out, model)?;
             write_checked(model, path, disk.was(), &out, check)?;
             Ok((path.clone(), line))
         }
@@ -422,7 +426,7 @@ pub fn insert_item(
                     .is_some_and(|p| close.end + p > le),
                 _ => false,
             };
-            let open_prefix = doc.prefix_at(anchor.open.start);
+            let open_prefix = doc.lines().prefix_at(anchor.open.start);
             let (prefix, style) = if doc.styles.is_empty() {
                 (open_prefix, None)
             } else if continues {
@@ -493,7 +497,7 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
         let ls = doc.text[..open]
             .rfind('\n')
             .map_or(doc.text.starts_with('\u{feff}') as usize * 3, |p| p + 1);
-        let raw = doc.prefix(ls, open);
+        let raw = doc.lines().prefix(ls, open);
         let indent: String = raw.chars().take_while(|c| c.is_whitespace()).collect();
         let p = raw.trim();
         let opener = doc.styles.iter().find(|s| match s {

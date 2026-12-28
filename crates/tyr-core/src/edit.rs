@@ -587,12 +587,64 @@ impl Doc {
         self.lines().line_info(offset)
     }
 
+    /// What a new line beside the one holding `offset` starts with: [`Doc::prefix`].
     fn prefix_at(&self, offset: usize) -> String {
-        self.lines().prefix_at(offset)
+        let (ls, first) = self.line_info(offset);
+        self.prefix(ls, first)
     }
 
+    /// The prefix `ls..first` of a line, for another line of its comment: never the code or
+    /// the mark that opens the comment there.
     fn prefix(&self, ls: usize, first: usize) -> String {
-        self.lines().prefix(ls, first)
+        match self.goes_on_at(first) {
+            true => self.lines().prefix(ls, first),
+            false => self.lines().continuation_prefix(first),
+        }
+    }
+
+    /// The block comment holding `at`, in a source file.
+    fn block_comment_at(&self, at: usize) -> Option<&Range<usize>> {
+        let comments = &self.comments().0;
+        let c = comments.get(comments.partition_point(|c| c.end <= at))?;
+        let opens = |s: &CommentStyle| match s {
+            CommentStyle::Block { open, .. } => self.text[c.start..].starts_with(open.as_str()),
+            CommentStyle::Line { .. } => false,
+        };
+        (c.start <= at && self.styles.iter().any(opens)).then_some(c)
+    }
+
+    /// Whether a line can go above the one holding `at`, into the same comment: no code
+    /// stands before `at` there, nor the mark that opens its block comment.
+    fn goes_on_at(&self, at: usize) -> bool {
+        let ls = self.text[..at].rfind('\n').map_or(0, |p| p + 1);
+        let ls = ls.max(self.text.len() - self.text.trim_start_matches('\u{feff}').len());
+        self.layout.markdown
+            || (self.code_in(ls..at.max(ls)).is_none()
+                && self.block_comment_at(at).is_none_or(|c| c.start < ls))
+    }
+
+    /// Whether a line can go below the one holding `at`, into the same comment: its block
+    /// comment does not end there.
+    fn goes_on_below(&self, at: usize) -> bool {
+        (self.block_comment_at(at)).is_none_or(|c| c.end > self.line_end(at))
+    }
+
+    /// Whether the lines of `span`, which stands alone in the comments there, hold no code and
+    /// no mark that opens or closes a comment going on beside them.
+    fn whole_lines(&self, span: &Range<usize>) -> bool {
+        if self.layout.markdown {
+            return true;
+        }
+        let ls = self.text[..span.start].rfind('\n').map_or(0, |p| p + 1);
+        let ls = ls.max(self.text.len() - self.text.trim_start_matches('\u{feff}').len());
+        let le = self.line_end(span.end);
+        let opens = self
+            .block_comment_at(span.start)
+            .is_some_and(|c| c.start >= ls);
+        let closes = self
+            .block_comment_at(span.end - 1)
+            .is_some_and(|c| c.end <= le);
+        opens == closes && self.code_in(ls..le).is_none()
     }
 
     fn style_at(&self, offset: usize) -> Option<CommentStyle> {
@@ -687,13 +739,17 @@ impl Doc {
         let (out, _) =
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
-        self.resolves(&out, model)?;
+        self.may_become(&out, model)?;
         write_atomic(model, &self.path, self.was()?, out.as_bytes())
     }
 
-    /// Refuse to write `new_text` around a merge conflict ([`crate::scan::conflicts`]): a
-    /// write takes one away, or the file holds none after it.
-    fn resolves(&self, new_text: &str, model: &Model) -> Result<()> {
+    /// Refuse to write `new_text`, for every write of a file with items and every look before
+    /// one: around a merge conflict ([`crate::scan::conflicts`]), where a write takes one away
+    /// or the file holds none after it, and where it would change the code of a source file.
+    fn may_become(&self, new_text: &str, model: &Model) -> Result<()> {
+        if let Some(e) = self.code_changed(new_text, model) {
+            return Err(e);
+        }
         let held = |text: &str| crate::scan::conflicts(text, None, &*self.format);
         let after = held(new_text);
         let (Some(first), true) = (after.first(), after.len() >= held(&self.text).len()) else {
@@ -707,13 +763,62 @@ impl Doc {
         )
     }
 
+    /// Why `new_text` would change the file's code ([`leaving::code_differs`]), and what to
+    /// do; `None` when it does not.
+    fn code_changed(&self, new_text: &str, model: &Model) -> Option<crate::Error> {
+        if self.text == new_text {
+            return None;
+        }
+        let line = leaving::code_differs(&*self.format, &self.text, new_text)?;
+        let at = self.text.split_inclusive('\n').take(line - 1);
+        let at: usize = at.map(str::len).sum();
+        let file = model.rel_path(&self.path);
+        let lines = |text: &str| leaving::code_lines(&*self.format, text);
+        if lines(new_text) > lines(&self.text) {
+            return Some(err!(
+                NotAllowed,
+                "a part of this would stand in {file} as code, outside its comment; leave out \
+                 what ends the comment"
+            ));
+        }
+        // The part that changes: where it holds no code, code beside it is read otherwise.
+        let common = |a: &mut dyn Iterator<Item = (u8, u8)>| a.take_while(|(a, b)| a == b).count();
+        let (old, new) = (self.text.as_bytes(), new_text.as_bytes());
+        let start = common(&mut old.iter().copied().zip(new.iter().copied()));
+        let tail = common(
+            &mut (old[start..].iter().rev().copied()).zip(new[start..].iter().rev().copied()),
+        );
+        let start = self.text.floor_char_boundary(start);
+        let end = self.text.ceil_char_boundary(old.len() - tail);
+        if self.code_in(start..end).is_none() {
+            return Some(err!(
+                NotAllowed,
+                "{file}:{line} holds code that would read otherwise with this; leave out what opens \
+                 or ends a comment, or give the item a comment on lines of its own"
+            ));
+        }
+        let around = |r: &&RawItem| {
+            let end = r.close.as_ref().map_or(r.open.end, |c| c.end);
+            r.attr("id").is_some() && r.open.start < self.line_end(at) && at < end
+        };
+        let edit = match self.parsed.raw.iter().find(around) {
+            Some(raw) => format!(" (`tyr edit {}`)", moving::name_in(model, self, raw)),
+            None => String::new(),
+        };
+        Some(err!(
+            NotAllowed,
+            "{file}:{line} holds code between two tags, which this would change; put the closing tag \
+             above the code first{edit}"
+        ))
+    }
+
     /// [`Doc::save`] of `new_text`, which `check` was read from with `model`: its parse
     /// is handed to the read after the write ([`write_checked`]).
     fn save_checked(&self, new_text: &str, model: &Model, check: Doc) -> Result<()> {
         let (out, _) =
             paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
                 .ok_or_else(|| unpaired(&self.path))?;
-        self.resolves(&out, model)?;
+        self.may_become(&out, model)?;
         write_checked(model, &self.path, self.was()?, &out, check)
     }
 }
@@ -1053,7 +1158,7 @@ pub fn pair_tags(model: &Model, path: &Path) -> Result<usize> {
     let (out, n) = paired_in_doc_comments(&*doc.format, &doc.styles, None, &doc.text)
         .ok_or_else(|| unpaired(path))?;
     if n > 0 {
-        doc.resolves(&out, model)?;
+        doc.may_become(&out, model)?;
         write_atomic(model, path, doc.was()?, out.as_bytes())?;
     }
     Ok(n)

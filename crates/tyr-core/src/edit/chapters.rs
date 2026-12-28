@@ -619,11 +619,11 @@ pub fn plan_chapter(
             model.rel_path(to)
         );
     }
-    dest.resolves(&out, model)?;
+    dest.may_become(&out, model)?;
     if same_file {
         return Ok(plan(Some(out.clone()), out, line));
     }
-    src.resolves(&rest, model)?;
+    src.may_become(&rest, model)?;
     Ok(plan((!blank(&rest)).then_some(rest), out, line))
 }
 

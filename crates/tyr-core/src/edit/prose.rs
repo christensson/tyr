@@ -71,7 +71,7 @@ pub(crate) fn prose_edited(
             out = format!("{}\n", text.trim_end());
             let check = Doc::from_text(model, path, out.clone())?;
             refuse_new_unknown_tags(None, &check)?;
-            check.resolves(&out, model)?;
+            check.may_become(&out, model)?;
             if write {
                 write_atomic(model, path, Was::Absent, out.as_bytes())?;
             }
@@ -235,7 +235,7 @@ pub(crate) fn prose_edited(
     if write {
         doc.save_checked(&out, model, check)?;
     } else {
-        doc.resolves(&out, model)?;
+        doc.may_become(&out, model)?;
     }
     Ok(Some((out, line)))
 }

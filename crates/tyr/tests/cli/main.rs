@@ -35,6 +35,7 @@ mod review;
 mod selftest;
 mod set;
 mod show;
+mod source_code;
 mod taken;
 mod titles;
 mod tui;

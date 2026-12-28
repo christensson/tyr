@@ -525,3 +525,21 @@ With `--head`, `tyr events` and `tyr report` write that version of the project i
 <tyr-link type="affects" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bddd7bdb-5025-4505-8b9e-08f8ae9d57fc" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U3">
+```
+
+### An edit of a source file could delete the code between two tags
+
+Where code stood between the opening and the closing tag of a link, a field, a reference, a query of a list or a table in a source file, such as `</tyr-link>` under the test function instead of above it, an edit that wrote these tags anew deleted that code: `tyr unlink`, `tyr set` of a field of several lines, `tyr set` of a key that such a reference names (also in a file the command did not name), `tyr check --fix`, their MCP tools and both UIs. Each said only what it changed and exited 0. In a block comment, `tyr set --text` with a text holding `*/` wrote the rest of it as code. An item whose test function was deleted so still counted as a test of its requirement, and `tyr coverage` and `tyr check --strict` passed. Notice it in the version control's diff, or by a test that no longer runs. Workaround: put each closing tag above the code; what `git diff` shows as removed is there to put back. Fixed: the code of a source file is compared before each write, and an edit that would change it is refused, names the line and writes nothing; `check --fix` leaves that fix out and says so.
+
+```xml tyr
+<tyr-field name="key">KI-31</tyr-field>
+<tyr-link type="affects" target="28846a8a-9079-4b73-976c-826d5c0618af"/>
+</tyr-item>
+```

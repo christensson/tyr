@@ -198,7 +198,8 @@ fn link_attrs(scan: &str, span: Range<usize>) -> Option<(Vec<crate::parse::AttrS
 fn removed_with(doc: &Doc, span: Range<usize>) -> Range<usize> {
     let (ls, first) = doc.line_info(span.start);
     let le = doc.line_end(span.end);
-    if first != span.start || !doc.scan_view[span.end..le].trim().is_empty() {
+    let alone = first == span.start && doc.scan_view[span.end..le].trim().is_empty();
+    if !alone || !doc.whole_lines(&span) {
         return span;
     }
     let mut end = if le < doc.text.len() { le + 1 } else { le };
@@ -322,7 +323,7 @@ fn text_replaced(
             let first = doc.scan_view[ls..le]
                 .find(|c: char| !c.is_whitespace())
                 .map_or(le, |p| ls + p);
-            let prefix = doc.prefix(ls, first);
+            let prefix = doc.lines().prefix(ls, first);
             if !prefix.is_empty() && !forms.contains(&prefix) {
                 forms.push(prefix);
             }
@@ -558,6 +559,17 @@ fn keep_lines(doc: &Doc, found: &[FoundLine], new: &str, prefix: &str) -> String
     let prefix = (found.iter().skip(1))
         .find(|l| !l.text.is_empty())
         .map_or(prefix, |l| &doc.text[l.span.start..l.from]);
+    // What closes the comment of a line that is one of its own (`/** Text. */`).
+    let closes = |l: &FoundLine| {
+        let ls = doc.text[..l.from].rfind('\n').map_or(0, |p| p + 1);
+        let own = |c: &&Range<usize>| c.start >= ls && c.end <= l.span.end;
+        let c = doc.block_comment_at(l.from).filter(own);
+        c.map_or("", |c| &doc.text[l.from + l.text.len()..c.end])
+    };
+    let first_closes = closes(&found[0]);
+    let closes = (found.iter().skip(1))
+        .find(|l| !l.text.is_empty())
+        .map_or(first_closes, closes);
     let old: Vec<&str> = found.iter().map(|l| l.text.as_str()).collect();
     let new: Vec<&str> = new.split('\n').collect();
     let mut stays = vec![None; new.len()];
@@ -584,11 +596,18 @@ fn keep_lines(doc: &Doc, found: &[FoundLine], new: &str, prefix: &str) -> String
                     nl = if end.starts_with('\r') { "\r\n" } else { "\n" };
                 }
             }
-            None if n == 0 => out.push_str(line),
-            None if line.is_empty() => out.push_str(prefix.trim_end()),
+            None if n == 0 => {
+                out.push_str(line);
+                out.push_str(first_closes);
+            }
+            None if line.is_empty() => {
+                out.push_str(prefix.trim_end());
+                out.push_str(closes);
+            }
             None => {
                 out.push_str(prefix);
                 out.push_str(line);
+                out.push_str(closes);
             }
         }
         if n + 1 < new.len() {
@@ -1041,7 +1060,7 @@ pub(crate) fn long_field(
         );
     }
     match dry {
-        true => doc.resolves(&out, model)?,
+        true => doc.may_become(&out, model)?,
         false => doc.save_checked(&out, model, check)?,
     }
     Ok(true)
@@ -1216,7 +1235,7 @@ pub(crate) fn doc_field(
         );
     }
     match dry {
-        true => doc.resolves(&out, model)?,
+        true => doc.may_become(&out, model)?,
         false => doc.save_checked(&out, model, check)?,
     }
     Ok(true)

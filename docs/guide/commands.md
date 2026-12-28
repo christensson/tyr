@@ -255,7 +255,8 @@ left](configuration.md#editing-behaviour).
 - with `plain_keys: fix`, keys typed as plain text, as references.
 
 A file that is read-only is left as it is: a note at the end names it (`not fixed: 'a.md' is
-read-only …`), and the other files are repaired.
+read-only …`), and the other files are repaired. A fix that would write two
+tags with code between them anew is left out, with such a note ([in source files](items.md#in-source-files)).
 
 **`--strict`** is the gate for CI:
 
