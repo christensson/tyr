@@ -2456,5 +2456,16 @@ pub fn command_word(text: &str) -> String {
     }
 }
 
+/// `words` of a command that a hint names, each written by [`command_word`], as its
+/// operands: after a `--` when one begins with `-`, which would be read as a flag.
+pub fn operands<W: AsRef<str>>(words: &[W]) -> String {
+    let flag = |w: &W| w.as_ref().trim_start_matches(['"', '\'']).starts_with('-');
+    let all: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    match words.iter().any(flag) {
+        true => format!("-- {}", all.join(" ")),
+        false => all.join(" "),
+    }
+}
+
 #[cfg(test)]
 mod cases;

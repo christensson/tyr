@@ -51,7 +51,8 @@ links as *suspect* until someone confirms them.
   (above).
 - `tyr review ITEM|PATH… [--link TYPE] [--to ITEM]` (and a TUI action) writes the
   current fingerprint after a review; `tyr review --list` lists what needs review. `tyr
-  create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
+  create` and `tyr link` write a fingerprint for a reviewed type, but never for a link that
+  `--instead-of` points at another item ([ADR 0064](0064-links-pointed-at-another-item.md)). (Chosen over `tyr link
   --review`, which has no bulk form for adopting the feature.)
 - **What was read is what is confirmed.** A fingerprint asserts that someone read the
   target, so a review may name what was read: `expected`, the target's hash as `show` gives

@@ -808,10 +808,10 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
 - Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` shows either first; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
-- Retire released items with tyr_obsolete; tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
+- Retire released items with tyr_obsolete (then tyr_link {instead_of}); tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on many items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";
+- tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need first.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
 /// these tools".
@@ -1214,6 +1214,18 @@ mod tests {
                 "Is that copy up to date (`tyr_projects`)? Then see what changed (`tyr_review \
                  (list: true, to: demo/lib:L-1)`); if the link still holds, confirm it \
                  (`tyr_review (A-1, to: demo/lib:L-1)`)",
+            ),
+            (
+                "point it at the item that replaced it (`tyr link A-2 verifies NEW --instead-of \
+                 R-1`)",
+                "point it at the item that replaced it (`tyr_link (A-2, verifies, NEW, \
+                 instead_of: R-1)`)",
+            ),
+            (
+                "`tyr link --instead-of=-R-1 -- -T-1 NEW`, `tyr unlink --query 'key in [\"A\", \
+                 \"B\"]' -- -R-1`",
+                "`tyr_link (instead_of: -R-1, -T-1, NEW)`, `tyr_unlink (query: 'key in [\"A\", \
+                 \"B\"]', -R-1)`",
             ),
             (
                 "or remove the link, which ends this trace (`tyr unlink A-2 verifies 1a2b`)",

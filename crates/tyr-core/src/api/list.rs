@@ -48,7 +48,7 @@ pub struct ListArgs {
     #[serde(default)]
     pub project: Option<String>,
     /// Only these properties, as `rows`: `key`, `type`, `title`, `file`, `text`, `links`,
-    /// `linked_from`, field names… (the guide lists all).
+    /// `linked_from`, field names…
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub select: Vec<String>,

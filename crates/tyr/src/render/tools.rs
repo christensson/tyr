@@ -117,8 +117,14 @@ fn as_tool(cmd: &str) -> Option<String> {
     }
     let mut args: Vec<String> = Vec::new();
     let mut rest = words[1..].iter().peekable();
+    // After a `--` alone every word is an operand, also one that begins with `-`.
+    let mut operands = false;
     while let Some(w) = rest.next() {
-        match w.strip_prefix("--") {
+        if *w == "--" && !operands {
+            operands = true;
+            continue;
+        }
+        match w.strip_prefix("--").filter(|_| !operands) {
             Some(flag) => {
                 let (flag, joined) = match flag.split_once('=') {
                     Some((flag, value)) => (flag, Some(value)),

@@ -29,7 +29,7 @@ pub struct DeleteArgs {
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
-    /// The items' `hash`es as last read, in order.
+    /// Their `hash`es as last read, in order.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",

@@ -11,7 +11,7 @@ use crate::{Context, Result, bail, err};
 
 use crate::formats::{CommentStyle, Layout};
 use crate::model::{FileType, Model, TagStyle};
-use crate::parse::{RawItem, escape_attr};
+use crate::parse::{RawItem, RawLink, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text};
 
 mod chapters;

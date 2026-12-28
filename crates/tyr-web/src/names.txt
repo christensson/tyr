@@ -321,6 +321,7 @@ LinkGone.left
 LinkGone.target
 LinkGone.type
 LinkManyResult.changed
+LinkManyResult.dropped
 LinkManyResult.files
 LinkManyResult.findings
 LinkManyResult.items
@@ -336,6 +337,7 @@ LinkRef.project
 LinkRef.target
 LinkRef.type
 LinkResult.changed
+LinkResult.dropped
 LinkResult.findings
 LinkResult.from
 LinkResult.link_types

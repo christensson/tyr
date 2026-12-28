@@ -8,6 +8,7 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 
 pub(super) mod many;
+mod pointing;
 mod removing;
 pub use many::{LinkChange, LinkManyResult};
 
@@ -15,24 +16,27 @@ pub use many::{LinkChange, LinkManyResult};
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkArgs {
-    /// The items the links are written in.
+    /// Items holding the links.
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub from: Vec<String>,
     /// Instead of `from`: all this CEL query finds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// Optional when the model allows one between the types.
+    /// Optional when the model allows only one.
     #[serde(default)]
     pub link_type: Option<String>,
     /// The targets.
     #[serde(deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub to: Vec<String>,
-    /// Write no fingerprint: a link of a reviewed type then needs a review.
+    /// Point their links to this item at `to` instead, to be reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<String>,
+    /// No fingerprint: the link then needs a review.
     #[serde(default)]
     pub unreviewed: bool,
-    /// The `hash`es of `from`: refused if one changed since.
+    /// Their `hash`es: refused if one changed since.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -46,10 +50,13 @@ pub struct LinkArgs {
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnlinkArgs {
-    /// The items holding the links.
-    #[serde(deserialize_with = "super::one_or_many")]
+    /// Items holding the links.
+    #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub from: Vec<String>,
+    /// Instead of `from`: all this CEL query finds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     /// Default: links of any type.
     #[serde(default)]
     pub link_type: Option<String>,
@@ -57,7 +64,7 @@ pub struct UnlinkArgs {
     #[serde(deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub to: Vec<String>,
-    /// The `hash`es of `from`: refused if one changed.
+    /// Their `hash`es: refused if one changed since.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -80,29 +87,27 @@ pub struct LinkOne {
     pub quiet: bool,
 }
 
+/// The sources, the link type and the targets that the words of a command name.
+pub type Words = (Vec<String>, Option<String>, Vec<String>);
+
 /// The words of the command line, `FROM [LINKTYPE] TO…` or, when a query gives the
 /// sources, `[LINKTYPE] TO…`: the source, the link type and the targets. The word before
 /// the last ones is the link type when the model has one of that name.
-pub fn from_positional(
-    ws: &Workspace,
-    args: &[String],
-    query: bool,
-) -> Result<(Vec<String>, Option<String>, Vec<String>)> {
+pub fn from_positional(ws: &Workspace, args: &[String], query: bool) -> Result<Words> {
     let (from, rest) = args.split_at(usize::from(!query).min(args.len()));
     let model = &ws.project().model;
+    // The links of the source, or with a query of any item.
+    let written = |is: &dyn Fn(&crate::scan::Link) -> bool| match from.first() {
+        Some(f) => (ws.resolve(f)).is_ok_and(|f| ws.item(f).links.iter().any(is)),
+        None => (ws.project().items.iter()).any(|it| it.links.iter().any(is)),
+    };
     // `unlink` also takes a type the model has dropped, as an item still writes it.
     let known = |t: &str| {
-        model.has_link(t)
-            || (from.first())
-                .and_then(|f| ws.resolve(f).ok())
-                .is_some_and(|f| ws.item(f).links.iter().any(|l| l.link_type == t))
+        let dropped = || !(query && ws.resolve_named(t).is_ok()) && written(&|l| l.link_type == t);
+        model.has_link(t) || dropped()
     };
     // And a target that is gone, by the id a link is written with.
-    let gone = |t: &str| {
-        (from.first())
-            .and_then(|f| ws.resolve(f).ok())
-            .is_some_and(|f| (ws.item(f).links.iter()).any(|l| removing::written_as(l, t)))
-    };
+    let gone = |t: &str| written(&|l| removing::written_as(l, t));
     let (link_type, to) = match rest {
         [t, to @ ..] if !to.is_empty() && known(t) => (Some(t.clone()), to),
         [t, to @ ..] if !to.is_empty() && !gone(t) && ws.resolve_named(t).is_err() => bail!(
@@ -121,6 +126,47 @@ pub fn from_positional(
     Ok((from.to_vec(), link_type, to.to_vec()))
 }
 
+/// The words of the command line with `--instead-of`, `FROM… [LINKTYPE] TO` or, when a query
+/// gives the sources, `[LINKTYPE] TO`: one target, the last word, since a link then leads to
+/// one item; the word before it is the link type when the model, or a link, has one of that
+/// name, and all others are sources.
+pub fn from_positional_instead(ws: &Workspace, args: &[String], query: bool) -> Result<Words> {
+    let usage = match query {
+        true => "expected [LINKTYPE] TO with --query and --instead-of OLD",
+        false => "expected FROM… [LINKTYPE] TO with --instead-of OLD",
+    };
+    let model = &ws.project().model;
+    let unknown =
+        |t: &str| (ws.resolve_named(t)).is_err_and(|e| e.kind == crate::ErrorKind::NotFound);
+    let dropped = |t: &str| {
+        unknown(t)
+            && (ws.project().items.iter()).any(|it| it.links.iter().any(|l| l.link_type == t))
+    };
+    let Some((to, rest)) = args.split_last() else {
+        bail!(InvalidInput, "{usage}");
+    };
+    let (link_type, from) = match rest.split_last() {
+        Some((t, from)) if model.has_link(t) || dropped(t) => (Some(t.clone()), from),
+        Some((t, _)) if unknown(t) => bail!(
+            InvalidInput,
+            "'{t}' is neither a link type (the model defines: {}) nor an item",
+            model.link_names().join(", ")
+        ),
+        _ => (None, rest),
+    };
+    if let Some(t) = from.iter().find(|t| model.has_link(t) && unknown(t)) {
+        bail!(
+            InvalidInput,
+            "'{t}' is a link type, and stands before the one item the links are to point at: \
+             FROM… [LINKTYPE] TO with --instead-of OLD"
+        );
+    }
+    if from.is_empty() != query {
+        bail!(InvalidInput, "{usage}");
+    }
+    Ok((from.to_vec(), link_type, vec![to.clone()]))
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LinkResult {
     pub from: ItemSummary,
@@ -137,6 +183,20 @@ pub struct LinkResult {
     /// it needs `tyr review`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreviewed: bool,
+    /// The item that the link pointed at, as `instead_of` named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<ItemSummary>,
+    /// How many links to `to` were there already: only the one to `instead_of` went.
+    #[serde(default, skip_serializing_if = "super::set::is_zero")]
+    pub kept: usize,
+    /// What the link to `instead_of` had that the new one has not: attributes tyr does not
+    /// know, by name, and `text`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<String>,
+    /// The types of the links pointed that the model does not review: nothing asks later
+    /// whether they hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_reviewed: Vec<String>,
     /// No link type was given and the one chosen links anything to anything, while another
     /// goes the other way between these two: the command that writes that one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -307,8 +367,11 @@ fn turned_round(ws: &Workspace, f: usize, to: &Target, lt: &str) -> Option<Strin
     ))
 }
 
-/// The links `args` would add, to show before they are written; the project stays as it is.
+/// The links `args` would add or point elsewhere, to show before they are written; the project stays as it is.
 pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
+    if let Some(old) = &args.instead_of {
+        return pointing::look(ws, args, old);
+    }
     let many = many::Many {
         from: &args.from,
         query: args.query.as_deref(),
@@ -321,6 +384,9 @@ pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
 }
 
 pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
+    if let Some(old) = &args.instead_of {
+        return pointing::run(ws, args, old);
+    }
     match many::one(&args.from, args.query.as_deref(), &args.to, &args.expected) {
         Some(one) => {
             let one = LinkOne {
@@ -345,7 +411,7 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
 }
 
 pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
-    match many::one(&args.from, None, &args.to, &args.expected) {
+    match many::one(&args.from, args.query.as_deref(), &args.to, &args.expected) {
         Some(one) => {
             let one = LinkOne {
                 link_type: args.link_type.clone(),
@@ -357,7 +423,7 @@ pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
             ws,
             &many::Many {
                 from: &args.from,
-                query: None,
+                query: args.query.as_deref(),
                 link_type: args.link_type.as_deref(),
                 to: &args.to,
                 unreviewed: false,
@@ -435,6 +501,10 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         changed: !exists,
         reviewed: born_reviewed,
         unreviewed: born_unreviewed,
+        instead_of: None,
+        kept: 0,
+        dropped: Vec::new(),
+        not_reviewed: Vec::new(),
         hint,
         findings,
     })
@@ -501,6 +571,10 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         to: to_summary,
         reviewed: false,
         unreviewed: false,
+        instead_of: None,
+        kept: 0,
+        dropped: Vec::new(),
+        not_reviewed: Vec::new(),
         hint: None,
         findings,
     })

@@ -427,7 +427,11 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
         return Vec::new();
     };
     let words = typed_words();
-    let opts = [&GLOBAL_OPTS[..], &["-q", "--query", "--expected"]].concat();
+    let opts = [
+        &GLOBAL_OPTS[..],
+        &["-q", "--query", "--expected", "--instead-of"],
+    ]
+    .concat();
     let pos = positionals_after(&words, sub, &opts);
     if queried(&words) {
         // The sources are the query's: a link type, then the targets.

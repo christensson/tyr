@@ -64,7 +64,7 @@ fn project(tests: &[String]) -> tempfile::TempDir {
 
 /// <tyr-item id="1a3ee26a-1bfe-43d9-a7a1-d3b3e10406c2" type="integrationtest">
 /// `tyr unlink T-1 T-2 R-1`, meant as both tests' link to R-1, is refused with the pair that
-/// has no link and the two commands that remove the links meant, which then do; the file stays
+/// has no link and the command that removes the links meant, which then does; the file stays
 /// byte for byte as it was. So is one good TO beside a bad one, in either order, a link type
 /// after several items, and a link that goes the other way; nothing is offered where no TO has
 /// such a link. A call without a TO, or with a link type alone, is refused as before.
@@ -86,18 +86,18 @@ fn unlink_removes_every_link_named_or_none() {
         (
             &["T-1", "T-2", "R-1"][..],
             "nothing was changed: T-1 has no link to T-2; but T-2 links to R-1. If that was meant: \
-             `tyr unlink T-1 R-1`, `tyr unlink T-2 R-1`",
+             `tyr unlink --query 'key in [\"T-1\", \"T-2\"]' R-1`",
         ),
         (
             &["T-1", "verifies", "T-2", "00000012", "R-1"],
             "nothing was changed: T-1 has no 'verifies' link to T-2; T-1 has no 'verifies' link \
-             to 00000012; but T-2, 00000012 link to R-1. If that was meant: `tyr unlink T-1 verifies R-1`, \
-             `tyr unlink T-2 verifies R-1`, `tyr unlink 00000012 verifies R-1`",
+             to 00000012; but T-2, 00000012 link to R-1. If that was meant: `tyr unlink \
+             --query 'key in [\"T-1\", \"T-2\", \"00000012\"]' verifies R-1`",
         ),
         (
             &["T-1", "T-2", "verifies", "R-1"],
             "nothing was changed: 'verifies' is a link type, and stands after the one item whose \
-             links are removed: `tyr unlink T-1 verifies R-1`, `tyr unlink T-2 verifies R-1`",
+             links are removed: `tyr unlink --query 'key in [\"T-1\", \"T-2\"]' verifies R-1`",
         ),
         (
             &["T-1", "R-1", "R-2"],
@@ -115,7 +115,7 @@ fn unlink_removes_every_link_named_or_none() {
         (
             &["R-1", "T-1", "T-2"],
             "nothing was changed: R-1 has no link to T-1; R-1 has no link to T-2; but T-1, T-2 \
-             link to R-1. If that was meant: `tyr unlink T-1 R-1`, `tyr unlink T-2 R-1`",
+             link to R-1. If that was meant: `tyr unlink --query 'key in [\"T-1\", \"T-2\"]' R-1`",
         ),
         (
             &["T-1", "T-5", "R-1", "R 4"],
@@ -135,11 +135,12 @@ fn unlink_removes_every_link_named_or_none() {
         assert_eq!(r.stderr, format!("error: {says}\n"), "{args:?}");
         assert_eq!(read(p, "t.md"), was, "{args:?}");
     }
-    // The commands of the first refusal.
-    for t in ["T-1", "T-2"] {
-        let r = tyr(p, &["unlink", t, "R-1"]);
-        assert_eq!(r.code, 0, "{t}: {}", r.stderr);
-    }
+    // The command of the first refusal.
+    let r = tyr(
+        p,
+        &["unlink", "--query", "key in [\"T-1\", \"T-2\"]", "R-1"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
     assert_eq!(read(p, "t.md").matches(&id(1)).count(), 2);
 }
 

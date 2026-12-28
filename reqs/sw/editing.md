@@ -259,10 +259,24 @@ What was read shall be compared before anything is written: a new item never goe
 
 ### Links between many items
 
-With several TO (MCP: several `from`, several `to`), `tyr link` shall link every source to every target, and with `-q QUERY` in place of FROM every item the query finds, as `tyr set` takes one (SW-EDIT-25); `tyr unlink` shall take several TO. The word before TO shall be the link type when the model has one of that name. It shall be all or nothing: when one link may not be written, nothing is, and the items in the way are named with why. A link that exists shall be counted, not refused. One to remove that is not there shall be refused, and nothing written: the error shall name each such pair, at most ten and then their number, and, where a TO without a link has one itself to other TO, or else to a FROM, the `tyr unlink` commands that remove those links, if that was meant; likewise where the link type stands after several items. The answer shall give the number of links, items and files, the links by type and target, how many record their target as reviewed or need a review, and what the change added to the check's report by code. A call for one source and one target shall answer as before.
+With several TO (MCP: several `from`, several `to`), `tyr link` shall link every source to every target, and with `-q QUERY` in place of FROM every item the query finds, as `tyr set` takes one (SW-EDIT-25); `tyr unlink` shall take several TO, and `-q QUERY` in place of FROM: the items it finds without such a link are then counted, and a TO that none of them links to is refused. The word before TO shall be the link type when the model has one of that name. It shall be all or nothing: when one link may not be written, nothing is, and the items in the way are named with why. A link that exists shall be counted, not refused. One to remove that is not there shall be refused, and nothing written: the error shall name each such pair, at most ten and then their number, and, where a TO without a link has one itself to other TO, or else to a FROM, the `tyr unlink` commands that remove those links, if that was meant, one with `--query` for the items that lose the same; likewise where the link type stands after several items. The answer shall give the number of links, items and files, the links by type and target, how many record their target as reviewed or need a review, and what the change added to the check's report by code. A call for one source and one target shall answer as before.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-3</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="79550e33-eb07-4dea-905d-6292ec243e36" type="sw-req" status="implemented">
+```
+
+### Point links at another item
+
+With `--instead-of OLD` (MCP `instead_of`), `tyr link` shall point the links of its sources from OLD at TO: each in place, keeping its type, of LINKTYPE only when one is given, with one write of each file, all or nothing. There shall be one TO, the last word; the word before it shall be the link type as in SW-LINK-3, and every other word a source; `-q` shall give the sources as it does without `--instead-of`. A link so written shall carry no fingerprint, whatever the old one had, and the answer shall say that it needs a review, or, for a type that is not reviewed, that both items are to be read. A source named without such a link to OLD shall be refused by name, with whether it links to TO already; those that a query finds without one shall be counted, and a query that finds none with one refused. Where a source links to TO already with that type, the link to OLD shall go and the other stay as it was, with its review, which the answer counts; a link to OLD that is written twice shall point at TO once. OLD may be an item that is gone, by the id its links are written with, and OLD and TO may each be in another project; no other link shall change, also where items of two projects have one id. OLD and TO being one item, TO being a source, and a link the model does not allow shall be refused. What the old link had of attributes tyr does not know, or of text between its tags that tyr does not write, shall not be taken over, and be named.
+
+```xml tyr
+<tyr-field name="key">SW-LINK-4</tyr-field>
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```

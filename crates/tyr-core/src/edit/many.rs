@@ -28,6 +28,14 @@ pub enum Change {
         target: String,
         project: Option<Option<String>>,
     },
+    /// Put link `to` where the first link of `link_type` to `target` stands, its `project`
+    /// attribute as given: with nothing of the old one but its place ([`retarget_edit`]).
+    Retarget {
+        link_type: String,
+        target: String,
+        project: Option<String>,
+        to: NewLink,
+    },
     /// The new `reviewed` attribute of links, by their place among the item's links
     /// ([`set_links_reviewed`]).
     Reviewed(Vec<(usize, String)>),
@@ -477,6 +485,26 @@ fn reads_as_asked(change: &Change, was: &RawItem, now: &RawItem, edit: &ItemEdit
                 })
         }
         Change::Unlink { .. } => now.links.len() + edit.count == was.links.len(),
+        Change::Retarget {
+            link_type,
+            target,
+            project,
+            to,
+        } => {
+            let same = |a: &RawLink, b: &RawLink| {
+                (&a.link_type, &a.target, &a.project, &a.reviewed, &a.text)
+                    == (&b.link_type, &b.target, &b.project, &b.reviewed, &b.text)
+                    && a.unknown == b.unknown
+            };
+            let at = links_to(was, Some(link_type), target, Some(project.as_deref()));
+            now.links.len() == was.links.len()
+                && (at.first()).is_some_and(|(at, _)| {
+                    (was.links.iter().zip(&now.links)).all(|(a, b)| match a.span == *at {
+                        true => is_link(b, to) && b.reviewed.is_none() && b.unknown.is_empty(),
+                        false => same(a, b),
+                    })
+                })
+        }
         Change::Reviewed(values) => {
             now.links.len() == was.links.len()
                 && (values.iter()).all(|(i, v)| {
@@ -499,6 +527,12 @@ fn edit_of(doc: &Doc, raw: &RawItem, change: &Change) -> Result<Option<ItemEdit>
             let project = project.as_ref().map(Option::as_deref);
             Ok(unlink_edit(doc, raw, link_type.as_deref(), target, project))
         }
+        Change::Retarget {
+            link_type,
+            target,
+            project,
+            to,
+        } => retarget_edit(doc, raw, (link_type, target, project.as_deref()), to),
         Change::Reviewed(values) => reviewed_edit(doc, raw, values),
     }
 }
@@ -518,6 +552,10 @@ fn unexpected(doc: &Doc, change: &Change, id: &str) -> crate::Error {
         Change::Unlink { .. } => err!(
             Internal,
             "removing a link from {id} would change {path} unexpectedly"
+        ),
+        Change::Retarget { .. } => err!(
+            Internal,
+            "pointing a link of {id} at another item would change {path} unexpectedly"
         ),
         Change::Reviewed(_) => err!(
             Internal,

@@ -7,9 +7,9 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::{LinkOne, removing};
-use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount};
 use crate::api::set::many::{plan_all, write_all};
+use crate::api::{ItemSummary, Workspace};
 use crate::edit::{Change, FilesPlan};
 use crate::{Result, bail};
 
@@ -32,7 +32,7 @@ pub struct LinkChange {
 /// What `link` or `unlink` of several items changed.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LinkManyResult {
-    /// How many links were written, or removed.
+    /// How many links were written, or removed; with `instead_of` how many point at `to` now.
     pub links: usize,
     /// How many items and files they are in.
     pub items: usize,
@@ -54,6 +54,24 @@ pub struct LinkManyResult {
     /// because the target's file holds an unresolved merge conflict.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub unreviewed: usize,
+    /// With a query: how many of the items it finds have no such link to remove or point.
+    #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
+    pub without: usize,
+    /// The item that the links pointed at, as `instead_of` named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<ItemSummary>,
+    /// How many items linked to `to` already: only their link to `instead_of` went, and are
+    /// not counted in `links`.
+    #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
+    pub kept: usize,
+    /// What the links to `instead_of` had that the new ones have not: attributes tyr does
+    /// not know, by name, and `text`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<String>,
+    /// The types of the links pointed that the model does not review: nothing asks later
+    /// whether they hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_reviewed: Vec<String>,
     /// What `check --strict` now reports of the project that it did not before, counted by
     /// code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -75,9 +93,9 @@ pub(super) struct Many<'a> {
 
 /// The links of a call as they are planned, before a file is written.
 #[derive(Default)]
-struct Plan {
+pub(super) struct Plan {
     /// The items that change, with their changes.
-    out: Vec<(usize, Vec<Change>)>,
+    pub out: Vec<(usize, Vec<Change>)>,
     groups: Vec<LinkChange>,
     at: HashMap<(String, String), usize>,
     more: usize,
@@ -85,7 +103,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn add(&mut self, link_type: &str, to: &str, from: &str) {
+    pub fn add(&mut self, link_type: &str, to: &str, from: &str) {
         self.links += 1;
         let key = (link_type.to_string(), to.to_string());
         let (groups, more) = (&mut self.groups, &mut self.more);
@@ -112,7 +130,7 @@ impl Plan {
 
     /// What the plan changes, and the files with it made in memory: refused when one of
     /// the `total` items cannot take its own.
-    fn made(
+    pub fn made(
         self,
         ws: &Workspace,
         unchanged: usize,
@@ -131,6 +149,11 @@ impl Plan {
             more: self.more,
             reviewed: 0,
             unreviewed: 0,
+            without: 0,
+            instead_of: None,
+            kept: 0,
+            dropped: Vec::new(),
+            not_reviewed: Vec::new(),
             findings: Vec::new(),
         };
         Ok((done, plan_all(ws, self.out, total)?))
@@ -239,14 +262,9 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     if args.to.is_empty() {
         bail!(InvalidInput, "name the items whose links to remove");
     }
-    if let Some(t) = args.link_type
-        && !ws.project().model.has_link(t)
-        && !(ws.project().items.iter()).any(|it| it.links.iter().any(|l| l.link_type == t))
-    {
-        bail!(InvalidInput, "unknown link type '{t}'");
-    }
+    removing::known_type(ws, args.link_type)?;
     let what = "remove a link from";
-    let chosen = chosen::chosen(ws, args.from, None, args.expected, what)?;
+    let chosen = chosen::chosen(ws, args.from, args.query, args.expected, what)?;
     let total = chosen.items.len() + chosen.refused.len();
     if !chosen.refused.is_empty() {
         return Err(chosen::in_the_way(total, chosen.refused));
@@ -258,12 +276,16 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
         to: &to,
         link_type: args.link_type,
     };
-    named.all_linked(ws)?;
+    match args.query {
+        Some(_) => named.each_found(ws)?,
+        None => named.all_linked(ws)?,
+    }
     let names: Vec<String> = (to.iter())
         .map(|t| (t.item).map_or(t.typed.to_string(), |r| ws.name_across(r)))
         .collect();
     let w = ws.snapshot().world();
     let mut plan = Plan::default();
+    let mut without = 0;
     for &f in &chosen.items {
         let from = ws.item(f);
         let name = chosen::name(ws, f);
@@ -277,9 +299,13 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
                 }
             }
         }
-        plan.out.push((f, removing::changes(&links)));
+        match links.is_empty() {
+            true => without += 1,
+            false => plan.out.push((f, removing::changes(&links))),
+        }
     }
-    let made = plan.made(ws, 0, 0, total)?;
+    let mut made = plan.made(ws, 0, chosen.obsolete, total)?;
+    made.0.without = without;
     removing::as_looked_at(&made.1, made.0.links)?;
     write(ws, made)
 }

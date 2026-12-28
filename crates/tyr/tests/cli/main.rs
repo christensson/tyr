@@ -20,6 +20,7 @@ mod hidden;
 mod history;
 mod impact;
 mod info;
+mod instead_of;
 mod link;
 mod list;
 mod many;

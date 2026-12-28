@@ -39,7 +39,10 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
   first). `tyr unlink T-1 T-2 R-1` reads as one source and two targets; meant as two sources
   it removed one link, counted the other pair and ended with 0, so T-2 kept its link unseen.
   The refusal gives the commands for that. A link whose target is gone, obsolete or in a project
-  that is not available is there, and is removed.
+  that is not available is there, and is removed. (Added 2026-12: with a `query` for the
+  sources, the items without such a link are counted, and a target that none of them links to
+  is refused; pointing links at another item follows the same rule,
+  [ADR 0064](0064-links-pointed-at-another-item.md).)
 - **One pass per file** (`edit/many.rs`): a file is parsed once however many of its items
   change, and written once, with the bytes the changes one by one would write. When keys
   change, the references that show them are in the same write (ADR 0015).

@@ -994,7 +994,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "link",
             title: "Link items",
-            description: "Link each item of `from` (or that a `query` finds) to each of `to`, written in `from`, all or nothing. A link of a reviewed type records its target as reviewed.",
+            description: "Link each item of `from` (or `query`) to each of `to`, all or nothing. A link of a reviewed type records its target as reviewed.",
             kind: Kind::Write,
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkOutput>,

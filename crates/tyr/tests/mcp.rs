@@ -3565,7 +3565,7 @@ fn an_answer_to_go_on_from() {
 /// <tyr-item id="bbf539ff-c0f2-430b-b906-b15fe1d4ac11" type="integrationtest">
 /// `tyr_unlink` with several `from`, one of which has no link to `to`, is an error that names
 /// the pair and writes nothing; without that one the links go, and none is counted as left.
-/// Where a target holds the link, the refusal gives the tool calls that remove it.
+/// Where a target holds the link, the refusal gives the tool call that removes both, which does.
 /// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -3595,18 +3595,66 @@ fn unlink_takes_out_every_link_or_none() {
     let text = r["content"][0]["text"].as_str().unwrap();
     assert!(
         text.contains(
-            "but SW-BRK-2 links to SYS-BRK-1. If that was meant: `tyr_unlink (SW-BRK-1, SYS-BRK-1)`, \
-             `tyr_unlink (SW-BRK-2, SYS-BRK-1)`"
+            "but SW-BRK-2 links to SYS-BRK-1. If that was meant: `tyr_unlink (query: 'key in \
+             [\"SW-BRK-1\", \"SW-BRK-2\"]', SYS-BRK-1)`"
         ),
         "{text}"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
-    let both = json!({"from": ["SW-BRK-1", "SW-BRK-2"], "to": ["SYS-BRK-1"]});
+    let both = json!({"query": "key in [\"SW-BRK-1\", \"SW-BRK-2\"]", "to": ["SYS-BRK-1"]});
     let r = c.call("tyr_unlink", both);
     let done = &r["structuredContent"];
     assert_eq!(
         (&done["links"], &done["unchanged"]),
         (&2.into(), &0.into()),
         "{r}"
+    );
+}
+
+/// <tyr-item id="6e0a4b1c-52d7-4f3e-9b0a-7c1d2e3f4a59" type="integrationtest">
+/// `tyr_link` with `instead_of` points the links of several `from`, or of a `query`, at the one
+/// `to`, none reviewed, and says so in its data and its text; two `to`, and both `from` and a
+/// `query`, are refused in the arguments' names, and nothing is written.
+/// <tyr-link type="verifies" target="79550e33-eb07-4dea-905d-6292ec243e36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_pointed_at_another_item() {
+    let d = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_link", json!({"from": "SW-BRK-2", "to": "SYS-BRK-1"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let was = std::fs::read_to_string(&file).unwrap();
+    let from = json!(["SW-BRK-1", "SW-BRK-2"]);
+    for (args, says) in [
+        (
+            json!({"from": from, "to": ["SYS-BRK-2", "SYS-BRK-3"], "instead_of": "SYS-BRK-1"}),
+            "`instead_of` takes one `to`",
+        ),
+        (
+            json!({"from": from, "query": "true", "to": "SYS-BRK-2", "instead_of": "SYS-BRK-1"}),
+            "not both",
+        ),
+    ] {
+        let r = c.call("tyr_link", args);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(r["isError"] == true && text.contains(says), "{r}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
+    }
+    let query = "key in [\"SW-BRK-1\", \"SW-BRK-2\"]";
+    let r = c.call(
+        "tyr_link",
+        json!({"query": query, "to": "SYS-BRK-2", "instead_of": "SYS-BRK-1"}),
+    );
+    let done = &r["structuredContent"];
+    assert_eq!(done["instead_of"]["key"], "SYS-BRK-1", "{r}");
+    assert!(done.get("reviewed").is_none(), "{r}");
+    let told = done["links"].as_u64().unwrap() + done["kept"].as_u64().unwrap_or(0);
+    assert_eq!((told, &done["unreviewed"]), (2, &done["links"]), "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("→ SYS-BRK-2 (was SYS-BRK-1)")
+            && text.contains("`tyr_review (list: true, to: SYS-BRK-2)`"),
+        "{text}"
     );
 }

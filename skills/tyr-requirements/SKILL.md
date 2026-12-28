@@ -165,7 +165,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   report. The same fields for many items: `tyr_set {items: [...]}` or `{query}` with
   `fields`, all or nothing; call it with `check: true` first, tell the user what would
   change and how many links would turn suspect, then without. `tyr_link` likewise takes several
-  `from` (or a `query`) and `to`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
+  `from` (or a `query`) and `to`. To give links another target, such as the tests of a
+  requirement that was replaced, use `tyr_link {from, to, instead_of: OLD}`, never `tyr_unlink`
+  and `tyr_link`: that would record the new target as reviewed, unread. Then read both items of
+  each and review it. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
   nothing else links to, several in one call. A test goes with its function: when you delete the
   function, delete its item too (only its comment goes, never code), and look at `links_gone` for a
   requirement with `left: 0`. Two items with one id (`duplicate-id`): delete

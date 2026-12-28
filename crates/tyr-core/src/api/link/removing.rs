@@ -1,7 +1,8 @@
 //! The links that `unlink` removes: every pair of a source and a target it names has one,
-//! or nothing is written, and the refusal names the pairs without.
+//! or nothing is written, and the refusal names the pairs without. With a query for the
+//! sources each target has one, and the items without are counted.
 
-use crate::api::{Workspace, command_word};
+use crate::api::{Workspace, command_word, operands};
 use crate::edit::{Change, FilesPlan};
 use crate::graph::{ItemRef, World};
 use crate::linktext::{by_id, by_key};
@@ -30,7 +31,7 @@ impl Target<'_> {
     /// id. Without one, those that lead nowhere and are written as the call names it, or with
     /// its id.
     pub fn links<'i>(&self, w: &World, it: &'i Item, link_type: Option<&str>) -> Vec<&'i Link> {
-        let leads = |l: &Link| by_id(w, 0, l).or_else(|| by_key(w, 0, l));
+        let leads = |l: &Link| leads_to(w, l);
         let of_type = || (it.links.iter()).filter(|l| link_type.is_none_or(|t| l.link_type == t));
         if let Some(r) = self.item {
             let to: Vec<&Link> = of_type().filter(|l| leads(l) == Some(r)).collect();
@@ -44,12 +45,47 @@ impl Target<'_> {
             .collect()
     }
 
+    /// `no link to R-1`: what item `f` has, and which types of links to it instead.
+    pub fn missing(&self, ws: &Workspace, w: &World, f: usize, link_type: Option<&str>) -> String {
+        let to = self.name(ws);
+        let Some(lt) = link_type else {
+            return format!("no link to {to}");
+        };
+        let mut has: Vec<&str> = (self.links(w, ws.item(f), None).iter())
+            .map(|l| l.link_type.as_str())
+            .collect();
+        has.sort();
+        has.dedup();
+        match has.is_empty() {
+            true => format!("no '{lt}' link to {to}"),
+            false => format!("no '{lt}' link to {to} (it has: {})", has.join(", ")),
+        }
+    }
+
     /// Its name in a message.
-    fn name(&self, ws: &Workspace) -> String {
+    pub fn name(&self, ws: &Workspace) -> String {
         match self.item {
             Some(r) => name(ws, r, self.typed),
             None => self.typed.to_string(),
         }
+    }
+}
+
+/// The item that link `l` of this project leads to: by its id, or by a key that `check --fix`
+/// would turn into the id.
+pub(super) fn leads_to(w: &World, l: &Link) -> Option<ItemRef> {
+    by_id(w, 0, l).or_else(|| by_key(w, 0, l))
+}
+
+/// Refuse a link type that neither the model has nor a link of this project.
+pub(super) fn known_type(ws: &Workspace, link_type: Option<&str>) -> Result<()> {
+    let written =
+        |t: &str| (ws.project().items.iter()).any(|it| it.links.iter().any(|l| l.link_type == t));
+    match link_type {
+        Some(t) if !ws.project().model.has_link(t) && !written(t) => {
+            Err(err!(InvalidInput, "unknown link type '{t}'"))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -127,19 +163,17 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
     let (lt, rest) = (&to[k], &to[k + 1..]);
     let after = targets(ws, &[], rest).ok().filter(|t| !t.is_empty())?;
     let w = ws.snapshot().world();
-    let words: Vec<String> = rest.iter().map(|t| command_word(t)).collect();
     let (has, without): (Vec<&String>, Vec<&String>) =
         (from.iter().chain(&to[..k])).partition(|word| {
             ws.resolve(word).is_ok_and(|i| {
                 (after.iter()).all(|t| !t.links(&w, ws.item(i), Some(lt)).is_empty())
             })
         });
-    let commands: Vec<String> = (has.iter())
-        .map(|word| {
-            let (word, lt) = (command_word(word), command_word(lt));
-            format!("`tyr unlink {word} {lt} {}`", words.join(" "))
-        })
+    let to: Vec<String> = rest.iter().map(|t| command_word(t)).collect();
+    let each = (has.iter())
+        .filter_map(|word| Some((ws.resolve(word).ok()?, command_word(word), to.clone())))
         .collect();
+    let commands = commands(ws, Some(lt), each);
     (!commands.is_empty()).then(|| {
         err!(
             InvalidInput,
@@ -155,6 +189,47 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
             }
         )
     })
+}
+
+/// The commands that remove the links of `each` item, as a command names it, to the targets
+/// beside it: one for all that lose the same.
+fn commands(
+    ws: &Workspace,
+    link_type: Option<&str>,
+    each: Vec<(usize, String, Vec<String>)>,
+) -> Vec<String> {
+    let mut together: Vec<(Vec<(usize, String)>, Vec<String>)> = Vec::new();
+    for (i, word, to) in each {
+        match together.iter_mut().find(|(_, t)| *t == to) {
+            Some((from, _)) => from.push((i, word)),
+            None => together.push((vec![(i, word)], to)),
+        }
+    }
+    let lt = link_type.map(command_word);
+    let unlink = |from: Option<&String>, query: &str, to: &[String]| {
+        let words: Vec<&String> = from.into_iter().chain(&lt).chain(to).collect();
+        format!("`tyr unlink {query}{}`", operands(&words))
+    };
+    // A query names an item by its key, which another may have too.
+    let key = |i: usize| {
+        let (project, it) = (ws.project(), ws.item(i));
+        let key = crate::graph::key_or_short(project, it);
+        (key == crate::graph::unique_name(project, ws.graph(), it)).then(|| format!("{key:?}"))
+    };
+    (together.iter())
+        .flat_map(|(from, to)| {
+            let keys: Option<Vec<String>> = from.iter().map(|(i, _)| key(*i)).collect();
+            match keys.filter(|keys| keys.len() > 1) {
+                Some(keys) => {
+                    let query = command_word(&format!("key in [{}]", keys.join(", ")));
+                    vec![unlink(None, &format!("--query {query} "), to)]
+                }
+                None => (from.iter())
+                    .map(|(_, word)| unlink(Some(word), "", to))
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// Item `r` as a message names it to someone who called it `typed`: by its key, else as they
@@ -213,24 +288,32 @@ impl Named<'_> {
         ))
     }
 
+    /// For the sources of a query, of which some may have no such link: refused when none of
+    /// them has one to a target, which was then not the one meant.
+    pub fn each_found(&self, ws: &Workspace) -> Result<()> {
+        let w = ws.snapshot().world();
+        let none: Vec<String> = (self.to.iter())
+            .filter(|t| {
+                (self.from.iter()).all(|&f| t.links(&w, ws.item(f), self.link_type).is_empty())
+            })
+            .map(|t| t.name(ws))
+            .collect();
+        if none.is_empty() {
+            return Ok(());
+        }
+        let lt = self.link_type.map_or(String::new(), |t| format!("'{t}' "));
+        Err(err!(
+            NotFound,
+            "nothing was changed: none of the items the query finds ({}) has a {lt}link to {}",
+            self.from.len(),
+            none.join(", ")
+        ))
+    }
+
     /// `T-1 has no link to R-1`, and which types of links it has to it instead.
     fn no_link(&self, ws: &Workspace, w: &World, f: usize, t: &Target) -> String {
-        let (from, to) = (name(ws, ItemRef::local(f), self.word(ws, f)), t.name(ws));
-        let Some(lt) = self.link_type else {
-            return format!("{from} has no link to {to}");
-        };
-        let mut has: Vec<&str> = (t.links(w, ws.item(f), None).iter())
-            .map(|l| l.link_type.as_str())
-            .collect();
-        has.sort();
-        has.dedup();
-        match has.is_empty() {
-            true => format!("{from} has no '{lt}' link to {to}"),
-            false => format!(
-                "{from} has no '{lt}' link to {to} (it has: {})",
-                has.join(", ")
-            ),
-        }
+        let from = name(ws, ItemRef::local(f), self.word(ws, f));
+        format!("{from} has {}", t.missing(ws, w, f, self.link_type))
     }
 
     /// The word that names item `f`.
@@ -244,7 +327,6 @@ impl Named<'_> {
     /// as the link that T-1 has to R-1: the targets without a link that have one themselves,
     /// to the other targets or else to a source, and the commands that remove these.
     fn meant(&self, ws: &Workspace, w: &World, missing: &[(usize, &Target)]) -> Option<String> {
-        let lt = (self.link_type).map_or(String::new(), |t| format!("{} ", command_word(t)));
         let has = |i: usize, t: &Target| !t.links(w, ws.item(i), self.link_type).is_empty();
         let local = |t: &Target| t.item.filter(|r| r.is_local()).map(|r| r.item);
         // Those of this project, each once, that are not among the sources too.
@@ -273,17 +355,16 @@ impl Named<'_> {
                 .map(|t| (t.name(ws), command_word(t.typed)))
                 .collect()
         };
-        let both = |to: &[&Target]| -> Vec<(String, Vec<Word>, String)> {
+        let both = |to: &[&Target]| -> Vec<(String, Vec<Word>, (usize, String))> {
             (others.iter())
-                .map(|(i, o)| (o.name(ws), linked(*i, to), command_word(o.typed)))
+                .map(|(i, o)| (o.name(ws), linked(*i, to), (*i, command_word(o.typed))))
                 .filter(|(_, to, _)| !to.is_empty())
                 .collect()
         };
         let mut found = both(&ends);
-        let mut commands: Vec<String> = Vec::new();
-        let mut unlink = |from: &str, to: &[Word]| {
-            let to: Vec<&str> = to.iter().map(|(_, word)| word.as_str()).collect();
-            commands.push(format!("`tyr unlink {from} {lt}{}`", to.join(" ")));
+        let mut each: Vec<(usize, String, Vec<String>)> = Vec::new();
+        let mut unlink = |(i, word): (usize, String), to: &[Word]| {
+            each.push((i, word, to.iter().map(|(_, word)| word.clone()).collect()));
         };
         if found.is_empty() {
             found = both(&sources.iter().collect::<Vec<_>>());
@@ -293,13 +374,13 @@ impl Named<'_> {
             for (&f, source) in self.from.iter().zip(&sources) {
                 let has = linked(f, &all);
                 if !has.is_empty() {
-                    unlink(&command_word(source.typed), &has);
+                    unlink((f, command_word(source.typed)), &has);
                 }
             }
         }
         let mut says: Vec<(Vec<String>, String)> = Vec::new();
         for (name, to, word) in found {
-            unlink(&word, &to);
+            unlink(word, &to);
             let to: Vec<String> = to.into_iter().map(|(name, _)| name).collect();
             let to = some(to);
             match says.iter_mut().find(|(_, t)| *t == to) {
@@ -319,7 +400,7 @@ impl Named<'_> {
         Some(format!(
             "; but {}. If that was meant: {}",
             some(says),
-            some(commands)
+            some(commands(ws, self.link_type, each))
         ))
     }
 }

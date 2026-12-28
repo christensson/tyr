@@ -37,7 +37,7 @@ pub struct MoveArgs {
     /// Under this heading of `to` (default: their own file), as `create` places it.
     #[serde(default)]
     pub under: Option<String>,
-    /// With `under`: right below the heading, above its text and items.
+    /// With `under`: right below the heading, above its text.
     #[serde(default)]
     pub first: bool,
     /// In a source file: above the code on this line. With `under`: the first such heading from here on.
@@ -49,7 +49,7 @@ pub struct MoveArgs {
     /// Into this file (created if missing): at its end, or by `before`/`after`/`under`.
     #[serde(default)]
     pub to: Option<String>,
-    /// The items' `hash`es as last read, in order.
+    /// Their `hash`es as last read, in order.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",

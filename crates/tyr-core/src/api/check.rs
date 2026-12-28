@@ -40,7 +40,7 @@ pub struct CheckArgs {
     /// List errors only; warnings are counted.
     #[serde(default)]
     pub errors: bool,
-    /// Add the versions of tyr, model and commit used.
+    /// Add the versions of tyr, model and commit.
     #[serde(default)]
     pub stamp: bool,
 }

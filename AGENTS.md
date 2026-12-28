@@ -42,7 +42,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
   reaches; `history/recorded.rs` the commit that recorded a link's review), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
-  question, `ops/deleting`; ADR 0062), `chapter.rs` a chapter's move and the look before it
+  question, `ops/deleting`; ADR 0062), `link/pointing.rs` links pointed at
+  another item (`link --instead-of`, ADR 0064), `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
   them are not mended yet, `ops/still_lost`);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a

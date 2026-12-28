@@ -778,8 +778,7 @@ impl App {
             query: None,
             link_type: Some(link_type.to_string()),
             to: vec![to.clone()],
-            unreviewed: false,
-            expected: Vec::new(),
+            ..Default::default()
         })
     }
 

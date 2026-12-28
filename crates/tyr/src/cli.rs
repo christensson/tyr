@@ -479,6 +479,11 @@ pub enum Command {
     /// allowed, nothing is written and each item in the way is named. Links that exist are
     /// counted. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     ///
+    /// With --instead-of OLD the links that lead to OLD point at TO instead, in one step, each
+    /// keeping its place and type: FROM… [LINKTYPE] TO, where every word before LINKTYPE and TO
+    /// is a source. All or nothing: a source without a link to OLD is an error, and one that
+    /// --query finds is counted. A link so pointed always needs a review, whatever the old one had.
+    ///
     /// In a file, a link is `<tyr-link type="LINKTYPE" target="ID"/>` inside FROM. Written by
     /// hand with the target's key as `target`, `tyr check --fix` writes the id; with
     /// `link_text: true` in the model, tyr writes TO's key between the tags.
@@ -508,7 +513,9 @@ pub enum Command {
     /// Remove links: FROM [LINKTYPE] TO….
     ///
     /// Without LINKTYPE, links of every type are removed. With several TO, FROM is still one
-    /// item, and its link to each of them goes: when one is missing, nothing is written. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
+    /// item, and its link to each of them goes: when one is missing, nothing is written. With
+    /// --query for the sources, the items without such a link are counted, and a TO that none of
+    /// them links to is an error. To point links at another item, see `tyr link --instead-of`. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Unlink(UnlinkCli),
 
     /// Change fields of items: NAME=VALUE, and one's title or text.
@@ -573,8 +580,8 @@ pub enum Command {
     /// suspect links whose targets have only the same small change (a value, field or type
     /// renamed in the model, the key, the heading level, line breaks of paragraphs): read the
     /// change once, then --group confirms them together. A link the model does not allow, or
-    /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to link
-    /// the item meant instead or, last, to remove. Nor is one to an item whose file holds an
+    /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to
+    /// point at the item meant or, last, to remove. Nor is one to an item whose file holds an
     /// unresolved merge conflict; a review of ITEM itself is then refused. When the items'
     /// own links are current and links to them wait, it says so (`to_these` in JSON).
     /// Marking ends with what the write changed in `tyr check`'s
@@ -1176,14 +1183,18 @@ pub struct LogCli {
 
 #[derive(Args, Debug)]
 pub struct LinkCli {
-    /// FROM [LINKTYPE] TO…; with --query, [LINKTYPE] TO…. The word before TO is the link
-    /// type when the model has one of that name.
+    /// FROM [LINKTYPE] TO…; with --query, [LINKTYPE] TO…; with --instead-of, FROM…
+    /// [LINKTYPE] TO. The word before TO is the link type when the model has one of that name.
     #[arg(num_args = 1.., required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
     pub args: Vec<String>,
     /// Instead of FROM: every item this CEL query finds, as `tyr list -q` does. Obsolete
     /// ones are left out and counted, unless the query uses `obsolete`.
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
+    /// Point the links to OLD at TO instead, in one step; they then need a review. OLD may be
+    /// an item that is gone, by the id its links are written with.
+    #[arg(long, value_name = "OLD", add = ArgValueCompleter::new(complete::items))]
+    pub instead_of: Option<String>,
     /// Write the link without its target's fingerprint, as needing a review: `tyr check`
     /// warns unreviewed-link until `tyr review FROM --to TO` confirms it. For a link
     /// brought in from another tool where it needed a review. No effect for a link type
@@ -1272,10 +1283,14 @@ pub struct RefCli {
 
 #[derive(Args, Debug)]
 pub struct UnlinkCli {
-    /// FROM [LINKTYPE] TO…. The word before TO is the link type when the model has one of
-    /// that name.
+    /// FROM [LINKTYPE] TO…; with --query, [LINKTYPE] TO…. The word before TO is the link
+    /// type when the model has one of that name.
     #[arg(num_args = 1.., required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
     pub args: Vec<String>,
+    /// Instead of FROM: remove them from every item this CEL query finds, as `tyr list -q`
+    /// does. Obsolete ones are left out and counted, unless the query uses `obsolete`.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
     /// The hash of FROM as last read (`tyr show --format json`): refuse the change if
     /// the item changed since.
     #[arg(long, value_name = "HASH")]

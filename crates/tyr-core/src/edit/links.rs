@@ -199,7 +199,7 @@ pub fn remove_link(
 
 /// The links of `it` to `target`, of `link_type` and with the attribute `project` (or
 /// without one) when given: their spans and types, in file order.
-fn links_to(
+pub(super) fn links_to(
     it: &RawItem,
     link_type: Option<&str>,
     target: &str,
@@ -304,6 +304,52 @@ pub(super) fn unlink_edit(
         tag: false,
         count: spans.len(),
     })
+}
+
+/// Whether `l` is written as `link`: its type, target and project.
+pub(super) fn is_link(l: &RawLink, link: &NewLink) -> bool {
+    let written = l.project.as_deref().map(str::trim);
+    l.link_type.as_deref() == Some(link.link_type.as_str())
+        && l.target.as_deref().map(canonical_id) == Some(canonical_id(&link.target))
+        && written.filter(|w| !w.is_empty()) == link.project.as_deref()
+}
+
+/// The edit that puts link `to` in the place of the first link of `it` written as `old`, its
+/// type, target and project: one tag for another, self-closing or paired as that was, and
+/// never with a fingerprint: nobody compared the item with the new target. `None` when the
+/// item has no such link; refused when it has got the new one since it was read.
+pub(super) fn retarget_edit(
+    doc: &Doc,
+    it: &RawItem,
+    (link_type, target, project): (&str, &str, Option<&str>),
+    to: &NewLink,
+) -> Result<Option<ItemEdit>> {
+    let at = links_to(it, Some(link_type), target, Some(project));
+    let Some((span, _)) = at.into_iter().next() else {
+        return Ok(None);
+    };
+    if it.links.iter().any(|l| is_link(l, to)) {
+        bail!(
+            Conflict,
+            "its file changed since it was read, and the item has this link now; try again"
+        );
+    }
+    let paired = (it.links.iter()).any(|l| l.span == span && l.content.is_some());
+    let text = to.text.clone().or(paired.then(String::new));
+    if let Some(text) = &text {
+        doc.stays_in_comment(span.start, "the link's text", text)?;
+    }
+    let new = NewLink {
+        reviewed: None,
+        text,
+        ..to.clone()
+    };
+    Ok(Some(ItemEdit {
+        range: span,
+        text: new.tag(),
+        tag: false,
+        count: 1,
+    }))
 }
 
 /// When the lines before and at `ls` (a line start) are both blank, remove the one at `ls`.

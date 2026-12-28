@@ -637,7 +637,7 @@ pub fn targets_schema() -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_PLACES,
-        "description": "The places, in order. `link`: a link to review, as written on `item`; `change`: an item's diff; `problems`: the check's findings for an item or file.",
+        "description": "`link`: a link to review, as written on `item`; `change`: an item's diff; `problems`: the check's findings for an item or file.",
         "items": {"type": "object", "properties": props, "required": ["kind"]},
     })
 }

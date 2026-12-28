@@ -214,6 +214,37 @@ tyr link -q 'type == "test" && !links_to("verifies")' SW-BRK-1                  
 The link is written into the test's item: the requirement's file does not change. `tyr check`
 then no longer reports the requirement's missing link, and `tyr coverage` counts it.
 
+### Pointing a link at another item
+
+When a requirement is replaced or split, its tests and other links have to lead to another item:
+
+```sh
+tyr link T-1 T-2 SW-9 --instead-of SW-1                     # their links to SW-1 lead to SW-9
+tyr link T-1 verifies SW-9 --instead-of SW-1                # only this type of link
+tyr link -q 'links_to("verifies")' SW-9 --instead-of SW-1   # of all a query finds
+```
+
+```
+pointed 2 links in 2 items, 1 file
+  verifies → SW-9 (was SW-1)  2: T-1, T-2
+  2 links to review: read both items, then `tyr review --list --to SW-9`
+```
+
+Here the last word is the one new target, the word before it may be the link type, and **all
+others are sources**. Each link is changed in its place in one step, so there is no moment
+without it, and it is all or nothing: when T-2 has no link to SW-1, nothing is written and the
+refusal names it. (Of what a query finds, items without one are counted.)
+
+- **A link pointed elsewhere always needs a review** where its type is reviewed, also when the
+  old one was reviewed and both requirements read the same: choosing a target for many links is
+  no reading of each. Where the type is not reviewed, `tyr check` has nothing to remind you
+  with, so the answer says to read both items.
+- An item that links to SW-9 already keeps that link as it is, with its review; only its link to
+  SW-1 goes.
+- SW-1 may be obsolete or gone already; one that is gone is named by the id its links hold.
+- Attributes tyr does not know on the old link, such as a `reviewer`, belong to it: they are not
+  taken over, and the answer names them.
+
 ### A test that is gone
 
 When a test is deleted and its comment stays, the item still counts as a test of its requirement.

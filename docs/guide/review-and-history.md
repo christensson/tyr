@@ -75,7 +75,9 @@ stays suspect, which is all that is recorded of a no.
 
 `tyr link` and `tyr create` write the fingerprint, except to an obsolete item
 (`tyr link --unreviewed` does not: for a link brought in from another tool where it needed a
-review, which then shows as unreviewed).
+review, which then shows as unreviewed). A link pointed at another item with
+`tyr link … --instead-of OLD` never gets one, whatever the old link had: nobody has compared the
+item with its new target yet, so it waits here as unreviewed.
 
 `check --fix` never writes one: a fingerprint says that someone looked.
 

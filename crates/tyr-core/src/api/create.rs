@@ -29,7 +29,7 @@ pub struct CreateArgs {
     /// File to append to (created if missing). Not needed with `after`/`before`.
     #[serde(default)]
     pub file: Option<PathBuf>,
-    /// Title: the first line of the text.
+    /// The first line of the text.
     #[serde(default)]
     pub title: Option<String>,
     /// Field values, `{name: value}` or `name=value`; `key: PREFIX-#` takes the next free
@@ -43,11 +43,11 @@ pub struct CreateArgs {
     /// Before this item (in a source file: in its comment).
     #[serde(default)]
     pub before: Option<String>,
-    /// Under this heading of Markdown `file` (its text, or whole line with #s): after its
+    /// Under this heading of Markdown `file` (text or whole line): after its
     /// text, before its first subheading.
     #[serde(default)]
     pub under: Option<String>,
-    /// With `under`: right below the heading, above its text and items.
+    /// With `under`: right below the heading, above its text.
     #[serde(default)]
     pub first: bool,
     /// In a source `file`: above the code at this line. With `prose`/`under`: the first

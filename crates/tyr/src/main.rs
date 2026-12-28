@@ -2693,15 +2693,20 @@ fn run_project(
         Command::Link(LinkCli {
             args,
             query,
+            instead_of,
             unreviewed,
             expected,
         }) => {
-            let (from, link_type, to) = link::from_positional(ws, &args, query.is_some())?;
+            let (from, link_type, to) = match instead_of {
+                Some(_) => link::from_positional_instead(ws, &args, query.is_some())?,
+                None => link::from_positional(ws, &args, query.is_some())?,
+            };
             let args = link::LinkArgs {
                 from,
                 query,
                 link_type,
                 to,
+                instead_of,
                 unreviewed,
                 expected,
             };
@@ -2749,10 +2754,15 @@ fn run_project(
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Unlink(UnlinkCli { args, expected }) => {
-            let (from, link_type, to) = link::from_positional(ws, &args, false)?;
+        Command::Unlink(UnlinkCli {
+            args,
+            query,
+            expected,
+        }) => {
+            let (from, link_type, to) = link::from_positional(ws, &args, query.is_some())?;
             let args = link::UnlinkArgs {
                 from,
+                query,
                 link_type,
                 to,
                 expected,

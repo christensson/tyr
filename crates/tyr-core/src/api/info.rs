@@ -23,7 +23,7 @@ pub struct InfoArgs {
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub events: Vec<String>,
-    /// Add the versions of tyr, model and commit used.
+    /// Add the versions of tyr, model and commit.
     #[serde(default)]
     pub stamp: bool,
 }
