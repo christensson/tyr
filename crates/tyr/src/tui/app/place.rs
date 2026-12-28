@@ -1132,6 +1132,9 @@ impl App {
         if !r.files_empty.is_empty() {
             said.push_str(&format!(" · empty now: {}", r.files_empty.join(", ")));
         }
+        if let Some(note) = &r.note {
+            said.push_str(&format!(" · {note}"));
+        }
         Ok(with_findings(said, &r.findings))
     }
 

@@ -893,6 +893,11 @@ impl Codes {
         })
     }
 
+    /// Whether line `k` is the one that names its code, known without reading all of it.
+    pub(super) fn names(&self, starts: &[usize], k: usize) -> bool {
+        (self.declared.as_ref()).is_none_or(|d| d.names(starts, k))
+    }
+
     /// The name of the code whose own line is `k` ([`code_name`]).
     pub(super) fn name(&self, doc: &Doc, starts: &[usize], k: usize) -> String {
         match self.at(doc, starts, k) {
@@ -1033,8 +1038,12 @@ fn code_line(
     })?;
     // Between a line that goes on and the next, a comment would take that from it.
     if let Some(k) = declared.first.checked_sub(1)
-        && line_at(&doc.text, starts[k]).trim_end().ends_with('\\')
+        && let above = line_at(&doc.text, starts[k]).trim_end()
+        && above.ends_with('\\')
         && !comment_line(&doc.text, comments, starts[k])
+        // In C and C++ a `//` comment goes on too.
+        && (matches!(doc.format.name(), "c" | "cpp")
+            || !in_string(comments, starts[k] + above.len() - 1))
     {
         bail!(
             NotAllowed,

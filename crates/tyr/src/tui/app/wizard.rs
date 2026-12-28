@@ -1433,6 +1433,10 @@ pub(super) fn created(r: &create::CreateResult, read: Result<Vec<String>>) -> St
         Some(p) => format!("created {name} {}", place_at(p, &at)),
         None => format!("created {name} in {at}"),
     };
+    let said = match &r.note {
+        Some(note) => format!("{said} · {note}"),
+        None => said,
+    };
     match read {
         Ok(findings) => with_findings(format!("{said} · e writes its text"), &findings),
         Err(e) => format!("{said} · error: {e:#}"),

@@ -454,6 +454,10 @@ fn a_place_that_is_not_sure() {
     let said = "line 2 of a.py goes on from the line above it, which ends in \\";
     assert!(r.stderr.contains(said), "{}", r.stderr);
     assert_eq!(read(p, "a.py"), py);
+    // One in a comment takes no line on.
+    std::fs::write(p.join("b.py"), "a = 1  # in C:\\dir\\\nb = 2\n").unwrap();
+    let r = make("b.py", "2");
+    assert_eq!(r.code, 0, "{}", r.stderr);
 }
 
 /// <tyr-item id="c926df4c-2c9c-41a1-b608-7cb71f0e9cbb" type="integrationtest">

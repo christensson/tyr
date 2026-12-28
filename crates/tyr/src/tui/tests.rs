@@ -2502,6 +2502,32 @@ fn rows(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// <tyr-item id="cfd4aee8-a59d-4879-b00f-b85d8500c8f9" type="unittest">
+/// Moved above a C function that a macro stands right above, which may be a part of it, the
+/// status line names that macro, as `tyr move` does.
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_names_the_macro_above() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(p.join("tyr-model.yaml"), "items:\n  - name: test\n").unwrap();
+    let item = "/// <tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"test\">\n/// Horn\n/// </tyr-item>\n";
+    let code = format!("{item}void test_a(void) {{}}\n\nEXPORT_IT(b)\nvoid test_b(void) {{}}\n");
+    std::fs::write(p.join("a.c"), code).unwrap();
+    let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "aaaaaaaa");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('m'));
+    typed(&mut app, "above void test_b");
+    press(&mut app, KeyCode::Enter);
+    let said = "`EXPORT_IT(b)` on line 3 may be a part of `void test_b`";
+    assert!(app.status.contains(said), "{}", app.status);
+}
+
 /// <tyr-item id="5205ef4c-4d75-4cfc-b064-b2b449654bdb" type="unittest">
 /// The actions menu's `m` opens on the place the focused item has in its document, marked:
 /// Enter there writes nothing and says so, ↓ and Enter move the item one place down, and the

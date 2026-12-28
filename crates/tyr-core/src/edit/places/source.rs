@@ -137,7 +137,10 @@ fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
         bracket.is_some_and(|b| r.contains(&b))
     };
     // In C and C++ only the line of a declaration with its name, read with those above it.
-    let own = codes.at(doc, starts, k).ok().filter(|d| d.line == k);
+    let own = (codes.names(starts, k))
+        .then(|| codes.at(doc, starts, k).ok())
+        .flatten()
+        .filter(|d| d.line == k);
     own.is_some_and(|d| is_test(&d.code, &above))
         && !comment_line(text, comments, ls)
         && !comment_line(text, strings, ls)
@@ -543,6 +546,24 @@ mod tests {
         ] {
             assert!(attribute_line(line), "{line}");
         }
+    }
+
+    /// <tyr-item id="a385b7bd-b51d-4eb9-aaef-a57ddb89b71f" type="unittest">
+    /// The places of a C file whose macro's call takes 16 times as many lines take less than
+    /// 64 times the counted steps (quadratic: 256 times).
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn places_grow_with_a_long_call() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let steps = |n: usize| {
+            let path = m.root.join("a.c");
+            std::fs::write(&path, format!("DATA(1,\n{})\n", "  0,\n".repeat(n))).unwrap();
+            crate::growth::steps(|| outline(&m, &path).unwrap()).1
+        };
+        let (few, many) = (steps(200), steps(3200));
+        assert!(few >= 200 && many < 64 * few, "{few}, {many}");
     }
 
     /// <tyr-item id="4debeb13-cea5-48c1-993b-a1e6484144c9" type="unittest">

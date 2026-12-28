@@ -71,6 +71,8 @@ struct Stmt {
     prev: usize,
     /// May be the head of a function whose parameters are declared below it: `f(a) int a;`.
     old_head: bool,
+    /// The `while` that ends a `do`.
+    did: bool,
 }
 
 /// A token of a statement, what stands in brackets being one.
@@ -186,6 +188,95 @@ fn before_code(w: &str) -> bool {
     matches!(w, "alignas" | "_Alignas" | "requires") || COMPILERS.contains(&w)
 }
 
+/// Words that may stand alone on the line above the rest of their declaration or statement.
+const SPECIFIERS: [&str; 34] = [
+    "static",
+    "inline",
+    "extern",
+    "register",
+    "mutable",
+    "constexpr",
+    "consteval",
+    "constinit",
+    "thread_local",
+    "virtual",
+    "friend",
+    "typedef",
+    "typename",
+    "template",
+    "export",
+    "using",
+    "namespace",
+    "struct",
+    "class",
+    "union",
+    "enum",
+    "new",
+    "delete",
+    "goto",
+    "case",
+    "throw",
+    "volatile",
+    "co_return",
+    "co_yield",
+    "co_await",
+    "public",
+    "private",
+    "protected",
+    "restrict",
+];
+
+/// Whether `w` starts a declaration or a statement, whatever a lone word above it is.
+fn begins(w: &str) -> bool {
+    CONTROL.contains(&w)
+        || TYPES.contains(&w)
+        || matches!(
+            w,
+            "static" | "extern" | "inline" | "typedef" | "struct" | "enum" | "class"
+        )
+}
+
+/// The piece behind the attributes that start at the piece `n`: `__attribute__((x))`,
+/// `[[x]]`; `n` where there are none, or one of them goes on for long.
+fn after_attributes(text: &str, pieces: &[Piece], n: usize) -> usize {
+    let mark = |n: usize| match pieces.get(n) {
+        Some(Piece::Mark(at)) => text.as_bytes()[*at],
+        _ => 0,
+    };
+    let mut to = n;
+    loop {
+        let mut next = to;
+        match pieces.get(to) {
+            Some(Piece::Word(r))
+                if before_code(&text[r.clone()]) && &text[r.clone()] != "requires" =>
+            {
+                next += 1
+            }
+            Some(Piece::Mark(_)) if mark(to) == b'[' && mark(to + 1) == b'[' => {}
+            _ => return to,
+        }
+        let mut depth = 0;
+        while matches!(mark(next), b'(' | b'[') || depth > 0 {
+            match mark(next) {
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                _ => {}
+            }
+            next += 1;
+            if next - n > 200 || next >= pieces.len() {
+                return n;
+            }
+        }
+        to = next;
+    }
+}
+
+/// Whether `w` looks like a macro's name: [`capitals`], or with a part that is:
+/// `PyObject_HEAD`.
+fn macro_like(w: &str) -> bool {
+    capitals(w) || w.split('_').skip(1).any(capitals)
+}
+
 /// Whether `w` is written as macros are.
 fn capitals(w: &str) -> bool {
     w.len() > 1
@@ -202,6 +293,8 @@ struct Reader<'a> {
     starts: &'a [usize],
     /// Where each `{` that holds a `;` stands, in order.
     blocks: Vec<usize>,
+    /// Where each `;` stands that ends nothing ([`in_parentheses`]), in order.
+    semis: Vec<usize>,
     out: Declarations,
     state: State,
     ifs: Vec<If>,
@@ -225,6 +318,7 @@ impl Declarations {
             text,
             starts,
             blocks: Vec::new(),
+            semis: Vec::new(),
             out: Declarations {
                 lines: vec![line; starts.len()],
                 stmts: Vec::new(),
@@ -244,8 +338,15 @@ impl Declarations {
         };
         let pieces = pieces(text, starts, comments, strings);
         r.blocks = with_statements(text, &pieces);
+        r.semis = in_parentheses(text, &pieces);
         r.read(&pieces, comments, strings);
         r.out
+    }
+
+    /// Whether line `k` is the one that names its code ([`Declared::line`]).
+    pub(super) fn names(&self, starts: &[usize], k: usize) -> bool {
+        let stmt = self.lines.get(k).and_then(|l| self.stmts.get(l.stmt));
+        stmt.is_none_or(|s| starts.partition_point(|&s2| s2 <= s.name).saturating_sub(1) == k)
     }
 
     /// What the code on line `k` belongs to; `None` where it holds none.
@@ -283,7 +384,8 @@ impl Declarations {
         }
         let line = on(s.name);
         // Over the lines of its arguments, which name a macro's call: `TEST(a,` / `b)`.
-        let end = on(if s.args == NONE { s.name } else { s.args - 1 }).max(line);
+        // Of a table in a macro's arguments the first are enough.
+        let end = on(if s.args == NONE { s.name } else { s.args - 1 }).clamp(line, line + 50);
         let until = starts[end] + line_at(text, starts[end]).len();
         let mut code = plain(text, comments, s.body.min(s.name)..until);
         if s.end == End::Semi && !code.ends_with(';') {
@@ -300,6 +402,8 @@ impl Declarations {
 
 /// `range` of `text` on one line, without comments and preprocessor lines.
 fn plain(text: &str, comments: &[Range<usize>], range: Range<usize>) -> String {
+    #[cfg(test)]
+    crate::growth::step_by(range.len());
     let mut code = String::new();
     let mut at = range.start;
     let first = comments.partition_point(|c| c.end <= at);
@@ -434,6 +538,48 @@ fn pieces(
     out
 }
 
+/// Where the `;` stand right in parentheses that end, in order: `for (;;)`, `if (T a; a)`.
+fn in_parentheses(text: &str, pieces: &[Piece]) -> Vec<usize> {
+    // Each open bracket, with how many `;` came before it.
+    let mut open: Vec<(u8, usize)> = Vec::new();
+    let mut held = Vec::new();
+    let mut out = Vec::new();
+    for p in pieces {
+        let Piece::Mark(at) = p else { continue };
+        match text.as_bytes()[*at] {
+            c @ (b'(' | b'{') => open.push((c, held.len())),
+            b';' if matches!(open.last(), Some((b'(', _))) => held.push(*at),
+            b')' => {
+                if let Some((b'(', from)) = open.last().copied() {
+                    out.extend(held.drain(from..));
+                    open.pop();
+                }
+            }
+            b'}' => {
+                // What is open within these braces never ends.
+                if let Some(n) = open.iter().rposition(|o| o.0 == b'{') {
+                    held.truncate(open[n].1);
+                    open.truncate(n);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// How long the operator is whose characters start `t`.
+fn operator_len(t: &str) -> usize {
+    const LONG: [&str; 25] = [
+        "<=>", "<<=", ">>=", "->*", "()", "[]", "->", "<<", ">>", "<=", ">=", "==", "!=", "&&",
+        "||", "++", "--", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=",
+    ];
+    let long = LONG.iter().find(|o| t.starts_with(*o));
+    let one = t.starts_with(|c: char| "+-*/%^&|~!=<>,".contains(c));
+    long.map_or(usize::from(one), |o| o.len())
+}
+
 /// Where the `{` stand that hold a `;`, in order.
 fn with_statements(text: &str, pieces: &[Piece]) -> Vec<usize> {
     let mut open: Vec<(usize, bool)> = Vec::new();
@@ -498,7 +644,7 @@ impl<'a> Reader<'a> {
         if let Some(c) = &self.block().cur {
             return c.stmt;
         }
-        let (prev, after_block) = (self.block().prev, self.block().after_block);
+        let prev = self.block().prev;
         let mut stmt = Stmt {
             first: at,
             body: NONE,
@@ -510,17 +656,19 @@ impl<'a> Reader<'a> {
             unclear: false,
             prev,
             old_head: false,
+            did: false,
         };
         // `else` goes on with its `if`, the `while` of a `do` with that.
         if let Some(p) = self.out.stmts.get(prev) {
             let did = || {
-                let first = &self.text[p.first..];
-                after_block
-                    && first
-                        .strip_prefix("do")
-                        .is_some_and(|t| !t.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+                let first = self.text[p.first..].strip_prefix("do");
+                !p.did
+                    && first.is_some_and(|t| {
+                        !t.starts_with(|c: char| u8::try_from(c).map_or(true, word_char))
+                    })
             };
-            if matches!(word, "else" | "catch") || (word == "while" && did()) {
+            stmt.did = word == "while" && did();
+            if matches!(word, "else" | "catch") || stmt.did {
                 (stmt.first, stmt.name, stmt.body) = (p.first, p.name, p.body);
                 (stmt.args, stmt.branch, stmt.maybe) = (p.args, p.branch, p.maybe);
             }
@@ -560,75 +708,106 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Whether a line break before the word at `at` ends the statement being read, though no
-    /// `;` does: it is a macro's call, which may be a statement of its own or an attribute of
+    /// Whether a line break before the piece at `at` ends the statement being read, though no
+    /// `;` does: it is a macro, or its call, which may be a statement of its own or a part of
     /// what follows. With whether that is so for sure.
     fn breaks(&mut self, at: usize, pieces: &[Piece], n: usize) -> Option<bool> {
         let text = self.text;
         if self.in_group() {
             return None;
         }
+        let end = self.cur()?.end;
+        let between = text.get(end..at)?;
+        if !between.contains('\n') {
+            return None;
+        }
         let owner = self.block().owner;
+        let declares = self.block().declares;
+        let list = self.block().list;
         let c = self.block().cur.clone()?;
         let mark = |n: usize| match pieces.get(n) {
             Some(Piece::Mark(at)) => text.as_bytes()[*at],
             _ => 0,
         };
+        let apart = {
+            let mut lines = between.split('\n').skip(1).collect::<Vec<_>>();
+            lines.pop();
+            lines.iter().any(|l| l.trim().is_empty())
+        };
+        let one = matches!(c.toks[..], [Tok::Word(..)]);
+        let first = match c.toks[..] {
+            [t @ Tok::Word(..), ..] => self.word(t),
+            _ => "",
+        };
         // `~Lamp();`
         let destroys = mark(n) == b'~';
-        let n = n + usize::from(destroys);
+        let from = n + usize::from(destroys);
+        // Attributes in front of what follows are a part of that; behind a head, of the head.
+        let n = after_attributes(text, pieces, from);
         let Some(Piece::Word(w)) = pieces.get(n) else {
-            return None;
+            // `(void)0;` and `*p = 1;` below a macro's call.
+            let call = match c.toks[..] {
+                [t @ Tok::Word(..), Tok::Parens] => capitals(self.word(t)),
+                _ => false,
+            };
+            let starts = matches!(mark(n), b'*' | b'(' | b'&') && n == from && !destroys;
+            let breaks = starts && !list && call && (apart || (mark(n) == b'*' && !declares));
+            return breaks.then_some(apart);
         };
         let w = &text[w.clone()];
         let access = ACCESS.contains(&w)
             && (mark(n + 1) == b':' && mark(n + 2) != b':'
                 || matches!(pieces.get(n + 1), Some(Piece::Word(s)) if text[s.clone()].ends_with("lots") || &text[s.clone()] == "Q_SLOTS"));
-        if !text[c.end..at].contains('\n') {
-            return None;
-        }
         if access {
             return Some(true);
         }
         let sure = |sure: bool| Some(sure || destroys);
-        let apart = {
-            let between = &text[c.end..at];
-            let mut lines = between.split('\n').skip(1).collect::<Vec<_>>();
-            lines.pop();
-            lines.iter().any(|l| l.trim().is_empty())
-        };
-        match c.toks[..] {
-            [t @ Tok::Word(..)] if capitals(self.word(t)) => {
-                // `HRESULT` / `Open(…)`: its type. But a class has a constructor.
-                let called = mark(n + 1) == b'(' && !capitals(w);
-                let class = self.out.stmts.get(owner).is_some_and(|s| {
-                    let head = &text[s.first..at];
-                    let head = &head[..head.find('{').unwrap_or(head.len())];
-                    head.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .any(|x| x == w)
-                });
-                match called && !class {
-                    true => None,
-                    false => sure(apart || (capitals(w) && mark(n + 1) == b'(')),
-                }
+        let attributes = n > from;
+        let called = mark(n + 1) == b'(' && !capitals(w) && !CONTROL.contains(&w);
+        if one && (macro_like(first) || (!SPECIFIERS.contains(&first) && begins(w))) {
+            // `HRESULT` / `Open(…)`: its type. But a class has a constructor.
+            let class = self.out.stmts.get(owner).is_some_and(|s| {
+                let head = &text[s.first..at];
+                let head = &head[..head.find('{').unwrap_or(head.len())];
+                head.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|x| x == w)
+            });
+            if attribute(first)
+                || CONTROL.contains(&first)
+                || (called && !class && declares && !apart)
+            {
+                return None;
             }
-            [Tok::Word(..), Tok::Parens, ref rest @ ..] => {
-                let first = self.word(c.toks[0]);
-                let more = rest.chunks(2).all(
+            return sure(apart || (capitals(w) && mark(n + 1) == b'('));
+        }
+        // `const {` ends a function's head, `const int n` starts one.
+        let types = matches!(w, "const" | "volatile")
+            && matches!(pieces.get(n + 1), Some(Piece::Word(r)) if !TRAILING.contains(&&text[r.clone()]));
+        // `new (at)` / `T(x)`
+        if first == "new"
+            || CONTROL.contains(&first)
+            || attribute(first)
+            || (TRAILING.contains(&w) && !types)
+        {
+            return None;
+        }
+        match c.toks[..] {
+            [Tok::Word(..), Tok::Parens, ref rest @ ..]
+                if rest.chunks(2).all(
                     |p| matches!(p, [t @ Tok::Word(..), Tok::Parens] if capitals(self.word(*t))),
-                );
-                // `const {` ends a function's head, `const int n` starts one.
-                let types = matches!(w, "const" | "volatile")
-                    && matches!(pieces.get(n + 1), Some(Piece::Word(r)) if !TRAILING.contains(&&text[r.clone()]));
-                if !more
-                    || CONTROL.contains(&first)
-                    || attribute(first)
-                    || COMPILERS.contains(&w)
-                    || (TRAILING.contains(&w) && !types)
-                {
+                ) =>
+            {
+                sure(apart || (capitals(w) && mark(n + 1) == b'('))
+            }
+            // `static DEFINE_LOCK(a)`, `struct s v = INIT(a)`, but not `static EXPORT(int)` /
+            // `f(void)`, nor `int f(int a) PRINTF(1, 2)`, whose parameters may follow.
+            [ref before @ .., t @ Tok::Word(..), Tok::Parens] if capitals(self.word(t)) => {
+                let head = before.contains(&Tok::Parens) && !c.assigned;
+                let more = c.assigned && (capitals(w) || matches!(w, "and" | "or"));
+                if list || head || more || (called && !apart && !c.assigned && !attributes) {
                     return None;
                 }
-                sure(apart || (capitals(w) && mark(n + 1) == b'('))
+                sure(apart || matches!(w, "static" | "extern" | "typedef"))
             }
             _ => None,
         }
@@ -676,15 +855,11 @@ impl<'a> Reader<'a> {
                         }
                         if w == "operator" {
                             // `operator()`, `operator==`
-                            let mark = |n: usize| match pieces.get(n) {
-                                Some(Piece::Mark(at)) => text.as_bytes()[*at],
-                                _ => 0,
-                            };
-                            if mark(next) == b'(' && mark(next + 1) == b')' {
-                                next += 2;
-                            }
-                            while !matches!(mark(next), 0 | b'(' | b';' | b'{') {
-                                next += 1;
+                            if let Some(Piece::Mark(p)) = pieces.get(next) {
+                                let end = p + operator_len(&text[*p..]);
+                                while pieces.get(next).is_some_and(|p| p.start() < end) {
+                                    next += 1;
+                                }
                             }
                         }
                     }
@@ -762,7 +937,7 @@ impl<'a> Reader<'a> {
         let end = at + 1;
         match b[at] {
             c @ (b'(' | b'[') => {
-                let stmt = self.begin(at, "");
+                let stmt = self.begin_or_break(at, "", pieces, n);
                 if !self.in_group() {
                     if c == b'(' {
                         self.named(stmt);
@@ -808,10 +983,12 @@ impl<'a> Reader<'a> {
             b'}' => self.close(at),
             b';' => {
                 if self.in_group() {
-                    let in_for = self.cur().is_some_and(|c| {
-                        let mut words = c.toks.iter().map(|t| self.word(*t));
-                        words.any(|w| w == "for" || capitals(w))
-                    });
+                    let held = self.semis.binary_search(&at).is_ok();
+                    let in_for = held
+                        || self.cur().is_some_and(|c| {
+                            let mut words = c.toks.iter().map(|t| self.word(*t));
+                            words.any(|w| w == "for" || capitals(w))
+                        });
                     let stmt = self.begin(at, "");
                     if in_for {
                         return stmt;
@@ -891,7 +1068,7 @@ impl<'a> Reader<'a> {
             }
             c => {
                 let stmt = match c {
-                    b'~' => self.begin_or_break(at, "", pieces, n),
+                    b'~' | b'*' | b'&' => self.begin_or_break(at, "", pieces, n),
                     _ => self.begin(at, ""),
                 };
                 if self.in_group() {
@@ -1569,6 +1746,82 @@ mod tests {
         holds("cpp", table.trim_start());
     }
 
+    /// <tyr-item id="11a800ec-13b0-4a41-9b24-fa2b1b02494c" type="unittest">
+    /// A macro without a `;` is no part of what stands below it, whatever that starts with
+    /// (an attribute, a cast, `if`) and however the macro is written; one directly above it is
+    /// named, a blank line between tells them apart. A `;` in parentheses that end, as in
+    /// `if (T a; a)`, ends nothing, `do` without braces goes on to its `while`, and an
+    /// operator's name ends with its characters.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn macros_above_and_brackets() {
+        let table = r#"
+1|EXPORT_IT(pot)
+.|
+3|__attribute__((noinline)) int lid(void)
+3|{
+3|}
+6|EXPORT_IT(pot)
+7~|[[nodiscard]] int spout(void);
+8|EXPORT_IT(pot)
+.|
+10|(void)0;
+11|static DEFINE_LOCK(a)
+12|static void locked(void)
+12|{
+14|  GUARD
+15~|  if (a) {
+16|    go();
+15~|  }
+18|  LOCKED
+19~|  go(1);
+20|  Pot_BEGIN
+.|
+22|  go(2);
+23|  UNUSED(a)
+24~|  *p = 1;
+12|}
+26|struct lamp v = INIT(a)
+27~|int after(void);
+28|int wide(int a) FORMAT(1, 2)
+28|  __attribute__((cold));
+30|typedef struct {
+31|  Pot_HEAD
+32~|  int level;
+30|} pot_t;
+34|lower_macro
+35~|void below(void);
+36|static EXPORT(int)
+36|named(void);
+38|void loops(void) {
+39|  if (std::lock_guard l(mu);
+39|      ready) {
+41|    go();
+39|  }
+43|  each (int a = 0;
+43|        a < 3) {
+45|    go();
+43|  }
+47|  do
+47|    go();
+47|  while (x);
+50|  while (y)
+50|    go();
+52|  if (x)
+52|    return 1;
+52|  else
+52|    return 0;
+38|}
+57|static const op ops[] = {
+58|  &A::operator==,
+59|  &A::operator!=,
+60|  &A::operator<
+57|};
+"#;
+        holds("cpp", table.trim_start());
+    }
+
     /// <tyr-item id="3ff35b2c-ea3b-4d7b-99d8-a263e8f9aeb8" type="unittest">
     /// What names a declaration is read from all of its lines, so that a test whose return
     /// type stands on a line of its own is found by its name.
@@ -1627,6 +1880,7 @@ mod tests {
             "int f(int a) {\n  g(a);\n}\n",
             "f((\n",
             "#if A\nint a(\n#else\n{\n",
+            "DATA(1,\n",
         ] {
             let steps = |n: usize| {
                 let text = part.repeat(n);
