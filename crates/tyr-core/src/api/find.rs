@@ -14,8 +14,9 @@ use crate::users::Listed;
 const LIMIT: usize = 50;
 
 /// The items `args` asks for, best first. The item its words name (a key, an id, or
-/// `PROJECT:KEY`) comes first, then by how well the words match, the project's own first
-/// among equals. Obsolete items and those of a project the model does not list itself are
+/// `PROJECT:KEY`) comes first, then by how well the words match, those with a key first
+/// among equals, then the project's own; no scattered letters while an item holds the words
+/// as typed. Obsolete items and those of a project the model does not list itself are
 /// never given.
 pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
     let snap = ws.snapshot();
@@ -28,9 +29,9 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
     let named = (!words.is_empty())
         .then(|| ws.resolve_any(words).ok())
         .flatten();
-    // The rank: the item named, then the score, then the order (keyless items last while
-    // nothing is typed).
-    let mut found: Vec<((bool, i64), ItemRef)> = Vec::new();
+    // The rank: the item named, then the score, then those with a key, then the order; and
+    // whether it holds the words as typed.
+    let mut found: Vec<((bool, i64, bool), bool, ItemRef)> = Vec::new();
     for k in (0..w.members.len()).filter(|&k| listed.sees(k)) {
         let Some(m) = w.member(k) else { continue };
         for (item, it) in m.project.items.iter().enumerate() {
@@ -48,8 +49,9 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
                 continue;
             }
             let key = key_in(&m.project.model, it);
-            let score = if words.is_empty() {
-                Some(i64::from(key.is_some()))
+            let keyed = key.is_some();
+            let matched = if words.is_empty() {
+                Some((0, true))
             } else {
                 let key = key.unwrap_or_default();
                 let mut text = format!(
@@ -62,21 +64,22 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
                 if let Some(id) = w.ids[k].filter(|_| k > 0) {
                     text.push_str(&format!("  {id}:{key}"));
                 }
-                crate::fuzzy::score(words, &text)
+                crate::fuzzy::matched(words, &text)
             };
             let first = named == Some(r);
-            if let Some(score) = score.or_else(|| first.then_some(0)) {
-                found.push(((first, score), r));
+            if let Some((score, typed)) = matched.or_else(|| first.then_some((0, true))) {
+                found.push(((first, score, keyed), typed || first, r));
             }
         }
     }
+    crate::fuzzy::leave_scattered(&mut found, |(_, typed, _)| *typed);
     // Stable: equal ones stay in the order of the projects and files.
-    found.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    found.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
     let limit = args.limit.unwrap_or(LIMIT);
     FindResult {
         more: found.len().saturating_sub(limit),
         items: (found.iter().take(limit))
-            .map(|(_, r)| ws.summary_ref(*r))
+            .map(|(.., r)| ws.summary_ref(*r))
             .collect(),
         unavailable: (listed.unavailable.iter()).map(|p| p.to_string()).collect(),
     }
@@ -219,5 +222,37 @@ mod tests {
             );
             assert!(r.unavailable.is_empty(), "{:?}", r.unavailable);
         }
+    }
+
+    /// <tyr-item id="4c3051f4-fc4a-4c67-8d58-1cddd2e137d6" type="unittest">
+    /// Of items that hold the words alike, one with a key comes before a comment in a source
+    /// file without one, wherever they stand; an item that has only the letters, scattered, is
+    /// left out while one holds the words.
+    /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_item_with_a_key_comes_first() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        std::fs::write(
+            top.join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n",
+        )
+        .unwrap();
+        let item = |n: u8, title: &str, key: &str| {
+            format!("<tyr-item id=\"1000000{n}-{ID}\" type=\"req\">\n{title}\n{key}</tyr-item>\n\n")
+        };
+        let key = "<tyr-field name=\"key\">R-1</tyr-field>\n";
+        let text = item(1, "The probe is missing", "")
+            + &item(2, "The probe is missing", key)
+            + &item(3, "Promise the boxes, items, moist or not", "");
+        std::fs::write(top.join("a.md"), text).unwrap();
+        let ws = Workspace::open(&top, Access::ReadOnly).unwrap();
+        let found = |words: &str| -> Vec<String> {
+            let r = find(&ws, &asked(words));
+            r.items.iter().map(|i| i.short_id.clone()).collect()
+        };
+        assert_eq!(found("probe is mis"), ["10000002", "10000001"]);
+        assert!(found("prbe").len() == 3, "{:?}", found("prbe"));
     }
 }

@@ -9,13 +9,28 @@
 /// Score of `text` for `query`, or `None` when it does not match. An empty query matches
 /// everything with score 0.
 pub fn score(query: &str, text: &str) -> Option<i64> {
+    matched(query, text).map(|(score, _)| score)
+}
+
+/// [`score`], and whether every word was found as typed, none as scattered letters.
+pub fn matched(query: &str, text: &str) -> Option<(i64, bool)> {
     let hay: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let mut total = 0;
+    let (mut total, mut typed) = (0, true);
     for word in query.split_whitespace() {
         let w: Vec<char> = word.chars().flat_map(char::to_lowercase).collect();
-        total += word_score(&w, &hay)?;
+        let (score, whole) = word_score(&w, &hay)?;
+        total += score;
+        typed &= whole;
     }
-    Some(total)
+    Some((total, typed))
+}
+
+/// Of the `rows` that match, only those that hold what is typed as it is typed, when there
+/// is one: beside it, letters scattered over a row are no match anybody meant.
+pub fn leave_scattered<T>(rows: &mut Vec<T>, typed: impl Fn(&T) -> bool) {
+    if rows.iter().any(&typed) {
+        rows.retain(typed);
+    }
 }
 
 /// Whether every word of `query` occurs in `text` as typed, upper and lower case alike.
@@ -29,9 +44,10 @@ const SUBSTRING: i64 = 1000;
 /// The bonus of a word that is a whole whitespace-separated word of the text.
 const WHOLE: i64 = 500;
 
-fn word_score(w: &[char], hay: &[char]) -> Option<i64> {
+/// The score of one word, and whether it was found as typed.
+fn word_score(w: &[char], hay: &[char]) -> Option<(i64, bool)> {
     if w.is_empty() {
-        return Some(0);
+        return Some((0, true));
     }
     let boundary = |i: usize| i == 0 || !hay[i - 1].is_alphanumeric();
     // Substring match: best case, above any subsequence match (whose score is at most
@@ -51,7 +67,7 @@ fn word_score(w: &[char], hay: &[char]) -> Option<i64> {
         }
         // Earlier is slightly better (titles come first in the haystack).
         s -= (pos as i64 / 50).min(10);
-        return Some(s);
+        return Some((s, true));
     }
     if w.iter().any(char::is_ascii_digit) {
         return None;
@@ -75,7 +91,7 @@ fn word_score(w: &[char], hay: &[char]) -> Option<i64> {
             j += 1;
         }
     }
-    (j == w.len()).then_some(s)
+    (j == w.len()).then_some((s, false))
 }
 
 fn find(hay: &[char], needle: &[char]) -> Option<usize> {
@@ -87,7 +103,7 @@ fn find(hay: &[char], needle: &[char]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::score;
+    use super::{leave_scattered, matched, score};
 
     /// <tyr-item id="1715786b-1ce2-405b-8a80-29094684fd27" type="unittest">
     /// Fuzzy matching accepts subsequences and ranks closer matches first: a word found as
@@ -121,5 +137,31 @@ mod tests {
             "SW-REPORT-1 Report",
             "SW-REPORT-10 Report"
         ));
+    }
+
+    /// <tyr-item id="c7ab974a-8297-458e-a259-ca8bd90c4360" type="unittest">
+    /// One word typed offers of 150 rows only those that hold it, when there is one, though
+    /// others have its letters in order; with none that holds it, those with its letters.
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn scattered_letters_give_way() {
+        let rows: Vec<String> = (0..150)
+            .map(|i| match i % 50 {
+                7 => format!("R-{i} Probe accuracy"),
+                _ => format!("R-{i} Apply the cold curve at cycle end"),
+            })
+            .collect();
+        let left = |query: &str| {
+            let mut found: Vec<(&str, bool)> = (rows.iter())
+                .filter_map(|r| matched(query, r).map(|(_, typed)| (r.as_str(), typed)))
+                .collect();
+            let all = found.len();
+            leave_scattered(&mut found, |r| r.1);
+            (all, found.len())
+        };
+        assert_eq!(left("ac"), (150, 3));
+        assert_eq!(left("ale"), (147, 147));
+        assert_eq!(left("probe ac"), (3, 3));
     }
 }

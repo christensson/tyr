@@ -646,6 +646,8 @@ pre-release and builds from source.
 
 ### Changed
 
+- The pickers of items offer one with a key before one without where both match alike, and leave
+  out what only has the letters typed, scattered, when something holds the words.
 - `tyr diff`, `log` and a change report name a changed entry of `externals` by its id
   (`externals[demo/lib].path: ../lib → ../lib2`) instead of showing the whole list.
 - `tyr webui`, `tyr mcp --port` and `tyr tui --mcp` load each linked project once, however many of

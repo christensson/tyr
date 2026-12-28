@@ -1389,7 +1389,8 @@ mod tests {
 
     /// <tyr-item id="d4989c6b-2d3e-498a-9fe6-35ed1dc5eb3b" type="unittest">
     /// The search finds documents by their path, a match in the file name first, opened
-    /// as a document; with nothing typed it offers the commands, the items, then the
+    /// as a document; what only has the letters typed, scattered, is offered while nothing holds
+    /// them as typed; with nothing typed it offers the commands, the items, then the
     /// documents.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
@@ -1440,6 +1441,13 @@ mod tests {
                 "{typed}"
             );
         }
+        // Letters scattered in a label match only while nothing holds them as typed.
+        let far = [("far", "Refresh every quarter")];
+        let offers = |typed: &str| {
+            let found = choices(&idx, &[], &far, typed, false, &[]);
+            (found.iter()).any(|c| matches!(c, Choice::Command(..)))
+        };
+        assert!(!offers("req") && offers("rfsh"));
         // Nothing typed: commands, documents, items.
         let all = choices(&idx, &[], &cmds, "", false, &[]);
         assert!(matches!(all[0], Choice::Command(..)));

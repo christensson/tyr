@@ -422,8 +422,9 @@ impl Picker {
             _ => 0,
         };
         // By score, then for places the one last under a heading (what its words are most
-        // often typed for), then in option order.
-        let mut scored: Vec<(i32, i64, bool, usize)> = (self.options[..n].iter().enumerate())
+        // often typed for), then in option order. Scattered letters match only while no
+        // option holds what is typed, but for named ones, which are ordered by their names.
+        let mut scored: Vec<(i32, i64, bool, usize, bool)> = (self.options[..n].iter().enumerate())
             .filter(|(i, _)| typed || self.named(*i).is_none_or(|o| !o.only_typed))
             .filter(|(_, o)| {
                 (self.places.is_empty() && !self.typed.as_typed)
@@ -431,16 +432,16 @@ impl Picker {
             })
             .filter_map(|(i, o)| {
                 let last = self.place(i).is_some_and(|r| r.spot.last_under());
-                Some((
-                    as_name(i),
-                    tyr_core::fuzzy::score(&self.input, &o.search)?,
-                    typed && last,
-                    i,
-                ))
+                let (score, whole) = tyr_core::fuzzy::matched(&self.input, &o.search)?;
+                Some((as_name(i), score, typed && last, i, whole))
             })
             .collect();
-        scored.sort_by_key(|&(name, score, last, i)| (std::cmp::Reverse((name, score, last)), i));
-        self.filtered = scored.into_iter().map(|(.., i)| i).collect();
+        if self.typed.names.is_empty() {
+            tyr_core::fuzzy::leave_scattered(&mut scored, |&(.., whole)| whole);
+        }
+        scored
+            .sort_by_key(|&(name, score, last, i, _)| (std::cmp::Reverse((name, score, last)), i));
+        self.filtered = scored.into_iter().map(|(.., i, _)| i).collect();
         self.filtered.extend(n..self.options.len());
         self.selected = 0;
         self.typed.why_none = None;

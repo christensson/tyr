@@ -44,6 +44,7 @@ pub enum Choice {
 /// the pinned items in their order, the commands, the documents (fewer than the items),
 /// then the items. With `only_pins` (`'`): the pinned items alone, those matching.
 /// `unitemized`: Markdown files without items yet (`doc` with `all`), found by path too.
+/// What only has the letters typed, scattered, is offered while nothing holds the words.
 pub fn choices(
     index: &Index,
     pins: &[crate::pins::PinRow],
@@ -53,24 +54,32 @@ pub fn choices(
     unitemized: &[String],
 ) -> Vec<Choice> {
     let needle = needle.trim().to_lowercase();
+    // Whether every word of `words` is in `hay` as typed.
+    let typed = |words: &str, hay: &str| words.split_whitespace().all(|w| hay.contains(w));
+    let best = |out: &mut Vec<(i32, bool, Choice)>| {
+        tyr_core::fuzzy::leave_scattered(out, |r| r.1);
+    };
     if only_pins {
-        let mut out: Vec<(i32, Choice)> = (pins.iter())
+        let mut out: Vec<(i32, bool, Choice)> = (pins.iter())
             .filter_map(|p| {
                 let hay = format!("{} {}", p.name, p.title).to_lowercase();
-                fuzzy(&needle, &hay).map(|sc| (sc, Choice::Pin(Box::new(p.clone()))))
+                let sc = fuzzy(&needle, &hay)?;
+                Some((sc, typed(&needle, &hay), Choice::Pin(Box::new(p.clone()))))
             })
             .collect();
+        best(&mut out);
         if !needle.is_empty() {
             crate::sort::by_key(&mut out, |a| std::cmp::Reverse(a.0));
         }
-        return out.into_iter().map(|(_, c)| c).collect();
+        return out.into_iter().map(|(.., c)| c).collect();
     }
-    let mut out: Vec<(i32, Choice)> = Vec::new();
+    let mut out: Vec<(i32, bool, Choice)> = Vec::new();
     for r in &index.rows {
         let hay = format!("{} {}", r.name(), r.title()).to_lowercase();
         if let Some(sc) = fuzzy(&needle, &hay) {
             out.push((
                 sc + if r.obsolete { -10 } else { 0 },
+                typed(&needle, &hay),
                 Choice::Item(r.name(), r.title(), r.ty.clone()),
             ));
         }
@@ -115,19 +124,21 @@ pub fn choices(
             .max(fuzzy(&words, base).map(|b| b + 10))
             .map(|b| b + if named { 30 } else { 0 });
         if let Some(sc) = sc {
-            out.push((sc, Choice::File(f.to_string())));
+            out.push((sc, typed(&words, &path), Choice::File(f.to_string())));
         }
     }
     for &(c, label) in commands {
-        if let Some(sc) = fuzzy(&needle, &label.to_lowercase()) {
-            out.push((sc - 2, Choice::Command(c, label)));
+        let hay = label.to_lowercase();
+        if let Some(sc) = fuzzy(&needle, &hay) {
+            out.push((sc - 2, typed(&needle, &hay), Choice::Command(c, label)));
         }
     }
+    best(&mut out);
     if needle.is_empty() {
         // The pins first, in the user's order (a stable sort keeps it).
         out.splice(
             0..0,
-            (pins.iter()).map(|p| (0, Choice::Pin(Box::new(p.clone())))),
+            (pins.iter()).map(|p| (0, true, Choice::Pin(Box::new(p.clone())))),
         );
         let rank = |c: &Choice| match c {
             Choice::Pin(..) => 0,
@@ -136,9 +147,9 @@ pub fn choices(
             Choice::Item(..) => 3,
         };
         crate::sort::by(&mut out, |a, b| {
-            rank(&a.1)
-                .cmp(&rank(&b.1))
-                .then_with(|| match (&a.1, &b.1) {
+            rank(&a.2)
+                .cmp(&rank(&b.2))
+                .then_with(|| match (&a.2, &b.2) {
                     (Choice::Item(x, ..), Choice::Item(y, ..)) => natural(x, y),
                     (Choice::File(x), Choice::File(y)) => natural(x, y),
                     _ => std::cmp::Ordering::Equal,
@@ -148,7 +159,7 @@ pub fn choices(
         crate::sort::by_key(&mut out, |a| std::cmp::Reverse(a.0));
     }
     out.truncate(60);
-    out.into_iter().map(|(_, c)| c).collect()
+    out.into_iter().map(|(.., c)| c).collect()
 }
 
 #[component]
