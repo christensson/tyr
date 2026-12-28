@@ -8,8 +8,8 @@ use tyr_core::api::coverage::may_be_in_line;
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::report::{
-    Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, Mode, Named,
-    OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
+    Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, ExternalVersion,
+    Mode, Named, OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
 };
 use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
@@ -83,6 +83,18 @@ fn short(id: &str) -> &str {
     &id[..id.len().min(12)]
 }
 
+/// An external project's commit at a version of this one and the version named of it, in
+/// Markdown: `` `0427f7fd` (version v2.0) ``.
+fn external_at(e: Option<&ExternalVersion>) -> String {
+    let named = e.and_then(|e| e.version.as_ref()).map(|v| cell(&v.words()));
+    match (e.and_then(|e| e.commit.as_deref()), named) {
+        (Some(c), Some(n)) => format!("{} ({n})", code(short(c))),
+        (Some(c), None) => code(short(c)),
+        (None, Some(n)) => format!("(as it is now, {n})"),
+        (None, None) => "(as it is now)".to_string(),
+    }
+}
+
 fn version_line(label: &str, v: &VersionInfo) -> String {
     let mut parts = vec![cell(&v.rev)];
     if let Some(c) = &v.commit {
@@ -96,13 +108,7 @@ fn version_line(label: &str, v: &VersionInfo) -> String {
         ));
     }
     for e in &v.externals {
-        parts.push(format!(
-            "{} at {}",
-            code(&e.id),
-            e.commit
-                .as_deref()
-                .map_or("(as it is now)".to_string(), |c| code(short(c)))
-        ));
+        parts.push(format!("{} at {}", code(&e.id), external_at(Some(e))));
     }
     format!("| {label} | {} |\n", parts.join(", "))
 }
@@ -743,6 +749,7 @@ impl Text for ReportResult {
                     None => "no commit yet".to_string(),
                 });
             }
+            about.extend(e.version.as_ref().map(|v| cell(&v.words())));
             about.extend(e.problem.as_deref().map(cell));
             t.push_str(&format!(
                 "| external {} | {} |\n",
@@ -1101,16 +1108,18 @@ impl Text for ReportResult {
             let mut t = String::new();
             // The head is the working tree unless `head` named a version.
             let tree = self.head.as_ref().is_none_or(|h| h.rev == "working tree");
-            let at = |c: Option<&str>| c.map_or("(as it is now)".to_string(), |c| code(short(c)));
+            let at = |v: &Option<VersionInfo>, id: &str| {
+                external_at((v.iter().flat_map(|v| &v.externals)).find(|e| e.id == id))
+            };
             for i in inputs {
                 let head = match (&i.head, tree) {
                     (Some(h), true) if i.base.as_ref() == Some(h) => "its working tree".to_string(),
-                    (h, _) => at(h.as_deref()),
+                    _ => at(&self.head, &i.id),
                 };
                 t.push_str(&format!(
                     "**{}**: {} → {head}\n\n",
                     code(&i.id),
-                    at(i.base.as_deref())
+                    at(&self.base, &i.id)
                 ));
                 for c in &i.changed.rows {
                     t.push_str(&format!(

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::super::{ExternalDecl, MODEL_NAMES};
 use crate::disk::Stamp;
 use crate::resolver::{self, Locations, Source};
+use crate::vcs::across::{Across, Unknown};
 use crate::{Error, err};
 
 /// A source project's model as read.
@@ -114,7 +115,14 @@ pub struct Repositories<'a> {
     /// By a source's directory: how to read it at a revision, when it is in the repository
     /// of `vcs`.
     opened: std::cell::RefCell<BTreeMap<PathBuf, Option<SourceVcs>>>,
+    /// By a source's directory, a revision and the version named there: what stands for the
+    /// revision in the source's own repository.
+    named: std::cell::RefCell<BTreeMap<(PathBuf, String, String), Elsewhere>>,
 }
+
+/// How to read a source in another repository at the version named of it, or why it cannot
+/// be.
+type Elsewhere = Result<(SourceVcs, String), String>;
 
 type SourceVcs = std::rc::Rc<dyn crate::vcs::Vcs>;
 
@@ -125,6 +133,28 @@ impl<'a> Repositories<'a> {
             live: Live::process(),
             own: std::cell::OnceCell::new(),
             opened: Default::default(),
+            named: Default::default(),
+        }
+    }
+
+    /// The source in `dir`, in a repository of its own, at what stands there for `rev` of the
+    /// project in `root`, whose history is `vcs`: the version `version`, unless that
+    /// repository records another (ADR 0058).
+    fn elsewhere(
+        vcs: &dyn crate::vcs::Vcs,
+        (root, rev): (&Path, &str),
+        dir: &Path,
+        version: Option<&str>,
+    ) -> Elsewhere {
+        let Some(other) = crate::vcs::git_at(dir).map(SourceVcs::from) else {
+            return Err("it is not in a git repository".into());
+        };
+        let across = Across::new(vcs, root);
+        match across.at(rev, other.as_ref(), dir, version) {
+            Ok(Ok(s)) => Ok((other, s.rev)),
+            Ok(Err(Unknown::Unnamed)) => Err(NOT_HERE.into()),
+            Ok(Err(Unknown::Named(why))) => Err(format!("it is in another repository, and {why}")),
+            Err(e) => Err(e.message),
         }
     }
 
@@ -145,15 +175,21 @@ impl<'a> Repositories<'a> {
 }
 
 /// The projects at revision `rev` of the repository the project's history is in: a
-/// project in that repository as the revision has it, any other as it is now, saying so
-/// (ADR 0048).
+/// project in that repository as the revision has it, one in another at the version the model
+/// names of it there (ADR 0058), any other as it is now, saying so (ADR 0048).
 pub struct AtRevision<'a> {
     pub repositories: &'a Repositories<'a>,
     pub rev: String,
     /// A directory the model was read from that stands for another (a version written out
     /// elsewhere, ADR 0041): its externals are found from the other.
     pub stands_for: Option<(PathBuf, PathBuf)>,
+    /// The sources read in a repository of their own, by directory, with the revision there:
+    /// what such a one takes from its own repository is read at that revision too.
+    through: std::cell::RefCell<BTreeMap<PathBuf, (SourceVcs, String)>>,
 }
+
+/// Why a source is read as it is now, where no version of it is named.
+const NOT_HERE: &str = "it is not in this project's repository";
 
 impl<'a> AtRevision<'a> {
     pub fn new(repositories: &'a Repositories<'a>, rev: &str) -> AtRevision<'a> {
@@ -161,6 +197,7 @@ impl<'a> AtRevision<'a> {
             repositories,
             rev: rev.to_string(),
             stands_for: None,
+            through: Default::default(),
         }
     }
 
@@ -173,24 +210,57 @@ impl<'a> AtRevision<'a> {
     }
 }
 
+/// The source `now` as revision `rev` of its history `vcs` has it.
+fn at(vcs: &dyn crate::vcs::Vcs, rev: &str, now: SourceText) -> Result<SourceText, Why> {
+    match vcs.read_at(Some(rev), &now.file) {
+        Ok(Some(text)) => Ok(SourceText { text, ..now }),
+        Ok(None) => Err(Why::Wrong(format!(
+            "{} has no {} at {rev}",
+            now.dir.display(),
+            now.file,
+        ))),
+        Err(e) => Err(Why::Wrong(e.message)),
+    }
+}
+
 impl Sources for AtRevision<'_> {
     fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, Why> {
         let declaring_root = self.real(declaring_root);
         let now = self.repositories.live.read(declaring_root, decl)?;
-        match self.repositories.same(&now.dir) {
-            Some(g) => match g.read_at(Some(&self.rev), &now.file) {
-                Ok(Some(text)) => Ok(SourceText { text, ..now }),
-                Ok(None) => Err(Why::Wrong(format!(
-                    "{} has no {} at {}",
-                    now.dir.display(),
-                    now.file,
-                    self.rev
-                ))),
-                Err(e) => Err(Why::Wrong(e.message)),
+        let version = decl.version.as_deref();
+        let through = self.through.borrow().get(declaring_root).cloned();
+        let there = match &through {
+            // What takes from it was itself read at a version of its own repository.
+            Some((vcs, rev)) => {
+                Repositories::elsewhere(vcs.as_ref(), (declaring_root, rev), &now.dir, version)
+            }
+            None => match (self.repositories.same(&now.dir), version) {
+                (Some(g), _) => {
+                    return at(g.as_ref(), &self.rev, now);
+                }
+                (None, None) => Err(NOT_HERE.to_string()),
+                (None, Some(v)) => {
+                    let key = (now.dir.clone(), self.rev.clone(), v.to_string());
+                    let known = self.repositories.named.borrow().get(&key).cloned();
+                    known.unwrap_or_else(|| {
+                        let of = (declaring_root, self.rev.as_str());
+                        let e =
+                            Repositories::elsewhere(self.repositories.vcs, of, &now.dir, version);
+                        (self.repositories.named.borrow_mut()).insert(key, e.clone());
+                        e
+                    })
+                }
             },
-            None => Ok(SourceText {
+        };
+        match there {
+            Ok((vcs, rev)) => {
+                let read = at(vcs.as_ref(), &rev, now)?;
+                (self.through.borrow_mut()).insert(read.dir.clone(), (vcs, rev));
+                Ok(read)
+            }
+            Err(why) => Ok(SourceText {
                 note: Some(format!(
-                    "the definitions taken from {} are as it is now: it is not in this project's repository",
+                    "the definitions taken from {} are as it is now: {why}",
                     decl.id
                 )),
                 ..now

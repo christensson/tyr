@@ -1,0 +1,167 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "external-version-differs",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'lib': whether the copy here is version v2.0, which this model names, is not known: neither its model nor this one sets `vcs: git`",
+        "severity": "warning"
+      },
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'away' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 1,
+    "ok": true,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "lib",
+        "items": 1,
+        "links": 1,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "other",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      },
+      {
+        "available": false,
+        "id": "away",
+        "links": 0,
+        "problem": "<case>/missing does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "satisfies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "5b8810c077b28b11",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall stop the car.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "lib",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "ba1ae532962f36d4a77691fea6b5a796478bf3f233b326d65ae1c55b81b9a9ca"
+          },
+          "version": {
+            "copy": "not_compared",
+            "name": "v2.0",
+            "problem": "neither its model nor this one sets `vcs: git`"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "6d1485ea1d84496172491b745e2177ad8398842fc98f078b2e06518ad6909cd3"
+          }
+        },
+        {
+          "id": "away",
+          "problem": "<case>/missing does not exist"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ae6ba2f1269ea8b83deb1fe7e9798279e1d27b011c5308d9731282cd4b14b98f"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "external-version-differs",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'lib': whether the copy here is version v2.0, which this model names, is not known: neither its model nor this one sets `vcs: git`",
+            "severity": "warning"
+          },
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'away' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

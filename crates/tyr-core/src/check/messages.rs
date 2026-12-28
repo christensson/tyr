@@ -8,6 +8,20 @@ use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::World;
 use crate::scan::{Item, Project};
 
+/// What a message on another project's item says in the place of a command while the copy of
+/// that project is not the version named: the fault may be the copy's.
+pub(crate) const FIRST_GET_IT: &str =
+    "; first get the version of it that this model names (see `external-version-differs`)";
+
+/// `message` without what it says to do about another project's copy, which depends on
+/// whether the copy is the version named: the same finding in two versions of a project has
+/// the same rest.
+pub(crate) fn without_the_copy(message: &str) -> &str {
+    let ends = [FIRST_GET_IT, ". Is that copy up to date (`tyr projects`"];
+    let at = ends.iter().filter_map(|e| message.find(e)).min();
+    &message[..at.unwrap_or(message.len())]
+}
+
 /// The files with an unresolved merge conflict, of each project of the world: found once
 /// for a check. While one is open, no message gives a command that takes the reader's word
 /// for what stands there.
@@ -81,6 +95,8 @@ pub(super) struct There<'a> {
     pub k: usize,
     pub pid: Option<&'a str>,
     pub conflicts: &'a Conflicts<'a>,
+    /// The copy of that project is not the version this one's model names.
+    pub other_version: bool,
 }
 
 impl There<'_> {
@@ -150,6 +166,12 @@ pub(super) fn review_diags(
             Code::SuspectLink,
             match conflict {
                 Some(c) => format!("'{}' link to {to} is suspect: {c}", l.link_type),
+                None if there.other_version => format!(
+                    "'{}' link to {to} is suspect: {to} reads otherwise in project '{}' as found \
+                     here than when the link was reviewed{FIRST_GET_IT}",
+                    l.link_type,
+                    there.pid.unwrap_or_default()
+                ),
                 None => {
                     // Another project's copy may be older than the review, not newer.
                     let why = match there.pid {
@@ -219,6 +241,14 @@ pub(super) fn dangling_link(l: &crate::scan::Link, it: &Item, from: &str, there:
             l.link_type, l.target
         );
     }
+    if there.other_version {
+        return format!(
+            "link '{}' points to {}, which is not in project '{}' as found here{FIRST_GET_IT}",
+            l.link_type,
+            l.target,
+            there.pid.unwrap_or_default()
+        );
+    }
     let there = match there.pid {
         Some(pid) => format!(
             "is not in project '{pid}' as found here. Is that copy up to date (`tyr projects` \
@@ -251,6 +281,12 @@ pub(super) fn obsolete_message(
     if let Some(c) = there.conflict(it, target, &name) {
         return format!(
             "'{}' link to {shown}, which is obsolete as read here, but {c}",
+            l.link_type
+        );
+    }
+    if there.other_version {
+        return format!(
+            "'{}' link to {shown}, which is obsolete as found here{FIRST_GET_IT}",
             l.link_type
         );
     }

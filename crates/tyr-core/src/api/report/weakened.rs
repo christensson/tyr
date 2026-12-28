@@ -230,6 +230,14 @@ fn runs_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
 /// show less.
 pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
     let mut out = Vec::new();
+    for o in (old.externals.iter()).filter(|o| o.version.is_some()) {
+        if (new.externals.iter()).any(|n| n.id == o.id && n.version.is_none()) {
+            out.push(format!(
+                "externals[{}].version was removed: a copy of another version is not told any more",
+                o.id
+            ));
+        }
+    }
     for (name, o, n) in pairs(old, new) {
         let Some(n) = n else {
             if o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review {
@@ -391,6 +399,29 @@ mod tests {
 
     fn model(text: &str) -> Model {
         Model::from_str(text, Path::new("/proj"), Path::new("/proj/tyr-model.yaml")).unwrap()
+    }
+
+    /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c09" type="unittest">
+    /// A model that no longer names the version of a project it still uses is weaker; naming
+    /// one, naming another, and not using the project any more are not.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_version_no_longer_named_weakens() {
+        let names = |entry: &str| {
+            model(&format!(
+                "id: t/a\nexternals:\n  - {{id: t/up{entry}}}\nitems:\n  - name: test\n"
+            ))
+        };
+        let (one, two, none) = (names(", version: v1"), names(", version: v2"), names(""));
+        assert_eq!(
+            super::weakened(&one, &none),
+            ["externals[t/up].version was removed: a copy of another version is not told any more"]
+        );
+        assert!(super::weakened(&none, &one).is_empty());
+        assert!(super::weakened(&one, &two).is_empty());
+        let gone = model("id: t/a\nitems:\n  - name: test\n");
+        assert!(super::weakened(&one, &gone).is_empty());
     }
 
     /// <tyr-item id="c8ae8e7f-e92a-4ea8-936c-685d4e7ad94c" type="unittest">

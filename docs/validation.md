@@ -34,6 +34,9 @@ U3 in detail:
 - The items a model rule excepts are counted apart, with its reason.
 - A link written in another project counts only when that project is listed and loaded, and
   the link type and the item type are this model's own.
+- A project's copy at hand is what is judged. Name the `version` of it in the model, and gate with
+  `--require-externals`, to be told when the copy is another one
+  ([which version of it](guide/several-projects.md#which-version-of-it)).
 - While such a project is not available, an item without a link here is missing it.
 
 U7 in detail:

@@ -1,0 +1,64 @@
+# ADR 0058: The version of a project this one needs
+
+Status: accepted (2026-12). Amends ADR 0009 (the version of an external project may be named)
+and ADR 0048 (a taken definition at an old commit). Builds on ADR 0013 and 0056.
+
+## Context
+
+A link into another project is judged against the copy of it found on this machine, whatever
+version that is (KI-20). With an older or newer copy a right link reads as dangling or
+suspect, and the advice of the message, followed, costs the link or a review. A submodule pins
+the version, but not everybody uses one: a product used by twenty projects, each perhaps on
+another version of it, is one clone with one checkout out. And a report on a change said of a
+project in another repository that what changed in it is not known, as nothing recorded which
+version the base was made for.
+
+ADR 0009 turned down a lock file listing the external items: a second source of truth, with
+merge conflicts. One line in the model, written by a person, is neither.
+
+## Decision
+
+- **An entry of `externals` may name a `version`**: a tag or a commit of that project's
+  repository. It is optional. Without it no version control runs for it, and every verdict
+  is as before.
+- **What is compared is the content**, not the commit: the model file and every file with a tyr
+  tag, line ends aside, the files here that are untracked or missing included. A later commit
+  that changed the README is still v2.0; an uncommitted change is not.
+- **A match is never claimed that was not checked.** The states are the same, another, not in
+  the copy's history, and not compared, with the reason (no `vcs`, no repository, a name that
+  can move). All but the first give one warning, `external-version-differs`, at the model; an
+  error with `--require-externals`, as for a project that is not there.
+- **A message judged against another version gives no command**: it says to get the version
+  first. The severity stays, as nobody knows yet whether the link is right.
+- **A version belongs to the project that names it.** The state is kept with the workspace's
+  own list of externals, never with the shared copy (ADR 0056); a server's round keeps what it
+  compared, so that twenty projects naming one version of a copy cost one comparison. Only the
+  opened project's model counts: what another one needs is for that project to say.
+- **It is found when the snapshot is made**, since `check` reads nothing outside it, and again
+  when the project is read again or the times of the repository's tags, packs and last fetch
+  changed.
+- **It tells what stands for an old commit.** `report --base`, `diff`, `impact` and the
+  definitions a model takes ask one place (`vcs/across.rs`): the same repository is read at the
+  commit; a nested one at the commit recorded for it; one with the same commit there; else the
+  version that the model *at that commit* names. Where none is known the project is taken as it
+  is now, or left out, saying so, as before.
+
+## Alternatives turned down
+
+- **Reading each project at the version it names** from the one clone: the answer would be about
+  texts nobody has on disk, no write or editor could follow a link, and a server would hold a
+  copy for each version. A work tree for each version does it with plain git.
+- **Comparing commits.** Every commit of the product's code would be another version.
+- **A range** (`>=2.0`). It says nothing of what a change was judged against, and tags have no
+  order that tyr knows.
+- **Fetching or checking out the version.** tyr changes no repository.
+- **Making the messages of judged links warnings** while the version differs: a check would pass
+  because a copy is wrong.
+
+## Consequences
+
+- A project that names versions runs git a few times when it opens; nothing while nothing moved.
+- A tag that was moved is compared as what it names now. Naming the commit rules that out.
+- An ignore rule from outside the project's directory, such as the user's own git settings, is
+  not compared.
+- The recorded version of a run of events is left to a later change.

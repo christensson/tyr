@@ -2940,6 +2940,19 @@ impl App {
             // What the server reported was read already (a write's rescan, `r`): its
             // items are not to be put down to the agent later.
             self.activity.expected_read();
+            // A tag or commit came or moved in a project whose version the model names.
+            let (was, found) = (self.ws.snapshot().clone(), self.check.found());
+            if self.ws.refresh_versions(None) {
+                self.recheck();
+                let (names, more) = (self.externals_changed(&was), self.check.found());
+                let worse = tyr_core::api::activity::made_worse(&names, &found, &more);
+                let rows = self.check.rows();
+                self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
+                self.status = worse.unwrap_or_else(|| {
+                    "the version of another project changed: checked again".into()
+                });
+                return true;
+            }
             if self.reread_open_doc() {
                 return true;
             }

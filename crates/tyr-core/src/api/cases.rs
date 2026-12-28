@@ -278,6 +278,11 @@ pub(crate) fn change_report(
     args: &[String],
 ) -> std::result::Result<Value, String> {
     let commit = change_history(dir, work)?;
+    // A model that names the base as the version of a project it needs.
+    let model = work.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).map_err(|e| e.to_string())?;
+    let written = text.replace("<base>", &commit);
+    std::fs::write(&model, &written).unwrap();
     let ws = Workspace::open(work, Access::ReadOnly).map_err(|e| e.to_string())?;
     let (mut change, mut since) = (report_args(args), report_args(args));
     change.base = Some("HEAD".into());
@@ -288,6 +293,11 @@ pub(crate) fn change_report(
     });
     normalised(&mut v, &roots(work, Some(&ws.project().model.root)));
     with_commit(&mut v, &commit, "<base>");
+    // The model's own hash follows the commit, which is git's to make.
+    if written != text {
+        let hash = |t: &str| crate::model::sha256_hex(t.as_bytes());
+        with_commit(&mut v, &hash(&written), &hash(&text));
+    }
     Ok(v)
 }
 

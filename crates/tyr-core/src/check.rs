@@ -9,7 +9,7 @@ use crate::scan::{Item, Project};
 
 mod messages;
 
-pub(crate) use messages::Conflicts;
+pub(crate) use messages::{Conflicts, FIRST_GET_IT, without_the_copy};
 use messages::{Copies, There, dangling_link, duplicate_id, obsolete_message, review_diags};
 
 /// What a `link-not-allowed` message adds: the link types allowed between the two types,
@@ -506,6 +506,20 @@ pub fn only_absent(d: &Diagnostic) -> Option<&str> {
     absent.then_some(id)
 }
 
+/// Add to what is said of a value refused by a type another project defines that the copy of
+/// that project is not the version named: the field knows only its own model.
+fn of_other_versions(w: &World, out: &mut [Diagnostic]) {
+    for (k, pid) in w.ids.iter().enumerate() {
+        let Some(pid) = pid.filter(|_| w.other_version(k)) else {
+            continue;
+        };
+        let end = format!(" from {pid} as found here)");
+        for d in out.iter_mut().filter(|d| d.message.ends_with(&end)) {
+            d.message.push_str(FIRST_GET_IT);
+        }
+    }
+}
+
 /// All diagnostics for the opened project: parse problems plus model violations. Links
 /// into external projects are checked against those that are loaded.
 pub fn check(w: &World) -> Vec<Diagnostic> {
@@ -738,6 +752,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         k: 0,
         pid: None,
         conflicts: &conflicts,
+        other_version: false,
     };
     let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
     // The opened project's selections, once a link into another project asks (ADR 0047).
@@ -796,12 +811,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     *unchecked.entry(pid).or_insert(0) += 1;
                     continue;
                 };
+                let k = w.index_of(pid).unwrap_or(0);
                 let there = There {
                     project: m.project,
                     graph: m.graph,
-                    k: w.index_of(pid).unwrap_or(0),
+                    k,
                     pid: Some(pid),
                     conflicts: &conflicts,
+                    other_version: w.other_version(k),
                 };
                 let Some(&t) = m.graph.by_id.get(&l.target) else {
                     if let Some(r) = crate::linktext::by_key(w, 0, l) {
@@ -1002,6 +1019,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 ));
             }
             Some(m) => {
+                if let Some(why) = w.versions[k].and_then(|v| v.warning(&x.id)) {
+                    out.push(model_diag(
+                        model,
+                        Severity::Warning,
+                        Code::ExternalVersionDiffers,
+                        why,
+                    ));
+                }
                 for rule in &model.links {
                     for t in &rule.to {
                         if let Some((p, ty)) = crate::model::split_qualified(t)
@@ -1292,6 +1317,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     }
 
     drop_after_nested(items, &mut out);
+    of_other_versions(w, &mut out);
     sort_diagnostics(&mut out);
     out
 }

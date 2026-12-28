@@ -1,0 +1,522 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "lib"
+        },
+        {
+          "commit": "<base>",
+          "id": "other"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bab7414b11e57f74ff710928f290dd5ab86851b059fd13a3eaa44136220e665f"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 2,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 3,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "N-1",
+            "line": 1,
+            "project": "lib",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall stop within 40 m.",
+            "type": "need"
+          },
+          "text": {
+            "added": 4,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The car shall "
+              },
+              {
+                "op": "delete",
+                "text": "stop."
+              },
+              {
+                "op": "insert",
+                "text": "stop within 40 m."
+              }
+            ]
+          }
+        },
+        {
+          "change": "removed",
+          "fields": [
+            {
+              "name": "key",
+              "old": "N-3"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "N-3",
+            "line": 5,
+            "project": "lib",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall warn the driver.",
+            "type": "need"
+          },
+          "text": {
+            "added": 0,
+            "removed": 6,
+            "words": [
+              {
+                "op": "delete",
+                "text": "The car shall warn the driver."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "'satisfies' link to N-1 is suspect: N-1 reads otherwise in project 'lib' as found here than when the link was reviewed; first get the version of it that this model names (see `external-version-differs`)",
+            "severity": "warning"
+          },
+          {
+            "code": "dangling-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 7,
+            "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000005, which is not in project 'lib' as found here; first get the version of it that this model names (see `external-version-differs`)",
+            "severity": "error"
+          },
+          {
+            "code": "external-version-differs",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'lib': the copy here is not version <base>, which this model names: links and values are judged against other texts. Get that version (`tyr projects` shows where the copy is and its commit), or name the one you mean under `externals`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "lib",
+          "version": {
+            "commit": "<base>",
+            "copy": "differs",
+            "name": "<base>"
+          }
+        },
+        {
+          "commit": "<base>",
+          "id": "other",
+          "version": {
+            "commit": "<base>",
+            "copy": "same",
+            "name": "<base>"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7d4c1fd3f07589d1db4fc127db72bffd24ae64e313b898a7d4dce35e1590cc97"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "The brake shall stop the car."
+            },
+            "link": "satisfies",
+            "review": "suspect",
+            "via": "lib:N-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "The brake shall tell the driver when it is worn."
+            },
+            "link": "satisfies",
+            "via": "lib:N-3"
+          }
+        ]
+      },
+      "made_suspect": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "R-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "lib:N-1",
+            "type": "satisfies"
+          }
+        ]
+      }
+    },
+    "inputs": [
+      {
+        "base": "<base>",
+        "changed": {
+          "count": 2,
+          "rows": [
+            {
+              "answer": [
+                "suspect now: R-1 satisfies lib:N-1"
+              ],
+              "change": "modified",
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "lib:N-1",
+                "title": "The car shall stop within 40 m."
+              }
+            },
+            {
+              "change": "removed",
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "name": "lib:N-3",
+                "title": "The car shall warn the driver."
+              }
+            }
+          ]
+        },
+        "head": "<base>",
+        "id": "lib"
+      }
+    ],
+    "manifest": {
+      "externals": [
+        {
+          "id": "lib",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1c8c321df3ab1531019d364de80750e3021667f0fec6a6b7bc3f734beb4c7257"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          },
+          "version": {
+            "commit": "<base>",
+            "copy": "differs",
+            "name": "<base>"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "ee13d1230d13c999a3031060050fdac730c3eb0932e009a451f42adab9e63913"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": false
+          },
+          "version": {
+            "commit": "<base>",
+            "copy": "same",
+            "name": "<base>"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7d4c1fd3f07589d1db4fc127db72bffd24ae64e313b898a7d4dce35e1590cc97"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "externals[lib].version: (none) → <base>",
+        "externals[other].version: (none) → <base>"
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 3,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": true,
+        "made_suspect": 1,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bab7414b11e57f74ff710928f290dd5ab86851b059fd13a3eaa44136220e665f"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "8c0aaab9f84fe19a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall stop the car.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "0a5306c9f612f6d7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 6,
+          "title": "The brake shall tell the driver when it is worn.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "lib",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1c8c321df3ab1531019d364de80750e3021667f0fec6a6b7bc3f734beb4c7257"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          },
+          "version": {
+            "commit": "<base>",
+            "copy": "differs",
+            "name": "<base>"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "ee13d1230d13c999a3031060050fdac730c3eb0932e009a451f42adab9e63913"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": false
+          },
+          "version": {
+            "commit": "<base>",
+            "copy": "same",
+            "name": "<base>"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7d4c1fd3f07589d1db4fc127db72bffd24ae64e313b898a7d4dce35e1590cc97"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "'satisfies' link to N-1 is suspect: N-1 reads otherwise in project 'lib' as found here than when the link was reviewed; first get the version of it that this model names (see `external-version-differs`)",
+            "severity": "warning"
+          },
+          {
+            "code": "dangling-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 7,
+            "message": "link 'satisfies' points to aaaaaaaa-0000-4000-8000-000000000005, which is not in project 'lib' as found here; first get the version of it that this model names (see `external-version-differs`)",
+            "severity": "error"
+          },
+          {
+            "code": "external-version-differs",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'lib': the copy here is not version <base>, which this model names: links and values are judged against other texts. Get that version (`tyr projects` shows where the copy is and its commit), or name the one you mean under `externals`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "R-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "lib:N-1",
+            "type": "satisfies"
+          }
+        ]
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "The brake shall stop the car."
+            },
+            "link": "satisfies",
+            "review": "suspect",
+            "via": "lib:N-1"
+          },
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "The brake shall tell the driver when it is worn."
+            },
+            "link": "satisfies",
+            "via": "lib:N-3"
+          }
+        ]
+      },
+      "changed": {
+        "count": 2,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "N-1",
+              "line": 1,
+              "project": "lib",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall stop within 40 m.",
+              "type": "need"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "removed",
+            "item": {
+              "end_line": 7,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "key": "N-3",
+              "line": 5,
+              "project": "lib",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall warn the driver.",
+              "type": "need"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "externals[lib].version: (none) → <base>",
+          "externals[other].version: (none) → <base>"
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  }
+}

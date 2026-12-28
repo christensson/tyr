@@ -970,6 +970,12 @@ fn gone_keys(
             "Write the present keys, or take them out (the whole query, if it asks for nothing else)"
         }
     };
+    if let Some(p) = pid.filter(|_| w.other_version(k)) {
+        return Some(format!(
+            "no item of project '{p}' as found here has the key {which}{}",
+            crate::check::FIRST_GET_IT
+        ));
+    }
     if let Some(p) = pid {
         return Some(format!(
             "no item of project '{p}' as found here has the key {which}. Is that copy up to \
@@ -2189,6 +2195,13 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
             let hidden = w.index_of(p).and_then(|k| conflicts.hiding(k, Some(p)));
             if let Some(hidden) = hidden {
                 return format!("reference to {}{reads}, {hidden}", r.target);
+            }
+            if w.index_of(p).is_some_and(|k| w.other_version(k)) {
+                return format!(
+                    "reference to {}{reads}, which is not in project '{p}' as found here{}",
+                    r.target,
+                    crate::check::FIRST_GET_IT
+                );
             }
             return format!(
                 "reference to {}{reads}, which is not in project '{p}' as found here. Is that \

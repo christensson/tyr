@@ -34,6 +34,7 @@ mod show;
 mod taken;
 mod titles;
 mod tui;
+mod versions;
 mod writes;
 
 /// Run git in `dir` without the user's or system's configuration or git's environment

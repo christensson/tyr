@@ -1,0 +1,289 @@
+//! The version of another project that a model names (ADR 0058).
+
+use super::*;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const B: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+const T: &str = "bbbbbbbb-0000-4000-8000-000000000001";
+const U: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+fn need(id: &str, key: &str, text: &str) -> String {
+    format!("<tyr-item id=\"{id}\" type=\"need\" key=\"{key}\">\n{text}\n</tyr-item>\n\n")
+}
+
+fn lib_model(levels: &str) -> String {
+    format!(
+        "id: x/lib\nvcs: git\nfield_types:\n  - {{name: level, type: enum, values: [{levels}]}}\n\
+         files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: need\n    fields:\n      \
+         - {{name: key, type: string, unique: true}}\n"
+    )
+}
+
+/// The model of `app`, which needs `version` of the library and takes its `level`.
+fn app_model(version: &str) -> String {
+    format!(
+        "id: x/app\nvcs: git\nexternals:\n  \
+         - {{id: x/lib, path: ../lib{version}, uses: {{field_types: [level]}}}}\n\
+         files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: test\n    fields:\n      \
+         - {{name: key, type: string, unique: true}}\n      \
+         - {{name: level, type: level}}\nlinks:\n  \
+         - {{name: verifies, from: test, to: 'x/lib:need', review: true}}\n"
+    )
+}
+
+/// `lib` with `v1.0` (N-1 and N-2) and `v2.0` (N-1 reworded, N-2 gone, a level more), its
+/// `v2.0` out; `app` in a repository of its own, reviewed and committed against `v1.0`
+/// with `version` in its model; `None` without git.
+fn two(version: &str) -> Option<(tempfile::TempDir, PathBuf, PathBuf)> {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    let (lib, app) = (top.join("lib"), top.join("app"));
+    write_file(&lib, "tyr-model.yaml", &lib_model("low, high"));
+    let one = need(A, "N-1", "Stop in 5 s.") + &need(B, "N-2", "Beep.");
+    write_file(&lib, "n.md", &one);
+    let release = |name: &str| {
+        git(&lib, &["add", "-A"])
+            && git(&lib, &["commit", "-qm", name])
+            && git(&lib, &["tag", name])
+    };
+    if !(git(&lib, &["init", "-q"]) && release("v1.0")) {
+        eprintln!("git is not installed: skipped");
+        return None;
+    }
+    write_file(&app, "tyr-model.yaml", &app_model(version));
+    let test = |id: &str, key: &str, to: &str| {
+        format!(
+            "<tyr-item id=\"{id}\" type=\"test\" key=\"{key}\" level=\"low\">\nTry.\n\
+             <tyr-link type=\"verifies\" target=\"{to}\" project=\"x/lib\"/>\n</tyr-item>\n\n"
+        )
+    };
+    write_file(&app, "t.md", &(test(T, "T-1", A) + &test(U, "T-2", B)));
+    let r = tyr(&app, &["review", "."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(git(&app, &["init", "-q"]) && git(&app, &["add", "-A"]));
+    assert!(git(&app, &["commit", "-qm", "base"]));
+    write_file(&lib, "tyr-model.yaml", &lib_model("low, high, top"));
+    write_file(&lib, "n.md", &need(A, "N-1", "Stop in 3 s."));
+    assert!(release("v2.0"));
+    Some((d, lib, app))
+}
+
+fn json(dir: &Path, args: &[&str]) -> Value {
+    let mut all = args.to_vec();
+    all.extend(["--format", "json"]);
+    let r = tyr(dir, &all);
+    assert!(r.stderr.is_empty(), "{}", r.stderr);
+    r.json()
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c04" type="integrationtest">
+/// With a newer copy than the version named, `check` warns once, says to get that version at
+/// the links judged against the copy and gives no command that would confirm or remove them;
+/// `--require-externals` fails; `projects`, a report's manifest and `model` show the version.
+/// With the version out nothing is said, and without `version` nothing ever is.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"></tyr-link>
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_copy_of_another_version_is_said() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let r = tyr(&app, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let codes = ["external-version-differs", "suspect-link", "dangling-link"];
+    let line = |code: &str| {
+        let all: Vec<&str> = (r
+            .stdout
+            .lines()
+            .filter(|l| l.contains(&format!("[{code}]"))))
+        .collect();
+        assert_eq!(all.len(), 1, "{code}: {}", r.stdout);
+        all[0].to_string()
+    };
+    assert!(line(codes[0]).contains("the copy here is not version v1.0"));
+    for code in &codes[1..] {
+        let l = line(code);
+        assert!(l.ends_with("(see `external-version-differs`)"), "{l}");
+        assert!(!l.contains("`tyr"), "{l}");
+    }
+    let j = json(&app, &["check", "--require-externals"]);
+    let first = (j["diagnostics"].as_array().unwrap().iter())
+        .find(|d| d["code"] == codes[0])
+        .unwrap();
+    assert_eq!(first["severity"], "error");
+
+    let projects = tyr(&app, &["projects"]).stdout;
+    assert!(
+        projects.contains("wants v1.0, which this copy is not"),
+        "{projects}"
+    );
+    let j = json(&app, &["projects"]);
+    assert_eq!(j["projects"][1]["wants"]["copy"], "differs", "{j}");
+    let stamp = tyr(&app, &["report"]).stdout;
+    assert!(
+        stamp.contains("not version v1.0, which the model names"),
+        "{stamp}"
+    );
+    let model = tyr(&app, &["model"]).stdout;
+    assert!(model.contains("at version v1.0"), "{model}");
+
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    let r = tyr(&app, &["check", "--strict", "--require-externals"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(tyr(&app, &["projects"]).stdout.contains("  wants v1.0\n"));
+
+    assert!(git(&lib, &["checkout", "-q", "v2.0"]));
+    write_file(&app, "tyr-model.yaml", &app_model(""));
+    let r = tyr(&app, &["check"]);
+    assert!(!r.stdout.contains("version"), "{}", r.stdout);
+    assert!(r.stdout.contains("Is that copy up to date"), "{}", r.stdout);
+    let j = json(&app, &["projects"]);
+    assert_eq!(j["projects"][1]["wants"], Value::Null);
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c05" type="integrationtest">
+/// A project in another repository moved from the version the base names to the one named
+/// now: `report --base`, `diff --base`, `diff -c` and `impact --base` compare those two, the
+/// definitions taken from it too, and the report names both.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_is_judged_against_the_versions_named() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    write_file(&app, "tyr-model.yaml", &app_model(", version: v2.0"));
+    let commits = ["v1.0", "v2.0"].map(|t| git_out(&lib, &["rev-parse", t]));
+    let looks = |when: &str, revs: &[&str]| {
+        let run = |op: &str| json(&app, &[&[op], revs].concat());
+        let r = run("report");
+        for (side, n) in [("base", 0), ("head", 1)] {
+            let e = &r[side]["externals"][0];
+            assert_eq!(e["commit"], *commits[n], "{when} {side}: {e}");
+            let want = json!({"name": (["v1.0", "v2.0"][n]), "commit": commits[n], "copy": "same"});
+            assert_eq!(e["version"], want, "{when} {side}");
+        }
+        assert_eq!(
+            r["inputs"][0]["changed"]["rows"].as_array().unwrap().len(),
+            2,
+            "{when}"
+        );
+        assert!(
+            r["verdict"]["change"].get("inputs_unknown").is_none(),
+            "{when}"
+        );
+        let introduced = r["findings"]["introduced"].to_string();
+        assert!(introduced.contains("dangling-link") && introduced.contains("suspect-link"));
+        let model = r["model_changes"].to_string() + &r["model"].to_string();
+        assert!(model.contains("top"), "{when}: the level taken: {model}");
+        for op in ["impact", "diff"] {
+            let j = run(op).to_string();
+            assert!(j.contains("N-1") && j.contains("N-2"), "{when} {op}: {j}");
+            assert!(!j.contains("another repository"), "{when} {op}: {j}");
+        }
+        assert!(run("impact").to_string().contains("T-1"), "{when}");
+    };
+    looks("the working tree", &["--base", "HEAD"]);
+    assert!(git(&app, &["commit", "-qam", "bump"]));
+    // Read there, whatever is out now.
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    looks("two commits", &["--base", "HEAD~1", "--head", "HEAD"]);
+    let j = json(&app, &["diff", "-c", "HEAD"]).to_string();
+    assert!(j.contains("N-1") && j.contains("N-2"), "{j}");
+
+    let md = tyr(&app, &["report", "--base", "HEAD~1", "--head", "HEAD"]).stdout;
+    let short = |c: &str| c[..12].to_string();
+    let line = format!(
+        "**`x/lib`**: `{}` (version v1.0) → `{}` (version v2.0)",
+        short(&commits[0]),
+        short(&commits[1])
+    );
+    assert!(md.contains(&line), "{line}\n{md}");
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c06" type="integrationtest">
+/// Where the base names no version, or one the copy does not have, the library stays "not
+/// known" with the reason, in the report, `diff` and `impact`.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_base_without_a_known_version_is_not_known() {
+    for (version, why) in [
+        ("", "lets later changes be compared here"),
+        (", version: v0.9", "the copy here has no version v0.9"),
+        (
+            ", version: main",
+            "'main', which the model there names as its version, can move",
+        ),
+    ] {
+        let Some((_d, _lib, app)) = two(version) else {
+            return;
+        };
+        write_file(&app, "tyr-model.yaml", &app_model(", version: v2.0"));
+        let r = json(&app, &["report", "--base", "HEAD"]);
+        let unknown = &r["verdict"]["change"]["inputs_unknown"];
+        assert_eq!(*unknown, json!(["x/lib"]), "{r}");
+        assert_eq!(r["base"]["externals"][0]["commit"], Value::Null);
+        if !version.is_empty() {
+            assert!(r["notes"].to_string().contains(why), "{}", r["notes"]);
+        }
+        for op in ["diff", "impact"] {
+            let j = json(&app, &[op, "--base", "HEAD"]);
+            assert!(j["notes"].to_string().contains(why), "{op}: {}", j["notes"]);
+        }
+    }
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0a" type="integrationtest">
+/// With an older copy than the version named, a value that only the newer one allows, a
+/// reference and a key that only it has say to get that version first, in the place of advice
+/// that would change this project.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_an_older_copy_lacks_is_not_put_down_to_this_project() {
+    let Some((_d, lib, app)) = two(", version: v2.0") else {
+        return;
+    };
+    let new = "aaaaaaaa-0000-4000-8000-000000000003";
+    let n = lib.join("n.md");
+    let text = std::fs::read_to_string(&n).unwrap() + &need(new, "N-3", "Light.");
+    std::fs::write(&n, text).unwrap();
+    assert!(git(&lib, &["commit", "-qam", "three"]) && git(&lib, &["tag", "-f", "v2.0"]));
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    let t = read(&app, "t.md").replacen("level=\"low\"", "level=\"top\"", 1);
+    write_file(&app, "t.md", &t);
+    write_file(
+        &app,
+        "doc.md",
+        &format!(
+            "# Doc\n\nSee <tyr-ref target=\"{new}\" project=\"x/lib\">N-3</tyr-ref>.\n\n\
+             <tyr-list>\n<tyr-query q=\"key == 'N-3'\" project=\"x/lib\">\n</tyr-query>\n</tyr-list>\n"
+        ),
+    );
+    let r = tyr(&app, &["check"]);
+    for code in ["invalid-field-value", "dangling-ref", "unknown-key"] {
+        let l = (r.stdout.lines().find(|l| l.contains(&format!("[{code}]"))))
+            .unwrap_or_else(|| panic!("{code}: {}", r.stdout));
+        assert!(l.ends_with("(see `external-version-differs`)"), "{l}");
+        assert!(!l.contains("`tyr "), "{l}");
+    }
+    assert!(git(&lib, &["checkout", "-q", "v2.0"]));
+    let r = tyr(&app, &["check"]);
+    for code in [
+        "invalid-field-value",
+        "dangling-ref",
+        "unknown-key",
+        "external-version",
+    ] {
+        assert!(!r.stdout.contains(code), "{code}: {}", r.stdout);
+    }
+}

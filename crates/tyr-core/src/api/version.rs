@@ -5,16 +5,19 @@
 //! then written out whole from version control and scanned there.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use self::named::{Judged, NamedVersion};
 use super::stamp::ModelStamp;
 use super::{External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace, load_externals};
 use crate::Result;
 use crate::graph::{Cross, Graph};
 use crate::model::Model;
 use crate::scan::{Keep, Project};
+use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{FileStatus, Vcs};
+
+pub mod named;
 
 /// A version of the project: its snapshot (`None` when its model does not load there),
 /// what names it, and what could not be read as it was.
@@ -22,9 +25,17 @@ pub(super) struct At {
     pub snapshot: Option<Snapshot>,
     /// The model as that version has it, or why it does not load.
     pub model: std::result::Result<ModelStamp, String>,
-    /// Each external project's commit at that version, where it is known, by id.
-    pub externals: Vec<(String, Option<String>)>,
+    pub externals: Vec<ExternalAt>,
     pub notes: Vec<String>,
+}
+
+/// An external project at a version of this one.
+pub(super) struct ExternalAt {
+    pub id: String,
+    /// Its commit, where it is known.
+    pub commit: Option<String>,
+    /// The version that version's model names, and what the project read there is against it.
+    pub version: Option<NamedVersion>,
 }
 
 /// The project of `ws` and its externals as revision `rev` of `vcs` (the project's version
@@ -47,7 +58,8 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
         file: project.model.rel_path(&project.model.model_path),
         sha256: project.model.sha256.clone(),
     };
-    let own_repository = std::cell::OnceCell::new();
+    let across = Across::new(vcs, &ws.project().model.root);
+    let own = ws.project().model.vcs;
     let mut externals = Vec::new();
     let mut commits = Vec::new();
     // A project that this version's model lists and that is not loaded for the one here (no
@@ -69,10 +81,13 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
     let more: Vec<&External> = more.iter().filter(|e| !loaded(&e.id)).collect();
     let kept = (snap.externals.iter()).filter(|e| !more.iter().any(|m| m.id == e.id));
     for e in kept.chain(more.iter().copied()) {
+        // The version this version's model names, not the one the model here does.
+        let version = named::of(&project.model, &e.id);
+        let mut judged = None;
         let (state, commit) = match &e.state {
             ExternalState::Loaded(l) => {
                 let (project, commit) =
-                    external_at(ws, vcs, rev, &e.id, &l.project, &own_repository, &mut notes)?;
+                    external_at(ws, &across, rev, (&e.id, version), &l.project, &mut notes)?;
                 let loaded = match project {
                     Some(project) => {
                         let graph = Arc::new(Graph::new(&project));
@@ -81,16 +96,22 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
                     }
                     None => l.clone(),
                 };
+                judged = version.map(|v| Judged::of(own, v, &loaded.project, commit.as_deref()));
                 (ExternalState::Loaded(loaded), commit)
             }
             ExternalState::Unavailable(why) => (ExternalState::Unavailable(why.clone()), None),
         };
-        commits.push((e.id.clone(), commit));
+        commits.push(ExternalAt {
+            id: e.id.clone(),
+            commit,
+            version: judged.as_ref().map(|j| j.named.clone()),
+        });
         externals.push(External {
             id: e.id.clone(),
             direct: e.direct,
             location: e.location.clone(),
             state,
+            version: judged,
         });
     }
     // A project taken as it is now is said once: its own note covers the definitions
@@ -125,17 +146,17 @@ fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
     snap
 }
 
-/// An external project as this project's version `rev` has it, with its commit there: in
-/// this project's repository, at `rev`; in a repository of its own nested here (a git
-/// submodule), at the commit `rev` records for it; elsewhere, at `rev` when its history has
-/// the same commit. Otherwise it is taken as it is now (`None`), and a note says so.
+/// An external project as this project's version `rev` has it, with its commit there
+/// ([`Across::at`]): in this project's repository, at `rev`; in a repository of its own
+/// nested here (a git submodule), at the commit `rev` records for it; elsewhere, at `rev`
+/// when its history has the same commit, else at `version`, which the model names at `rev`.
+/// Otherwise it is taken as it is now (`None`), and a note says so.
 fn external_at(
     ws: &Workspace,
-    own: &dyn Vcs,
+    across: &Across,
     rev: &str,
-    id: &str,
+    (id, version): (&str, Option<&str>),
     project: &Project,
-    own_repository: &std::cell::OnceCell<Option<PathBuf>>,
     notes: &mut Vec<String>,
 ) -> Result<(Option<Project>, Option<String>)> {
     let model = &project.model;
@@ -150,32 +171,20 @@ fn external_at(
         Ok(None) => return Ok(as_now("it has no history", notes)),
         Err(e) => return Ok(as_now(&e.message, notes)),
     };
-    let mine = own_repository.get_or_init(|| own.repository());
-    let theirs = vcs.repository();
-    let at = if mine.is_some() && theirs == *mine {
-        rev.to_string()
-    } else {
-        let nested = relative(&ws.project().model.root, &model.root)
-            .map(|p| own.nested_commit(rev, &p))
-            .transpose()?
-            .flatten();
-        match nested {
-            Some(c) => c,
-            None => {
-                let here = own.show(rev)?.commit.id;
-                match vcs.show(rev) {
-                    Ok(c) if c.commit.id == here => rev.to_string(),
-                    _ => {
-                        return Ok(as_now(
-                            &format!(
-                                "it is in another repository that this version does not name \
-                                 (`tyr report --base REV --project {id}` compares it in its own)"
-                            ),
-                            notes,
-                        ));
-                    }
-                }
-            }
+    let at = match across.at(rev, vcs.as_ref(), &model.root, version)? {
+        Ok(s) => s.rev,
+        Err(Unknown::Unnamed) => {
+            let why = format!(
+                "it is in another repository that this version does not name \
+                 (`tyr report --base REV --project {id}` compares it in its own)"
+            );
+            return Ok(as_now(&why, notes));
+        }
+        Err(Unknown::Named(why)) => {
+            return Ok(as_now(
+                &format!("it is in another repository, and {why}"),
+                notes,
+            ));
         }
     };
     let commit = vcs.show(&at)?.commit.id;
@@ -186,30 +195,6 @@ fn external_at(
             notes,
         )),
     }
-}
-
-/// `to` relative to `from`, with `/`, `../` where it lies outside; `None` when they share
-/// no root (another drive).
-fn relative(from: &Path, to: &Path) -> Option<String> {
-    let canon = |p: &Path| crate::store::canonical(p).unwrap_or_else(|_| p.to_path_buf());
-    let (from, to) = (canon(from), canon(to));
-    let a: Vec<_> = from.components().collect();
-    let b: Vec<_> = to.components().collect();
-    let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    if common == 0 {
-        return None;
-    }
-    let mut parts: Vec<String> = vec!["..".to_string(); a.len() - common];
-    parts.extend(
-        b[common..]
-            .iter()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
-    );
-    Some(if parts.is_empty() {
-        ".".to_string()
-    } else {
-        parts.join("/")
-    })
 }
 
 /// The project of `model` as revision `rev` of `vcs` holds it, or why its model does not

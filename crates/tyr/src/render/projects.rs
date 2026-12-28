@@ -56,6 +56,8 @@ impl Text for ProjectsResult {
                 s.warn(&r[3])
             };
             let version = (p.version()).map_or(String::new(), |v| s.dim(&format!("  {v}")));
+            let wants = (p.wants.as_ref()).map_or(String::new(), |w| format!("  {}", w.words()));
+            let version = format!("{version}{}", s.dim(&wants));
             let mut note = match p.role {
                 Role::Indirect => s.dim("  (through another external)"),
                 Role::Registered => s.dim("  (not used here)"),

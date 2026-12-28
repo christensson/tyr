@@ -26,7 +26,7 @@ fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
         crate::diagnostic::Code::MissingIncomingLink if d.message.starts_with("needs ") => {
             d.message.split("; ").next().unwrap_or_default()
         }
-        _ => &d.message,
+        _ => crate::check::without_the_copy(&d.message),
     };
     (d.code.as_str().to_string(), item, without_places(message))
 }
@@ -91,9 +91,10 @@ fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionI
         commit,
         model: at.model.as_ref().ok().cloned(),
         externals: (at.externals.iter())
-            .map(|(id, c)| ExternalVersion {
-                id: id.clone(),
-                commit: c.clone(),
+            .map(|e| ExternalVersion {
+                id: e.id.clone(),
+                commit: e.commit.clone(),
+                version: e.version.clone(),
             })
             .collect(),
     }
@@ -195,6 +196,7 @@ pub(super) fn change(
                     .map(|e| ExternalVersion {
                         id: e.id.clone(),
                         commit: e.vcs.as_ref().and_then(|v| v.commit.clone()),
+                        version: e.version.clone(),
                     })
                     .collect(),
             });

@@ -146,6 +146,8 @@ rule on its item type. A new delivery is a change review there, then a submodule
 - Why: the baseline must say which revision of the input it answers, and an unanswered
   input requirement must be an error. The report's manifest names each input's commit; the
   bump's report lists the input's new and changed requirements.
+- Or, without a submodule: name the input's `version` in `externals` (a tag or commit), and let the
+  gate's `--require-externals` fail for a copy that is another one.
 - If not met: nobody can say which revision was answered. (`readonly: true` guards against
   a mistake only; access control is the host's.)
 

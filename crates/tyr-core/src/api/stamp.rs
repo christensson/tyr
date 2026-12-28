@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use serde::Serialize;
 
 use super::Workspace;
+use super::version::named::NamedVersion;
 use crate::Result;
 use crate::model::Model;
 use crate::vcs::{Revision, VcsKind};
@@ -68,6 +69,9 @@ pub struct ExternalStamp {
     /// Why the project, or its version, could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// The version of it the model names (`version:`), and what the copy is against it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<NamedVersion>,
 }
 
 /// tyr's version and the commit it was built from, as the front end gave them.
@@ -113,6 +117,7 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
                     model: None,
                     vcs: None,
                     problem: Some(world.problems[k].unwrap_or("not available").to_string()),
+                    version: None,
                 });
             };
             let model = &m.project.model;
@@ -125,6 +130,7 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
                 model: Some(model_stamp(model)),
                 vcs,
                 problem,
+                version: world.versions[k].cloned(),
             })
         })
         .collect();

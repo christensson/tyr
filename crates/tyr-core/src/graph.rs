@@ -431,6 +431,9 @@ pub struct World<'a> {
     pub members: Vec<Option<Member<'a>>>,
     /// Why a project that is not loaded is unavailable.
     pub problems: Vec<Option<&'a str>>,
+    /// The version the opened project's model names of a loaded project, and what the copy
+    /// is against it (ADR 0058).
+    pub versions: Vec<Option<&'a crate::api::version::named::NamedVersion>>,
     pub cross: &'a Cross,
     /// Where the answers of queries are kept for this state; none for a world made on its
     /// own, whose queries run each time.
@@ -445,6 +448,7 @@ impl<'a> World<'a> {
             ids: vec![project.model.id.as_deref()],
             members: vec![Some(Member { project, graph })],
             problems: vec![None],
+            versions: vec![None],
             cross: NONE.get_or_init(Cross::default),
             queries: None,
         }
@@ -458,6 +462,14 @@ impl<'a> World<'a> {
     /// The project with this id, if it is part of the world (loaded or not).
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.ids.iter().position(|i| *i == Some(id))
+    }
+
+    /// Whether the copy of project `k` is another version than the model names, as far as
+    /// can be told ([`NamedVersion::first_get_it`]): `external-version-differs` says so once.
+    ///
+    /// [`NamedVersion::first_get_it`]: crate::api::version::named::NamedVersion::first_get_it
+    pub fn other_version(&self, k: usize) -> bool {
+        (self.versions.get(k).copied().flatten()).is_some_and(|v| v.first_get_it())
     }
 
     pub fn member(&self, k: usize) -> Option<Member<'a>> {

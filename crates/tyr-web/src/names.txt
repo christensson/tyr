@@ -177,6 +177,7 @@ ExternalInfo.refs
 ExternalStamp.id
 ExternalStamp.model
 ExternalStamp.vcs
+ExternalStamp.version
 FieldChange.added
 FieldChange.name
 FieldChange.new
@@ -359,6 +360,7 @@ Moved@move.project
 Moved@move.short_id
 Moved@move.title
 Moved@move.type
+NamedVersion.name
 NotNeeded.count
 NotNeeded.items
 NotNeeded.linked
@@ -600,6 +602,7 @@ ValueChange.name
 ValueChange.new
 ValueChange.old
 Version.label
+Wants.name
 WithoutResult.count
 model.autolinks
 model.autolinks[].match
@@ -640,6 +643,7 @@ model.externals[].left_out
 model.externals[].path
 model.externals[].readonly
 model.externals[].takes
+model.externals[].version
 model.fields[].added_here
 model.fields[].autolinks
 model.fields[].derive

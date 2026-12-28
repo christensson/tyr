@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::version::named::{self, CopyIs, NamedVersion};
 use super::{ExternalState, Workspace};
 use crate::model::{Model, is_project_id};
 use crate::resolver::{self, Locations, PROJECTS_FILE, Registry};
@@ -73,6 +74,35 @@ pub struct ProjectInfo {
     /// distance (`v1.0-3-g0427f7fd`), else its short id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub describe: Option<String>,
+    /// The version of it the opened project's model names (`version:`), and what the copy
+    /// found is against it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wants: Option<Wants>,
+}
+
+/// The version of a project that the opened one's model names.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum Wants {
+    /// Of a copy that was read: compared.
+    Compared(NamedVersion),
+    /// Of a project that was not: only its name.
+    Name { name: String },
+}
+
+impl Wants {
+    /// `wants v2.0`, and how the copy differs where it does.
+    pub fn words(&self) -> String {
+        match self {
+            Wants::Name { name } => format!("wants {name}"),
+            Wants::Compared(v) => match v.copy {
+                CopyIs::Same => format!("wants {}", v.name),
+                CopyIs::Differs => format!("wants {}, which this copy is not", v.name),
+                CopyIs::Lacks => format!("wants {}, which this copy does not have", v.name),
+                CopyIs::NotCompared => format!("wants {} (not compared)", v.name),
+            },
+        }
+    }
 }
 
 impl ProjectInfo {
@@ -91,6 +121,7 @@ impl ProjectInfo {
             readonly: false,
             vcs: None,
             describe: None,
+            wants: None,
         }
     }
 
@@ -166,6 +197,10 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             problem,
             readonly: model.readonly_external(&e.id),
             url: url(&e.id),
+            wants: match &e.version {
+                Some(j) => Some(Wants::Compared(j.named.clone())),
+                None => named::of(model, &e.id).map(|v| Wants::Name { name: v.into() }),
+            },
             ..ProjectInfo::new(Some(e.id.clone()), role)
         };
         projects.push(match loaded {
@@ -280,6 +315,9 @@ pub fn without_the_needed(
         let info = ProjectInfo {
             readonly: readonly.contains(&decl.id.as_str()),
             url: decl.url.clone(),
+            wants: (model.externals.iter().find(|e| e.id == decl.id))
+                .and_then(|e| e.version.clone())
+                .map(|name| Wants::Name { name }),
             ..ProjectInfo::new(Some(decl.id.clone()), role)
         };
         // Its own model is taken from, so where it is was looked for with `--no-externals` too.

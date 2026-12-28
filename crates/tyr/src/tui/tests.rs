@@ -4335,6 +4335,52 @@ fn a_write_reads_only_what_it_wrote() {
     assert!(!app.files_changed_by(true), "the write was read again");
 }
 
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c08" type="unittest">
+/// A tag of another project moved, and no file changed: Check says at the next look that the
+/// copy is no longer the version the model names.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_moved_version_is_checked_again() {
+    let (d, mut app) = example();
+    let lib = d.path().parent().unwrap().join("brake-customer-reqs");
+    if !git(&lib, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let commit = || assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "c"]));
+    let customer = lib.join("requirements/customer.md");
+    let text = std::fs::read_to_string(&customer).unwrap();
+    std::fs::write(&customer, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    commit();
+    assert!(git(&lib, &["tag", "old"]));
+    std::fs::write(&customer, &text).unwrap();
+    commit();
+    assert!(git(&lib, &["tag", "v1"]));
+    let model = d.path().join("tyr-model.yaml");
+    let named = std::fs::read_to_string(&model).unwrap().replacen(
+        "path: ../brake-customer-reqs",
+        "path: ../brake-customer-reqs\n    version: v1",
+        1,
+    );
+    std::fs::write(&model, named + "\nvcs: git\n").unwrap();
+    app.reload().unwrap();
+    let differs = |app: &App| {
+        let all = tyr_core::check::check(&app.ws.snapshot().world());
+        all.iter()
+            .any(|d| d.code.as_str() == "external-version-differs")
+    };
+    assert!(!differs(&app));
+    app.files_changed_by(false);
+    assert!(!app.files_changed_by(false));
+    assert!(git(&lib, &["tag", "-f", "v1", "old"]));
+    assert!(app.files_changed_by(false));
+    assert!(differs(&app), "{}", app.status);
+    let said = "A change in Brake system, customer requirements: check finds 1 more warning";
+    assert_eq!(app.status, said);
+    assert!(!app.files_changed_by(false), "told twice");
+}
+
 /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
 /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
 /// with tags changed and a change in an external project are each noticed and rescanned

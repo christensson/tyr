@@ -115,6 +115,12 @@ pub(super) fn run(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Va
     if case.name.starts_with(REVIEW_PREFIX) {
         return run_review(env, case, dir, &commit);
     }
+    // A model that names the base as the version of a project it needs.
+    let model = dir.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model)?;
+    let written = text.replace("<base>", &commit);
+    std::fs::write(&model, &written)?;
+    let hash = |t: &str| tyr_core::model::sha256_hex(t.as_bytes());
     let roots = roots(dir);
     let wanted = case.wanted();
     let mut got = serde_json::Map::new();
@@ -127,6 +133,10 @@ pub(super) fn run(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Va
         pinned(&mut out.value);
         normalised(&mut out.value, &roots);
         with_commit(&mut out.value, &commit, "<base>");
+        // The model's own hash follows the commit, which is git's to make.
+        if written != text {
+            with_commit(&mut out.value, &hash(&written), &hash(&text));
+        }
         let want = if wanted[name].get("error").is_some() {
             2
         } else {

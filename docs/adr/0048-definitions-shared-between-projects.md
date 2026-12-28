@@ -1,6 +1,6 @@
 # ADR 0048: Definitions shared between projects
 
-Status: accepted (2026-12), amended for item types and link types (2026-12). Builds on ADR 0009 (external projects), 0044 (events) and 0047
+Status: accepted (2026-12), amended for item types and link types (2026-12) and by ADR 0058 (a source at the version named). Builds on ADR 0009 (external projects), 0044 (events) and 0047
 (projects that use part of a product); departs from ADR 0009 for the externals a model
 takes definitions from.
 

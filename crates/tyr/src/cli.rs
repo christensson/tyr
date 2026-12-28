@@ -742,8 +742,8 @@ pub struct CheckCli {
     /// missing links of `warn` rules and an unavailable external project: a gate for CI.
     #[arg(long)]
     pub strict: bool,
-    /// Fail when an external project is not available, instead of warning that links
-    /// into it were not checked.
+    /// Fail when an external project is not available, or its copy is not the version this
+    /// project's model names, instead of warning.
     #[arg(long)]
     pub require_externals: bool,
     /// Also search the files the scan skips (an extension no item type's file type reads;

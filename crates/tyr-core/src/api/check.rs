@@ -25,7 +25,7 @@ pub struct CheckArgs {
     /// Only diagnostics in these files, directories or globs (model errors always).
     #[serde(default)]
     pub paths: Vec<String>,
-    /// Make an unavailable external project an error (for CI).
+    /// Missing or wrong-version external projects are errors (for CI).
     #[serde(default)]
     pub require_externals: bool,
     /// Also report item tags in files tyr does not read.
@@ -383,7 +383,7 @@ pub fn diagnostics(
         .collect();
     if require_externals {
         for d in &mut diagnostics {
-            if d.code == crate::diagnostic::Code::ExternalUnavailable {
+            if is_external(d.code) {
                 d.severity = Severity::Error;
             }
         }
@@ -393,6 +393,16 @@ pub fn diagnostics(
         crate::diagnostic::sort_diagnostics(&mut diagnostics);
     }
     diagnostics
+}
+
+/// Whether `code` says that another project is not the one to check against:
+/// `require_externals` makes it an error.
+fn is_external(code: crate::diagnostic::Code) -> bool {
+    use crate::diagnostic::Code;
+    matches!(
+        code,
+        Code::ExternalUnavailable | Code::ExternalVersionDiffers
+    )
 }
 
 /// `no-items`: a warning at the model file when `scope` holds no item, so that a check
@@ -1276,7 +1286,7 @@ pub(crate) mod tests {
         let mut diagnostics = crate::check::check(&ws.snapshot().world());
         if require_externals {
             for d in &mut diagnostics {
-                if d.code == crate::diagnostic::Code::ExternalUnavailable {
+                if is_external(d.code) {
                     d.severity = Severity::Error;
                 }
             }

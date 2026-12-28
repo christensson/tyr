@@ -55,6 +55,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
+  `version.rs` a project at a revision (`version/named.rs` the `version` a model names of
+  another project and what the copy is against it, ADR 0058);
   `review/card.rs` what Review shows beside its list, in which order, and its answers, for
   both UIs (`judged`: read at once with the hash that is marked, `ops/judged`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
@@ -102,7 +104,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   keys), `itemize.rs` (a document's text into items),
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
-  `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and
+  `diff.rs`, `resolver.rs` (externals), `vcs/` (`vcs/across.rs` which version of
+  another project stands for a revision of this one). No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo; `reading` runs a read until nobody waits for it), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),

@@ -265,7 +265,9 @@ The other options:
   keys of up to 20 items.
 - `--errors` lists the errors only and counts the warnings in the last line, such as for a
   commit hook in a project with known gaps. The exit status stays the same.
-- `--require-externals` makes an unavailable external project an error instead of a warning.
+- `--require-externals` makes an unavailable external project an error instead of a warning, and
+  so a copy that is not the `version` the model names of it
+  ([which version of it](several-projects.md#which-version-of-it)).
 - `--unscanned` also searches the files the scan skips and reports each that holds
   `<tyr-item` as an `unscanned-tag` error, for CI. These are files with an extension no item
   type's file type reads, a symbolic link to a file or directory outside the project (not to
@@ -524,8 +526,9 @@ fields
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that
   changed, marked `[PROJECT]`: their uncommitted changes, and for versions given those of a
-  repository the project shares (another repository is named in a note; `--project ID`
-  compares there).
+  repository the project shares, or of the
+  [versions named](several-projects.md#which-version-of-it) in the model then (else a note names
+  the project; `--project ID` compares there).
 - **An external project's item** named as ITEM is compared the same way, through its
   project's version control (an external project without `vcs:` through this project's), the
   versions named by revisions of that project's history (as `tyr review` gives them).
@@ -546,8 +549,9 @@ control](review-and-history.md#version-control)). In a project that others use, 
 `externals` are named too, and the last line says how many in each ([Several
 projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
 Changes in external projects count, with the items here that link to them (for versions
-given, those of a repository the project shares; another repository is named in a note,
-`--project ID` compares there); an item here with a link down to such a change is listed
+given, those of a repository the project shares, or of the
+[versions named](several-projects.md#which-version-of-it) in the model then; else a note names the
+project, `--project ID` compares there); an item here with a link down to such a change is listed
 under "Upstream, linked to a change", and what names a modified item in its text under "Refer
 to a change". `--tui` opens the terminal UI's Impact perspective
 compared with `--base`, the tree limited to the paths (not with `--head`).

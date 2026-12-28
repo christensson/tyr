@@ -114,19 +114,22 @@ impl Delta {
 }
 
 /// The ids of the external projects `new` reads otherwise than `old`: their items, documents
-/// or model differ, or one can be loaded now, can't any more, or for another reason. What an
+/// or model differ, one can be loaded now, can't any more, or for another reason, or its copy
+/// is something else against the version `new`'s model names of it (ADR 0058). What an
 /// opened project's own [`Delta`] leaves out, though its links and its check may differ by it.
 pub fn externals_changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for e in &new.externals {
-        let same = match (old.external(&e.id).map(|o| &o.state), &e.state) {
+        let was = old.external(&e.id);
+        let named = |e: &super::External| e.version.as_ref().map(|j| j.named.clone());
+        let same = match (was.map(|o| &o.state), &e.state) {
             (Some(ExternalState::Loaded(a)), ExternalState::Loaded(b)) => {
                 reads_the_same(&a.project, &b.project)
             }
             (Some(ExternalState::Unavailable(a)), ExternalState::Unavailable(b)) => a == b,
             _ => false,
         };
-        if !same {
+        if !same || was.and_then(named) != named(e) {
             ids.push(e.id.clone());
         }
     }

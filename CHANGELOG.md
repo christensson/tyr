@@ -38,6 +38,12 @@ pre-release and builds from source.
   warnings. In JSON a list has `groups`, and a link `changed` and `group`. New cases
   `review-same-change` and `review-same-layout`, and `run-time/review-group-changed`;
   `review-renamed-value` has these new members, its links and states as before.
+- U2, U5: a model may name the `version` of another project it needs; `check` then warns
+  `external-version-differs` when the copy found is another one, or cannot be compared, and while
+  it is, messages about links and values judged against it say to get that version first. A report
+  on a change reads a project in another repository at the version the base's model names, where
+  it said "not known". Nothing changes without `version:`. New cases `external-version-differs`
+  and `report-change-external-version`; no other case changed.
 - U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
   of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
   that `check --strict` passed and coverage counted without the item or link (KI-23, found and
@@ -433,6 +439,10 @@ pre-release and builds from source.
   changed in its target (`(suspect: grade, text)`), and takes `--query` and `--limit`; `tyr review
   --group ID` confirms a group after one look at its change. `tyr set` over many items names the
   list when links turn suspect. The same over MCP (`group`, `query`, `limit`).
+- `version:` on an entry under `externals` names the version of that project this one needs, a tag
+  or a commit. `tyr check` warns when your copy is another one, `tyr projects` and a report's
+  manifest show both, and `tyr report --base`, `diff` and `impact` compare a project in another
+  repository between the versions named.
 - `url:` on an entry under `externals` says where to get a copy of that project. tyr shows it where the
   project is missing and never opens it.
 - In the browser a line over Browse and Document names the texts and fields you typed and did not
@@ -597,6 +607,8 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr diff`, `log` and a change report name a changed entry of `externals` by its id
+  (`externals[demo/lib].path: ../lib → ../lib2`) instead of showing the whole list.
 - `tyr webui`, `tyr mcp --port` and `tyr tui --mcp` load each linked project once, however many of
   the projects use it. Where a product lists the projects that use it, memory grew with the square
   of their number: 20 projects of 1,000 items took 1.5 GB at the start and over 3 GB after a few

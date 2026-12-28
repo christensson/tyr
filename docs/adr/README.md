@@ -63,5 +63,6 @@ whether it holds and which later decision amends or replaces it.
 - [0055: Runs a result is expected in](0055-runs-a-result-is-expected-in.md)
 - [0056: One copy of a linked project in a server](0056-one-copy-of-a-linked-project.md)
 - [0057: One confirmation for the same small change](0057-one-confirmation-for-the-same-small-change.md)
+- [0058: The version of a project this one needs](0058-the-version-of-a-project-this-one-needs.md)
 
 <!-- End of the generated list -->

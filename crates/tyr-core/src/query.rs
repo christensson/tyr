@@ -1783,6 +1783,7 @@ mod tests {
                     ids: world.ids.clone(),
                     members: world.members.clone(),
                     problems: world.problems.clone(),
+                    versions: world.versions.clone(),
                     cross: world.cross,
                 };
                 for q in queries {
@@ -1846,6 +1847,7 @@ mod tests {
                 ids: w.ids.clone(),
                 members: w.members.clone(),
                 problems: w.problems.clone(),
+                versions: w.versions.clone(),
                 cross: w.cross,
             };
             for (k, m) in w.members.iter().enumerate() {

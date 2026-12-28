@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
-    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Position, Ref, RefKind,
-    Revision, Vcs, When,
+    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Ref,
+    RefKind, Revision, Vcs, When,
 };
 use crate::{Result, bail, err};
 
@@ -609,6 +609,84 @@ impl Vcs for Git {
             }
             Err(_) => Vec::new(),
         }
+    }
+
+    fn named(&self, name: &str) -> Result<Named> {
+        let object = |of: &str| -> Result<Option<String>> {
+            let out = self.run_raw(&["rev-parse", "--verify", "--quiet", of])?;
+            let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            Ok(Some(id).filter(|id| out.status.success() && !id.is_empty()))
+        };
+        let commit = |of: &str| object(&format!("{of}^{{commit}}"));
+        // A whole id before a tag, and a tag before a branch of its name: as git reads them.
+        let is_id = |t: &str| t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit());
+        if !(name.len() >= 40 && is_id(name))
+            && let Some(id) = commit(&format!("refs/tags/{name}"))?
+        {
+            return Ok(Named::Commit(id));
+        }
+        // The id itself, or the one that `git describe` ends in (`v1.0-3-g0427f7fd`).
+        let short = name.rsplit_once("-g").map_or(name, |(_, id)| id);
+        match commit(name)? {
+            // Of the object itself: an annotated tag's own id names a commit too.
+            Some(id)
+                if is_id(short)
+                    && object(name)?
+                        .is_some_and(|o| o.starts_with(&short.to_ascii_lowercase())) =>
+            {
+                Ok(Named::Commit(id))
+            }
+            Some(_) => Ok(Named::Moves),
+            None => {
+                // A branch that only the repository it was cloned from has.
+                let branch = format!("refs/remotes/*/{name}");
+                let remote = self.run(&["for-each-ref", "--count=1", &branch])?;
+                if !remote.trim().is_empty() {
+                    return Ok(Named::Moves);
+                }
+                let shallow = self.run(&["rev-parse", "--is-shallow-repository"])?;
+                Ok(Named::Missing {
+                    shallow: shallow.trim() == "true",
+                })
+            }
+        }
+    }
+
+    fn differing(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {
+        let mut args = vec![
+            "diff",
+            "--relative",
+            "--raw",
+            "--no-abbrev",
+            "--no-color",
+            "--no-renames",
+            "--no-ext-diff",
+        ];
+        args.push(base);
+        args.extend(head);
+        args.push("--");
+        Ok((self.run(&args)?.lines())
+            .filter_map(parse_raw_line)
+            .collect())
+    }
+
+    fn naming_paths(&self, name: &str) -> Vec<PathBuf> {
+        // Shared by the work trees of a repository.
+        let Ok(dir) = self.run(&["rev-parse", "--git-common-dir"]) else {
+            return Vec::new();
+        };
+        let dir = self.root.join(dir.trim_end_matches(['\r', '\n']));
+        [
+            "packed-refs",
+            "reftable/tables.list",
+            "FETCH_HEAD",
+            "objects/pack",
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain(["tags", "heads"].map(|k| format!("refs/{k}/{name}")))
+        .map(|p| p.split('/').fold(dir.clone(), |d, part| d.join(part)))
+        .collect()
     }
 
     fn refs(&self) -> Result<Vec<Ref>> {

@@ -22,6 +22,7 @@ use super::history::ImpactArgs;
 use super::review::ReviewArgs;
 use super::scope::Scope;
 use super::stamp::{ModelStamp, Stamp};
+use super::version::named::NamedVersion;
 use super::{ItemSummary, Workspace};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::graph::ItemRef;
@@ -240,6 +241,10 @@ pub struct ExternalVersion {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The version of it that this version's model names (`version:` under `externals`), and
+    /// what was read of the project is against it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<NamedVersion>,
 }
 
 /// An item, named: its key or short id (`PROJECT:KEY` for another project's), its title.

@@ -2,6 +2,7 @@
 //! 0056), and the answers of a fresh load.
 
 use super::*;
+use crate::hub::check_counts;
 use serde_json::{Value, json};
 use std::sync::Weak;
 use tyr_core::api::shared::Counts;
@@ -1062,4 +1063,79 @@ async fn a_taken_definition_changed_is_told_as_a_changed_model() {
     models.sort();
     assert_eq!(models, ["x/common", "x/product", "x/v3"]);
     assert_eq!(rows(&told), ["x/product"]);
+}
+
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c07" type="unittest">
+/// Projects that name different versions of the product share its one copy, each told about
+/// its own version, as a fresh load tells it. A tag moved while no file changes is seen by
+/// the next look: the windows of the project that names it are told, those of another are
+/// not.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn each_project_is_told_about_its_version() {
+    let f = Family::new(4);
+    f.git(&["tag", "r1"]);
+    f.edit("product/reqs/a.md", "shall start", "shall run");
+    f.git(&["commit", "-qam", "Reword"]);
+    f.git(&["tag", "r2"]);
+    for (v, version) in [("v1", "r1"), ("v4", "r2")] {
+        let to = format!("path: ../product, version: {version}}}");
+        f.edit(&format!("{v}/tyr-model.yaml"), "path: ../product}", &to);
+    }
+    let hub = f.serve().await;
+    let differs = |id: &str| {
+        let (ws, _) = hub.project(id).unwrap().workspace().unwrap();
+        let all = tyr_core::check::check(&ws.snapshot().world());
+        (all.iter()).any(|d| d.code.as_str() == "external-version-differs")
+    };
+    let fresh = |when: &'static str| {
+        let (hub, of) = (hub.clone(), hub.projects());
+        blocking(move || {
+            same_as_fresh(&hub, &of, when);
+            one_copy_each(&hub, when);
+        })
+    };
+    assert_eq!((differs("x/v1"), differs("x/v4")), (true, false));
+    fresh("opened").await;
+
+    let opened = check_counts(&hub.project("x/v4").unwrap().workspace().unwrap().0);
+    let mut events = hub.subscribe(&Principal::local());
+    look(&hub).await;
+    f.git(&["tag", "-f", "r2", "r1"]);
+    look(&hub).await;
+    assert_eq!((differs("x/v1"), differs("x/v4")), (true, true));
+    fresh("the tag moved").await;
+    let moved = told(&mut events);
+    let [t] = &moved[..] else {
+        panic!("{:?}", moved.iter().map(|t| &t.project).collect::<Vec<_>>());
+    };
+    assert_eq!(t.project, "x/v4");
+    assert_eq!(
+        (&t.files[..], &t.externals[..]),
+        (&[][..], &["x/product".to_string()][..])
+    );
+    assert_eq!(
+        t.check.more_than(&opened).as_deref(),
+        Some("1 more warning")
+    );
+    assert_eq!(rows(&moved), [""; 0]);
+
+    // Back at the older text: the copy is now what both name.
+    f.edit("product/reqs/a.md", "shall run", "shall start");
+    look(&hub).await;
+    assert_eq!((differs("x/v1"), differs("x/v4")), (false, false));
+    fresh("the older text").await;
+    told(&mut events);
+
+    // A tag and a file at once are one change; `told` allows one event for each project.
+    f.git(&["tag", "-f", "r2", "HEAD"]);
+    f.edit("product/reqs/a.md", "shall start", "shall stop");
+    look(&hub).await;
+    let both = told(&mut events);
+    assert!(both.iter().any(|t| t.project == "x/v4"));
+    assert_eq!(rows(&both), ["x/product"]);
+    assert_eq!((differs("x/v1"), differs("x/v4")), (true, true));
+    fresh("a tag and a file").await;
 }

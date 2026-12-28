@@ -1624,7 +1624,8 @@ fn impact_base_with_an_external_in_another_repository() {
             notes.contains(&format!(
                 "project 'tyr/brake-customer-reqs': its changes are not counted: it is in \
                  another repository, where {base} is not this project's commit \
-                 (`tyr impact --project tyr/brake-customer-reqs` compares it in its own)"
+                 (`tyr impact --project tyr/brake-customer-reqs` compares it in its own; a \
+                 `version` named under `externals` lets later changes be compared here)"
             )),
             "{j}"
         );

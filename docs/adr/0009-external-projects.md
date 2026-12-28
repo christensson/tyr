@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12). Amended by ADR 0013 (one server writes externals: "read-only from
 here" below no longer holds with `tyr --project ID`) and by ADR 0048 (a model may take
-definitions from an external project).
+definitions from an external project) and by ADR 0058 (the version of one may be named).
 
 ## Context
 

@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::Snapshot;
+use super::version::named::Judged;
 use crate::diagnostic::Diagnostic;
 use crate::disk::{DiskState, Entry, Kind, Stamp, known_in, racy, walk_project};
 use crate::graph::Graph;
@@ -122,6 +123,8 @@ pub struct Round {
     walks: RefCell<HashMap<PathBuf, Rc<Walk>>>,
     /// The times this round's looks read, by path, and whether each was racy then.
     stats: RefCell<HashMap<OsString, (Stamp, bool)>>,
+    /// What the copies are against the versions that projects name of them.
+    judged: RefCell<Vec<Judged>>,
     counts: Cell<Counts>,
 }
 
@@ -209,6 +212,7 @@ impl Round {
             models: Default::default(),
             walks: Default::default(),
             stats: Default::default(),
+            judged: Default::default(),
             counts: Default::default(),
         }
     }
@@ -279,6 +283,15 @@ impl Round {
             (self.stats.borrow_mut()).insert(f.as_os_str().to_owned(), s);
             s
         })
+    }
+
+    /// The first of what this round found of a copy against a version of it that `stands`.
+    pub(super) fn judged(&self, stands: &dyn Fn(&Judged) -> bool) -> Option<Judged> {
+        (self.judged.borrow().iter()).find(|j| stands(j)).cloned()
+    }
+
+    pub(super) fn keep_judged(&self, judged: Judged) {
+        self.judged.borrow_mut().push(judged);
     }
 
     /// The copy this round read of the project of `model`, when it stands for what the caller

@@ -12,6 +12,7 @@ use std::process::Command;
 use crate::model::Model;
 use crate::{Result, bail};
 
+pub mod across;
 mod git;
 
 pub use git::{Git, parse_diff, parse_raw_log};
@@ -315,6 +316,17 @@ pub trait Vcs {
     fn refs(&self) -> Result<Vec<Ref>> {
         Ok(Vec::new())
     }
+    /// What `name`, written in a model as the version of this project, names in its history.
+    fn named(&self, name: &str) -> Result<Named>;
+
+    /// The files that differ between revision `base` and `head` (the working tree when
+    /// `None`), as [`Vcs::changed`] but without their lines, and without the files version
+    /// control does not track.
+    fn differing(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
+
+    /// The files and directories that change when [`Vcs::named`] may give another answer for
+    /// `name`: a tag set, moved or fetched, a commit fetched.
+    fn naming_paths(&self, name: &str) -> Vec<std::path::PathBuf>;
     /// The files and directories whose change means the history or the last commit
     /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch.
     /// Nothing outside this module knows what they are.
@@ -478,6 +490,17 @@ pub fn open_external(own: &Model, model: &Model) -> Result<Option<Box<dyn Vcs>>>
     open_in(own.vcs, model)
 }
 
+/// What a name written as a project's version names in its history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    /// A tag, or a commit by its id: the commit's full id.
+    Commit(String),
+    /// Something that names another commit tomorrow, such as a branch.
+    Moves,
+    /// Nothing there; `shallow`: the copy holds only a part of the history.
+    Missing { shallow: bool },
+}
+
 /// The VCS of the project of `model`, seen from a project that uses `own`: as
 /// [`open_external`].
 pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
@@ -486,6 +509,15 @@ pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs
             Ok(Git::find(&model.root)?.map(|g| Box::new(g) as Box<dyn Vcs>))
         }
         _ => open(model, &model.root).map(Some),
+    }
+}
+
+/// As [`open_in`], `None` also where the model sets a version control whose repository the
+/// project is not in; an error is one of the version control itself (it cannot be run).
+pub fn open_if_there(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
+    match model.vcs.or(own) {
+        None => Ok(None),
+        Some(VcsKind::Git) => Ok(Git::find(&model.root)?.map(|g| Box::new(g) as Box<dyn Vcs>)),
     }
 }
 

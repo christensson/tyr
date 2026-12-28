@@ -6,7 +6,7 @@
 
 ### Project id and externals
 
-The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model and an optional `url` that says in one line where to get the project, and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show all of them. The `url` is text for people: tyr shall show it where the project is missing (`tyr projects`, the error of SW-MODEL-22), and never open it.
+The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model and an optional `url` that says in one line where to get the project, and an optional `version` (SW-PROJ-14; one word that can be a tag or a commit, kept as written), and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show all of them. The `url` is text for people: tyr shall show it where the project is missing (`tyr projects`, the error of SW-MODEL-22), and never open it.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-1</tyr-field>
@@ -182,6 +182,22 @@ In a project whose model lists the projects that use it, `obsolete` shall list t
 ```xml tyr
 <tyr-field name="key">SW-PROJ-13</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4ecf029e-dda6-4ada-b243-509f25394b64" type="sw-req" uses="U2, U5">
+```
+
+### The version of another project
+
+An entry of `externals` may name the `version` of that project this one needs: a tag or a commit of its repository. Without it nothing about versions shall be reported. For an available project whose version is named, `check` shall compare the copy found with it and warn at the model (`external-version-differs`; an error with `--require-externals`) when the model or a file with tyr tags differs from that version, line ends aside, a changed, untracked or missing file included; when the history of the copy has no such version, saying so of a shallow clone; and when the two cannot be compared (no repository, no `vcs`, a name that can move, such as a branch), with the reason. It shall say nothing when no such file differs, whatever commit is checked out. While the copy differs or lacks the version, a message about a link, reference or value judged against it shall say to get that version first, in the place of the command that would change this project.
+
+What is found shall be of the opened project alone: in a server, each project that names a version of a shared copy shall be told about its own, and a tag or commit fetched or moved shall be seen without a change of a file. `tyr projects`, the manifest of a report and the terminal and web UIs' model views shall show the version named, the first two with what the copy is against it.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-14</tyr-field>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```

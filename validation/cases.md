@@ -4119,3 +4119,44 @@ Malfunction it reveals: Results of other code taken for those of the last commit
 <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a10" type="case">
+```
+
+### A named version of a project that cannot be compared is not taken for a match
+
+Fault: the model names version `v2.0` of the project `lib`, whose copy has no version control to compare with.
+
+Near miss: `other` is listed without a version, and `away`, listed with one, is not there: neither gets a warning about a version.
+
+Expected: one `external-version-differs` warning at `tyr-model.yaml:1` saying that it is not known and why, beside the `external-unavailable` one of `away`; the link into `lib` is checked, and the check passes.
+
+Malfunction it reveals: a copy called the version the project needs when nothing was compared, or a project that names no version told about one.
+
+```xml tyr
+<tyr-field name="case">external-version-differs</tyr-field>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a11" type="case">
+```
+
+### Findings judged against another version than the one named
+
+Fault: the model names the version of the last commit for the project `lib`, whose copy has changed since: `N-1`, which `R-1` satisfies through a reviewed link, is reworded, and `N-3`, which `R-2` satisfies, is gone.
+
+Near miss: the project `other` is named at the same version, and its copy is that version: no warning.
+
+Expected: `report --base HEAD` gives one `external-version-differs` warning, for `lib`, the suspect and the dangling link with the advice to get that version first and no command that would confirm or remove the link; the manifest gives both copies against the version named; at the base no version is named.
+
+Malfunction it reveals: links judged against texts of another version without a word, so that a review is confirmed or a link removed for a copy that is only out of step.
+
+```xml tyr
+<tyr-field name="case">report-change-external-version</tyr-field>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```

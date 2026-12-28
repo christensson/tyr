@@ -5,7 +5,7 @@
 //! name, links as a set, and the text line by line (see [`crate::diff`]). Nothing here
 //! reads a version control system's diff, so every backend gives the same result.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ use crate::diff::{self, Hunk, Options};
 use crate::graph::item_key;
 use crate::model::shared::Repositories;
 use crate::scan::{Item, Link, canonical_id};
+use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{self, Commit, FileChange, Vcs};
 use crate::{ErrorKind, Result, bail};
 
@@ -419,7 +420,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     // `impact` counts them.
     let mut notes = model_notes;
     if args.item.is_none() && scope.is_all() {
-        let home = Home::new(vcs.as_ref());
+        let home = Home::new(vcs.as_ref(), model);
         let w = ws.snapshot().world();
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
@@ -593,52 +594,89 @@ fn foreign_rev(
     e
 }
 
-/// This project's version control, to tell whether a revision given for an external
-/// project names the same commit there (`diff` and `impact`). Its repository is asked
-/// once, and only when a revision is given: it runs the version control.
+/// This project's version control, to tell which version of an external project stands for a
+/// revision given (`diff` and `impact`, [`Across`]).
 pub(super) struct Home<'v> {
+    across: Across<'v>,
     vcs: &'v dyn Vcs,
-    repository: std::cell::OnceCell<Option<std::path::PathBuf>>,
+    /// The model file, from the project's directory.
+    model: String,
+    /// By revision: the externals its model lists, with the versions it names.
+    listed: std::cell::RefCell<HashMap<String, Vec<crate::model::ExternalDecl>>>,
 }
 
 impl<'v> Home<'v> {
-    pub(super) fn new(vcs: &'v dyn Vcs) -> Self {
+    pub(super) fn new(vcs: &'v dyn Vcs, model: &crate::model::Model) -> Self {
         Home {
+            across: Across::new(vcs, &model.root),
             vcs,
-            repository: std::cell::OnceCell::new(),
+            model: model.rel_path(&model.model_path),
+            listed: Default::default(),
         }
     }
 
-    /// Refuses a revision of `revs` that names another commit in external project
-    /// `pid`'s version control `ext` than here. A revision names a commit of this
-    /// project's history: the external project is compared at it when it is in the same
-    /// repository, or when its own has the same commit. The hint names operation `op`.
-    pub(super) fn same_history(
+    /// The version of external project `pid` that this project's model names at `rev`.
+    fn named_at(&self, rev: &str, pid: &str) -> Result<Option<String>> {
+        let mut listed = self.listed.borrow_mut();
+        if !listed.contains_key(rev) {
+            let text = self.vcs.read_at(Some(rev), &self.model)?;
+            let model = text.and_then(|t| crate::model::shared::as_written(&t));
+            listed.insert(rev.to_string(), model.map_or(Vec::new(), |m| m.externals));
+        }
+        Ok((listed[rev].iter().find(|d| d.id == pid)).and_then(|d| d.version.clone()))
+    }
+
+    /// The revision that stands for `rev` in the history `ext` of the external project
+    /// `pid` in `dir`. A revision names a commit of this project's history: the external
+    /// project is compared at it when it is in the same repository, or when its own has the
+    /// same commit; else at the version this project's model names at `rev`, or at the
+    /// commit a nested repository is recorded at there. Refused where it names none. The
+    /// hint names operation `op`.
+    pub(super) fn there(
         &self,
         ext: &dyn Vcs,
-        op: &str,
-        pid: &str,
-        revs: &[Option<&str>],
-    ) -> Result<()> {
-        if revs.iter().all(Option::is_none) {
-            return Ok(());
+        dir: &std::path::Path,
+        (op, pid): (&str, &str),
+        rev: &str,
+    ) -> Result<String> {
+        if self.across.same(ext) || self.across.same_commit(rev, ext)? {
+            return Ok(rev.to_string());
         }
-        let mine = self.repository.get_or_init(|| self.vcs.repository());
-        if mine.is_some() && ext.repository() == *mine {
-            return Ok(());
+        let Some(version) = self.named_at(rev, pid)? else {
+            bail!(
+                NotAllowed,
+                "it is in another repository, where {rev} is not this project's commit \
+                 (`tyr {op} --project {pid}` compares it in its own; a `version` named under \
+                 `externals` lets later changes be compared here)"
+            );
+        };
+        match self.across.at(rev, ext, dir, Some(&version))? {
+            Ok(s) => Ok(s.rev),
+            Err(Unknown::Named(why)) => bail!(
+                NotAllowed,
+                "it is in another repository, and at {rev} {why} (`tyr {op} --project {pid}` \
+                 compares it in its own)"
+            ),
+            Err(Unknown::Unnamed) => unreachable!("a version is named"),
         }
-        for rev in revs.iter().flatten() {
-            let here = self.vcs.show(rev)?.commit.id;
-            match ext.show(rev) {
-                Ok(c) if c.commit.id == here => {}
-                _ => bail!(
-                    NotAllowed,
-                    "it is in another repository, where {rev} is not this project's commit \
-                     (`tyr {op} --project {pid}` compares it in its own)"
-                ),
-            }
-        }
-        Ok(())
+    }
+
+    /// [`Home::there`] of `base` and `head`, those that are given. With a `head` alone, the
+    /// base is this project's last commit, where that stands for another one there.
+    pub(super) fn both(
+        &self,
+        ext: &dyn Vcs,
+        dir: &std::path::Path,
+        of: (&str, &str),
+        (base, head): (Option<&str>, Option<&str>),
+    ) -> Result<(Option<String>, Option<String>)> {
+        let there = |rev: Option<&str>| rev.map(|r| self.there(ext, dir, of, r)).transpose();
+        let now = there(head)?;
+        let base = match base {
+            None if now.as_deref() != head => Some(self.vcs.head()),
+            b => b,
+        };
+        Ok((there(base)?, now))
     }
 }
 
@@ -658,16 +696,30 @@ fn external_diffs(
         // Without version control of its own, and not in this project's: no history.
         return Ok(Vec::new());
     };
+    let (then, now);
     let (changes, at) = match &args.commit {
         Some(rev) => {
-            home.same_history(vcs.as_ref(), "diff", pid, &[Some(rev)])?;
-            (vcs.show(rev)?.files, (At::Nowhere, At::Nowhere))
+            let there = home.there(vcs.as_ref(), &model.root, ("diff", pid), rev)?;
+            if there == *rev {
+                (vcs.show(rev)?.files, (At::Nowhere, At::Nowhere))
+            } else {
+                // A commit here is none there: what it changed is the version named.
+                let before = home.vcs.before(rev);
+                then = home.there(vcs.as_ref(), &model.root, ("diff", pid), &before)?;
+                now = Some(there);
+                let head = now.as_deref();
+                (
+                    vcs.changed(&then, head)?,
+                    (At::Rev(&then), head.map_or(At::WorkingTree, At::Rev)),
+                )
+            }
         }
         None => {
-            let revs = [args.base.as_deref(), args.head.as_deref()];
-            home.same_history(vcs.as_ref(), "diff", pid, &revs)?;
-            let base = args.base.as_deref().unwrap_or(vcs.head());
-            let head = args.head.as_deref();
+            let revs = (args.base.as_deref(), args.head.as_deref());
+            let (base, head) = home.both(vcs.as_ref(), &model.root, ("diff", pid), revs)?;
+            then = base.unwrap_or(vcs.head().to_string());
+            now = head;
+            let (base, head) = (then.as_str(), now.as_deref());
             (
                 vcs.changed(base, head)?,
                 (At::Rev(base), head.map_or(At::WorkingTree, At::Rev)),

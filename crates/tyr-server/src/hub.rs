@@ -245,7 +245,7 @@ fn vcs_state(ws: &Workspace) -> VcsState {
     tyr_core::vcs::watch_state(&paths)
 }
 
-fn check_counts(ws: &Workspace) -> CheckCounts {
+pub(crate) fn check_counts(ws: &Workspace) -> CheckCounts {
     let mut ws = ws.clone();
     match tyr_core::api::check::run(&mut ws, &Default::default()) {
         Ok(r) => CheckCounts::of(
@@ -723,7 +723,8 @@ impl Hub {
                 };
                 (unknown(&named, &disk)
                     || disk.look(&|f| named.contains(f)).is_some()
-                    || ws.missing_moved(None))
+                    || ws.missing_moved(None)
+                    || ws.versions_moved())
                 .then_some(named)
             })
             .await;
@@ -789,11 +790,15 @@ impl Hub {
         files.extend(delta.files.iter().cloned());
         files.sort();
         files.dedup();
-        // Why a project is missing is said in the check.
-        let lacks = |old: &Workspace| old.snapshot().lacks_the_same(ws.snapshot());
+        // Why a project is missing is said in the check, and what a copy is against the version
+        // named of it, which may change without a file.
+        let as_was = |old: &Workspace| {
+            let (old, new) = (old.snapshot(), ws.snapshot());
+            old.lacks_the_same(new) && old.same_versions(new)
+        };
         // Another project's files too: this one's links and check may differ by them.
         let same =
-            delta.is_empty() && files.is_empty() && !elsewhere && old.as_ref().is_some_and(lacks);
+            delta.is_empty() && files.is_empty() && !elsewhere && old.as_ref().is_some_and(as_was);
         let changed = !same;
         let check = changed.then(|| check_counts(&ws));
         let (externals, model) = match &old {
@@ -1063,8 +1068,9 @@ impl Hub {
         if broken && let Err(e) = ws.opens_in(round) {
             return tell(e);
         }
-        // A project it uses that could not be loaded is no file it looks at.
-        let back = !broken && ws.missing_moved(Some(round));
+        // No file it looks at: a project it uses that could not be loaded, and a tag or commit
+        // that came or moved in one whose version its model names.
+        let back = !broken && (ws.missing_moved(Some(round)) || ws.versions_moved());
         // Taken before the files are read: a write landing while they are read then
         // differs on the next tick and is read then. A look that finds a directory or an
         // ignore file changed walks: files may have come or gone.

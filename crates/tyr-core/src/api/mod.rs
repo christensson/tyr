@@ -44,7 +44,7 @@ pub mod set;
 pub mod shared;
 pub mod stamp;
 mod used;
-mod version;
+pub mod version;
 pub mod wire;
 
 use std::collections::HashMap;
@@ -109,6 +109,10 @@ pub struct External {
     /// Where it was looked for; `None` when no source names it.
     pub location: Option<Located>,
     pub state: ExternalState,
+    /// The version the opened project's model names of it, when it was loaded, and what the
+    /// copy is against that. Of this workspace alone: a server's projects share the copy,
+    /// and each may name another version of it.
+    pub version: Option<version::named::Judged>,
 }
 
 pub enum ExternalState {
@@ -125,6 +129,20 @@ pub struct Loaded {
 }
 
 impl External {
+    /// The same, sharing the project, for a snapshot that differs in something else.
+    fn again(&self) -> External {
+        External {
+            id: self.id.clone(),
+            direct: self.direct,
+            location: self.location.clone(),
+            state: match &self.state {
+                ExternalState::Loaded(l) => ExternalState::Loaded(l.clone()),
+                ExternalState::Unavailable(why) => ExternalState::Unavailable(why.clone()),
+            },
+            version: self.version.clone(),
+        }
+    }
+
     pub fn loaded(&self) -> Option<&Loaded> {
         match &self.state {
             ExternalState::Loaded(l) => Some(l),
@@ -184,7 +202,8 @@ impl Snapshot {
             derive: project.derive_time,
         };
         let keep = keep.for_externals();
-        let externals = load_externals(&project.model, locations, &texts, keep, with)?;
+        let mut externals = load_externals(&project.model, locations, &texts, keep, with)?;
+        version::named::judge(&project.model, &mut externals, with.round);
         let mut snap = Snapshot {
             project,
             graph,
@@ -211,7 +230,9 @@ impl Snapshot {
             graph: &self.graph,
         })];
         let mut problems = vec![None];
+        let mut versions = vec![None];
         for e in &self.externals {
+            versions.push(e.version.as_ref().map(|j| &j.named));
             problems.push(match &e.state {
                 ExternalState::Unavailable(why) => Some(why.as_str()),
                 ExternalState::Loaded(_) => None,
@@ -226,6 +247,7 @@ impl Snapshot {
             ids,
             members,
             problems,
+            versions,
             cross: &self.cross,
             queries: Some(&self.memo.queries),
         }
@@ -253,6 +275,17 @@ impl Snapshot {
             })
         }
         lacking(self).eq(lacking(other))
+    }
+
+    /// Whether the copies of other projects are against the versions named of them as in
+    /// `other`.
+    pub fn same_versions(&self, other: &Snapshot) -> bool {
+        fn named(
+            s: &Snapshot,
+        ) -> impl Iterator<Item = (&str, Option<&version::named::NamedVersion>)> {
+            (s.externals.iter()).map(|e| (e.id.as_str(), e.version.as_ref().map(|j| &j.named)))
+        }
+        named(self).eq(named(other))
     }
 
     /// The check of this state, computed on first use and kept ([`check::Checked`]).
@@ -305,6 +338,7 @@ fn load_externals(
                 direct,
                 location: None,
                 state: ExternalState::Unavailable(NOT_LOADED.into()),
+                version: None,
             });
             continue;
         }
@@ -327,6 +361,7 @@ fn load_externals(
             direct,
             location,
             state,
+            version: None,
         });
     }
     Ok(out)
@@ -1155,7 +1190,46 @@ impl Workspace {
         now: &crate::disk::DiskState,
         changes: &crate::disk::Changes,
     ) -> Result<()> {
-        self.refresh_files_with(now, changes, None)
+        self.refresh_files_with(now, changes, None)?;
+        self.refresh_versions(None);
+        Ok(())
+    }
+
+    /// Whether [`Workspace::refresh_versions`] has something to find again.
+    pub fn versions_moved(&self) -> bool {
+        version::named::moved(&self.snapshot.project.model, &self.snapshot.externals)
+    }
+
+    /// Look again what the copies of other projects are against the versions the model names
+    /// of them (ADR 0058), where a tag or commit may have come or moved since; true when one
+    /// is another than it was. No file is read for it when nothing did.
+    pub fn refresh_versions(&mut self, round: Option<&shared::Round>) -> bool {
+        let old = &self.snapshot;
+        if old.externals.iter().all(|e| e.version.is_none()) {
+            return false;
+        }
+        let mut externals: Vec<External> = old.externals.iter().map(External::again).collect();
+        let Some(other) = version::named::judge(&old.project.model, &mut externals, round) else {
+            return false;
+        };
+        let mut snap = Snapshot {
+            project: old.project.clone(),
+            graph: old.graph.clone(),
+            timing: old.timing,
+            externals,
+            cross: Cross::default(),
+            memo: match other {
+                true => Default::default(),
+                false => old.memo.clone(),
+            },
+        };
+        let cross = {
+            let w = snap.world();
+            Cross::new(&w.ids, &w.members)
+        };
+        snap.cross = cross;
+        self.replace_snapshot(snap);
+        other
     }
 
     /// [`Workspace::refresh_files`] in a round: what the round read already is not read
@@ -1166,7 +1240,9 @@ impl Workspace {
         changes: &crate::disk::Changes,
         round: &shared::Round,
     ) -> Result<()> {
-        self.refresh_files_with(now, changes, Some(round))
+        self.refresh_files_with(now, changes, Some(round))?;
+        self.refresh_versions(Some(round));
+        Ok(())
     }
 
     /// Whether the project can be loaded, or why not: asked, before its files are looked at,
@@ -1393,8 +1469,9 @@ impl Workspace {
             index: index.get(),
             derive: project.derive_time,
         };
-        let externals = (old.externals.iter().enumerate())
+        let mut externals: Vec<External> = (old.externals.iter().enumerate())
             .map(|(i, e)| External {
+                version: e.version.clone(),
                 id: e.id.clone(),
                 direct: e.direct,
                 location: e.location.clone(),
@@ -1408,6 +1485,8 @@ impl Workspace {
                 },
             })
             .collect();
+        let judged = version::named::judge(&project.model, &mut externals, with.round);
+        same.set(same.get() && judged != Some(true));
         let mut snap = Snapshot {
             project,
             graph: own_graph,

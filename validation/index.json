@@ -1052,6 +1052,15 @@
       ]
     },
     {
+      "case": "external-version-differs",
+      "hash": "cbd3c47e5954cb6d",
+      "id": "c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a10",
+      "title": "A named version of a project that cannot be compared is not taken for a match",
+      "verifies": [
+        "SW-PROJ-14"
+      ]
+    },
+    {
       "case": "file-type-not-allowed",
       "hash": "ba1aa7ec96e1ae5f",
       "id": "a94cd50a-3771-4aa4-8258-47be2b6fea09",
@@ -1524,6 +1533,16 @@
       "id": "5298bee6-3736-484f-a59d-b43017258711",
       "title": "Exceptions of a rule changed both ways",
       "verifies": [
+        "SW-REP-6"
+      ]
+    },
+    {
+      "case": "report-change-external-version",
+      "hash": "b813d92d5a471fbc",
+      "id": "c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a11",
+      "title": "Findings judged against another version than the one named",
+      "verifies": [
+        "SW-PROJ-14",
         "SW-REP-6"
       ]
     },
@@ -3591,7 +3610,7 @@
       "cases": [
         "unknown-project"
       ],
-      "hash": "75f8b46801205bbd",
+      "hash": "839d01e8d1559f61",
       "id": "dc40fe3d-50aa-4978-bd26-0b6c7328ad53",
       "key": "SW-PROJ-1",
       "title": "Project id and externals",
@@ -3690,6 +3709,20 @@
       "title": "A project that uses this one and is not available",
       "uses": [
         "U3"
+      ]
+    },
+    {
+      "cases": [
+        "external-version-differs",
+        "report-change-external-version"
+      ],
+      "hash": "b850f5895ce17b8f",
+      "id": "4ecf029e-dda6-4ada-b243-509f25394b64",
+      "key": "SW-PROJ-14",
+      "title": "The version of another project",
+      "uses": [
+        "U2",
+        "U5"
       ]
     },
     {
@@ -3800,10 +3833,11 @@
       "cases": [
         "report-change-event-rules",
         "report-change-exceptions",
+        "report-change-external-version",
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "5bdb959924044f3c",
+      "hash": "1dd9bcfd3b562d62",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -3873,6 +3907,7 @@
         "SW-PROJ-1",
         "SW-PROJ-2",
         "SW-PROJ-4",
+        "SW-PROJ-14",
         "SW-TREF-3",
         "SW-TREF-12"
       ],
@@ -3925,6 +3960,7 @@
         "SW-EVT-7",
         "SW-SCAN-4",
         "SW-PLAT-2",
+        "SW-PROJ-14",
         "SW-REP-1",
         "SW-REP-2",
         "SW-REP-3",

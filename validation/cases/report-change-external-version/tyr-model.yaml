@@ -1,0 +1,13 @@
+vcs: git
+id: down
+externals:
+  - {id: lib, path: lib, version: <base>}
+  - {id: other, path: other, version: <base>}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: satisfies, from: req, to: 'lib:need', review: true}

@@ -410,7 +410,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     if scope.is_all() {
-        let home = super::diff::Home::new(vcs.as_ref());
+        let home = super::diff::Home::new(vcs.as_ref(), model);
         for k in 1..w.members.len() {
             // One that only a listed project lists is no business of this one: another
             // customer's, say.
@@ -491,8 +491,8 @@ fn external_changes(
             "it sets no `vcs:` and is not in this project's repository"
         );
     };
-    home.same_history(vcs.as_ref(), "impact", pid, &[base, head])?;
-    let base = base.unwrap_or(vcs.head());
+    let revs = home.both(vcs.as_ref(), &model.root, ("impact", pid), (base, head))?;
+    let (base, head) = (revs.0.as_deref().unwrap_or(vcs.head()), revs.1.as_deref());
     let changes: Vec<FileChange> = vcs
         .changed(base, head)?
         .into_iter()

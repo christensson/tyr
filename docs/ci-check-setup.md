@@ -50,6 +50,11 @@ Before you rely on one:
   read them. A job without one ends with exit status 2 and `this project needs the project ID`
   when the model takes definitions from it, and `tyr projects` lists what is missing; a project
   that is only linked to is a warning, an error with `--require-externals`.
+- **Clone a project from another repository at the version you need.** Where the model names it
+  (`version: v2.0`, [which version of it](guide/several-projects.md#which-version-of-it)),
+  `--require-externals` fails for any other copy. A shallow clone must hold that tag:
+  `git clone --depth 1 --branch v2.0 URL`. To compare with the base's version as well
+  (`tyr report --base`), clone with the whole history.
 - **Pin third-party actions by commit**, not by tag, where your security rules ask for it.
 
 ## GitLab CI

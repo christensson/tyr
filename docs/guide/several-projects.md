@@ -58,6 +58,7 @@ externals:
   - id: acme/hw-reqs             # in another repository: found as described below
     url: https://example.com/hw-reqs.git   # optional: where to get a copy, shown when it is missing
     readonly: true               # maintained elsewhere: not changed from here
+    version: v2.0                # optional: the version this project needs (see below)
 ```
 
 An id is lower-case parts joined by `/`. The model never says where another repository is
@@ -142,6 +143,54 @@ stays missing it, and the project is named, as the link may be there
 ([below](#coverage-in-the-project-that-others-use)). Use `tyr check
 --require-externals` in CI and for releases, where every link must have been checked.
 
+### Which version of it
+
+A project may write down which version of another one it needs, as a tag or a commit of that
+project's repository:
+
+```yaml
+vcs: git
+externals:
+  - id: demo/lib
+    version: v2.0
+```
+
+`tyr check` then compares the copy it finds with that version and warns
+(`external-version-differs`) when it is another one, naming the version. `tyr projects` shows
+both: `at v1.0 (0427f7fd)  wants v2.0, which this copy does not have`. While the copy is
+another version, the messages about links into it say to get that version first, and give no
+command that would change your links. `--require-externals` makes the warning an error.
+
+- **What is compared** is the texts: the model and the files with tyr tags. A later commit
+  that changed only other files is still v2.0, and so is one with other line ends. An
+  uncommitted change, an untracked file with items or a missing file makes it another version.
+- **Name a tag or a commit**, not a branch: a branch names another commit tomorrow, so tyr says
+  that it is not compared. A tag that was moved names what it names now; name the commit where
+  that may happen. Put a commit of digits only, or like `12e4567`, in quotes if other programs
+  read the file; tyr keeps it as written.
+- **What tyr cannot know it says**: the copy has no such version (it is older, or a shallow
+  clone), it is in no git repository, or neither project sets `vcs: git`. It never calls such
+  a copy the version you need.
+- **Only this project is told.** Projects that need different versions of one product each name
+  their own, and one `tyr webui` or `tyr mcp --port` can serve them all: each is checked
+  against the version it names, also where they share one copy.
+- tyr fetches and checks out nothing. A project that needs an older version than the copy its
+  neighbours use gets a copy of its own (`git worktree add ../lib-1.0 v1.0`), named in its
+  `tyr-projects.yml`.
+
+The version also tells tyr what a change was judged against. When the project is in another
+repository, `tyr report --base`, `tyr diff --base` and `tyr impact --base` read it at the version
+your model named then, and list what the step from v1.0 to v2.0 changed and which of your links
+it makes suspect:
+
+```sh
+tyr report --base HEAD                # the model's version went from v1.0 to v2.0
+tyr impact --base HEAD                # what that reaches here
+```
+
+Without a named version, a change report says of a project in another repository that what
+changed in it is not known.
+
 ### When the other project's copy is older
 
 Links are judged against the copy of the other project that tyr finds on this machine. One
@@ -155,6 +204,8 @@ tyr projects                          # ../lib is still at v1.0
 git -C ../lib checkout v2.0           # the version the links were made for
 tyr check                             # clean, with every link as it was
 ```
+
+With the version named in the model ([above](#which-version-of-it)), `check` says so itself.
 
 Removing the link (`tyr unlink`) or confirming it (`tyr review`) would make the check clean
 too, and lose the trace or the review. Do that only when the copy is the right one: link what
@@ -229,7 +280,8 @@ events:
   rig-run; event types testrun`), and each taken event source and event type says `taken
   from …`.
 - `tyr diff` and `tyr report --base` read the other project at the same commit when it is
-  in the same repository, as it is now otherwise, and say so; they list a change of a
+  in the same repository, at the [version](#which-version-of-it) the model named then when it
+  is in another, as it is now otherwise, and say so; they list a change of a
   taken definition also when this model's file did not change. `tyr log` lists the commits
   that changed a taken definition, with a line such as `field_types[verdict] (from
   acme/platform).values: … → …`; the other project's further model changes are in `tyr
