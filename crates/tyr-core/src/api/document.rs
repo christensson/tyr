@@ -4,6 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod parts;
+pub use parts::{FromLine, in_parts};
+
 use serde_json::Value;
 
 use super::chapter::{Change, ChapterMove, LostLink, Step, Texts};
@@ -22,6 +25,8 @@ pub struct Document {
     pub layout: LayoutChoice,
     /// Whether the file is Markdown (else the text outside items is code).
     pub markdown: bool,
+    /// How many lines the file has.
+    pub lines: usize,
     pub parts: Vec<Part>,
 }
 
@@ -428,6 +433,7 @@ pub fn document(w: &World, k: usize, file: &str) -> Result<Document> {
         file: file.to_string(),
         layout: model.layout_choice(file, scan.doc.as_ref().and_then(|d| d.layout.as_deref())),
         markdown: ft.is_markdown(),
+        lines: lines.len(),
         parts,
     })
 }
@@ -522,9 +528,12 @@ pub struct DocArgs {
     /// Without `file`: also every other Markdown file (`items: 0`).
     #[serde(default)]
     pub all: bool,
+    /// With `file`: from this line on, or a part's `next_line`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_line: Option<FromLine>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct DocResult {
     /// Without `file`: the documents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -545,12 +554,50 @@ pub struct DocResult {
     /// with `item_text` its text and the values its layout places too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<DocPart>,
+    /// In a part of a document: where the next one starts, for `from_line`. Absent: this is
+    /// the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_line: Option<FromLine>,
+    /// In a part of a document: how many lines the file has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<usize>,
+    /// In the first part of a document too long for one answer: its headings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<DocHeading>,
+    /// How many lower headings `headings` leaves out.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub headings_left_out: usize,
+    /// The file's lines, whether Markdown, and the `from_line` asked for with how much of
+    /// what starts there is passed over: for [`in_parts`].
+    #[serde(skip)]
+    total_lines: usize,
+    #[serde(skip)]
+    markdown: bool,
+    #[serde(skip)]
+    pub from: Option<FromLine>,
+    #[serde(skip)]
+    skipped: usize,
+}
+
+/// A heading of a document's prose.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+pub struct DocHeading {
+    pub line: usize,
+    pub level: usize,
+    pub text: String,
 }
 
 /// Prose (`text`) or an item (`item`), with the line it starts on.
-#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Serialize, schemars::JsonSchema)]
 pub struct DocPart {
     pub line: usize,
+    /// Its last line in the file, where that is not its first. Not in the JSON.
+    #[serde(skip)]
+    pub end_line: usize,
+    /// Its beginning is left out: an earlier part of the document gave it, or `from_line`
+    /// is within it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -564,7 +611,8 @@ pub struct DocPart {
     /// A `<tyr-table>` starting on this line, its rows as they are now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<DocTable>,
-    /// For prose: a hash of its text, for `edit_doc`'s `expected`.
+    /// For prose: a hash of its text (all of it, also where only a part is given), for
+    /// `edit_doc`'s `expected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
 }
@@ -683,8 +731,53 @@ pub fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::Pa
     Ok((path, rel))
 }
 
+/// The refusal `e` of the file `file`, with the external projects that have it: a path that
+/// leads into one, or one that `list` gave for an item of another project.
+fn in_an_external(
+    ws: &crate::api::Workspace,
+    w: &World,
+    file: &str,
+    e: crate::Error,
+) -> crate::Error {
+    let path = crate::edit::normalize(&ws.locate(file));
+    if crate::store::exists(&path) && path.starts_with(&ws.project().model.root) {
+        return e;
+    }
+    let commands: Vec<String> = (w.members.iter().zip(&w.ids).skip(1))
+        .filter_map(|(m, id)| {
+            let model = &m.as_ref()?.project.model;
+            let root = crate::edit::normalize(&model.root);
+            let there = match path.strip_prefix(&root) {
+                Ok(rel) => root.join(rel),
+                Err(_) => root.join(file),
+            };
+            let is_its = model.file_type_for(&there).is_some() && crate::store::exists(&there);
+            let there = is_its.then(|| model.rel_path(&there))?;
+            Some(format!(
+                "`tyr {}doc {}`",
+                ws.tyr_in((*id)?),
+                crate::api::command_word(&there)
+            ))
+        })
+        .collect();
+    match commands.is_empty() {
+        true => e,
+        false => crate::Error::new(
+            e.kind,
+            format!(
+                "{}; an external project has it: {}",
+                e.message,
+                commands.join(", ")
+            ),
+        ),
+    }
+}
+
 pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> {
     let Some(file) = &args.file else {
+        if args.from_line.is_some() {
+            bail!(InvalidInput, "`from_line` needs `file`");
+        }
         let scope = crate::api::scope::Scope::resolve(ws, &[])?;
         let mut docs = documents(ws.project(), &scope);
         if args.all {
@@ -692,18 +785,15 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         }
         return Ok(DocResult {
             documents: Some(docs),
-            file: None,
-            id: None,
-            layout: None,
-            fields: BTreeMap::new(),
-            parts: Vec::new(),
+            ..DocResult::default()
         });
     };
-    let (_, rel) = rel_file(ws, file)?;
     let snap = ws.snapshot();
     let project = ws.project();
     let world = snap.world();
-    let doc = document(&world, 0, &rel)?;
+    let (rel, doc) = rel_file(ws, file)
+        .and_then(|(_, rel)| Ok((rel.clone(), document(&world, 0, &rel)?)))
+        .map_err(|e| in_an_external(ws, &world, file, e))?;
     let model = &project.model;
     // With the text, each item's values as its layout places them: the document's layout,
     // or for an item a list shows, the list's.
@@ -724,23 +814,18 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         .map(|p| match p {
             Part::Text { line, text } => DocPart {
                 line,
+                end_line: line + text.matches('\n').count(),
                 hash: Some(crate::scan::text_hash(&text)),
                 text: Some(text),
-                item: None,
-                listed: false,
-                found: false,
-                table: None,
+                ..DocPart::default()
             },
             Part::Item { index } => {
                 let it = &project.items[index];
                 DocPart {
                     line: it.line,
-                    text: None,
+                    end_line: it.end_line,
                     item: Some(doc_item(project, it, None, args.item_text, laid(None))),
-                    listed: false,
-                    found: false,
-                    table: None,
-                    hash: None,
+                    ..DocPart::default()
                 }
             }
             Part::Listed { r } => {
@@ -754,7 +839,6 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                             .flatten();
                         DocPart {
                             line: rf.line,
-                            text: None,
                             item: Some(doc_item(
                                 m.project,
                                 w.item(item),
@@ -763,19 +847,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                                 laid(list_name(rf.list)),
                             )),
                             listed: true,
-                            found: false,
-                            table: None,
-                            hash: None,
+                            ..DocPart::default()
                         }
                     }
                     _ => DocPart {
                         line: rf.line,
                         text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
-                        item: None,
                         listed: true,
-                        found: false,
-                        table: None,
-                        hash: None,
+                        ..DocPart::default()
                     },
                 }
             }
@@ -786,7 +865,6 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     .flatten();
                 DocPart {
                     line: project.queries[q].line,
-                    text: None,
                     item: Some(doc_item(
                         m.project,
                         world.item(item),
@@ -796,18 +874,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     )),
                     listed: true,
                     found: true,
-                    table: None,
-                    hash: None,
+                    ..DocPart::default()
                 }
             }
             Part::QueryNote { q, text } => DocPart {
                 line: project.queries[q].line,
                 text: Some(text),
-                item: None,
                 listed: true,
-                found: false,
-                table: None,
-                hash: None,
+                ..DocPart::default()
             },
             Part::Table { li, rows } => {
                 let l = &project.lists[li];
@@ -847,10 +921,8 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     .collect();
                 DocPart {
                     line: l.line,
-                    text: None,
-                    item: None,
+                    end_line: l.end_line,
                     listed: true,
-                    found: false,
                     table: Some(DocTable {
                         headings: (columns.iter())
                             .map(|c| crate::refs::heading_in(&project.model, c))
@@ -860,20 +932,26 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         written: crate::refs::written_in(project, li),
                         fails: failing.contains(&li),
                     }),
-                    hash: None,
+                    ..DocPart::default()
                 }
             }
         })
         .collect();
     let d = project.doc(&rel);
-    Ok(DocResult {
-        documents: None,
+    let whole = DocResult {
         id: d.and_then(|d| d.raw_id.as_ref().map(|_| d.id.clone())),
         layout: d.and_then(|d| d.tag.as_ref()?.layout.clone()),
         fields: d.map(|d| d.fields.clone()).unwrap_or_default(),
         file: Some(rel),
         parts,
-    })
+        total_lines: doc.lines,
+        markdown: doc.markdown,
+        ..DocResult::default()
+    };
+    match args.from_line {
+        Some(at) => parts::from_line(whole, at),
+        None => Ok(whole),
+    }
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -905,7 +983,7 @@ pub struct EditDocArgs {
     /// Add under this heading: after its own text, a heading or `move` as its last subchapter.
     #[serde(default)]
     pub under: Option<String>,
-    /// Move this heading's chapter of `file`; it takes its place's level.
+    /// Move this heading's chapter of `file`, removed if left empty; it takes its place's level.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
     /// With `move`: the file it goes to (created if missing), at its end unless placed.

@@ -27,6 +27,21 @@ is not on this machine), the server starts too, and its instructions and its fir
 the reason: the assistant repairs the model with `tyr_edit_model`, or asks you where the
 missing project is, and does not start a new one. `tyr_init` refuses to write over a model.
 
+**Long answers.** An answer holds at most 40 kB, since a client cuts a longer one off.
+
+- `tyr_doc {file}` gives a longer document in parts. Each ends with the lines it holds and the
+  `from_line` of the next (`next_line` in the data); the first also lists the document's
+  headings with their lines, at most 100, to go straight to a chapter. A part is of the file
+  as it is when it is read: an edit meanwhile moves the lines.
+- An answer of another tool is refused with its size and what narrows that very tool: `limit`
+  for a list, `summary` for a check.
+- A write always answers in full.
+
+A mistaken argument is named with what it takes (`` `depth`: expected a number, got "x" ``),
+and one that another tool has with that tool. Where a list of texts is expected, one text will
+do. `tyr_set` with `check: true` shows what a new title or text would change, and what
+`tyr_check` would then report, without writing it.
+
 Hints in messages name tools
 rather than commands (`tyr_assign_ids`, not `tyr check --fix`); one for another directory
 names the tool on a server started there (`tyr_check` on `tyr -C sw/reqs mcp`).

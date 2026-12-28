@@ -23,7 +23,10 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
 
+mod answer;
 mod guide;
+
+use answer::{Asked, only_its_own};
 
 use crate::render::{LinkText, Styles, Text};
 use crate::render::{error_for_tools, for_tools};
@@ -32,10 +35,6 @@ use tyr_core::api::ops::{self, Kind, Output};
 use tyr_core::model::Model;
 
 const PREFIX: &str = crate::render::TOOL_PREFIX;
-
-/// The largest result a read tool returns, in bytes; a larger one is refused with advice on
-/// narrowing it, since a client would cut it off or fill its context with it.
-const MAX_RESULT: usize = 40_000;
 
 #[derive(Clone)]
 pub struct TyrServer {
@@ -275,6 +274,8 @@ impl TyrServer {
                 .map(|(v, text)| (v, for_tools(&text)));
         }
         let op = find(name)?;
+        only_its_own(&op, &args, self.access)?;
+        let asked = Asked::of(&op, &args, self.files);
         let r = self.route(&op, &mut args, &mut |p| {
             let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), p)?;
             // Read-only from here (`readonly: true`): a write names the tool on a server
@@ -282,9 +283,8 @@ impl TyrServer {
             let home = s.home_project(op.name);
             Ok((s.id, s.home, s.dir, home))
         })?;
-        let writes = op.writes(&args);
         let out = op.run_external(&r.dir, r.access, crate::config::locations(), r.home, args)?;
-        finish(out, writes, self.files)
+        asked.answer(out)
     }
 
     /// Where a call runs, from its `project` argument (removed from `args`, but for `list`,
@@ -374,6 +374,7 @@ impl TyrServer {
         use tyr_core::api::wire::Source;
         let op = find(name)?;
         project_is_text(&args)?;
+        only_its_own(&op, &args, self.access)?;
         let writes = op.writes(&args);
         // Until it is answered, and until its work is done if its client goes away: the
         // terminal UI beside it waits for both before it quits.
@@ -418,6 +419,7 @@ impl TyrServer {
             return out;
         };
         let mut args = args;
+        let asked = Asked::of(&op, &args, self.files);
         let id = project.id.clone();
         self.route(&op, &mut args, &mut |_| {
             Ok((project.id.clone(), project.home, project.dir.clone(), None))
@@ -435,12 +437,11 @@ impl TyrServer {
             look: true,
             access: None,
         };
-        let files = self.files;
         let working = under_way.clone();
         let (out, _) = hub
             .run_then(&id, op.name, args, &by, move |out| {
                 let _working = working;
-                finish(out, writes, files)
+                asked.answer(out)
             })
             .await;
         out?
@@ -505,31 +506,6 @@ fn cut_off(dir: &Path) -> Option<String> {
 /// reads.
 fn stoppable(name: &str, args: &Value) -> bool {
     find(name).is_ok_and(|op| op.stoppable(args))
-}
-
-/// A tool's answer from its operation's result: the structured result with tyr's messages
-/// naming tools, and the text (in file mode with each item's lines). A read whose result
-/// is larger than an answer should hold is refused with advice on narrowing it.
-fn finish(out: Output, writes: bool, files: bool) -> tyr_core::Result<(Value, String)> {
-    let (mut value, mut text) = (out.to_json(), text(&out));
-    tools_in_json(&mut value);
-    // A result's own `note` is tyr's; one further in may be the user's (a pin's, a place's).
-    if let Some(Value::String(note)) = value.get_mut("note") {
-        *note = for_tools(note);
-    }
-    let size = value.to_string().len().max(text.len());
-    if size > MAX_RESULT && !writes {
-        return Err(tyr_core::err!(
-            InvalidInput,
-            "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check, coverage or events for summary; show gives one item in full",
-            size / 1000,
-            MAX_RESULT / 1000
-        ));
-    }
-    if files {
-        text = with_ranges(&text, &value);
-    }
-    Ok((value, text))
 }
 
 /// `text` with each item's place `file:line` written as `file:line-end`, the lines to read
@@ -825,15 +801,15 @@ fn text(out: &Output) -> String {
 const INSTRUCTIONS: &str = "\
 tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code comments, validated against tyr-model.yaml. Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).
 
-Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check once at the end.
+Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check at the end also reports missing links to new items.
 
 - `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
 - Refer to items by key (such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
-- Change an item's wording with tyr_set {item, replace, with} or {title}, many items with {query, fields}, after a look with check; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
+- Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` shows either first; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete; tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
-- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on more than a few items.
+- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on many items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
 - tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";
 
@@ -842,10 +818,10 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 const FILE_MODE: &str = "This server runs in file mode: edit the items' files with your own file tools. Answers give each item of this project as `file:line-end` in their text and as `file`, `line` and `end_line` in their data, relative to the project root {root}: the lines of its tags (in Markdown the ```xml tyr fences lie just outside): read those lines, edit them, then call tyr_assign_ids, which gives new items their ids, turns links and references written by key into ids and rewrites what tyr writes, and tyr_check. tyr_guide {section: \"Editing files by hand\"} describes the file format. Use the tools where tyr is needed: tyr_review to confirm a link after reading both items (never write `reviewed=` yourself), tyr_edit_model for the model, and tyr_create when you want the next free key (`key: PREFIX-#`).";
 
 /// The writing part of the order of work, which file mode replaces with [`FILE_WRITES`].
-const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check once at the end.";
+const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check at the end also reports missing links to new items.";
 
 /// The order of work's writing part in file mode.
-const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check after each change, and fix what it reports; the write tools answer with `findings`, what the write changed in the check (fix those).";
+const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check after each change, and fix what it reports; the write tools answer with `findings`, what the write changed in the check (fix those); tyr_check also reports missing links to new items.";
 
 /// The sentence of the instructions that file mode replaces.
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";

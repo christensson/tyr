@@ -1873,6 +1873,7 @@ fn run_project(
             rendered: _,
             outline: _,
             item_text: _,
+            from_line: _,
             // Only for the terminal UI, which ran above; a write refuses the last two
             // (`for_the_ui`).
             tui: _,
@@ -1908,22 +1909,27 @@ fn run_project(
             path: Some(file),
             outline,
             item_text,
+            from_line,
             ..
-        }) if outline || item_text => {
+        }) if outline || item_text || from_line.is_some() => {
             let r = api::document::run_doc(
                 ws,
                 &api::document::DocArgs {
                     file: Some(file),
                     item_text,
-                    all: false,
+                    from_line,
+                    ..Default::default()
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Doc(DocCli {
-            outline, item_text, ..
-        }) if outline || item_text => {
-            bail!("--outline and --item-text show one file; give its path");
+            outline,
+            item_text,
+            from_line,
+            ..
+        }) if outline || item_text || from_line.is_some() => {
+            bail!("--outline, --item-text and --from-line show one file; give its path");
         }
         Command::Doc(DocCli {
             path,
@@ -1961,8 +1967,7 @@ fn run_project(
                         ws,
                         &api::document::DocArgs {
                             file: Some(p.clone()),
-                            item_text: false,
-                            all: false,
+                            ..Default::default()
                         },
                     )?;
                     let mode = show_mode(plain, rendered)?;

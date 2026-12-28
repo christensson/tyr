@@ -71,6 +71,7 @@ CoverageResult.rules
 CoveredFrom.items
 CoveredFrom.project
 CreateManyResult.created
+CreateManyResult.findings
 CreateResult.end_line
 CreateResult.file
 CreateResult.findings
@@ -107,6 +108,8 @@ DocCount.items
 DocCount.obsolete
 DocCount.project
 DocCount.refs
+DocHeading.line
+DocHeading.text
 DocItem.id
 DocItem.item
 DocItem.obsolete
@@ -131,6 +134,7 @@ DocResult.fields
 DocResult.file
 DocResult.id
 DocResult.layout
+DocResult.lines
 DocResult.parts
 DocRow.cells
 DocRow.item

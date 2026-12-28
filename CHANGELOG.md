@@ -659,6 +659,17 @@ pre-release and builds from source.
 - Web UI: an answer that a later search, choice or closed view made old is dropped with its request,
   so that the server stops working on it. In Search it can no longer change what is chosen, and
   the item pane shows the item chosen last without waiting for those stepped over.
+- An assistant gets a long document in parts instead of a refusal: `tyr_doc` ends each part with the
+  `from_line` of the next, and the first lists the headings. `tyr doc FILE --from-line N` reads
+  from a line on. A file of a linked project is refused with the command that reads it there.
+- `tyr set --check` takes `--title`, `--text` and `--replace` too, and says what `tyr check` would
+  then report.
+- An argument of the wrong type is named, with what it takes (`` `depth`: expected a number, got
+  "x" ``), one given to the wrong tool names the right one, and one text will do where a list of
+  texts is expected.
+- `tyr create --from` and `tyr_create` with several items show what became out of date beside them
+  once, apart from the items; `tyr delete` offers to delete linking items along only where it can;
+  `tyr_point` finds a link by its two ends.
 - `tyr diff`, `log` and a change report name a changed entry of `externals` by its id
   (`externals[demo/lib].path: ../lib → ../lib2`) instead of showing the whole list.
 - `tyr webui`, `tyr mcp --port` and `tyr tui --mcp` load each linked project once, however many of

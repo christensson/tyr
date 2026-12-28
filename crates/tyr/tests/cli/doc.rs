@@ -1350,3 +1350,31 @@ fn readonly_is_refused_beside_a_change() {
     }
     assert_eq!(files.map(|f| read(p, f)), before);
 }
+
+/// <tyr-item id="cdb42093-dca0-459b-9298-15e6f416c9f9" type="integrationtest">
+/// `tyr doc FILE --from-line N` gives the file from line N on, in one piece, with a last line
+/// saying which lines; past the end, or without a file, it is refused. A file of an external
+/// project is refused with the command that reads it there, which does.
+/// <tyr-link type="verifies" target="f770d495-a836-47d4-8f52-a23fde07fea8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_document_from_a_line() {
+    let d = example();
+    let p = d.path();
+    let long: String = (1..=9000).map(|n| format!("Line {n} of it.\n\n")).collect();
+    std::fs::write(p.join("long.md"), format!("# Long\n\n{long}")).unwrap();
+    let r = tyr(p, &["doc", "long.md", "--outline", "--from-line", "4003"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("Line 2000 of it."));
+    assert!((2001..=9000).all(|n| r.stdout.contains(&format!("Line {n} of it."))));
+    let last = r.stdout.lines().last().unwrap();
+    assert_eq!(last, "Lines 4003 to 18002 of 18002: the end of the file.");
+    let r = tyr(p, &["doc", "long.md", "--from-line", "18003"]);
+    assert!(r.stderr.contains("has 18002 lines"), "{}", r.stderr);
+    assert_ne!(tyr(p, &["doc", "--from-line", "3"]).code, 0);
+    let r = tyr(p, &["doc", "requirements/customer.md", "--outline"]);
+    let how = "tyr --project tyr/brake-customer-reqs doc requirements/customer.md";
+    assert!(r.stderr.contains(&format!("`{how}`")), "{}", r.stderr);
+    let r = tyr(p, &how.split(' ').skip(1).collect::<Vec<_>>());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+}

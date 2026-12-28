@@ -84,6 +84,21 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 ```
 
 ```xml tyr
+<tyr-item id="f770d495-a836-47d4-8f52-a23fde07fea8" type="sw-req" status="implemented">
+```
+
+### Read a document from a line
+
+`doc` shall take `from_line` (`tyr doc FILE --from-line N`): what holds that line first, prose cut there, then the rest of the file, with the number of its lines; a line past the end shall be refused. Over MCP, a document larger than an answer should hold (SW-MCP-4) shall come in parts that each fit, never refused for its size: cut before an item, in prose at a heading, a blank line, a line or a word, in a table between its rows, in an item's text as in prose. Each part shall say which lines it gives of how many, and give as `next_line` what the next call takes as `from_line`; reading on until there is none shall give everything once, also where many items or rows come from one line of the file. A part that starts within a text or a table shall say so, and prose shall keep the hash of the whole. The first part shall list the headings with their lines, at most 100, and how many are left out. A value larger than an answer by itself shall be shortened, saying by how much. On the command line everything shall be written as asked, in one piece. A file of an external project shall be refused with the command that reads it there.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-18</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="3933be23-2291-4da6-a465-58662a06b0be" type="sw-req" status="implemented">
 ```
 

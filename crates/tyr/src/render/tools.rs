@@ -95,7 +95,7 @@ fn as_tool(cmd: &str) -> Option<String> {
         "doc"
             if words
                 .iter()
-                .any(|w| ["--replace", "--add", "--from"].contains(w)) =>
+                .any(|w| ["--replace", "--add", "--move", "--from"].contains(w)) =>
         {
             "edit_doc"
         }

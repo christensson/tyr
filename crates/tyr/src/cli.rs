@@ -1029,6 +1029,10 @@ pub struct DocCli {
     /// the `doc` operation).
     #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered", "add", "replace", "from"])]
     pub item_text: bool,
+    /// For a file: the outline (or --item-text) from line N on: what holds that line first,
+    /// prose cut there.
+    #[arg(long, value_name = "N", conflicts_with_all = ["containing", "tree", "tui", "all", "plain", "rendered", "add", "replace", "move_section", "from"])]
+    pub from_line: Option<tyr_core::api::document::FromLine>,
     /// Prose of the file to replace (outside every item); it must occur once. With --add,
     /// the `edit_doc` operation (`tyr_edit_doc` over MCP).
     #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]

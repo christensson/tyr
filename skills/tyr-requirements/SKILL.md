@@ -33,8 +33,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
    out of date). Fix them as you go. `tyr_delete` refuses an item that a reference, list
    or table names; remove those with `tyr_ref {remove}` first (`force` deletes anyway and
    leaves them dangling).
-4. `tyr_check` (with `strict` for wording rules; it then fails on warnings too) once at the
-   end, and fix what it reports. A project with no item yet gets a `no-items` warning (so
+4. `tyr_check` (with `strict` for wording rules; it then fails on warnings too) at the end,
+   and fix what it reports: also the links that new items still need from others, which no
+   write reports. A project with no item yet gets a `no-items` warning (so
    `strict` fails); `unreadable` and `unclosed-code` errors name files whose items were
    not read. For CI, on the command line, `tyr coverage --strict` and
    `tyr review --list --strict` are gates too: they exit 1 unless every rule is met in
@@ -205,6 +206,8 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 Create related items in one `tyr_create {type, file, items: [...]}` call: later items may
 link to earlier ones by key, and keys count up in order. Read a whole document, prose and
 item text in order (and each item's id and layout values, `placed`), with `tyr_doc {file, item_text: true}`.
+A long one comes in parts: go on with the same call and `from_line`, which each part names
+(`next_line`); the first lists the headings with their lines.
 
 ## The tools in detail
 

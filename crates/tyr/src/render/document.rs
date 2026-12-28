@@ -72,43 +72,89 @@ impl Text for DocResult {
             out.push('\n');
         }
         for p in &self.parts {
-            if let Some(t) = &p.table {
-                // The table as a grid, its rows as they are now.
-                let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
-                let lines = tyr_core::refs::grid(&t.headings, &cells, false);
-                out.push_str(&format!("{:>4}  {}\n\n", p.line, lines.join("\n      ")));
-                continue;
-            }
-            if let Some(t) = &p.text {
-                out.push_str(&format!(
-                    "{:>4}  {}\n\n",
-                    p.line,
-                    t.replace('\n', "\n      ")
-                ));
-            }
-            if let Some(it) = &p.item {
-                let mark = if it.obsolete { " (obsolete)" } else { "" };
-                match &it.text {
-                    Some(t) => out.push_str(&format!(
-                        "{:>4}  [{} {}] {}{mark}\n      {}\n\n",
-                        p.line,
-                        s.id(&it.item),
-                        s.dim(&it.item_type),
-                        it.title,
-                        t.trim_end().replace('\n', "\n      ")
-                    )),
-                    None => out.push_str(&format!(
-                        "{:>4}  [{} {}] {}{mark}\n\n",
-                        p.line,
-                        s.id(&it.item),
-                        s.dim(&it.item_type),
-                        it.title
-                    )),
-                }
-            }
+            out.push_str(&doc_part(p, s));
+        }
+        if self.lines.is_some() {
+            out.push_str(&doc_lines(self));
         }
         out
     }
+}
+
+/// A part of a document as text, under the number of the line it starts on.
+pub fn doc_part(p: &tyr_core::api::document::DocPart, s: &Styles) -> String {
+    let mut out = String::new();
+    if let Some(t) = &p.table {
+        // The table as a grid, its rows as they are now.
+        let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
+        let lines = tyr_core::refs::grid(&t.headings, &cells, false);
+        return format!("{:>4}  {}\n\n", p.line, lines.join("\n      "));
+    }
+    if let Some(t) = &p.text {
+        out.push_str(&format!(
+            "{:>4}  {}\n\n",
+            p.line,
+            t.replace('\n', "\n      ")
+        ));
+    }
+    if let Some(it) = &p.item {
+        let mark = if it.obsolete { " (obsolete)" } else { "" };
+        let goes_on = if p.continued {
+            " (its text goes on)"
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "{:>4}  [{} {}] {}{mark}{goes_on}\n",
+            p.line,
+            s.id(&it.item),
+            s.dim(&it.item_type),
+            it.title,
+        ));
+        if let Some(t) = &it.text {
+            let t = t.trim_end().replace('\n', "\n      ");
+            out.push_str(&format!("      {t}\n"));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Which lines of the file a part of a document gives, and how to read on.
+fn doc_lines(r: &DocResult) -> String {
+    let mut out = String::new();
+    if !r.headings.is_empty() {
+        out.push_str("Headings of the whole file, by line:\n");
+        for h in &r.headings {
+            out.push_str(&format!(
+                "{:>4}  {} {}\n",
+                h.line,
+                "#".repeat(h.level),
+                h.text
+            ));
+        }
+        if r.headings_left_out > 0 {
+            out.push_str(&format!("      and {} lower ones\n", r.headings_left_out));
+        }
+        out.push('\n');
+    }
+    let lines = r.lines.unwrap_or_default();
+    let from = (r.from.map(|f| f.line))
+        .or(r.parts.first().map(|p| p.line))
+        .unwrap_or(1);
+    out.push_str(&match r.next_line {
+        Some(next) => {
+            let to = match next.skip {
+                0 => (next.line - 1).to_string(),
+                _ => format!("{} (not all of that one)", next.line),
+            };
+            format!(
+                "Lines {from} to {to} of {lines}. For the rest, make the same call with `from_line: {next}`.\n"
+            )
+        }
+        None => format!("Lines {from} to {lines} of {lines}: the end of the file.\n"),
+    });
+    out
 }
 
 /// A Markdown file without items, read (`tyr doc FILE`): its path in bold, then its prose

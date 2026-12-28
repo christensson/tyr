@@ -40,7 +40,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `history.rs` log and impact (`history/item.rs` an item's commits,
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
-  reaches), `document.rs` doc and edit_doc, `reference.rs` ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it
+  reaches), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a
   new key rewrites (ADR 0015);
@@ -164,7 +164,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   time, `selftest/report.rs` its Markdown, `selftest/known.rs` the known issues of its
   version, `selftest/events.rs` `--events`; ADR 0040), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
-  `for_tools`), `mcp.rs` (`mcp/guide.rs` `tyr_guide`), `complete.rs`
+  `for_tools`), `mcp.rs` (`mcp/guide.rs` `tyr_guide`; `mcp/answer.rs` how large an
+  answer may be: parts, the text alone, what narrows each tool), `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key
   dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in

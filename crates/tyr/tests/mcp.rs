@@ -3193,3 +3193,192 @@ fn a_write_cut_off_is_said_over_mcp() {
     assert_eq!(r["structuredContent"]["note"], note, "{r}");
     assert!(r["content"][0]["text"].as_str().unwrap().contains(note));
 }
+
+/// <tyr-item id="d7258ece-aba3-48e5-812a-b6827eb61f31" type="integrationtest">
+/// A document larger than an answer comes in parts, each under 40 kB: following `next_line`
+/// gives every line, table row, item and item text once, also a line of 60 kB, an item of
+/// 90 kB and the items one query lists; the first part names the headings, and `from_line`
+/// with one starts there. No part of it is refused.
+/// <tyr-link type="verifies" target="f770d495-a836-47d4-8f52-a23fde07fea8"></tyr-link>
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_long_document_in_parts() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let mut prose = String::from("# Report\n");
+    for n in 1..=60 {
+        prose.push_str(&format!("\n## Chapter {n}\n"));
+        for k in 0..5 {
+            prose.push_str(&format!("\nc{n}p{k} {}\n", "words that go on ".repeat(15)));
+        }
+    }
+    prose.push_str("\n| a | b |\n|---|---|\n");
+    (0..3000).for_each(|k| prose.push_str(&format!("| r{k} | {k} |\n")));
+    prose.push_str("\n## One line\n\n");
+    (0..10_000).for_each(|k| prose.push_str(&format!("w{k} ")));
+    prose.push_str("\n\n## Last\n\nThe end.\n");
+    std::fs::write(d.path().join("report.md"), &prose).unwrap();
+    let mut items = String::from("# Items\n");
+    for n in 0..700 {
+        let body = format!("b{n} ").repeat(if n == 300 { 18_000 } else { 3 });
+        items.push_str(&format!(
+            "\n<tyr-item id=\"{:08x}-0000-4000-8000-000000000000\" type=\"req\">\nItem {n}\n\n{body}\n</tyr-item>\n",
+            n + 1
+        ));
+    }
+    std::fs::write(d.path().join("items.md"), items).unwrap();
+    std::fs::write(
+        d.path().join("lists.md"),
+        concat!(
+            "# Lists\n\n<tyr-list>\n<tyr-query q=\"true\"/>\n</tyr-list>\n\nBetween.\n\n",
+            "<tyr-table columns=\"id, title\">\n<tyr-query q=\"true\"/>\n</tyr-table>\n\nAfter.\n",
+        ),
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), true);
+    // Every part of a file, read on until there is none.
+    let mut read = |args: Value| -> Vec<Value> {
+        let mut parts = Vec::new();
+        let mut from = Value::Null;
+        loop {
+            let mut a = args.clone();
+            if !from.is_null() {
+                a["from_line"] = from.clone();
+            }
+            let r = c.call("tyr_doc", a);
+            assert_eq!(r["isError"], false, "{args} {from}: {r}");
+            let (v, text) = (&r["structuredContent"], &r["content"][0]["text"]);
+            let text = text.as_str().unwrap();
+            assert!(v.to_string().len() <= 40_000 && text.len() <= 40_000);
+            parts.push(v.clone());
+            assert!(parts.len() < 60, "{args}: no end at {from}");
+            if v["next_line"].is_null() {
+                assert!(text.ends_with("the end of the file.\n"), "{args}");
+                return parts;
+            }
+            let on = match &v["next_line"] {
+                Value::String(s) => s.clone(),
+                n => n.to_string(),
+            };
+            let last = text.lines().last().unwrap();
+            assert!(last.ends_with(&format!("`from_line: {on}`.")), "{last}");
+            assert_ne!(v["next_line"], from);
+            from = v["next_line"].clone();
+        }
+    };
+    let words = |t: &str| t.split_whitespace().map(String::from).collect::<Vec<_>>();
+    let all = |parts: &[Value], of: &dyn Fn(&Value) -> Vec<String>| -> Vec<String> {
+        (parts.iter())
+            .flat_map(|v| v["parts"].as_array().unwrap())
+            .flat_map(of)
+            .collect()
+    };
+    let parts = read(json!({"file": "report.md"}));
+    let got = all(&parts, &|p| words(p["text"].as_str().unwrap_or("")));
+    assert_eq!(got, words(&prose));
+    let hash = &parts[0]["parts"][0]["hash"];
+    assert!(parts.iter().all(|v| v["parts"][0]["hash"] == *hash));
+    assert_eq!(parts[0]["lines"], prose.lines().count());
+    let headings = parts[0]["headings"].as_array().unwrap();
+    assert_eq!(headings.len(), 63);
+    assert!(parts[1..].iter().all(|v| v["headings"].is_null()));
+    let forty = &headings[40];
+    assert_eq!(forty["text"], "Chapter 40");
+
+    let own = |p: &Value| vec![p["item"]["title"].as_str().unwrap_or("").to_string()];
+    let titles: Vec<String> = (0..700).map(|n| format!("Item {n}")).collect();
+    let parts = read(json!({"file": "items.md"}));
+    assert_eq!(all(&parts, &own)[1..], titles);
+    let parts = read(json!({"file": "items.md", "item_text": true}));
+    let got = all(&parts, &|p| words(p["item"]["text"].as_str().unwrap_or("")));
+    let of = |t: &str| got.iter().filter(|w| *w == t).count();
+    assert_eq!((of("b299"), of("b300"), of("b301")), (3, 18_000, 3));
+    let parts = read(json!({"file": "lists.md"}));
+    let listed = all(&parts, &own);
+    assert_eq!(listed.iter().filter(|t| !t.is_empty()).count(), 700);
+    let rows = all(&parts, &|p| {
+        (p["table"]["rows"].as_array().into_iter().flatten())
+            .map(|r| r["cells"][1].as_str().unwrap().to_string())
+            .collect()
+    });
+    assert_eq!(rows, titles);
+
+    let r = c.call(
+        "tyr_doc",
+        json!({"file": "report.md", "from_line": forty["line"]}),
+    );
+    let first = &r["structuredContent"]["parts"][0];
+    assert!(
+        first["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("## Chapter 40\n")
+    );
+    assert_eq!(first["continued"], true);
+}
+
+/// <tyr-item id="ea7aeabd-cc06-4db6-bf90-b30eb3d7ac7e" type="integrationtest">
+/// `tyr_set` with `check` and a new title or text answers what the write then says, on a
+/// read-only server too, and changes no file; an argument of the wrong type is named; one that
+/// another tool has names that tool, also where the server does not offer it; and `tyr_doc` of
+/// a file of an external project names the call that reads it.
+/// <tyr-link type="verifies" target="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7"></tyr-link>
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// <tyr-link type="verifies" target="f770d495-a836-47d4-8f52-a23fde07fea8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_answer_to_go_on_from() {
+    let d = common::example();
+    let p = d.path();
+    let mut c = Client::start(p, true);
+    let title = json!({"item": "SYS-BRK-1", "title": "Brake at once", "check": true});
+    let looked = c.call("tyr_set", title.clone());
+    assert_eq!(looked["isError"], false, "{looked}");
+    let looked = &looked["structuredContent"];
+    let old = c.call("tyr_show", json!({"item": "SYS-BRK-1"}));
+    assert_eq!(old["structuredContent"]["title"], "Brake on pedal press");
+    let mut says = |tool: &str, args: Value| {
+        let r = c.call(tool, args);
+        assert_eq!(r["isError"], true, "{r}");
+        r["content"][0]["text"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        says("tyr_trace", json!({"item": "SYS-BRK-1", "depth": "x"})),
+        "invalid arguments: `depth`: expected a number, got \"x\""
+    );
+    assert_eq!(
+        says(
+            "tyr_doc",
+            json!({"file": "requirements/overview.md", "move": "Limits"})
+        ),
+        "invalid arguments: unknown argument 'move'; `tyr_edit_doc` has it, which this read-only server does not offer"
+    );
+    let there = "`tyr_doc (requirements/customer.md, project: tyr/brake-customer-reqs)`";
+    for file in [
+        "requirements/customer.md",
+        "../brake-customer-reqs/requirements/customer.md",
+    ] {
+        let said = says("tyr_doc", json!({"file": file}));
+        assert!(said.ends_with(&format!("has it: {there}")), "{said}");
+    }
+    let said = says("tyr_doc", json!({"file": "requirements/none.md"}));
+    assert!(!said.contains("external"), "{said}");
+
+    let mut c = Client::start(p, false);
+    let mut args = title;
+    args["check"] = json!(false);
+    let did = c.call("tyr_set", args);
+    let did = &did["structuredContent"];
+    for k in ["changed", "lines", "findings", "suspect"] {
+        assert_eq!(looked[k], did[k], "{k}");
+    }
+    assert!(did["suspect"].as_u64() > Some(0), "{did}");
+    let said = c.call("tyr_model", json!({"replace": "a", "with": "b"}));
+    let said = said["content"][0]["text"].as_str().unwrap();
+    assert!(
+        said.ends_with("'replace'; `tyr_edit_model` has it")
+            || said.ends_with("'with'; `tyr_edit_model` has it"),
+        "{said}"
+    );
+}

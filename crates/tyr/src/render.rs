@@ -55,7 +55,7 @@ use coverage::coverage_lines;
 #[cfg(feature = "tui")]
 pub use coverage::coverage_verdict;
 pub use document::{
-    DocList, LayoutItem, NamedValue, doc_about, doc_about_shown, layout_text, prose_text,
+    DocList, LayoutItem, NamedValue, doc_about, doc_about_shown, doc_part, layout_text, prose_text,
 };
 pub use history::{
     commit_log_text, log_empty_text, log_end_text, log_since, log_start_text, model_lines,

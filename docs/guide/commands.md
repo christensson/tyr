@@ -21,7 +21,7 @@ the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--offset N] [-s WORDS] [--sort [-]NAME,…] [--obsolete] [--project ID] [--tui] [--readonly] [--no-mouse] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND ([more](#tyr-list), [Queries](#queries)). |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is), and [references](items.md#references-in-text) both ways ([more](#tyr-show)). |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--all] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM\|HEADING \| --under HEADING]] [--move HEADING [--before\|--after ITEM\|HEADING \| --under HEADING] [--to FILE]] [--line N] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. It also edits the prose between the items: `--replace`, `--add`, `--move`, `--from` ([more](#tyr-doc)). |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--all] [--outline] [--item-text] [--from-line N] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM\|HEADING \| --under HEADING]] [--move HEADING [--before\|--after ITEM\|HEADING \| --under HEADING] [--to FILE]] [--line N] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. It also edits the prose between the items: `--replace`, `--add`, `--move`, `--from` ([more](#tyr-doc)). |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui] [--readonly] [--no-mouse]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--events PATH]… [--readonly] [--no-mouse] [--mcp [--mcp-readonly\|--mcp-files] [--port N]]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--events` names a test run's files for `z e` in Check ([Events](events.md#in-the-terminal-ui)); `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. `--mcp` also serves MCP over HTTP for an agent (`P` shows its address and token). Standard input and output must be a terminal. See [Terminal UI](terminal-ui.md). |
 | `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--mcp [--write-externals] [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](web-ui.md). |
@@ -192,13 +192,14 @@ without headings and prose (a last line names `--outline`).
 
 - `--outline` gives a file's prose, its lines numbered, and its items' keys and titles;
   `--item-text` adds the items' text (and in JSON their ids and, as `placed`, the values
-  their layout places).
+  their layout places). `--from-line N` gives either from line N on.
 - Any Markdown file of the project without items shows its prose, rendered on a terminal as
   `tyr show` renders text (`tyr doc README.md --rendered | less -R` pages it), as written
   when piped or with `--plain`, and the command that makes an item of it where an item type
   may be.
 - Another file without items is refused, saying why, and so is a file whose real path leaves
-  the project (a link).
+  the project (a link). A file of an external project is refused with the command that reads
+  it there.
 - `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM
   focused, at a FILE, or at the first document of a directory or the project.
 
