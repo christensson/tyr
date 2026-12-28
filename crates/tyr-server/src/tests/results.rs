@@ -632,7 +632,9 @@ async fn a_window_gets_its_own_files() {
 /// A line of files that is tried is refused with why, whether it can't be read as a line, finds no
 /// file or names a directory, and the files the window showed are kept for it and looked at on;
 /// one that is good is kept from then on. A fifth list of files is refused, saying why; a window
-/// may still name the files that another one shows, and others once a window is gone.
+/// may still name the files that another one shows, others in place of its own, and others once a
+/// window is gone. While the project cannot be read no line is taken: whether its files can be
+/// judged is not known.
 /// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -688,11 +690,26 @@ async fn a_refused_line_changes_nothing() {
         );
         assert_eq!(named().len(), 4);
     }
+    // One of the four may show others in place of its own, and a refusal costs it nothing.
+    let gone = s.get("_", ask(more[2], "gone.log", true)).await;
+    assert!(gone.results.refused.is_some() && named().contains(&"4.log".to_string()));
+    let other = s.get("_", ask(more[2], "0.log", true)).await;
+    assert_eq!(other.results.refused, None);
+    s.get("_", ask(more[2], "4.log", false)).await;
+    assert_eq!(named().len(), 4);
     let same = s.get("_", ask(more[3], "4.log", false)).await;
     assert_eq!((same.results.refused, named().len()), (None, 4));
     s.hub.runs.gone(more[0]);
     let now = s.get("_", ask(more[3], "0.log", false)).await;
     assert_eq!((now.results.refused, named().len()), (None, 4));
+
+    let model = root.join("tyr-model.yaml");
+    std::fs::write(&model, "items: [").unwrap();
+    s.hub.rescan(Source::Disk).await;
+    let was = named();
+    let line = ask(more[2], "'none here.log'", true);
+    let unread = s.get("_", line).await.results.refused;
+    assert_eq!((unread.as_deref(), named()), (Some(PROJECT_UNREAD), was));
 }
 
 /// <tyr-item id="fa83ac44-7475-4980-a3b1-962301d3ca79" type="unittest">

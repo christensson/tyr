@@ -1988,7 +1988,7 @@ impl App {
             }
             Mode::ResultFiles(p) => {
                 self.result_files_key(p, key);
-                return Action::None;
+                Action::None
             }
             Mode::Filter(fp) => {
                 let review = fp.review;

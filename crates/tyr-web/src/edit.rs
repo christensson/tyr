@@ -921,7 +921,9 @@ pub fn go_on_fields(id: &str) {
 
 /// The keyboard to the form of the fields.
 pub fn to_fields() {
-    crate::keyboard::to(&[FIRST_FIELD]);
+    // Not a form in the perspective: that comes before the item pane.
+    let of = [".inspector", ".doc-about"].map(|p| format!("{p} {FIRST_FIELD}"));
+    crate::keyboard::to(&of.each_ref().map(String::as_str));
 }
 
 /// The forms of `id`, an item or a document's path, are left: closed, their drafts kept.

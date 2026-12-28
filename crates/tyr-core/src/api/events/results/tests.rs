@@ -693,6 +693,17 @@ fn an_item_has_the_status_that_events_gives_it() {
                     assert!(found[0].word.starts_with(word), "{name}: {:?}", found[0]);
                 }
             }
+            // Without an event, out of scope only where no item needs it.
+            let needed = |l: &crate::api::events::Linking| {
+                l.out_of_scope.is_none() && ws.summary_ref(l.at) == of
+            };
+            let mut all = through()
+                .flat_map(|(_, x)| &x.items)
+                .flat_map(|i| &i.targets);
+            if all.any(needed) {
+                let out = Status::OutOfScope.word();
+                assert!(rows.iter().any(|r| r.word != out), "{name}: {rows:?}");
+            }
             let links = |i: &&crate::api::events::StatusRow| {
                 i.targets.iter().any(|l| ws.summary_ref(l.at) == of)
             };

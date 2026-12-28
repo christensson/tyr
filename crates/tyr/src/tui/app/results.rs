@@ -262,30 +262,41 @@ impl App {
         let shown = self.results_shown();
         let may = self.may_rescan();
         let v = &mut self.results;
+        let waited = v.held.is_some();
         if let Some(found) = v.job.as_ref().and_then(|j| j.take(Default::default())) {
             let judged = v.job.take().is_some_and(|j| j.judges);
             match found {
                 Ok(Found::Looked(now)) => v.seen(&now),
-                // The rows stay under a dialog, and the files are looked at on: judged anew after.
-                Ok(Found::Judged(..)) if !may => v.due = true,
-                Ok(Found::Judged(files, r, at)) => {
-                    let said = v.changed;
-                    let was = v.sel;
-                    v.take(files, *r, at);
-                    let sel = v.sel;
-                    if said && shown {
-                        self.status = JUDGED_AGAIN.into();
-                    }
-                    if shown && self.pane == Pane::Tree && (was != sel || self.focus.is_none()) {
-                        self.select_result(sel, true);
-                    }
-                }
-                Err(why) if judged => v.failed = Some(why),
+                // Taken below, or once the dialog is closed.
+                Ok(Found::Judged(files, r, at)) => v.held = Some((files, r, at)),
+                Err(why) if judged => v.no_answer(why),
                 Err(why) => v.stale = Some(why),
             }
         }
+        // The rows stay under a dialog, and say that they may be out of date.
         let v = &mut self.results;
-        let judging = v.job.as_ref().is_some_and(|j| j.judges);
+        if v.held.is_some() && !may {
+            v.stale = v.stale.or(Some(LOOKING));
+        } else if let Some((files, r, at)) = v.held.take() {
+            let said = v.changed;
+            let was = v.sel;
+            v.take(files, *r, at);
+            v.due = false;
+            if waited {
+                // The files may have changed since: a change seen meanwhile was one to these.
+                v.look_soon();
+                v.stale = Some(LOOKING);
+            }
+            let sel = v.sel;
+            if said && shown {
+                self.status = JUDGED_AGAIN.into();
+            }
+            if shown && self.pane == Pane::Tree && (was != sel || self.focus.is_none()) {
+                self.select_result(sel, true);
+            }
+        }
+        let v = &mut self.results;
+        let judging = v.held.is_some() || v.job.as_ref().is_some_and(|j| j.judges);
         // Named, and never judged: at once, unless that failed.
         v.due |= v.at == 0 && !judging && v.failed.is_none();
         if v.at > 0 && v.other_project(self.ws.snapshot(), &self.vcs_disk) {

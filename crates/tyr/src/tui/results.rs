@@ -4,7 +4,8 @@
 //! thread of its own, so that no key waits for them; an answer that something changed under
 //! says so until it is judged again.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -47,12 +48,23 @@ pub struct ResultsView {
     pub changed: bool,
     /// The project and its history `shown` was judged by.
     by: (Weak<Snapshot>, History),
+    /// Those of the judgement under way, or of one that gave no answer.
+    judged_by: (Weak<Snapshot>, History),
+    /// A judgement that ended while a dialog was open: taken after it.
+    pub held: Option<Judged>,
+    /// What was said last of one item, by its project and id: it is drawn with every frame.
+    of_item: RefCell<Option<OfOne>>,
     pub job: Option<Job>,
     /// When the files were last looked at, and their names last looked up.
     looked: Option<Instant>,
     walked: Option<Instant>,
     kept: Kept,
 }
+
+/// As [`Found::Judged`].
+type Judged = (Files, Box<(Results, ByItem)>, u64);
+
+type OfOne = ((Option<String>, String), Rc<Results>);
 
 /// Files being tried, and the project and history they are judged by.
 pub struct Trial {
@@ -133,7 +145,8 @@ impl ResultsView {
     /// Judge the files in the snapshot of `ws`; a look under way gives way.
     pub fn judge(&mut self, ws: &Workspace, history: &History) -> std::io::Result<()> {
         let (ws, args, kept) = (ws.clone(), self.args.clone(), self.kept.clone());
-        self.by = (Arc::downgrade(ws.snapshot()), history.clone());
+        // Not `by` yet: what is shown meanwhile is of the project before.
+        self.judged_by = (Arc::downgrade(ws.snapshot()), history.clone());
         (self.due, self.failed) = (false, None);
         self.job = Some(Job::start(true, move || judge(&ws, &args, &kept))?);
         Ok(())
@@ -141,7 +154,7 @@ impl ResultsView {
 
     /// Judge them here and now, before the first draw.
     pub fn judge_now(&mut self, ws: &Workspace, history: &History) {
-        self.by = (Arc::downgrade(ws.snapshot()), history.clone());
+        self.judged_by = (Arc::downgrade(ws.snapshot()), history.clone());
         if let Found::Judged(files, r, at) = judge(ws, &self.args, &self.kept) {
             self.take(files, *r, at);
         }
@@ -168,7 +181,7 @@ impl ResultsView {
     /// Show the files tried from now on, judged as `r`: nothing of the ones before stays.
     pub fn adopt(&mut self, trial: Trial, files: Files, r: (Results, ByItem), at: u64) {
         self.name(trial.args);
-        self.by = trial.by;
+        self.judged_by = trial.by;
         self.take(files, r, at);
     }
 
@@ -237,6 +250,8 @@ impl ResultsView {
     pub fn take(&mut self, files: Files, (r, by_item): (Results, ByItem), at: u64) {
         let again = r.row_again(&self.shown.rows, self.sel);
         self.watch.judged(files);
+        self.by = std::mem::take(&mut self.judged_by);
+        self.of_item.take();
         (self.shown, self.by_item) = (r, by_item);
         self.at = at;
         (self.stale, self.failed) = (None, None);
@@ -244,6 +259,24 @@ impl ResultsView {
         self.sel = again
             .or_else(|| self.shown.nearest(self.sel, true))
             .unwrap_or(0);
+    }
+
+    /// The judgement under way gave no answer, and `why`: it is not begun again by itself for
+    /// the same project.
+    pub fn no_answer(&mut self, why: &'static str) {
+        self.by = std::mem::take(&mut self.judged_by);
+        self.failed = Some(why);
+    }
+
+    /// What is shown says of the item `id` of `project`.
+    pub fn item(&self, project: Option<String>, id: &str) -> Rc<Results> {
+        let mut last = self.of_item.borrow_mut();
+        if let Some((_, r)) = last.as_ref().filter(|((p, i), _)| *p == project && i == id) {
+            return r.clone();
+        }
+        let r = Rc::new(self.by_item.item(&self.shown, project.as_deref(), id));
+        *last = Some(((project, id.to_string()), r.clone()));
+        r
     }
 
     /// Why what is shown may not be what the files say now.

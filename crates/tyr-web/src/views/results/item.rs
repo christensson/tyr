@@ -7,14 +7,18 @@ const FIRST: usize = 12;
 /// What takes the keyboard in it.
 const CONTROLS: &str = ".run-of :is(a, button)";
 
-/// The part "Results" for the item `id` of the project shown, where result files are named.
-pub fn of_item(id: String) -> AnyView {
+/// The part "Results" for the item `id`, of project `of` when that is one the project shown uses,
+/// where result files are named.
+pub fn of_item(id: String, of: Option<String>) -> AnyView {
     let on = memo(files::named);
-    part(move || on.get().then(|| untrack(|| section(id.clone()))))
+    part(move || {
+        on.get()
+            .then(|| untrack(|| section((id.clone(), of.clone()))))
+    })
 }
 
-fn section(id: String) -> AnyView {
-    let a = answers(Some(id));
+fn section(item: Item) -> AnyView {
+    let a = answers(Some(item));
     let head = a.lines(|r, at, now, why, again| r.brief(at, now, why, again));
     let results = memo(move || a.shown.with(|s| s.as_ref().map(|s| s.results.clone())));
     let all = RwSignal::new(false);

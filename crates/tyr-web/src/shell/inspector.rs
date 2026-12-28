@@ -323,7 +323,8 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
     let results_of = {
         let doc = v.with_untracked(|v| v["type"] == tyr_core::model::DOC_TYPE);
         let id = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
-        move || (!doc).then(|| crate::views::results::item::of_item(id))
+        let of = v.with_untracked(|v| v["project"].as_str().map(str::to_string));
+        move || (!doc).then(|| crate::views::results::item::of_item(id, of))
     };
     let referring = RwSignal::new(false);
     let asking = crate::edit::Asking::new();

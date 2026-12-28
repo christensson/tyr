@@ -189,6 +189,8 @@ fn row_spans(r: &OpenRow, tone: Tone) -> (Vec<Span<'static>>, Vec<Span<'static>>
 #[derive(Default)]
 pub(super) struct OfItem {
     rows: Vec<Line<'static>>,
+    /// How many more there are than the pane could hold.
+    more: usize,
     /// The rows it takes from the item's own when there is not room for all: how sure it is,
     /// before its status, and how much more there is.
     pub least: u16,
@@ -197,7 +199,7 @@ pub(super) struct OfItem {
 impl OfItem {
     /// The rows as far as there is room, the last one then saying how many more there are.
     pub fn within(mut self, room: usize) -> Vec<Line<'static>> {
-        let all = self.rows.len();
+        let all = self.rows.len() + self.more;
         if all > room {
             self.rows.truncate(room.saturating_sub(1));
             let more = all - self.rows.len();
@@ -216,7 +218,7 @@ pub(super) fn of_item(app: &App, i: tyr_core::graph::ItemRef, inner: Rect) -> Of
         return OfItem::default();
     }
     let project = app.ws.summary_ref(i).project;
-    let r = (v.by_item).item(&v.shown, project.as_deref(), &app.ws.item_ref(i).id);
+    let r = v.item(project, &app.ws.item_ref(i).id);
     let judging = v.job.as_ref().is_some_and(|j| j.judges) || v.due;
     let now = crate::tui::app::tyr_server_now();
     let head = r.brief(v.at, now, v.doubt(), judging && !app.project_unread);
@@ -227,8 +229,9 @@ pub(super) fn of_item(app: &App, i: tyr_core::graph::ItemRef, inner: Rect) -> Of
         rows.extend(crate::tui::document::plain_lines(&l, width, style_of(tone)));
     }
     let above = rows.len();
+    let fit = inner.height as usize;
     if v.at > 0 {
-        rows.extend(r.rows.iter().enumerate().map(|(k, x)| {
+        rows.extend(r.rows.iter().enumerate().take(fit).map(|(k, x)| {
             let line = item_row(x, r.tone(k), width);
             match v.doubt() {
                 Some(_) => line.style(Style::new().add_modifier(Modifier::DIM)),
@@ -239,6 +242,10 @@ pub(super) fn of_item(app: &App, i: tyr_core::graph::ItemRef, inner: Rect) -> Of
     let least = rows.len().min(above + 2).min(inner.height as usize * 2 / 3);
     OfItem {
         rows,
+        more: match v.at {
+            0 => 0,
+            _ => r.rows.len().saturating_sub(fit),
+        },
         least: least as u16,
     }
 }

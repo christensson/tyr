@@ -39,7 +39,7 @@ fn about(asked: &Value) -> [&Value; 3] {
 /// All that an answer depends on, as this window knows it: an answer to another question than
 /// this one is out of date. A change of the project counts from when the server tells of it,
 /// before its items are read.
-fn asked_now(item: Option<&str>) -> Value {
+fn asked_now(item: Option<&Item>) -> Value {
     let s = store();
     let project = s.route.with(|r| r.project.clone());
     let (changes, unread) = (s.changes_told.get(), s.broken().is_some());
@@ -356,7 +356,7 @@ fn files_asked() -> Value {
 /// What the server says of the files shown, of the whole run or of one item.
 #[derive(Clone, Copy)]
 struct Answers {
-    answer: Memo<Option<Result<(Value, Arc<Shown>), String>>>,
+    answer: Memo<Option<Answer>>,
     shown: Memo<Option<Arc<Shown>>>,
     /// Why it may be out of date, and whether another answer is on its way.
     doubts: Memo<(Option<String>, bool)>,
@@ -364,14 +364,20 @@ struct Answers {
     tick: RwSignal<u32>,
 }
 
+/// The question asked with what was answered, or why nothing was.
+type Answer = Result<(Value, Arc<Shown>), String>;
+
 const UNREADABLE: &str = "The server's answer cannot be read: load the page again";
+
+/// An item's id, and its project when that is another one than the project shown.
+type Item = (String, Option<String>);
 
 /// Asks for the results of the files shown, of the item `item` alone if one is given, and again
 /// with each change that may make them others.
-fn answers(item: Option<String>) -> Answers {
+fn answers(item: Option<Item>) -> Answers {
     let s = store();
     let of = item.clone();
-    let now = memo(move || asked_now(item.as_deref()));
+    let now = memo(move || asked_now(item.as_ref()));
     // Asked once the server tells this window of changes: one made before would go unseen.
     let ready = memo(move || s.results_told.with(|t| t.0 > 0));
     let read = crate::effects::resource_for(
@@ -384,8 +390,9 @@ fn answers(item: Option<String>) -> Answers {
                     return None;
                 }
                 let mut ask = files_asked();
-                if let (Some(o), Some(item)) = (ask.as_object_mut(), item) {
-                    o.insert("item".into(), item.into());
+                if let (Some(o), Some((id, of))) = (ask.as_object_mut(), item) {
+                    o.insert("item".into(), id.into());
+                    o.insert("of".into(), of.into());
                 }
                 let r = api::read(&p, "results", ask).await;
                 // With the question: what is shown while another one is asked is of this one.

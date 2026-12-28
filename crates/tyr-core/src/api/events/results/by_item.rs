@@ -2,7 +2,7 @@
 //! run judged last, never judged by itself, so that a requirement has the status `tyr events`
 //! gives it, whichever tests it is read beside.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::open::{List, Section};
@@ -81,11 +81,9 @@ impl ByItem {
                 ..OpenRow::default()
             });
         }
-        let named = |file: &String| out.rows.iter().any(|r| r.file == *file);
-        out.files = (all.files.iter())
-            .filter(|(f, _)| named(f))
-            .cloned()
-            .collect();
+        let named: HashSet<&String> = out.rows.iter().map(|r| &r.file).collect();
+        let files = all.files.iter().filter(|(f, _)| named.contains(f));
+        out.files = files.cloned().collect();
         out
     }
 }
@@ -122,7 +120,10 @@ impl Run {
                 why.push(count_of(row.events.len(), "event"));
             }
             s.results(t, row, row.outcome, why, List::All, out);
-        } else if let Some((_, _, l)) = for_items.first() {
+        } else if let Some((_, _, l)) = (for_items.iter())
+            // Out of scope only where every item says so: another one may lack its result.
+            .min_by_key(|(_, _, l)| l.out_of_scope.is_some())
+        {
             let (word, text) = without_event(t, l);
             out.push(row(2, word, text));
         } else if unlinked() {

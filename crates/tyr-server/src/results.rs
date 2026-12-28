@@ -43,8 +43,9 @@ pub struct Ask {
     /// The user typed `files` just now: they become the window's once they are not refused.
     #[serde(rename = "try")]
     tries: bool,
-    /// Only what is said of the item of this id, of the project the server was started in.
+    /// Only what is said of the item of this id, of project `of` when that is one it uses.
     item: Option<String>,
+    of: Option<String>,
 }
 
 /// How many lists of files the windows may have named at a time: each is looked at every 2 s.
@@ -93,7 +94,9 @@ impl ByWindow {
             *was &= tried;
             return Ok(());
         }
-        if self.lists.len() >= LISTS {
+        // The one this window alone shows gives way to the one it tries.
+        let own = |l: &&List| l.of.keys().all(|w| *w == window);
+        if self.lists.iter().filter(|l| !own(l)).count() >= LISTS {
             return Err(format!(
                 "other windows show {LISTS} other lists of files, the most there can be: close one, or empty its line"
             ));
@@ -285,14 +288,14 @@ impl State {
         Some(self.files.changed.then(|| FILES_CHANGED.to_string()))
     }
 
-    /// What a browser gets of it: all, or what it says of `item`.
-    fn shown(&self, item: Option<&str>, stale: Option<&str>) -> Shown {
+    /// What a browser gets of it: all, or what it says of the item `ask` names.
+    fn shown(&self, ask: &Ask, stale: Option<&str>) -> Shown {
         Shown {
             none: None,
             at: self.at,
             stale: stale.map(str::to_string),
-            results: match item {
-                Some(id) => self.by_item.item(&self.shown, None, id),
+            results: match &ask.item {
+                Some(id) => self.by_item.item(&self.shown, ask.of.as_deref(), id),
                 None => (*self.shown).clone(),
             },
         }
@@ -323,7 +326,6 @@ impl Run {
         unread: bool,
         tell: impl Fn(Option<String>),
     ) -> Shown {
-        let item = ask.item.as_deref();
         let ws = ws.opened_as(&self.named.opened);
         let args = &self.named.args;
         // Before it is judged by it: a commit made meanwhile has the next question judge again.
@@ -331,7 +333,7 @@ impl Run {
         let was = self.state().watch.files().cloned();
         let files = match was {
             // From item to item the names are not looked up each time: the look every 2 s does.
-            Some(f) => f.again(&ws, args, item.is_none()),
+            Some(f) => f.again(&ws, args, ask.item.is_none()),
             None => Files::find(&ws, args),
         };
         let judge = {
@@ -343,7 +345,7 @@ impl Run {
             let by = Arc::downgrade(ws.snapshot());
             let other = s.at > 0 && (!Weak::ptr_eq(&s.by.0, &by) || s.by.1 != history);
             if unread || s.files.waits || !(s.files.due || other) {
-                return s.shown(item, s.stale(other, unread));
+                return s.shown(ask, s.stale(other, unread));
             }
             by
         };
@@ -354,7 +356,7 @@ impl Run {
         (s.shown, s.by_item) = (Arc::new(r), by_item);
         (s.at, s.by) = (at, (judge, history));
         (s.files, s.told) = Default::default();
-        s.shown(item, None)
+        s.shown(ask, None)
     }
 }
 
@@ -423,11 +425,15 @@ impl Hub {
                 ev.into_iter().for_each(|ev| hub.emit(ev));
             };
             let mut shown = run.answer(&ask, ws, unread, tell);
-            if ask.tries
-                && shown.results.refused.is_none()
-                && let Err(why) = hub.runs.tried(&ask, &run)
-            {
-                shown = refused(why);
+            if ask.tries && shown.results.refused.is_none() {
+                let not = match unread && shown.at == 0 {
+                    // Whether they can be read is not known.
+                    true => Err(PROJECT_UNREAD.to_string()),
+                    false => hub.runs.tried(&ask, &run),
+                };
+                if let Err(why) = not {
+                    shown = refused(why);
+                }
             }
             Ok((shown.to_json(), revision))
         };

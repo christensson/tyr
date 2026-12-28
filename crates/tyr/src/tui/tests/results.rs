@@ -618,3 +618,39 @@ fn the_files_of_a_run_are_named_in_check() {
     assert!(!plain.results.named() && !plain.results_shown());
     assert!(!has(&plain, "results:"));
 }
+
+/// <tyr-item id="daeba405-259d-48d1-84e2-97740eb87a94" type="unittest">
+/// What is shown while the project changed is judged again says that it may be out of date until the
+/// answer is taken: also when that comes while a dialog is open, and the files were looked at
+/// meanwhile. The answer is not lost with the dialog: nothing is judged once more for it.
+/// <tyr-link type="verifies" target="8ba06711-5682-421e-b541-311f591d36a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_answer_under_a_dialog_leaves_the_doubt() {
+    let (d, mut app) = beside();
+    let src = d.path().join("requirements/software/brake-sw.md");
+    let had = std::fs::read_to_string(&src).unwrap();
+    std::fs::write(&src, format!("{had}\nMore.\n")).unwrap();
+    app.rescan().unwrap();
+    until(&mut app, "judging", |a| {
+        a.results.job.as_ref().is_some_and(|j| j.judges)
+    });
+    let at = app.results.at;
+    app.results.at = 1;
+    press(&mut app, KeyCode::Char('/'));
+    assert!(!app.may_rescan());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(400) {
+        app.results.look_soon();
+        app.follow_results();
+        assert!(app.results.doubt().is_some());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.results.at, 1, "taken under the dialog");
+    assert!(app.results.held.is_some(), "the answer is lost");
+    press(&mut app, KeyCode::Esc);
+    app.follow_results();
+    assert!(app.results.at >= at && app.results.doubt().is_some());
+    until(&mut app, "looked at", |a| a.results.doubt().is_none());
+    assert!(!app.results.job.as_ref().is_some_and(|j| j.judges));
+}
