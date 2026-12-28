@@ -395,6 +395,8 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
     // The links to each target, looked up: a project can have thousands of targets.
     let mut of: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, l) in links.iter().enumerate() {
+        #[cfg(test)]
+        crate::growth::step();
         if l.suspect && !l.grouped {
             of.entry(l.target).or_default().push(i);
         }
@@ -406,6 +408,8 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
             // Links reviewed against different versions: all that changed since any of them.
             let mut changed: Vec<&str> = Vec::new();
             for part in these.iter().flat_map(|&i| links[i].changed) {
+                #[cfg(test)]
+                crate::growth::step();
                 if !changed.contains(&part.as_str()) {
                     changed.push(part);
                 }
@@ -2316,6 +2320,38 @@ mod tests {
         let head = head("R-2") + ": text, grade";
         assert_eq!(groups(&links), [(head, vec![0, 1])]);
         assert!(groups(&[with(&text, true)]).is_empty());
+    }
+
+    /// <tyr-item id="563f404c-4dec-4d1e-b367-93285187dcf7" type="unittest">
+    /// Laying out the links to review, as opening a group in the terminal UI and every list read
+    /// in the browser do, takes work in proportion to their number: with a target each, all to
+    /// one target, or half of them in groups with the same small change.
+    /// <tyr-link type="verifies" target="a83a9c4c-fe7d-4504-b564-0512f58c5bb7"></tyr-link>
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_are_laid_out_in_linear_time() {
+        let text = ["text".to_string()];
+        for (shape, targets, every) in [("a target each", 0, 0), ("one", 1, 0), ("half", 0, 2)] {
+            let lay = |n: usize| {
+                let ids: Vec<String> = (0..n)
+                    .map(|i| format!("R-{}", if targets == 0 { i } else { i % targets }))
+                    .collect();
+                let links: Vec<Listed> = (ids.iter().enumerate())
+                    .map(|(i, id)| Listed {
+                        suspect: true,
+                        target: id,
+                        name: id,
+                        place: (None, "a.md", i as u64),
+                        changed: &text,
+                        grouped: every > 0 && i % every == 0,
+                    })
+                    .collect();
+                assert!(!groups(&links).is_empty());
+            };
+            let g = crate::growth::growth(1000, || lay(1000), || lay(16_000));
+            assert!(g.ratio() < crate::growth::LIMIT, "{shape}: {g}");
+        }
     }
 
     /// <tyr-item id="56dccb93-5409-45bd-85a3-eed45a78574c" type="unittest">

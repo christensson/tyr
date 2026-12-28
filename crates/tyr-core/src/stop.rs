@@ -108,10 +108,15 @@ mod tests {
     thread_local! {
         /// At which look, counted down, the flag of this thread's read is set.
         static LOOKS: Cell<usize> = const { Cell::new(0) };
+        /// The most git runs between two looks of this thread, while a test counts them.
+        static RUNS: Cell<Option<usize>> = const { Cell::new(None) };
     }
 
     /// One look at the flag: sets it when it is the one to.
     pub(super) fn look() {
+        if let Some(most) = RUNS.get() {
+            RUNS.set(Some(most.max(crate::vcs::take_runs().len())));
+        }
         let left = LOOKS.get();
         LOOKS.set(left.saturating_sub(1));
         if left == 1 {
@@ -263,6 +268,53 @@ mod tests {
         let found = with(&Flag::default(), || crate::api::find::find(&ws, &args));
         LOOKS.set(0);
         assert!(found.is_none(), "find goes on");
+    }
+
+    /// <tyr-item id="6c8a4f95-69ec-4f20-9eb8-e86e98b6f78a" type="unittest">
+    /// The search for the versions that links were reviewed against looks whether it is still
+    /// wanted between the files the links are written in, so that one that was abandoned ends
+    /// after a few runs of git, however many files are left.
+    /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_abandoned_search_for_reviewed_versions_stops() {
+        const FILES: usize = 12;
+        let d = project();
+        let dir = d.path();
+        let git = |args: &[&str]| crate::vcs::testing::git(dir, args);
+        let r3 = "00000003-0000-4000-8000-000000000000";
+        for n in 0..FILES {
+            let test = format!(
+                "<tyr-item id=\"{:08x}-0000-4000-8000-000000000000\" type=\"test\">\nT\n<tyr-link type=\"verifies\" target=\"{r3}\"/>\n</tyr-item>\n",
+                100 + n
+            );
+            std::fs::write(dir.join(format!("t{n}.md")), test).unwrap();
+        }
+        let review = ops::find("review").unwrap();
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        review.run(&mut ws, json!({"items": ["."]})).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "Reviewed"]);
+        let doc = std::fs::read_to_string(dir.join("r.md")).unwrap();
+        std::fs::write(dir.join("r.md"), doc.replace("version 3", "version 4")).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "Version 4"]);
+
+        let mut ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let _ = crate::vcs::take_runs();
+        RUNS.set(Some(0));
+        let listed = review
+            .run(&mut ws, json!({"list": true}))
+            .unwrap()
+            .to_json();
+        look();
+        let most = RUNS.take().unwrap();
+        let versions = (listed["links"].as_array().unwrap().iter())
+            .filter(|l| l["reviewed_version"].is_object())
+            .count();
+        assert_eq!(versions, FILES + 1);
+        // One search in one file, and the two versions of it that are compared.
+        assert!((1..=4).contains(&most), "{most} runs without a look");
     }
 
     /// <tyr-item id="eb50bff6-3bdf-44fd-833f-684e42586133" type="unittest">
