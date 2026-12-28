@@ -746,6 +746,17 @@ impl Wizard {
             }
     }
 
+    /// Whether the question open is where a new item goes in a source file.
+    pub(super) fn asks_place(&self) -> bool {
+        matches!(&self.prompt, Prompt::Pick(p) if !p.places.is_empty())
+    }
+
+    /// The place chosen in a source file for a new item, once that was answered.
+    pub(super) fn placed(&self) -> Option<&place::Spot> {
+        let answered = self.answers.iter().any(|a| a == place::PLACE_OPT);
+        self.spot.as_ref().filter(|_| answered)
+    }
+
     /// Whether there is a question before this one to go back to.
     pub(in crate::tui) fn has_before(&self) -> bool {
         !self.answers.is_empty()

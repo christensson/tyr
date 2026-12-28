@@ -116,11 +116,26 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
 /// to make items of their text (ADR 0039). Walked on every call, by the extensions of the
 /// model's Markdown file types, whether an item type reads Markdown or not.
 pub fn markdown_files(model: &Model) -> Vec<(String, Vec<String>)> {
+    files_of(model, |ft| ft.is_markdown())
+}
+
+/// Every file the walk finds that some item type may be in, Markdown or source, as
+/// [`markdown_files`] gives them: walked on every call, none read.
+pub fn files_for_items(model: &Model) -> Vec<(String, Vec<String>)> {
+    let mut out = files_of(model, |_| true);
+    out.retain(|(_, types)| !types.is_empty());
+    out
+}
+
+fn files_of(
+    model: &Model,
+    of: impl Fn(&crate::model::FileType) -> bool,
+) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     for entry in crate::store::walker(model).build().flatten() {
         let path = entry.path();
         let file = entry.file_type().is_some_and(|t| t.is_file());
-        if file && model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
+        if file && path != model.model_path && model.file_type_for(path).is_some_and(&of) {
             let rel = model.rel_path(path);
             let types = item_types_for(model, &rel);
             out.push((rel, types));

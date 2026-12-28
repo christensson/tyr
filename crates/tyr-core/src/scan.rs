@@ -17,7 +17,7 @@ mod conflict;
 mod unscanned;
 pub(crate) use conflict::conflicts;
 pub(crate) use unscanned::unscanned_tags;
-pub use unscanned::{item_types_for, markdown_files};
+pub use unscanned::{files_for_items, item_types_for, markdown_files};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Link {

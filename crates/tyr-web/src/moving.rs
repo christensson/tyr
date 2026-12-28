@@ -964,6 +964,7 @@ mod tests {
             outline: Some(Outline {
                 file: file.to_string(),
                 source: false,
+                start: None,
                 chapters,
             }),
             ..Default::default()
@@ -1077,6 +1078,8 @@ mod tests {
                     line,
                     text: name.to_string(),
                     twice: false,
+                    test: false,
+                    inside: false,
                 }),
                 parts,
             };
@@ -1085,6 +1088,7 @@ mod tests {
                 outline: Some(Outline {
                     file: "src/a.rs".into(),
                     source: true,
+                    start: None,
                     chapters: vec![
                         above("fn a", 3, vec![part("T-1")]),
                         above("fn b", line, Vec::new()),

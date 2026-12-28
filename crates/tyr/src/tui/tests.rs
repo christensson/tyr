@@ -12246,7 +12246,8 @@ fn a_new_childs_file_is_checked_at_its_question() {
     typed(&mut app, &wide);
     let s = screen(&app, 70, 30);
     assert_eq!(s.matches('漢').count(), 35, "{s}");
-    assert!(s.contains("at the end of") && s.contains('█'), "{s}");
+    let said = "in requirements/software/new.md,";
+    assert!(s.contains(said) && s.contains('█'), "{s}");
     press(&mut app, KeyCode::Enter);
     answer(&mut app, "SW-BRK-1");
     let s = screen(&app, 70, 8);

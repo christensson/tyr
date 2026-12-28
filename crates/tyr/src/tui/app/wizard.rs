@@ -4,6 +4,7 @@ use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};
 use super::seen::{Already, Value, What};
 use super::*;
 use tyr_core::api::place::{At, Place};
+use tyr_core::api::wire::ForNew;
 use tyr_core::model::LinkRule;
 
 /// After a change of a key: how many references have the new one, and where the old one
@@ -114,6 +115,23 @@ impl App {
     /// `under Limits, after SW-PED-1`, `after SW-BRK-1`, `at the end of brakes.md, under
     /// Lamp`. None before that is known, and for the other wizards.
     pub(super) fn wizard_place(&self, w: &Wizard) -> Option<Place> {
+        let creates = matches!(
+            w.kind,
+            WizardKind::Under | WizardKind::Sibling | WizardKind::Child
+        );
+        if creates && w.asks_place() {
+            return None;
+        }
+        if let Some(spot) = w.placed().filter(|_| creates) {
+            let place = spot.place();
+            // Of a file only just chosen: with its name, which the end has.
+            let named = w.kind == WizardKind::Sibling || spot.at == At::End;
+            let text = match named {
+                true => place.text,
+                false => format!("{} in {}", place.text, spot.file),
+            };
+            return Some(Place { text, ..place });
+        }
         match w.kind {
             WizardKind::Under => Some(w.spot.as_ref()?.place()),
             WizardKind::Sibling => match self.origin(w) {
@@ -125,6 +143,13 @@ impl App {
                 let file = child_file(&w.answers).0?;
                 Some(match self.child_place(ty, file).ok()? {
                     (_, Some(i)) => self.place_after(i),
+                    (path, None) if !path.exists() => {
+                        let rel = self.ws.project().model.rel_path(&path);
+                        Place {
+                            text: format!("in {rel}, a new file"),
+                            ..Default::default()
+                        }
+                    }
                     (path, None) => {
                         let rel = self.ws.project().model.rel_path(&path);
                         Spot::end(&self.ws, rel).place()
@@ -766,13 +791,20 @@ impl App {
                 ))))
             }
             WizardKind::Child | WizardKind::Sibling => {
-                // answers: [choice, file, title, field values...] for Child,
-                //          [title, field values..., links...] for Sibling.
-                let (item_type, base) = match w.kind {
+                // answers: [choice, file, place, title, field values...] for Child,
+                //          [place, title, field values..., links...] for Sibling;
+                // the place only in a source file.
+                let mut new = ForNew::default();
+                let (item_type, base, file) = match w.kind {
                     WizardKind::Sibling => {
                         let b =
                             (w.beside.as_ref()).ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                        (b.item_type.clone(), 0)
+                        let file = match self.origin(w) {
+                            Some(i) => self.ws.item(i).file.clone(),
+                            None => b.file().to_string(),
+                        };
+                        new.after = Some(w.origin.clone());
+                        (b.item_type.clone(), 0, file)
                     }
                     _ => {
                         if a.is_empty() {
@@ -792,8 +824,11 @@ impl App {
                         }
                         let ty = a[0].split('\t').next().unwrap_or("").to_string();
                         if a.len() == 1
-                            && let Some(p) =
-                                self.new_item_file_picker(&ty, &self.likely_files(w, &ty))
+                            && let Some(p) = self.new_item_file_picker(
+                                &ty,
+                                self.origin(w),
+                                &self.likely_files(w, &ty),
+                            )
                         {
                             return Ok(Some(Prompt::Pick(p)));
                         }
@@ -815,9 +850,22 @@ impl App {
                         if a.len() == base {
                             self.child_file_allowed(&ty, file)?;
                         }
-                        (ty, base)
+                        let path = self.child_place(&ty, file)?.0;
+                        let file = model.rel_path(&path);
+                        new.down = self.origin(w).map(|_| w.origin.clone());
+                        (ty, base, file)
                     }
                 };
+                new.item_type.clone_from(&item_type);
+                if a.len() == base
+                    && let Some(p) = self.new_item_places(&file, &new)?
+                {
+                    return Ok(Some(Prompt::Pick(p)));
+                }
+                if let Some(spot) = w.placed() {
+                    self.still_offered(spot)?;
+                }
+                let base = base + usize::from(w.placed().is_some());
                 let def = model
                     .item_type(&item_type)
                     .ok_or_else(|| anyhow::anyhow!("unknown type {item_type}"))?;
@@ -1227,6 +1275,7 @@ impl App {
                         let b = (now.as_ref()).or(w.beside.as_deref()).ok_or_else(gone)?;
                         args.item_type = b.item_type.clone();
                         match (&now, &w.spot) {
+                            _ if w.placed().is_some() => {}
                             (Some(_), _) => args.after = Some(w.origin.clone()),
                             (None, Some(spot)) => {
                                 let at = spot.args(&self.ws)?;
@@ -1258,6 +1307,7 @@ impl App {
                         base
                     }
                 };
+                let base = base + usize::from(w.placed().is_some());
                 let def = model
                     .item_type(&args.item_type)
                     .ok_or_else(|| anyhow::anyhow!("unknown type"))?;
@@ -1272,6 +1322,9 @@ impl App {
                     let given = a.iter().skip(base + 1 + def.asked_fields().len());
                     args.link
                         .extend(given.filter(|l| !l.ends_with('=')).cloned());
+                }
+                if let Some(spot) = w.placed() {
+                    self.put_at(&mut args, spot)?;
                 }
                 let r = create::run(&self.ws, &args)?;
                 // The item is written: an error from here on is said beside it, not asked

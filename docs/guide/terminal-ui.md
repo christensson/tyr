@@ -406,6 +406,28 @@ nothing chosen until you choose, and so has a required link when no item of the 
 stands in the document; `no link yet` leaves it for later. The new item is then the one
 selected: `n` again makes the next one after it, and `e` writes its text.
 
+In a source file the place is asked for first, by `n` on an item or on the file and by `c`. The
+list opens above the next test function that has no item yet, so that `Enter` puts the item
+of a new test where it belongs:
+
+```text
+╭ New test: place in test_probe.c (5/5) ╮
+│› █                                    │
+│  after T-1  Reads the probe           │
+│  after T-2  Reports a broken wire     │
+│▶ above void test_short                │
+│  above void test_range                │
+│  at the end of test_probe.c           │
+│enter: ok  esc: cancel                 │
+╰───────────────────────────────────────╯
+```
+
+"Next" is below the item you pressed `n` on; by `c`, below the last test of the same
+requirement in that file; else the first in the file. After an item that stands at no test
+function, the list opens right after that item. The list follows the file while it is open.
+If the function you chose is gone, or got an item, before the new one is written, the place is asked for again
+and nothing is written.
+
 The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key,
 filled in with the [next free one](model.md#keys); where it says "empty: no key", you
 may clear it. They keep your answers when something is refused: a key that is taken, or a
@@ -418,7 +440,7 @@ question before. `Esc` cancels everything: nothing is written.
 `c` lists the types with the likeliest first: one whose link the item lacks (`! missing:`),
 then the one that most such items have below them. It asks for the file too: first the one
 that holds the item's last item of the type, or its neighbour's, then those with most items of
-the type, then the others it may be in; the first is chosen where a file holds the type, and
+the type, then the others it may be in, last the source files without items; the first is chosen where a file holds the type, and
 last stands **another file…**, whose path you type; a path the model does not allow is refused with
 the ones it does. When the item that `n` was pressed on is deleted while you answer, the
 question says so and where the new item goes instead: the end of that item's chapter.
@@ -673,7 +695,7 @@ window manager takes for itself.
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | go to an item or a document by a few letters of its key, title, text or path (a document opens in Document; also every other Markdown file of the project). Your pinned items come first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
-| `a` `c` `n` | add a link; new item downstream; new sibling right after the item, asking for its upstream links (nothing chosen, what the item links to first: `as SW-BRK-1`), or on a heading a new item under it and on a document's row one at its end; the questions for a new item say where it goes |
+| `a` `c` `n` | add a link; new item downstream; new sibling right after the item (in a source file: at the place you choose), asking for its upstream links (nothing chosen, what the item links to first: `as SW-BRK-1`), or on a heading a new item under it and on a document's row one at its end; the questions for a new item say where it goes |
 | `Ctrl+T` | in the questions for a new item under a heading: right below the heading, above its text and items, or last again (in Search: words or query) |
 | `e` | open the item, or the heading or document selected, in your editor at its line (see [Your configuration](configuration.md#your-configuration-tyr-configyml)) |
 | `u` | open a web link of the focused item in your browser (a url field, or an [autolink](model.md#autolinks) in its text), or go to a [reference](items.md#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item, and [the links of the document's text](#document); several: pick one; a click on a link or a `ref` line does the same |

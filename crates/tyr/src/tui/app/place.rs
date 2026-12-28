@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::itemize::{Links, first_type};
-use super::wizard::{created, moved};
+use super::wizard::{Stop, created, moved};
 use super::*;
 use tyr_core::api::create::prose::types_for;
 use tyr_core::api::moving::type_allowed_in;
 use tyr_core::api::place::{self, At, ChapterAt, Outline, Part, Place, PlaceArgs};
+use tyr_core::api::wire::ForNew;
 
 /// The document `file` (its path in the project) for an argument: as an argument's relative
 /// path it would be looked up in the folder tyr was started in.
@@ -61,7 +62,7 @@ impl NonItem {
             (WizardKind::Child, _) => {
                 let place = match self {
                     NonItem::Heading { .. } => "under it",
-                    _ => "at its end",
+                    _ => "in it",
                 };
                 format!("{what} is selected: n makes an item {place}; c needs an item")
             }
@@ -316,6 +317,13 @@ pub struct Beside {
     pub links: Vec<(String, String)>,
     /// The end of the chapter it is in.
     chapter: Spot,
+}
+
+impl Beside {
+    /// The file it is in.
+    pub(super) fn file(&self) -> &str {
+        &self.chapter.file
+    }
 }
 
 /// What the question for a title says an empty one becomes.
@@ -593,12 +601,13 @@ impl App {
             && !types_for(&self.ws.project().model, file).is_empty();
         open.then_some(match row {
             NonItem::Heading { .. } => "new item under it",
+            _ if self.is_source(file) => "new item in it",
             _ => "new item at its end",
         })
     }
 
     /// `n` on `row`: the questions for a new item there.
-    pub(super) fn start_under(&mut self, row: NonItem) {
+    pub(in crate::tui) fn start_under(&mut self, row: NonItem) {
         match self.spot_at(&row) {
             Ok(spot) => {
                 let mut w = Wizard::new(WizardKind::Under, String::new());
@@ -665,6 +674,19 @@ impl App {
             },
         };
         let def = (model.item_type(&ty)).ok_or_else(|| anyhow::anyhow!("unknown type {ty}"))?;
+        if answers.len() == 0 {
+            let new = ForNew {
+                item_type: ty.clone(),
+                ..Default::default()
+            };
+            if let Some(p) = self.new_item_places(&spot.file, &new)? {
+                return Ok(Step::Ask(Box::new(Prompt::Pick(p))));
+            }
+        }
+        if answers.as_slice().first().is_some_and(|a| a == PLACE_OPT) {
+            answers.next();
+            self.still_offered(spot)?;
+        }
         let Some(title) = answers.next() else {
             return Ok(Step::Ask(Box::new(Prompt::Input(Input {
                 title: format!("New {ty}: title"),
@@ -719,21 +741,73 @@ impl App {
         let (Step::Make(args), Some(spot)) = (self.under_step(w)?, &w.spot) else {
             anyhow::bail!("the questions are not all answered");
         };
-        let at = spot.args(&self.ws)?;
-        let r = create::run(
-            &self.ws,
-            &CreateArgs {
-                file: Some(in_root(&self.ws, &spot.file)),
-                under: at.under,
-                first: at.first,
-                line: at.line,
-                ..*args
-            },
-        )?;
+        let mut args = *args;
+        self.put_at(&mut args, spot)?;
+        let r = create::run(&self.ws, &args)?;
         self.choice = None;
         // The item is written: an error from here on is said beside it, not asked about.
         let read = self.after_create(w, &r, None);
         Ok(created(&r, read))
+    }
+
+    /// Whether the file `file` (its path in the project) is a source file.
+    pub(super) fn is_source(&self, file: &str) -> bool {
+        let ft = (self.ws.project().model).file_type_for(std::path::Path::new(file));
+        ft.is_some_and(|ft| !ft.layout().markdown)
+    }
+
+    /// Where the item `new` can go in the source file `file`: every place in the order it has
+    /// there, opened on the one it starts at in both UIs ([`place::start`]). None in a Markdown
+    /// document, a file not there yet and one with a single place.
+    pub(super) fn new_item_places(&self, file: &str, new: &ForNew) -> Result<Option<Picker>> {
+        if !self.is_source(file) || !in_root(&self.ws, file).exists() {
+            return Ok(None);
+        }
+        let outline = read_outline(&self.ws, file)?;
+        let start = place::start(&self.ws, &outline, new);
+        let (rows, _) = self.places_down(outline, &[]);
+        if rows.len() < 2 {
+            return Ok(None);
+        }
+        let options = rows.iter().map(place_opt).collect();
+        let at = rows.iter().position(|r| Some(&r.spot.at) == start.as_ref());
+        let name = file.rsplit('/').next().unwrap_or(file);
+        Ok(Some(Picker {
+            places: rows,
+            unchosen: at.is_none(),
+            selected: at.unwrap_or(0),
+            ..Picker::new(format!("New {}: place in {name}", new.item_type), options)
+        }))
+    }
+
+    /// Refuse the place `spot` chosen for a new item in a source file once the file does not
+    /// offer it any more: its code or its item is gone, or that code has an item by now.
+    pub(super) fn still_offered(&self, spot: &Spot) -> Result<()> {
+        let file = &spot.file;
+        if !in_root(&self.ws, file).exists() {
+            return Err(Stop(format!("{file} is gone: nothing written")).into());
+        }
+        let at = spot.found(&self.ws)?;
+        let now = outline_now(&self.ws, file)?;
+        if now.places().iter().any(|(x, _)| *x == at) {
+            return Ok(());
+        }
+        let place = spot.place().text;
+        match at {
+            At::Line(_) => anyhow::bail!("an item stands {place} by now: choose another place"),
+            _ => anyhow::bail!("the place {place} is gone from {file}: choose another"),
+        }
+    }
+
+    /// The place `spot`, as the document is now, in the arguments of `create`.
+    pub(super) fn put_at(&self, args: &mut CreateArgs, spot: &Spot) -> Result<()> {
+        let at = spot.args(&self.ws)?;
+        args.file = Some(in_root(&self.ws, &spot.file));
+        (args.before, args.after) = (at.before, at.after);
+        (args.under, args.first) = (at.under, at.first);
+        // Other code there by the time it is written is refused.
+        (args.line, args.expected) = (at.line, at.code);
+        Ok(())
     }
 
     /// Where the items `from` can go in `file`: every place in the order they have there,
@@ -971,17 +1045,27 @@ impl App {
         p
     }
 
-    /// The file for a new item of type `ty`: those it may be in, the `likely` ones first and
-    /// the first of them chosen, and last one that is not listed. None when there is only
-    /// that.
-    pub(super) fn new_item_file_picker(&self, ty: &str, likely: &[String]) -> Option<Picker> {
-        let mut files = self.files_for(&[ty], "");
+    /// The file for a new item of type `ty`, downstream of item `parent`: those it may be in,
+    /// in the core's order ([`downstream::offered`]), the `likely` ones first and the first of
+    /// them chosen, and last one that is not listed. None when there is only that.
+    pub(super) fn new_item_file_picker(
+        &self,
+        ty: &str,
+        parent: Option<usize>,
+        likely: &[String],
+    ) -> Option<Picker> {
+        let mut files = downstream::offered(&self.ws, ty, parent, self.tree.show_obsolete);
         let place: HashMap<&String, usize> = likely.iter().zip(0..).collect();
-        files.sort_by_key(|f| place.get(f).copied().unwrap_or(usize::MAX));
-        let mut options = self.file_opts(files);
-        if options.is_empty() {
+        files.sort_by_key(|f| place.get(&f.file).copied().unwrap_or(usize::MAX));
+        if files.is_empty() {
             return None;
         }
+        let mut options: Vec<Opt> = (files.into_iter())
+            .map(|f| Opt {
+                aside: f.holds,
+                ..Opt::new(f.file.clone(), f.file)
+            })
+            .collect();
         options.push(Opt::new("another file…", NEW_OPT));
         let mut p = Picker::new(format!("New {ty}: file"), options);
         p.typed.as_typed = true;
@@ -1012,11 +1096,15 @@ impl App {
             .collect()
     }
 
-    /// Whether the places or the files a move can go to are listed.
+    /// Whether the places or the files a move can go to, or the places of a new item in a
+    /// source file, are listed.
     pub(super) fn moving_open(&self) -> bool {
         let Mode::Wizard(w) = &self.mode else {
             return false;
         };
+        if w.kind.creates() && w.kind != WizardKind::FromText {
+            return w.asks_place();
+        }
         matches!(
             w.kind,
             WizardKind::Move
@@ -1026,7 +1114,7 @@ impl App {
         ) && matches!(w.prompt, Prompt::Pick(_))
     }
 
-    /// After a rescan: the open list of a move shows the places and files there are now, with
+    /// After a rescan: the open list of a move or of a new item's places shows the places and files there are now, with
     /// what was typed and the place chosen, found again though its line is another. A chosen
     /// place that is gone leaves nothing chosen, and an item that is gone closes it.
     pub(super) fn follow_move(&mut self) {
@@ -1037,7 +1125,8 @@ impl App {
             return;
         };
         if self.origin_gone(&w) {
-            self.status = format!("{} is gone: nothing moved", w.name);
+            let done = if w.kind.creates() { "written" } else { "moved" };
+            self.status = format!("{} is gone: nothing {done}", w.name);
             return;
         }
         if let Some(why) = self.chapter_gone(&w) {

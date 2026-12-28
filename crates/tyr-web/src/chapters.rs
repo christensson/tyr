@@ -645,6 +645,7 @@ mod tests {
         Outline {
             file: file.into(),
             source: false,
+            start: None,
             chapters: chapters.collect(),
         }
     }

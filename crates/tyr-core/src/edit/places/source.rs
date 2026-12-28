@@ -22,6 +22,12 @@ pub struct Code {
     pub text: String,
     /// More than one piece of code offered reads so.
     pub twice: bool,
+    /// It reads as a test.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub test: bool,
+    /// A test with no item above it, but one first in its body.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inside: bool,
 }
 
 impl Code {
@@ -35,6 +41,26 @@ impl Code {
 }
 
 impl Outline {
+    /// Above the next test without an item: the first below the item `below`, else, as
+    /// without one, the first in the file; `None` when every test has its item.
+    pub fn next_test(&self, below: Option<&str>) -> Option<At> {
+        let c = below.and_then(|id| self.find(id)).map_or(0, |(c, _)| c);
+        let (above, rest) = self.chapters.split_at(c);
+        (rest.iter().chain(above)).find_map(|c| {
+            let code = c.code.as_ref().filter(|_| c.parts.is_empty())?;
+            (code.test && !code.inside).then_some(At::Line(code.line))
+        })
+    }
+
+    /// Whether the item `id` stands at a test: above it, or first in its body.
+    pub fn at_test(&self, id: &str) -> bool {
+        let Some((c, _)) = self.find(id) else {
+            return false;
+        };
+        let code = |c: usize| self.chapters.get(c).and_then(|c| c.code.as_ref());
+        code(c).is_some_and(|k| k.test) || c.checked_sub(1).and_then(code).is_some_and(|k| k.inside)
+    }
+
     /// The code of `was` on `line`, where this outline of the same file has it: the line that
     /// reads the same, of several the one with as many before it; else the one of its name,
     /// where that is the only one of it: which of two `it(…)` it became cannot be said.
@@ -147,6 +173,45 @@ fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
         && !strings.iter().any(named_in)
 }
 
+/// Whether what starts at `at` (an item's tag) is first in the body of the function on line `k`
+/// (0-based): stepped in below it, with nothing but the rest of its head and comments between.
+fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
+    let (comments, strings) = doc.comments();
+    let within = |all: &[Range<usize>], p: usize| {
+        let n = all.partition_point(|r| r.end <= p);
+        all.get(n).filter(|r| r.contains(&p)).cloned()
+    };
+    let at = within(comments, at).map_or(at, |r| r.start);
+    let indent = |p: usize| {
+        let ls = starts[starts.partition_point(|&s| s <= p) - 1];
+        let line = line_at(&doc.text, ls);
+        line.len() - line.trim_start().len()
+    };
+    if indent(at) <= indent(starts[k]) {
+        return false;
+    }
+    let mut head = true;
+    let mut open = 0;
+    let mut p = starts[k];
+    while let Some(c) = doc.text[p..at].chars().next() {
+        if let Some(r) = within(comments, p).or_else(|| within(strings, p)) {
+            p = r.end.min(at);
+            continue;
+        }
+        p += c.len_utf8();
+        match c {
+            '(' => open += 1,
+            ')' => open -= 1,
+            '\n' if open <= 0 => head = false,
+            // `it('boils', () => {`: the bracket around the body stays open.
+            '{' if line_at(&doc.text, p).trim().is_empty() => head = false,
+            c if !head && (c.is_alphanumeric() || c == '_') => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 /// The tests of the source file at `path` that have no item left once the items `gone` are
 /// deleted: for each the place in `gone` of the first item above it, its name, and its line as
 /// the file is now (1-based). None in Markdown.
@@ -205,6 +270,8 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
                 .trim()
                 .to_string(),
             twice: false,
+            test: test_on(doc, &starts, &codes, line - 1),
+            inside: false,
         }
     };
     // Where each piece of code or loose comment stands, with its items.
@@ -255,6 +322,13 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         }
     }
     found.sort_by_key(|(at, _)| *at);
+    for n in 1..found.len() {
+        let (above, below) = found.split_at_mut(n);
+        let ((_, c), (at, next)) = (&mut above[n - 1], &below[0]);
+        if let Some(code) = c.code.as_mut().filter(|_| c.parts.is_empty()) {
+            code.inside = !next.parts.is_empty() && first_in_body(doc, &starts, code.line - 1, *at);
+        }
+    }
     let mut chapters: Vec<Chapter> = found.into_iter().map(|(_, c)| c).collect();
     let names: Vec<String> = (chapters.iter())
         .filter_map(|c| c.code.as_ref().map(|c| c.name.clone()))
@@ -272,6 +346,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         file: model.rel_path(&doc.path),
         source: true,
         chapters,
+        start: None,
     }
 }
 
@@ -624,6 +699,56 @@ mod tests {
         let was = outline("test('opens', () => {\n});\nit('closes', () => {\n});\n");
         let changed = outline("\ntest('opens late', () => {\n});\nit('closes', () => {\n});\n");
         assert_eq!(changed.same_code(&was, 1), Some(2));
+    }
+
+    /// <tyr-item id="0f1dc8a7-9e2c-44a7-8a28-c095fc43e66a" type="unittest">
+    /// The next test without an item is found below an item, else from the top: past tests with an
+    /// item above them or first in their body (after a comment, arguments of several lines or a
+    /// brace on its own line), and past code that is no test. An item further down in a body, or
+    /// in the function after a test of one line, leaves the test without one.
+    /// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_next_test_without_an_item() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let tag = |mark: &str, id: &str| {
+            format!("{mark} <tyr-item id=\"{id}\" type=\"test\">One</tyr-item>\n")
+        };
+        let (a, b, c) = (tag("//", A), tag("//", B), tag("//", C));
+        let (pa, pb) = (tag("#", A), tag("#", B));
+        // The file, its text, the item asked from, whether it stands at a test, and the line.
+        let cases = [
+            // Below it, else the first in the file, else none.
+            ("a.rs", format!("#[test]\nfn a() {{}}\n\n{a}#[test]\nfn b() {{}}\n\n#[test]\nfn c() {{}}\n"), Some(A), true, Some(9)),
+            ("a.rs", format!("#[test]\nfn a() {{}}\n\n{a}#[test]\nfn b() {{}}\n"), Some(A), true, Some(2)),
+            ("a.rs", format!("#[test]\nfn a() {{}}\n\n{a}#[test]\nfn b() {{}}\n"), None, false, Some(2)),
+            ("a.rs", format!("{a}#[test]\nfn b() {{}}\n"), Some(A), true, None),
+            // Past one that has an item, and past what is no test.
+            ("a.cpp", format!("{a}TEST(K, A) {{}}\n\n{b}TEST(K, B) {{}}\n\nvoid help() {{}}\n\nTEST(K, C) {{}}\n"), Some(A), true, Some(9)),
+            ("a.cpp", format!("{a}struct K {{}};\n\nTEST(K, C) {{}}\n"), Some(A), false, Some(4)),
+            // First in its body.
+            ("a.py", format!("def test_a():\n    {pa}    assert 1\n\ndef test_b():\n    pass\n"), Some(A), true, Some(5)),
+            ("a.py", format!("def test_a(\n    x,\n) -> None:\n    # Why (1).\n    {pa}\n    assert 1\n"), Some(A), true, None),
+            ("a.cpp", format!("TEST(K, A)\n{{\n  {a}  f();\n}}\n"), Some(A), true, None),
+            ("a.cpp", "TEST(K, A) {\n  /**\n   * <tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000a\" type=\"test\">One</tyr-item>\n   */\n  f();\n}\n".to_string(), Some(A), true, None),
+            ("a.js", format!("it('a', () => {{\n  {a}  f();\n}});\n"), Some(A), true, None),
+            // Not first in it, or not in it.
+            ("a.js", format!("it('a', () => {{\n  f();\n  {a}  g();\n}});\n"), Some(A), false, Some(1)),
+            ("a.py", format!("def test_a():\n    x = 1\n    {pa}    assert x\n"), Some(A), false, Some(1)),
+            ("a.cpp", format!("TEST(K, A) {{}}\n/**\n * {}*/\nstruct X {{}};\n", tag("", A).trim_start()), Some(A), false, Some(1)),
+            ("a.rs", format!("#[test]\nfn a() {{}}\n\nmod x {{\n    {a}    fn h() {{}}\n}}\n"), Some(A), false, Some(2)),
+            // Two in one body, and one gone.
+            ("a.py", format!("def test_a():\n    {pa}    {pb}    assert 1\n\ndef test_b():\n    pass\n"), Some(B), true, Some(6)),
+            ("a.rs", format!("{c}#[test]\nfn a() {{}}\n\n#[test]\nfn b() {{}}\n"), Some(A), false, Some(6)),
+        ];
+        for (file, text, from, at_test, want) in cases {
+            let path = m.root.join(file);
+            std::fs::write(&path, &text).unwrap();
+            let o = outline(&m, &path).unwrap();
+            assert_eq!(o.next_test(from), want.map(At::Line), "{text}");
+            assert_eq!(from.is_some_and(|id| o.at_test(id)), at_test, "{text}");
+        }
     }
 
     /// <tyr-item id="5c2eb5ad-c2cf-490b-b915-3275520be96b" type="unittest">

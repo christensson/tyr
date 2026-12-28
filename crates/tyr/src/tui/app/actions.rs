@@ -268,6 +268,7 @@ impl App {
     fn new_item_action(&self, row: &NonItem) -> MenuItem {
         let place = match row {
             NonItem::Heading { .. } => "under it",
+            NonItem::Document(_, file) if self.is_source(file) => "in it",
             _ => "at its end",
         };
         MenuItem {

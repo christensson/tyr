@@ -33,6 +33,33 @@ pub struct PlacesArgs {
     pub file: String,
 }
 
+/// A new item that a place in a file is asked for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForNew {
+    #[serde(rename = "type")]
+    pub item_type: String,
+    /// The id of the item it is asked for from, to go after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// The id of the item it is asked for from, to be downstream of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down: Option<String>,
+}
+
+/// What `POST /api/v1/projects/{project}/ops/files` takes: a read for the web UI alone as
+/// `places` is. It answers with the paths of the files a new item may go in, the likeliest first
+/// ([`super::downstream::offered`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesArgs {
+    #[serde(rename = "type")]
+    pub item_type: String,
+    /// The item the new one is to be downstream of: its id or key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down: Option<String>,
+}
+
 /// What `POST /api/v1/projects/{project}/ops/downstream` takes: a read for the web UI alone as
 /// `places` is. It answers with the item's [`Way`]s, the likeliest first
 /// ([`super::downstream::likely`]).

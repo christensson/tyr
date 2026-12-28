@@ -3,7 +3,7 @@
 //! decided here; the user chooses.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use crate::Result;
@@ -112,6 +112,60 @@ pub fn files(ws: &Workspace, item_type: &str, parent: Option<usize>) -> Vec<Stri
     (by_most(held, nearest.map(|(_, f)| f)).into_iter())
         .filter(|f| super::moving::type_allowed_in(&project.model, def, paths[f]).is_ok())
         .map(str::to_string)
+        .collect()
+}
+
+/// A file a new item may go in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    /// Its path in the project.
+    pub file: String,
+    /// How many items it holds, in words: `no items`, `3 items`.
+    pub holds: String,
+}
+
+/// Every file a new item of type `item_type` may go in, for the lists of both UIs, each with
+/// how many items it holds (the obsolete ones where `obsolete`): the likely ones downstream of
+/// `parent` ([`files`]), then the other Markdown documents, also those without items, then the
+/// source files with items, and last those without, each by path. It walks the project and
+/// reads no file.
+pub fn offered(
+    ws: &Workspace,
+    item_type: &str,
+    parent: Option<usize>,
+    obsolete: bool,
+) -> Vec<Offered> {
+    let project = ws.project();
+    let model = &project.model;
+    // How many it holds, and how many of them count.
+    let mut held: HashMap<&str, (usize, usize)> = HashMap::new();
+    for it in &project.items {
+        let n = held.entry(&it.file).or_default();
+        n.0 += 1;
+        n.1 += usize::from(obsolete || !it.obsolete);
+    }
+    let likely = files(ws, item_type, parent);
+    let likely: HashMap<&str, usize> = likely.iter().map(String::as_str).zip(0..).collect();
+    let mut all: Vec<(usize, bool, bool, String)> = crate::scan::files_for_items(model)
+        .into_iter()
+        .filter(|(_, types)| types.iter().any(|t| t == item_type))
+        .map(|(file, _)| {
+            let place = likely.get(file.as_str()).copied().unwrap_or(usize::MAX);
+            let markdown = (model.file_type_for(Path::new(&file))).is_some_and(|t| t.is_markdown());
+            let empty = !markdown && !held.contains_key(file.as_str());
+            (place, !markdown, empty, file)
+        })
+        .collect();
+    all.sort();
+    (all.into_iter())
+        .map(|(.., file)| Offered {
+            holds: match held.get(file.as_str()).map_or(0, |n| n.1) {
+                0 => "no items".to_string(),
+                1 => "1 item".to_string(),
+                n => format!("{n} items"),
+            },
+            file,
+        })
         .collect()
 }
 
@@ -292,5 +346,78 @@ mod tests {
                 .iter()
                 .all(|w| w.link != "reviews" || w.file.is_none())
         );
+    }
+
+    /// <tyr-item id="c2c0e5d5-7f55-4127-8001-85ec5b1e8323" type="unittest">
+    /// The files offered to a new item are the likely ones, then the other documents, also those
+    /// without items, the source files with items and last those without, each by path with how many
+    /// it holds; none the type may not be in, that is ignored, or that no file type reads. 16
+    /// times the files cost less than 64 times the allocations.
+    /// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_file_a_new_item_may_go_in() {
+        let rs = |id: &str, ty: &str| {
+            format!(
+                "// <tyr-item id=\"{id}-0000-4000-8000-000000000001\" type=\"{ty}\">T</tyr-item>\n"
+            )
+        };
+        let model = "items:\n  - {name: sys}\n  - {name: test, paths: ['tests/**']}\nlinks:\n  - {name: verifies, from: test, to: sys}\n";
+        let d = tempfile::tempdir().unwrap();
+        let write = |f: &str, text: &str| {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("tyr-model.yaml", model);
+        write("s.md", &rs("aaaaaaa1", "sys").replace("// ", ""));
+        write(
+            "tests/z.rs",
+            &(rs("bbbbbbb1", "test") + &rs("bbbbbbb2", "test")),
+        );
+        write(
+            "tests/k.rs",
+            &rs("ccccccc1", "test").replace(" type", " obsolete=\"true\" type"),
+        );
+        write("tests/a.c", "void test_a(void) {}\n");
+        write("tests/n.md", "# N\n");
+        write("tests/x.bin", "x");
+        write("src/a.rs", "fn a() {}\n");
+        write("tests/gen/b.c", "x\n");
+        write(".tyrignore", "gen/\n");
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let of = |ty: &str, obsolete: bool| -> Vec<String> {
+            let all = offered(&ws, ty, None, obsolete).into_iter();
+            all.map(|f| format!("{} {}", f.file, f.holds)).collect()
+        };
+        assert_eq!(
+            of("test", false),
+            [
+                "tests/z.rs 2 items",
+                "tests/n.md no items",
+                "tests/k.rs no items",
+                "tests/a.c no items"
+            ]
+        );
+        assert_eq!(of("test", true)[2], "tests/k.rs 1 item");
+        assert_eq!(of("sys", false)[0], "s.md 1 item");
+        assert!(of("sys", false).contains(&"src/a.rs no items".to_string()));
+
+        let open = |n: usize| {
+            let (d, _) = open(&[]);
+            std::fs::create_dir(d.path().join("tests")).unwrap();
+            for k in 0..n {
+                std::fs::write(d.path().join(format!("tests/{k}.c")), "").unwrap();
+            }
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            (d, ws)
+        };
+        let ((_a, few), (_b, many)) = (open(20), open(320));
+        let look = |ws: &Workspace, n: usize| {
+            crate::growth::step_by(n);
+            assert_eq!(offered(ws, "test", None, false).len(), n);
+        };
+        let g = crate::growth::growth(20, || look(&few, 20), || look(&many, 320));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 }

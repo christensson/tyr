@@ -185,7 +185,8 @@ created SW-PED-4 under Tests (in Limits), reqs/brakes.md:52
 ```
 
 In the terminal UI, `n` on a heading makes the item under it, and `space` `m` moves one there
-([The terminal UI](terminal-ui.md)).
+([The terminal UI](terminal-ui.md)). In a source file both UIs offer the next test function
+without an item first.
 
 ### The level of a title
 

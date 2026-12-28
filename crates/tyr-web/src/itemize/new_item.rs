@@ -1615,6 +1615,7 @@ mod tests {
         Outline {
             file: "reqs/a.md".into(),
             source: false,
+            start: None,
             chapters: out,
         }
     }
@@ -2065,6 +2066,8 @@ mod tests {
                     line,
                     text: format!("{name}() {{"),
                     twice: false,
+                    test: false,
+                    inside: false,
                 }),
                 parts: (item.into_iter())
                     .map(|n| Held::Item {
@@ -2077,6 +2080,7 @@ mod tests {
             file(Outline {
                 file: "tests/a.rs".into(),
                 source: true,
+                start: None,
                 chapters: vec![
                     chapter("fn a", 4, Some("T-1")),
                     chapter("fn b", line, None),

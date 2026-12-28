@@ -616,3 +616,244 @@ fn a_new_childs_file_starts_where_its_type_is() {
     answer(&mut app, "note about");
     assert_eq!(question(&app).1, "reqs/needs.md");
 }
+
+/// A project of a requirement and the C tests of `probe.c`, `test_b` alone without an item.
+fn probes() -> (tempfile::TempDir, App) {
+    let model = concat!(
+        "items:\n  - {name: req, files: [markdown]}\n",
+        "  - {name: test, paths: ['*.c', 't/**']}\n",
+        "links:\n  - {name: verifies, from: test, to: req}\n",
+    );
+    let tag = |n: u8, link: &str| {
+        format!(
+            "// <tyr-item id=\"{n}aaaaaaa-0000-4000-8000-000000000001\" type=\"test\">\n// Test {n}.\n{link}// </tyr-item>\n"
+        )
+    };
+    let link = "// <tyr-link type=\"verifies\" target=\"1aaaaaaa-0000-4000-8000-000000000001\"/>\n";
+    let code = format!(
+        "{}void test_a(void) {{\n}}\n\nvoid test_b(void) {{\n}}\n\n{}void test_c(void) {{\n}}\n",
+        tag(2, link),
+        tag(3, "")
+    );
+    let (d, _) = small(model, "probe.c", &code);
+    let req =
+        "<tyr-item id=\"1aaaaaaa-0000-4000-8000-000000000001\" type=\"req\">\nR\n</tyr-item>\n";
+    std::fs::write(d.path().join("r.md"), req).unwrap();
+    std::fs::write(d.path().join("other.c"), "void test_d(void) {\n}\n").unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.load();
+    (d, app)
+}
+
+/// <tyr-item id="54fd5355-4116-4fa7-94f7-cf222aba816f" type="unittest">
+/// A new item in a source file is asked for its place first: after another item, downstream of
+/// one and on the file the list opens above the next test without an item, with every other
+/// place there, and Enter puts it there; another chosen is taken, and Backspace leads back to
+/// it. Files without items are offered last, and one that is not there yet is named so at
+/// every question.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_test_is_asked_for_its_place() {
+    let places = [
+        "after 2aaaaaaa",
+        "▶ above void test_b",
+        "after 3aaaaaaa",
+        "at the end of probe.c",
+    ];
+    let title = "New test: place in probe.c";
+    let text = |d: &tempfile::TempDir| std::fs::read_to_string(d.path().join("probe.c")).unwrap();
+    let above_b = |text: &str| text.contains("// Hot.\n// </tyr-item>\nvoid test_b(void)");
+
+    // After another test.
+    let (d, mut app) = probes();
+    app.focus_key_for_test("2aaaaaaa");
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(
+        (question(&app).0.as_str(), rows(&app)),
+        (title, places.map(String::from).to_vec())
+    );
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 30);
+        assert!(
+            s.contains(title) && s.contains("above void test_b"),
+            "{w}: {s}"
+        );
+    }
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).0, "New test: title");
+    assert!(screen(&app, 70, 30).contains("above void test_b"));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(rows(&app)[1], places[1]);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(screen(&app, 70, 30).contains("after 3aaaaaaa"));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(rows(&app)[2], "▶ after 3aaaaaaa");
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "Hot.");
+    take_first(&mut app);
+    assert!(app.status.starts_with("created "), "{}", app.status);
+    assert!(
+        above_b(&text(&d).replace(
+            "// <tyr-link type=\"verifies\" target=\"1aaaaaaa-0000-4000-8000-000000000001\"/>\n",
+            ""
+        )),
+        "{}",
+        text(&d)
+    );
+
+    // Downstream of the requirement.
+    let (d, mut app) = probes();
+    app.focus_key_for_test("1aaaaaaa");
+    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Enter);
+    let files: Vec<String> = (picker(&app).options.iter())
+        .map(|o| format!("{} {}", o.label, o.aside))
+        .collect();
+    assert_eq!(
+        files,
+        ["probe.c 2 items", "other.c no items", "another file… "]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        (question(&app).0.as_str(), rows(&app)),
+        (title, places.map(String::from).to_vec())
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(screen(&app, 100, 30).contains("above void test_b in probe.c"));
+    answer(&mut app, "Hot.");
+    assert!(app.status.starts_with("created "), "{}", app.status);
+    assert!(
+        text(&d).contains("// </tyr-item>\nvoid test_b(void)"),
+        "{}",
+        text(&d)
+    );
+    // A file without items, then one that is not there.
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Esc);
+    app.focus_key_for_test("1aaaaaaa");
+    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "other");
+    assert_eq!(rows(&app), ["▶ above void test_d", "at the end of other.c"]);
+    press(&mut app, KeyCode::Backspace);
+    answer(&mut app, "t/new.c");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).0, "New test: title");
+    assert!(screen(&app, 70, 30).contains("in t/new.c, a new file"));
+
+    // On the file.
+    let (d, mut app) = probes();
+    app.start_under(super::super::app::NonItem::Document(0, "probe.c".into()));
+    assert_eq!(
+        (question(&app).0.as_str(), rows(&app)),
+        (title, places.map(String::from).to_vec())
+    );
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "Hot.");
+    assert!(above_b(&text(&d)), "{}", text(&d));
+}
+
+/// <tyr-item id="7f31210e-0d2e-4db5-810a-4018f7016c3c" type="unittest">
+/// A new item goes above the function its question showed or nowhere: with the file changed
+/// while the list or the title is open the place follows the function; one that is gone, or has
+/// an item by now, is asked for again with nothing chosen and what was typed kept, and nothing
+/// is written.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_test_goes_above_no_other_function() {
+    let b = "void test_b(void) {\n}\n";
+    let gone = |code: &str| code.replace(b, "void test_x(void) {\n}\n");
+    let moved = |code: &str| {
+        code.replace(b, "").replace(
+            "void test_c(void) {\n}\n",
+            &format!("void test_c(void) {{\n}}\n\n{b}"),
+        )
+    };
+    let taken = |code: &str| {
+        let id = "4aaaaaaa-0000-4000-8000-000000000001";
+        code.replace(
+            b,
+            &format!("// <tyr-item id=\"{id}\" type=\"test\">T</tyr-item>\n{b}"),
+        )
+    };
+    // While the title is asked for, and while the list is open.
+    for titled in [true, false] {
+        let run = |change: &dyn Fn(&str) -> String| {
+            let (d, mut app) = probes();
+            let file = d.path().join("probe.c");
+            app.focus_key_for_test("3aaaaaaa");
+            press(&mut app, KeyCode::Char('n'));
+            assert_eq!(rows(&app)[1], "▶ above void test_b");
+            if titled {
+                press(&mut app, KeyCode::Enter);
+                typed(&mut app, "Hot.");
+            }
+            let now = change(&std::fs::read_to_string(&file).unwrap());
+            write_later(&file, &now);
+            if !titled {
+                assert!(app.files_changed_by(true));
+            }
+            (d, app, now)
+        };
+        let read =
+            |d: &tempfile::TempDir| std::fs::read_to_string(d.path().join("probe.c")).unwrap();
+        let (d, mut app, _) = run(&moved);
+        if !titled {
+            assert_eq!(rows(&app)[2], "▶ above void test_b");
+            press(&mut app, KeyCode::Enter);
+            typed(&mut app, "Hot.");
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            read(&d).contains("// Hot.\n// </tyr-item>\nvoid test_b(void)"),
+            "{}",
+            read(&d)
+        );
+
+        for (change, why) in [
+            (&gone as &dyn Fn(&str) -> String, "gone from probe.c"),
+            (&taken, "an item stands above void test_b by now"),
+        ] {
+            let (d, mut app, now) = run(change);
+            press(&mut app, KeyCode::Enter);
+            let (title, value, error) = question(&app);
+            assert_eq!(
+                (title.as_str(), value.as_str()),
+                ("New test: place in probe.c", "")
+            );
+            let why = if titled {
+                why
+            } else {
+                "the place chosen is gone: choose another"
+            };
+            assert!(
+                error.is_none() && !titled || error.as_ref().is_some_and(|e| e.contains(why)),
+                "{error:?}"
+            );
+            assert!(
+                !rows(&app).iter().any(|r| r.starts_with('▶')),
+                "{:?}",
+                rows(&app)
+            );
+            assert_eq!(read(&d), now);
+            press(&mut app, KeyCode::End);
+            press(&mut app, KeyCode::Enter);
+            if titled {
+                // What was typed is given again.
+                assert!(app.status.starts_with("created "), "{}", app.status);
+                assert!(
+                    read(&d).trim_end().ends_with("// Hot.\n// </tyr-item>"),
+                    "{}",
+                    read(&d)
+                );
+            }
+        }
+    }
+}

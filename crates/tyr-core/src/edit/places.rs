@@ -67,6 +67,8 @@ pub struct PlaceArgs {
     pub under: Option<String>,
     pub first: bool,
     pub line: Option<usize>,
+    /// Above code: that line as it was read, for the write to refuse another one.
+    pub code: Option<String>,
 }
 
 /// A heading of a document, outside items and code.
@@ -160,6 +162,9 @@ pub struct Outline {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source: bool,
     pub chapters: Vec<Chapter>,
+    /// Where the new item it was read for starts ([`crate::api::place::start`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<At>,
 }
 
 /// A heading line of a document's text, of an item only its title.
@@ -390,6 +395,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         file: model.rel_path(&doc.path),
         source: false,
         chapters,
+        start: None,
     }
 }
 
@@ -641,10 +647,19 @@ impl Outline {
             },
             At::Line(line) => PlaceArgs {
                 line: Some(*line),
+                code: self.code_at(at).map(str::to_string),
                 ..none
             },
             At::End => none,
         })
+    }
+
+    /// The line of code that the place `at` is above, as it was read.
+    pub fn code_at(&self, at: &At) -> Option<&str> {
+        let mut codes = self.chapters.iter().filter_map(|c| c.code.as_ref());
+        let code = codes.find(|c| *at == At::Line(c.line))?;
+        // A draft of the web UI from before the text was kept has none.
+        Some(code.text.as_str()).filter(|t| !t.is_empty())
     }
 
     /// Where the item `id` is now, in the words of the place asked for, `at`; `None` when it

@@ -32,6 +32,14 @@ for an item: after "Limits" it would stand under Limits' last subsection.
   document's headings and places as data, for the terminal UI and the web UI to offer.
   `create` and `move` answer the place in words and as data. A source file has places of the
   same kind: after each item, above each test function without one (`above fn a`), at the end.
+- **A new item in a source file starts above the next test function without an item**, in both
+  UIs, and says which: next below the item it is made after, or below the last test of the
+  same requirement, else the first in the file (`api::place::start`). It is a start, not a
+  rule: every place is offered beside it, and `create` without a place still writes at the
+  end. After an item that stands at no test it starts right after that one, since the file
+  then has another order. What was shown is what is written: the form sends the line with
+  the code seen there (`expected`), and a function that is gone or got an item is asked for
+  again.
 - **A move offers the item's own document**, in both UIs: its places in the order they have
   down the page, opened on the one the item has. Another file is a step of its own: whoever
   reads a document wants its places, and where the model does not limit files every source

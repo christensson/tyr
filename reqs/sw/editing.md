@@ -199,10 +199,28 @@ The core shall decide in which order a new item downstream of another is offered
 
 First a type whose link the item lacks, one that is required before one the model only wants, an item excused from the link lacking none; then the type that most items directly downstream of items of the same type have; then the model's order. Each type and link type stands once, though the model has several rules of one name.
 
-The file first is that of the item's last item of the type downstream of it, else of the one downstream of the item nearest to it; then come the files that hold the type, the one with most items of it first, and then the others. Obsolete items do not count, nor does a file the model does not allow the type in. Where no file holds the type, none is the likely one: the terminal UI then starts on the item's own file (SW-TUI-3), the web UI leaves the file as it is. The order shall stay as it is while a list is open or a form is asked in, whatever is written meanwhile.
+The file first is that of the item's last item of the type downstream of it, else of the one downstream of the item nearest to it; then come the files that hold the type, the one with most items of it first, and then the others the type may be in: the Markdown documents, also those without items, the source files with items, and last the source files without any, each by path and with how many items it holds (`no items`). They are found by one walk of the project when the list opens, never while the user types, and no file is read for it. Obsolete items do not count, nor does a file the model does not allow the type in. Where no file holds the type, none is the likely one: the terminal UI then starts on the item's own file (SW-TUI-3), the web UI leaves the file as it is. The order shall stay as it is while a list is open or a form is asked in, whatever is written meanwhile.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-14</tyr-field>
+<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="446b97cf-e71b-4b19-9d94-9b3194a766bb" type="sw-req" status="implemented">
+```
+
+### The place a new test starts at
+
+The core shall decide at which place of a source file a new item starts, so that both UIs show the same: only which place is chosen first, among all the file has, which the user may leave.
+
+An item asked for after another one that stands at a test (above it, or first in its body) shall start above the next test function without an item below that one, else above the first in the file, else right after the item; after an item that stands at no test, right after it. One downstream of an item shall start so from the last item of its type in the file that is downstream of the same item. With no such item it shall start above the first test function without an item, or at the file's end where every one has its item, or where the file holds items of its type and none of them stands at a test. A test function with an item first in its body has one. What a test function is, is what the places say (SW-CREATE-13).
+
+What was read shall be compared before anything is written: a new item never goes above other code than the place shown, however the file changed meanwhile.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-15</tyr-field>
 <tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
 </tyr-item>
 ```
