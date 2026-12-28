@@ -55,7 +55,7 @@ the command's summary from the help.
 | `tyr unlink FROM [LINKTYPE] TO…` | Remove links: FROM [LINKTYPE] TO…. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
-| `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
+| `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N [--expected-line CODE]\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
@@ -460,7 +460,8 @@ fields and links go (it turns an item made with `--prose` back into text). It is
 - `--line N` without a heading moves a test's item above the function on line N of its own
   source file (or of FILE with `--to`), as `tyr create --line` places one: above its
   attributes, in C and C++ above the whole declaration, after the items in the comment
-  there. N is the line before the move.
+  there. N is the line before the move; `--expected-line CODE`, that line as you read it,
+  refuses the move where other code stands there by now (`--expected` takes the items' hashes).
 - `--to FILE` alone moves to the end of FILE (created if missing).
 - `-q QUERY` in place of ITEM moves all that the query finds, in the order `tyr list -q`
   gives them; obsolete items are left out and counted, unless it uses `obsolete`.

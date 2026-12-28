@@ -528,6 +528,8 @@ pre-release and builds from source.
   heading of a document, also one with nothing below it; `--first` right below the heading,
   `--line N` for one of several equal headings. The answer says where the item went
   (`place` in JSON), and when its title is not at the level of the item beside it (ADR 0051).
+- `tyr move ITEM --line N --expected-line CODE` (MCP `expected_line`) moves only where line N still
+  holds that code, as `create --expected` does; the web UI's Move sends it.
 - `tyr move ITEM --line N` (MCP `line`) puts a test's item above the function on that line, of
   its own source file or of `--to`'s, as `tyr create --line` places a new one. In both UIs Move
   offers each test function without an item, and the answer names the function an item is

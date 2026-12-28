@@ -3073,6 +3073,11 @@ fn items_under_headings_over_mcp() {
             json!({"items": ["R-1"], "under": "Tests"}),
             "say which with `line`",
         ),
+        (
+            "tyr_move",
+            json!({"items": ["R-1"], "under": "A", "expected_line": "x"}),
+            "`expected_line` is the code on the `line`",
+        ),
     ] {
         let r = c.call(tool, args.clone());
         assert_eq!(r["isError"], true, "{args}: {r}");

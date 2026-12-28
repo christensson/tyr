@@ -1117,6 +1117,8 @@ impl App {
                 under: at.under,
                 first: at.first,
                 line: at.line,
+                // Found again just now.
+                expected_line: None,
                 // Also beside an item: refused when that went to another file meanwhile.
                 to: Some(file.to_string_lossy().into_owned()),
                 expected: Vec::new(),

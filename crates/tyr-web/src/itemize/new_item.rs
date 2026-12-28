@@ -429,17 +429,22 @@ impl New {
                 if let Some(o) = &self.file.outline {
                     under_args(o, at, &mut a);
                     // Above code: refused when the file changed and other code stands there.
-                    let mut codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
-                    let code = codes.find(|c| *at == Spot::Line(c.line));
-                    // A draft from before the text was kept has none.
-                    if let Some(c) = code.filter(|c| !c.text.is_empty()) {
-                        a["expected"] = json!(c.text);
+                    if let Some(code) = code_at(o, at) {
+                        a["expected"] = json!(code);
                     }
                 }
             }
         }
         a
     }
+}
+
+/// The line of code that the place `at` of `o` is above, as it was read.
+pub(crate) fn code_at<'a>(o: &'a Outline, at: &Spot) -> Option<&'a str> {
+    let mut codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
+    let code = codes.find(|c| *at == Spot::Line(c.line))?;
+    // A draft from before the text was kept has none.
+    Some(code.text.as_str()).filter(|t| !t.is_empty())
 }
 
 /// The arguments of `create` and `move` for a place under a heading of `o`, put into `a`:

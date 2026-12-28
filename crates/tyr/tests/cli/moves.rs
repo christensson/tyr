@@ -455,3 +455,54 @@ fn a_place_that_is_not_sure() {
     assert!(r.stderr.contains(said), "{}", r.stderr);
     assert_eq!(read(p, "a.py"), py);
 }
+
+/// <tyr-item id="c926df4c-2c9c-41a1-b608-7cb71f0e9cbb" type="integrationtest">
+/// `move --line N --expected-line CODE` moves the item only where line N still reads as CODE, its
+/// indentation aside: other code there is a conflict that names both and where CODE is now, and
+/// nothing is written. Without a line of code it is refused.
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_to_a_line_as_it_was_read() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let item = format!("// <tyr-item id=\"{A}\" type=\"req\">\n// Text.\n// </tyr-item>\n");
+    let to = "fn new() {}\nmod m {\n    fn b() {}\n}\n";
+    let files = [
+        ("tyr-model.yaml", MODEL),
+        ("a.rs", &item),
+        ("b.rs", to),
+        ("c.md", "# Doc\n"),
+    ];
+    for (f, text) in files {
+        std::fs::write(p.join(f), text).unwrap();
+    }
+    let go = |line: &str| {
+        let at = ["--line", line, "--expected-line", "fn b() {}"];
+        tyr(
+            p,
+            &[&["move", "11111111", "--to", "b.rs"], &at[..]].concat(),
+        )
+    };
+    let r = go("1");
+    assert_ne!(r.code, 0);
+    let said = "line 1 of b.rs changed since it was read: it holds `fn new() {}` now, not `fn b() {}`, which is on line 3 now";
+    assert!(r.stderr.contains(said), "{}", r.stderr);
+    for (f, text) in files {
+        assert_eq!(read(p, f), text);
+    }
+    let r = go("3");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "b.rs").starts_with("fn new() {}\nmod m {\n    // <tyr-item"));
+    for args in [
+        &["--to", "b.rs"][..],
+        &["--to", "c.md", "--under", "Doc", "--line", "1"],
+    ] {
+        let r = tyr(
+            p,
+            &[&["move", "11111111", "--expected-line", "x"], args].concat(),
+        );
+        assert_eq!(r.code, 2, "{}", r.stdout);
+    }
+}

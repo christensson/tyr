@@ -843,6 +843,8 @@ impl App {
             under: at.under,
             first: at.first,
             line: at.line,
+            // Found again just now.
+            expected_line: None,
             to: Some(in_root(&self.ws, &spot.file).to_string_lossy().into_owned()),
             expected: Vec::new(),
         })

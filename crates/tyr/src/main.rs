@@ -2341,6 +2341,7 @@ fn run_project(
             under,
             first,
             line,
+            expected_line,
             to,
             expected,
         }) => {
@@ -2354,6 +2355,7 @@ fn run_project(
                     under,
                     first,
                     line,
+                    expected_line,
                     to,
                     expected,
                 },

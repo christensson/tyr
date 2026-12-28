@@ -220,6 +220,10 @@ impl Moving {
                 }
                 if let Some(o) = &self.to.outline {
                     new_item::under_args(o, at, &mut a);
+                    // Refused when the file changed and other code stands there.
+                    if let Some(code) = new_item::code_at(o, at) {
+                        a["expected_line"] = json!(code);
+                    }
                 }
             }
         }
@@ -1039,8 +1043,10 @@ mod tests {
     /// <tyr-item id="4740ed4e-7774-4f0e-a5a8-cd5f817505f7" type="unittest">
     /// Into another file: one with several chapters asks for one first, one with a single
     /// place takes it; a source file offers the place after each of its items, above the code
-    /// that has none, and its end, and the code chosen is followed by its name.
+    /// that has none, and its end, and the code chosen is followed by its name and sent as
+    /// it was read.
     /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
+    /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
     /// </tyr-item>
     #[test]
     fn move_into_another_file() {
@@ -1109,6 +1115,8 @@ mod tests {
         m.at = Some(Spot::Line(9));
         let m = m.follow("src/a.rs", code(12));
         assert_eq!(cmd(&m), "tyr move T-2 --line 12");
+        // The move is refused where that line holds other code by now.
+        assert_eq!(m.args().unwrap()["expected_line"], "fn b");
     }
 
     /// <tyr-item id="6d3a0915-27cf-4e84-99ab-e3f5c814a072" type="unittest">

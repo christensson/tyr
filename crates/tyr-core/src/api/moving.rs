@@ -43,6 +43,9 @@ pub struct MoveArgs {
     /// In a source file: above the code on this line. With `under`: the first such heading from here on.
     #[serde(default)]
     pub line: Option<usize>,
+    /// Refused unless `line` holds this code, as read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_line: Option<String>,
     /// Into this file (created if missing): at its end, or by `before`/`after`/`under`.
     #[serde(default)]
     pub to: Option<String>,
@@ -291,7 +294,15 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
         None => None,
     };
     let code = args.line.filter(|_| heading.is_none());
-    let code = code.map(|line| above_code(model, &to, line)).transpose()?;
+    if args.expected_line.is_some() && code.is_none() {
+        bail!(
+            InvalidInput,
+            "`expected_line` is the code on the `line` the items go above: give that `line`, without `under`"
+        );
+    }
+    let code = code
+        .map(|line| above_code(model, &to, line, args.expected_line.as_deref()))
+        .transpose()?;
     allowed_in(model, set.iter().map(|&i| ws.item(i)), &to)?;
     let anchor_id = place_of.map(|a| ws.item(a).id.clone());
     let at = match (&anchor_id, &heading) {
@@ -312,9 +323,14 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
     })
 }
 
-/// Refused unless `line` of the source file at `to` is code an item can go above. Answers the
-/// line that names it.
-fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) -> Result<usize> {
+/// Refused unless `line` of the source file at `to` is code an item can go above, and still
+/// `code`, where that is given. Answers the line that names it.
+fn above_code(
+    model: &crate::model::Model,
+    to: &std::path::Path,
+    line: usize,
+    code: Option<&str>,
+) -> Result<usize> {
     if (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown) {
         bail!(
             InvalidInput,
@@ -328,7 +344,7 @@ fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) ->
             model.rel_path(to)
         );
     }
-    crate::edit::check_code_line(model, to, line, None)
+    crate::edit::check_code_line(model, to, line, code)
 }
 
 pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {

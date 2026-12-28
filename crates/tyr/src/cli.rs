@@ -1377,6 +1377,10 @@ pub struct MoveCli {
     /// on or after line N, when several read the same.
     #[arg(long, value_name = "N", conflicts_with_all = ["before", "after"])]
     pub line: Option<usize>,
+    /// With --line and without --under: the code on that line as last read; refuse the move if
+    /// the line holds other code now.
+    #[arg(long, value_name = "CODE", requires = "line", conflicts_with = "under")]
+    pub expected_line: Option<String>,
     /// The file to move them to (created if missing): at its end, or with --before, --after,
     /// --under or --line naming a place in it.
     #[arg(long, value_name = "FILE")]
