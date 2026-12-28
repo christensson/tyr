@@ -576,6 +576,7 @@ pub fn run() {
                 loading: true,
                 ..Results::default()
             });
+            st.cursor.set(untrack(focused_row));
             api::perf::painted("search words drawn", t0);
             // The items whose text or fields hold the words too, after those, asked of the
             // server once typing rests (the index holds neither). The chosen items no longer found
@@ -614,6 +615,7 @@ pub fn run() {
                     r.found_in = found_in;
                     r.elsewhere = elsewhere;
                 });
+                st.cursor.set(untrack(focused_row));
                 // Kept chosen while typing: dropped only when the words rest.
                 let project = store().project();
                 later(PRUNE_MS - TEXT_MS, st.pruning, move || {
@@ -668,6 +670,8 @@ pub fn run() {
                             restore(&set, true);
                             prune(&set);
                         } else {
+                            // The rows are others now, whatever stays chosen.
+                            st.cursor.set(untrack(focused_row));
                             keep_by_query(&text);
                         }
                     }
@@ -779,13 +783,8 @@ fn prune(matching: &HashSet<String>) {
         st.selected.set(after.clone());
     }
     st.kept_at.set_value(st.text.get_untracked());
-    let focus = s
-        .route
-        .with_untracked(|r| r.item.clone())
-        .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
+    let focus = untrack(focused_id);
     let ids = st.results.with_untracked(|r| r.ids.clone());
-    st.cursor
-        .set(focus.as_ref().and_then(|f| ids.iter().position(|i| i == f)));
     if let Some(f) = focus
         && before.contains(&f)
         && !after.contains(&f)
@@ -797,6 +796,27 @@ fn prune(matching: &HashSet<String>) {
     {
         s.follow_row(first);
     }
+    st.cursor.set(untrack(focused_row));
+}
+
+/// The id of the focused item, tracked: the address names it by key, id or prefix, which only
+/// the items tell once they are read.
+fn focused_id() -> Option<String> {
+    let s = store();
+    let name = s.route.with(|r| r.item.clone())?;
+    s.index.with(|i| i.find(&name).map(|r| r.id.clone()))
+}
+
+/// The focused item's row among the matches read.
+fn focused_row() -> Option<usize> {
+    let id = focused_id()?;
+    (state().results).with(|r| r.ids.iter().position(|i| *i == id))
+}
+
+/// The row the keys move from, where they left none: the focused item's, which is there only
+/// once both the matches and the items are.
+fn cursor_from(now: Option<usize>, focused: Option<usize>) -> Option<usize> {
+    now.or(focused)
 }
 
 /// Read the next page of a query's matches.
@@ -1127,6 +1147,15 @@ pub fn search() -> AnyView {
             }
         }
     });
+    // The keys go on from the focused item, whichever comes last: the matches or the items.
+    crate::effects::effect(move || {
+        let focused = focused_row();
+        let now = st.cursor.get_untracked();
+        let to = cursor_from(now, focused);
+        if to != now {
+            st.cursor.set(to);
+        }
+    });
     fill_values();
     fill_laid();
     let asked = s.route.with_untracked(|r| r.q.clone());
@@ -1425,6 +1454,7 @@ fn grid() -> AnyView {
         let _ = n;
         (chosen > 0 && chosen >= total, chosen > 0 && chosen < total)
     };
+    let focus = crate::effects::memo(focused_id);
     // Redrawn only when the rows' shape changes, not each time a page arrives.
     let shape = crate::effects::memo(move || {
         st.results
@@ -1491,7 +1521,7 @@ fn grid() -> AnyView {
                         {part(move || {
                             let (a, b) = range.get();
                             let ids = st.results.with(|r| r.ids[a.min(r.ids.len())..b.min(r.ids.len())].to_vec());
-                            ids.into_iter().enumerate().map(|(k, id)| grid_row(a + k, id)).collect_view()
+                            ids.into_iter().enumerate().map(|(k, id)| grid_row(a + k, id, focus)).collect_view()
                         })}
                     </div>
                 }.into_any()
@@ -1634,7 +1664,7 @@ fn place_columns_menu(p: MenuPlace, turn: u32, (from, n): (i32, usize)) {
 }
 
 /// One row of the matches.
-fn grid_row(i: usize, id: String) -> AnyView {
+fn grid_row(i: usize, id: String, focus: Memo<Option<String>>) -> AnyView {
     let s = store();
     let st = state();
     let Some(row) = s.index.with_untracked(|x| x.find(&id).cloned()) else {
@@ -1642,11 +1672,7 @@ fn grid_row(i: usize, id: String) -> AnyView {
     };
     let (id2, id3, id4) = (id.clone(), id.clone(), id.clone());
     let chosen = crate::effects::memo(move || st.selected.with(|sel| sel.contains(&id2)));
-    let focused = move || {
-        s.route
-            .with(|r| r.item.clone())
-            .is_some_and(|f| f == id3 || row_name_is(&f, &id3))
-    };
+    let focused = move || focus.with(|f| f.as_ref() == Some(&id3));
     let name = row.name();
     let title = row.title();
     let cols = {
@@ -1707,13 +1733,6 @@ fn grid_row(i: usize, id: String) -> AnyView {
         </div>
     }
     .into_any()
-}
-
-/// Whether the route's item `name` (key, id or prefix) is the item `id`.
-fn row_name_is(name: &str, id: &str) -> bool {
-    store()
-        .index
-        .with_untracked(|i| i.find(name).is_some_and(|r| r.id == id))
 }
 
 /// Whether Search, opened, has the keyboard in its box, as the TUI's: nothing is searched yet,
@@ -2074,11 +2093,7 @@ fn reading() -> AnyView {
     let s = store();
     let st = state();
     let read = to_read();
-    let focus = crate::effects::memo(move || {
-        s.route
-            .with(|r| r.item.clone())
-            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
-    });
+    let focus = crate::effects::memo(focused_id);
     let shown = crate::effects::memo(move || read.with(|r| shown_ids(r, st.show_all.get())));
     // An editor on an item no longer read here closes (its draft is kept): it does not
     // open again on its own when the item is chosen again. Not while leaving Search.
@@ -2660,5 +2675,30 @@ mod tests {
             let after = &full[..full.find('}').unwrap()];
             assert!(after.contains("st.read_again.update("), "{reads}");
         }
+    }
+
+    /// <tyr-item id="8f7b333b-6673-4ff0-a0e7-763fc9796907" type="unittest">
+    /// The keys go on from the focused item once both the matches and the items are read, in either
+    /// order, unless they were moved meanwhile; every answer to a search, one of more matches than a
+    /// page too, sets them there.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_keys_start_at_the_focused_item() {
+        // The matches first, then the items; then a page more.
+        let mut at = None;
+        for focused in [None, Some(3), Some(3)] {
+            at = cursor_from(at, focused);
+        }
+        assert_eq!(at, Some(3));
+        assert_eq!(cursor_from(Some(5), Some(3)), Some(5));
+        let code = include_str!("search.rs");
+        let code = &code[..code.find("mod tests").unwrap()];
+        // Words, their answer and a query's; what is let go; and what comes later.
+        assert_eq!(
+            code.matches("st.cursor.set(untrack(focused_row));").count(),
+            4
+        );
+        assert!(code.contains("cursor_from(now, focused)"));
     }
 }
