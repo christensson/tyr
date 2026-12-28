@@ -80,12 +80,13 @@ Linked items of [external projects](several-projects.md) appear marked `↗` and
 project id. You can walk to them, find them in the search, link to them where the model
 allows, and open them in your editor; they are not changed from here. With external
 projects, the tree's top rows are the projects: this one unfolded, each other one marked
-`↗` with its number of items, or why it is not available. The tree follows the focused item
+`↗` with its number of items, or why it is not available; beside the row of another project
+stands the command for [its own page](#how-far-the-project-is). The tree follows the focused item
 into its project, and the header names that project. A query filter runs in each project,
 as `tyr list --project ID -q` does, with a note where it cannot; the quick filters and the
 paths given to `tyr tui` are this project's, so other projects then show whole, or not at
 all under a quick filter. In Document, the outline of another project's document lists that
-project's files. `P` shows the projects in the tree, the focused item's project selected.
+project's files. `P` selects the row of the focused item's project.
 
 The item pane shows a derived value as `ref = BRK-CHS-007` and a value of several lines by
 its first 4 lines, then how many more there are; Document shows one the layout places before
@@ -140,6 +141,34 @@ focused item's file: no directory or file is put behind "N more").
 By files, every document shows, also one without items; on a file row the item pane shows
 the document (its id, layout and fields), `Space` `s` sets one of its fields and `2` reads
 it. An item's pane names its document, with the document's fields.
+
+#### How far the project is
+
+The first row of the tree is the project itself (not in the layout current, nor while a filter is
+on). `g` in the tree, or `P` from anywhere, selects it, and beside it stands how far the project
+is, in the lines and numbers of [`tyr info`](commands.md):
+
+```text
+Decided    sys_req: 2, 1 review, 1 approved
+           sw_req: 2, 1 draft, 1 approved
+Linked     2 of 2 sw_req have a refines link to sys_req
+           4 of 4 sw_req and sys_req have a test
+To review  0 links changed since their review, 0 never reviewed
+To repair  0 errors, 0 warnings
+```
+
+`Enter` goes to the numbers, `↑` `↓` choose one, and `Enter` opens the list of what it counts: the
+items in Search, the problems, the coverage or the results in Check, the links in Review. `Esc`
+comes back to the page, and from there to the tree; a click on a number chooses it, a second one
+opens its list. With paths given to `tyr tui`, the page counts what they hold, and says so.
+
+**Tested** stands there when the files of a test run are named, with `tyr events FILE… --tui` or
+with `z f` in Check: how many requirements pass and fail, for which commit, and how long ago tyr
+judged it. When the project or a file changed since, it first says that it may be out of date.
+
+Keys that act on an item (`e`, `a`, `c`, `n`, `p`, `d`, space and so on) do nothing on a project's
+row but say so: choose an item first. The row of another project shows how many items it has and
+the command that opens its own page.
 
 ### Document
 
@@ -693,7 +722,7 @@ window manager takes for itself.
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
-| `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
+| `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links; on the project's row to its numbers, and on a number to the list of what it counts |
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | go to an item or a document by a few letters of its key, title, text or path (a document opens in Document; also every other Markdown file of the project). Your pinned items come first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
@@ -712,7 +741,7 @@ window manager takes for itself.
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |
 | in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, remove the link, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
-| `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected; with `--mcp`, also the MCP address and token / mouse on or off |
+| `r` / `P` / `M` | rescan / the project's row in the tree (the focused item's project); with `--mcp`, also the MCP address and token / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](configuration.md#pinned-items); the item pane says `(pinned)` |
 | `'` | your pinned items, in your order: `Enter` goes to one, `p` or `Delete` unpins, `J` `K` move it down or up, `Esc` closes; a pin made in another UI or with `tyr pin` shows within 2 s |

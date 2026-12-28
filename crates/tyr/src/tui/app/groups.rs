@@ -269,6 +269,12 @@ impl App {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub fn narrow_for_test(&mut self, query: &str) {
+        self.narrow_to(query.into(), "chosen".into()).unwrap();
+        self.load();
+    }
+
     /// Show all links again (`F` in Review).
     pub(super) fn widen(&mut self) -> Action {
         let was = self.rev.as_mut().and_then(|r| {

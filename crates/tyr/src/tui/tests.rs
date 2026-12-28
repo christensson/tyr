@@ -7,6 +7,7 @@ mod document_fields;
 mod groups;
 mod heading;
 mod many;
+mod project;
 mod questions;
 mod results;
 mod review;
@@ -8525,7 +8526,7 @@ fn projects_in_the_tree() {
     app.handle_key(key(KeyCode::Down));
     assert!(app.status.contains("not available"), "{}", app.status);
 
-    // Without external projects there are no project rows.
+    // Without external projects only this one's row, its items beside it.
     let t = tempfile::tempdir().unwrap();
     std::fs::write(t.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
     std::fs::write(
@@ -8535,12 +8536,14 @@ fn projects_in_the_tree() {
     .unwrap();
     let ws = Workspace::open(t.path(), tyr_core::api::Access::ReadWrite).unwrap();
     let mut app = App::new(ws, None).unwrap();
-    assert!(app.tree.rows.iter().all(|r| r.project().is_none()));
-    assert_eq!(app.tree.rows[0].depth, 0);
-    // P only says so, and leaves the view as it is.
+    let projects = app.tree.rows.iter().filter(|r| r.project().is_some());
+    assert_eq!(projects.count(), 1);
+    assert_eq!((app.tree.rows[0].depth, app.tree.rows[1].depth), (0, 0));
+    // P selects it, and says that there are no others.
     app.handle_key(key(KeyCode::Char('4')));
     app.handle_key(key(KeyCode::Char('P')));
-    assert_eq!(app.perspective, super::app::Perspective::Check);
+    assert_eq!(app.perspective, super::app::Perspective::Browse);
+    assert_eq!(app.tree_project(), Some(0));
     assert!(
         app.status.contains("no external projects"),
         "{}",

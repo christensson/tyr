@@ -2,9 +2,10 @@
 //! upstream links at the top, downstream items below them) or by file (directories, files,
 //! items in file order). Free of terminal I/O, like the rest of the app state.
 //!
-//! With external projects, the top rows are the projects: this one first, then each
-//! external in model order, each with its own tree below it. An external project that is
-//! not available is a row that says why.
+//! The top row is this project (`tui/project.rs`), with the items beside it at the same depth;
+//! a filter leaves it out. With external projects, the top rows are the projects: this one
+//! first, then each external in model order, each with its own tree below it. An external
+//! project that is not available is a row that says why.
 //!
 //! A filter limits the tree to some items (the matches of a query): in trace mode the
 //! matches and the items above them, so that each match keeps its context; in file mode the
@@ -56,7 +57,7 @@ impl TreeMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
-    /// A project, shown when there are external ones.
+    /// A project: this one, and the external ones.
     Project {
         /// 0 for this project, `k` for external `k - 1`.
         project: usize,
@@ -202,6 +203,8 @@ pub struct Filter {
     pub whole: HashSet<usize>,
     /// Projects where the filter cannot run, and why.
     pub notes: BTreeMap<usize, String>,
+    /// It is only the paths tyr was given: the project's row stays.
+    pub paths_only: bool,
 }
 
 impl Filter {
@@ -215,6 +218,7 @@ impl Filter {
             keep: HashSet::new(),
             whole,
             notes,
+            paths_only: false,
         }
     }
 }
@@ -448,6 +452,9 @@ impl Tree {
             .filter_map(|k| w.member(k).map(|m| trace_roots(m, k, &self.hidden)))
             .flatten()
             .collect();
+        if !several {
+            self.push_own(ws);
+        }
         let n = w.members.len();
         // Projects left out by "Fold all".
         let mut more = 0;
@@ -568,6 +575,35 @@ impl Tree {
             .and_then(|k| self.rows.iter().position(|r| r.key == k))
             .unwrap_or(self.sel)
             .min(self.rows.len().saturating_sub(1));
+    }
+
+    /// This project's row where it is the only one, above its items: not under a filter, nor
+    /// without an item to show, where the tree says that there is none.
+    fn push_own(&mut self, ws: &Workspace) {
+        if self.filter.as_ref().is_some_and(|f| !f.paths_only) {
+            return;
+        }
+        let items = (0..ws.project().items.len())
+            .map(ItemRef::local)
+            .filter(|&r| !self.hidden.contains(&r) && self.is_match(r))
+            .count();
+        if items == 0 {
+            return;
+        }
+        self.rows.push(Row {
+            key: OWN_ROW.to_string(),
+            depth: 0,
+            guides: String::new(),
+            kind: RowKind::Project {
+                project: 0,
+                name: project_name(ws),
+                items,
+                note: None,
+            },
+            expandable: false,
+            expanded: false,
+            context: false,
+        });
     }
 
     /// The layout current's rows: the core's rows of the item's trace, the groups unfolded
@@ -1236,6 +1272,9 @@ impl Tree {
     }
 }
 
+/// The key of this project's row where it is the only project.
+const OWN_ROW: &str = "p:";
+
 /// The key of the layout current's row of its item.
 pub const CUR_ROOT: &str = "c:i";
 
@@ -1249,8 +1288,8 @@ fn find(ws: &Workspace, k: usize, id: &str) -> Option<ItemRef> {
     Some(ItemRef { project: k, item })
 }
 
-/// This project's name for its row: its model's name, else its directory's.
-fn project_name(ws: &Workspace) -> String {
+/// This project's name: its model's name, else its directory's.
+pub fn project_name(ws: &Workspace) -> String {
     let m = &ws.project().model;
     m.name.clone().unwrap_or_else(|| {
         m.root

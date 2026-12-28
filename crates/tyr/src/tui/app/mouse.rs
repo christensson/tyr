@@ -4,9 +4,9 @@ impl App {
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
         let (before, depth) = (self.perspective, self.back.len());
-        let focused = self.focused_id();
+        let (focused, page) = (self.focused_id(), self.project_page());
         let a = self.handle_mouse_inner(ev);
-        self.left_perspective(before, depth);
+        self.left_perspective(before, depth, page);
         let a = self.follow(a);
         self.sync_doc();
         self.looked_at(focused);
@@ -45,6 +45,8 @@ impl App {
                         self.choice = None;
                         self.click_doc(row, &hits.doc_items);
                     }
+                } else if let Some((_, n)) = hits.page.iter().find(|(r, _)| r.contains(at)) {
+                    return self.click_page(*n);
                 } else if let Some(row) = row_in(hits.commit) {
                     if let Some(h) = &mut self.hist {
                         h.pane = super::log::Pane::Commit;
@@ -122,6 +124,10 @@ impl App {
                     self.scroll_doc(if up { -3 } else { 3 });
                     return Action::None;
                 }
+                if hits.text.is_some_and(|r| r.contains(at)) && self.tree_project().is_some() {
+                    self.project.scroll(if up { -3 } else { 3 });
+                    return Action::None;
+                }
                 if hits.text.is_some_and(|r| r.contains(at)) {
                     self.scroll = if up {
                         self.scroll.min(self.text_max.get()).saturating_sub(3)
@@ -177,6 +183,7 @@ impl App {
             Perspective::Browse | Perspective::Search => {
                 if row < self.tree.rows.len() {
                     self.tree.sel = row;
+                    self.project.away = false;
                     // A row "N more" shows the rows it stands for.
                     self.tree.show_more(&self.ws);
                     if let Some(i) = self.tree.selected().and_then(|r| r.item())

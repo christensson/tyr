@@ -33,7 +33,7 @@ pub(super) fn draw_beside_results(f: &mut Frame, app: &App, body: Rect) {
 }
 
 /// How the terminal shows what the core says stands out.
-fn style_of(tone: Tone) -> Style {
+pub(super) fn style_of(tone: Tone) -> Style {
     match tone {
         Tone::Plain => Style::new(),
         Tone::Muted => Style::new().fg(Color::DarkGray),

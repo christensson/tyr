@@ -68,7 +68,7 @@ impl App {
     }
 
     /// Check with the results in place of the problems and the coverage.
-    fn show_results(&mut self) {
+    pub(super) fn show_results(&mut self) {
         self.check.options.results = true;
         self.check.options.coverage = false;
         self.set_perspective(Perspective::Check);

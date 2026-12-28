@@ -12,13 +12,18 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.tree.last(),
             KeyCode::Right | KeyCode::Char('l') => self.tree.right(ws),
             KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
-            // To the item's links, as in Check and Impact; a folder row has none: it folds.
-            KeyCode::Enter => match self.tree.selected().and_then(|r| r.item()) {
-                Some(_) => {
+            // To the item's links, as in Check and Impact, or to the numbers of this project; a
+            // folder row has neither: it folds.
+            KeyCode::Enter => match self
+                .tree
+                .selected()
+                .map(|r| (r.item(), self.tree_project()))
+            {
+                Some((Some(_), _) | (None, Some(0))) => {
                     self.pane = Pane::Lists;
                     return true;
                 }
-                None => self.tree.toggle(ws),
+                _ => self.tree.toggle(ws),
             },
             // Ctrl+U Ctrl+D (as PgUp PgDn): a page.
             KeyCode::PageUp => self.tree.up(10),
@@ -317,7 +322,9 @@ impl App {
             None => {}
         }
         matches.extend(found.into_iter().map(ItemRef::local));
-        Ok(Some(super::tree::Filter::new(matches, whole, notes)))
+        let mut f = super::tree::Filter::new(matches, whole, notes);
+        f.paths_only = self.filter.is_none() && self.quick.is_none();
+        Ok(Some(f))
     }
 
     /// Limit the tree to `paths` (relative to the workspace's directory).
@@ -400,9 +407,7 @@ impl App {
         self.quick = None;
         // The scope, if any, stays.
         let _ = self.refilter();
-        if let Some(f) = self.focus {
-            self.tree.reveal(&self.ws, f);
-        }
+        self.reveal_focus();
         self.status = "filter cleared".into();
     }
 
@@ -412,9 +417,7 @@ impl App {
         if self.tree.visible {
             self.pane = Pane::Tree;
             self.tree.rebuild(&self.ws);
-            if let Some(f) = self.focus {
-                self.tree.reveal(&self.ws, f);
-            }
+            self.reveal_focus();
         } else if self.perspective == Perspective::Document {
             self.pane = Pane::Doc;
         } else {
@@ -425,18 +428,36 @@ impl App {
     /// `P`: the projects in the tree (Browse, the tree shown), the focused item's project
     /// selected, and a line about them in the status.
     pub(super) fn show_projects(&mut self) {
-        // Without external projects there is nothing to show in the tree: the line only.
-        if self.ws.snapshot().externals.is_empty() {
-            self.status = self.projects_status();
-            return;
-        }
         self.perspective = Perspective::Browse;
         self.tree.visible = true;
         self.pane = Pane::Tree;
+        // The layout current has no row for a project.
+        if self.tree.mode == super::tree::TreeMode::Current {
+            self.tree.mode = super::tree::TreeMode::Trace;
+        }
         self.tree.rebuild(&self.ws);
         let k = self.focus.map(|f| f.project).unwrap_or(0);
-        self.tree.select_project(k);
         self.status = self.projects_status();
+        if !self.tree.select_project(k) {
+            // Not there: the item stays selected.
+            self.reveal_focus();
+            if self.filter.is_some() || self.quick.is_some() {
+                self.status = "a filter leaves the project's row out: F removes it".into();
+            }
+        }
+    }
+
+    /// Select the focused item in the tree; where the tree does not show it, it is shown all
+    /// the same, not the project whose row is selected.
+    pub(super) fn reveal_focus(&mut self) {
+        let Some(f) = self.focus else { return };
+        self.tree.reveal(&self.ws, f);
+        if self.tree.selected().is_some_and(|r| r.project().is_some()) {
+            self.project.away = true;
+            if self.perspective == Perspective::Browse {
+                self.pane = Pane::Lists;
+            }
+        }
     }
 
     /// One line about this project and its external ones, for the status line; with

@@ -62,6 +62,8 @@ use app_impact::impact_base_typed;
 mod app_log;
 #[path = "app/model.rs"]
 mod app_model;
+#[path = "app/project.rs"]
+mod app_project;
 #[path = "app/results.rs"]
 mod app_results;
 #[path = "app/review.rs"]
@@ -921,6 +923,8 @@ pub struct Hits {
     pub search_read: Option<(Rect, usize)>,
     pub search_items: Vec<(ItemRef, usize, usize)>,
     pub search_divider: Option<Rect>,
+    /// The numbers of the project's page, by their place among those that open something.
+    pub page: Vec<(Rect, usize)>,
 }
 
 pub struct App {
@@ -976,6 +980,8 @@ pub struct App {
     pub check_sel: usize,
     /// The result files named (`--events`), and what they say.
     pub results: super::results::ResultsView,
+    /// The project's own page in Browse: how far it is.
+    pub project: super::project::ProjectView,
     /// The project on disk could not be read when it was last tried: what is shown is of the
     /// one read before.
     pub project_unread: bool,
@@ -1284,6 +1290,7 @@ impl App {
             check: Check::default(),
             check_sel: 0,
             results: Default::default(),
+            project: Default::default(),
             project_unread: false,
             model: Default::default(),
             impact: None,
@@ -1430,7 +1437,7 @@ impl App {
     pub fn set_focus_ref(&mut self, r: ItemRef, record: bool) {
         self.focus_only(r, record);
         if self.tree.visible {
-            self.tree.reveal(&self.ws, r);
+            self.reveal_focus();
         }
     }
 
@@ -1654,6 +1661,7 @@ impl App {
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
         let kept = self.doc.as_ref().is_some_and(|d| d.kept);
+        let page = self.project_page();
         let row = self.heading_row();
         // Found changed by a look or a walk: only the files that changed are read, the
         // others' parses reused (ADR 0030); else everything.
@@ -1736,6 +1744,9 @@ impl App {
         }
         if let Some(k) = doc_row {
             self.tree.select_row(&k);
+        }
+        if let Some(page) = page {
+            self.back_to_page(page);
         }
         self.select_again(row);
         // A document kept open without items stays open: the focus did not move.
@@ -1852,9 +1863,9 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         let (before, depth) = (self.perspective, self.back.len());
-        let focused = self.focused_id();
+        let (focused, page) = (self.focused_id(), self.project_page());
         let a = self.handle_key_inner(key);
-        self.left_perspective(before, depth);
+        self.left_perspective(before, depth, page);
         let a = self.follow(a);
         self.sync_doc();
         // After a link followed too.
@@ -2140,6 +2151,9 @@ impl App {
                 return a;
             }
         }
+        if let Some(action) = self.project_key(key) {
+            return action;
+        }
         // The reading pane (item text, document, diff) scrolls from any pane: PgUp PgDn a
         // page, Ctrl+E Ctrl+Y (or Ctrl+↑ Ctrl+↓, which macOS may take) a line. Ctrl+D
         // Ctrl+U page the focused pane, as PgUp PgDn did there: they go on as those.
@@ -2372,10 +2386,19 @@ impl App {
     }
 
     /// After a key or a click: a perspective left other than by going back (`before`,
-    /// with `depth` perspectives to go back to then) is the one Esc returns to.
-    fn left_perspective(&mut self, before: Perspective, depth: usize) {
+    /// with `depth` perspectives to go back to then) is the one Esc returns to, and to the
+    /// project's `page` when that was shown.
+    fn left_perspective(
+        &mut self,
+        before: Perspective,
+        depth: usize,
+        page: Option<super::project::Page>,
+    ) {
         if self.perspective == before || self.back.len() < depth {
             return;
+        }
+        if before == Perspective::Browse {
+            self.project.left = page;
         }
         // Each perspective once, where it was left last: every way back ends.
         self.back.retain(|p| *p != before);
@@ -2401,7 +2424,13 @@ impl App {
                 Action::None
             };
         }
-        self.set_perspective(p)
+        let a = self.set_perspective(p);
+        if p == Perspective::Browse
+            && let Some(page) = self.project.left.take()
+        {
+            self.back_to_page(page);
+        }
+        a
     }
 
     /// Scroll the reading pane, from any pane: the item text, the document, or the diff
@@ -2771,9 +2800,7 @@ impl App {
             }
             Perspective::Browse => {
                 self.tree.rebuild(&self.ws);
-                if let Some(f) = self.focus {
-                    self.tree.reveal(&self.ws, f);
-                }
+                self.reveal_focus();
             }
             Perspective::Impact => {
                 if let Some(r) = &self.impact

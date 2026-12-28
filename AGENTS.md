@@ -183,7 +183,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `results.rs` (Check's view of a test run: looked at and
-  judged on a thread, `tui/results.rs`), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
+  judged on a thread, `tui/results.rs`), `project.rs` (the project's row in Browse and its page, how
+  far it is: `tui/project.rs`, `ui/project.rs`), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
   drawing and help (`ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document

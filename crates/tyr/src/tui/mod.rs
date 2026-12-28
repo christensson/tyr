@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod mddiff;
 pub mod model;
 pub mod pins;
+pub mod project;
 pub mod results;
 pub mod review;
 pub mod search;

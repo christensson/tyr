@@ -135,7 +135,7 @@ The TUI shall filter the tree pane by a CEL query, the query language of `tyr li
 
 ### Items of external projects in the TUI
 
-The TUI shall list linked items of external projects in the upstream and downstream panes marked with their project id, shall walk to them, find them in the search and offer them as link targets where the rules allow, shall show such an item's text with a note that it is read-only here, and shall refuse to link from it or create items after it, naming the command that changes it there (`tyr --project ID tui`, or `tyr -C DIR tui` for an external this model marks `readonly: true`); opened in an external so marked (`tyr --project ID tui`), it shall be read-only and say why with that command. With external projects, the tree's top rows shall be the projects, this one first and unfolded, each other one marked as external with its number of items, or why it is not available; the tree shall follow the focused item into its project and select it there, the header shall name the focused item's project when it is another, and a query filter shall run in each project as `tyr list --project ID -q` does, noting a project where it cannot, while the quick filters and the paths given to the TUI apply to this project only. In the Document perspective, the outline of another project's document shall list that project's files. A key shall show the projects in the tree with the focused item's project selected.
+The TUI shall list linked items of external projects in the upstream and downstream panes marked with their project id, shall walk to them, find them in the search and offer them as link targets where the rules allow, shall show such an item's text with a note that it is read-only here, and shall refuse to link from it or create items after it, naming the command that changes it there (`tyr --project ID tui`, or `tyr -C DIR tui` for an external this model marks `readonly: true`); opened in an external so marked (`tyr --project ID tui`), it shall be read-only and say why with that command. With external projects, the tree's top rows shall be the projects, this one first and unfolded, each other one marked as external with its number of items, or why it is not available; the tree shall follow the focused item into its project and select it there, the header shall name the focused item's project when it is another, and a query filter shall run in each project as `tyr list --project ID -q` does, noting a project where it cannot, while the quick filters and the paths given to the TUI apply to this project only. In the Document perspective, the outline of another project's document shall list that project's files. A key shall select the row of the focused item's project, also without external projects (SW-TUI-64).
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-8</tyr-field>
@@ -915,5 +915,19 @@ With text rendered, the terminal UI's pickers shall show field names and the fix
 <tyr-field name="key">SW-TUI-49</tyr-field>
 <tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ae14707d-291a-4299-90d3-6377edb140f1" type="sw-req" status="implemented">
+```
+
+### How far the project is, in Browse
+
+The tree in Browse shall start with a row for this project in every layout but current, named by the model and with its number of items: with external projects the row there is (SW-TUI-8), without them one above the items, which a filter leaves out. The terminal UI shall start on an item, also without one named; `g` and `P` shall select the row. While it is selected, a page beside the tree shall show the lines of SW-CHECK-37 for the project as read last, counted once for each state of the project and for the paths given to `tyr tui`, with the run whose files are named (SW-EVT-20): when it was judged, and first why it may be out of date. Enter on the row shall go to the page's numbers, ↑ ↓ choose one, Enter open the list of what it counts, which shall hold as many: Search with its query (within the paths), Check's problems, coverage or results, or Review with all links; Esc shall come back from there to the page, and from the page to the tree. A click shall do the same. A row shall be broken only between two parts, on a narrow page with the line's name above it. What acts on an item (`e` `a` `c` `n` `p` `d` `u` `y` `.`, the actions menu, find) shall do nothing on a project's row but say what to choose first. The row of another project shall show its number of items, or why it is not available, and the command for its own page.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-64</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
 </tyr-item>
 ```

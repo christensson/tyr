@@ -24,6 +24,8 @@ use tyr_core::graph::{item_key, value_text};
 // `check` and `review` name the perspectives' states.
 #[path = "ui/check.rs"]
 mod ui_check;
+#[path = "ui/project.rs"]
+mod ui_project;
 #[path = "ui/results.rs"]
 mod ui_results;
 #[path = "ui/review.rs"]
@@ -99,6 +101,9 @@ fn draw_body(f: &mut Frame, app: &App, body: Rect) {
         let [tree, rest] =
             Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(body);
         draw_tree(f, app, tree);
+        if let Some(k) = app.tree_project() {
+            return ui_project::draw_project(f, app, k, rest);
+        }
         rest
     } else {
         body
@@ -2635,6 +2640,24 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
             width,
         )
+    } else if let Some(k) = app.tree_project() {
+        // Without the keys that act on an item.
+        let in_page = app.pane == Pane::Lists;
+        let numbers = if k == 0 { "its numbers" } else { "" };
+        key_hints(
+            &[
+                ("↑↓", if in_page { "number" } else { "move" }),
+                ("enter", if in_page { "open its list" } else { numbers }),
+                ("esc", if in_page { "tree" } else { "" }),
+                activity,
+                ("/", "go to"),
+                ("f", "filter"),
+                ("z", "view"),
+                ("4", "check"),
+                ("q", "quit"),
+            ],
+            width,
+        )
     } else if app.pane == Pane::Tree && app.tree.visible {
         key_hints(
             &[
@@ -3380,6 +3403,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  ← →  h l      walk to the selected upstream / downstream item\n",
             "  enter         walk to the selected item of the active list; in a left pane\n",
             "                (tree, Check, Impact): go to the item's links\n",
+            "  the top row   this project: how far it is, beside the tree. enter: to its\n",
+            "                numbers, ↑↓ one of them, enter the list of what it counts, esc\n",
+            "                back; keys for an item do nothing there. The tested line needs\n",
+            "                test results: tyr events FILE… --tui, or z f in Check\n",
             "  g G           first / last row (also home end)\n",
             "  backspace     back to the previous item (also ctrl+o, alt+←); alt+→ forward\n",
             "\n",
@@ -3442,7 +3469,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                or on disk is new (bold, ●) and marks its items ● until you\n",
             "                move to them; enter opens a change (its first item), s marks all\n",
             "                seen, delete empties the list (the marks stay), esc closes\n",
-            "  P             the projects in the tree, the focused item's project selected;\n",
+            "  P             the project's row in the tree (the focused item's project);\n",
             "                with --mcp, also the MCP address and token\n",
             "  !             what agents point you at (tyr tui --mcp), or back to the one you\n",
             "                are going through: its message and places; enter goes to a\n",

@@ -726,9 +726,16 @@ pre-release and builds from source.
   line, per value at the head of its Items (JSON: `verdict.progress`), where the model names with
   `done` which values mean that. A rule's count reads `38 of 41 linked`, no longer `covered`: a link
   is no test result.
+- The terminal UI's Browse starts with a row for the project, also without external projects. Its
+  page says how far the project is, in the lines of `tyr info`: `Decided`, `Linked`, `Tested` (with
+  a run's files named: `tyr events FILE… --tui`, or `z f` in Check), `To review`, `To repair`.
+  `Enter` goes to its numbers and opens the list of what one counts, `Esc` comes back; `g` or `P`
+  selects the row. tyr still starts on an item.
 
 ### Changed
 
+- `P` in the terminal UI selects the project's row also without external projects; it only said that
+  there are none.
 - `tyr unlink` (MCP `tyr_unlink`) removes every link it is asked to, or none: a TO that FROM has no
   link to is an error naming both, and nothing is written. `tyr unlink T-1 T-2 SW-1`, meant as both
   tests' link to SW-1, removed one, said "1 pair without such a link" and ended with 0; now it
