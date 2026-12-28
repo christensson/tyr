@@ -1658,6 +1658,9 @@ pub struct WebuiCli {
     /// Open the browser on this item (id, unique id prefix, or unique field value).
     #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub item: Option<String>,
+    /// What a shell made of a pattern after `--events`, for a message that says so.
+    #[arg(hide = true)]
+    pub more: Vec<String>,
     /// The port to serve on (default: webui.port in tyr-config.yml, else a free one).
     #[arg(long, value_name = "N")]
     pub port: Option<u16>,

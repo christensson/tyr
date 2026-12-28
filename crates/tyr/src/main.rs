@@ -575,11 +575,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 true => None,
                 false => {
                     let ws = open(Access::ReadOnly)?;
-                    let item: Vec<String> = a.item.iter().cloned().collect();
+                    let item: Vec<String> = a.item.iter().chain(&a.more).cloned().collect();
                     api::report::refuse_left_out(&ws, &item, &a.events, "webui")?;
                     Some(crate::webui::results_named(&ws, a.events.clone())?)
                 }
             };
+            if let Some(more) = a.more.first() {
+                anyhow::bail!("tyr webui takes one ITEM, and '{more}' is another one");
+            }
             say_cut_off(&dir);
             crate::webui::run(&dir, a, results)?;
             Ok(ExitCode::SUCCESS)

@@ -84,6 +84,22 @@ pub fn settle(r: &Results, k: Option<usize>, focus: &Focus, moved: bool) -> Opti
     }
 }
 
+/// Where the keyboard is when new results come.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keyboard {
+    /// Wherever: the user opens the view.
+    Opens,
+    /// In the view, or on nothing.
+    Here,
+    Elsewhere,
+}
+
+/// Whether a row that is selected by itself may focus its item, which closes the form open on the
+/// item before (`writes`).
+fn may_focus(keyboard: Keyboard, writes: bool) -> bool {
+    !writes && keyboard != Keyboard::Elsewhere
+}
+
 /// The class of a tone, whose colours the style sheet has.
 fn class_of(t: Tone) -> &'static str {
     match t {
@@ -169,7 +185,16 @@ impl List {
                 (again, _) => settle(r, again.ok(), &focus, moved),
             };
             self.sel.set(to.map(|(k, _)| k));
+            // As in the terminal UI: no form is closed and no keyboard moved from elsewhere.
+            let keyboard = match was.is_none() {
+                true => Keyboard::Opens,
+                false if crate::keyboard::is_in(".run-results") => Keyboard::Here,
+                false if crate::keyboard::nowhere() => Keyboard::Here,
+                false => Keyboard::Elsewhere,
+            };
+            let writes = crate::keyboard::drawn_one(".edit-form").is_some();
             if let Some((k, true)) = to
+                && may_focus(keyboard, writes)
                 && let Some(i) = here(r, k)
             {
                 store().follow_row(&i);
@@ -271,8 +296,10 @@ fn foot_view(row: &OpenRow, path: Option<String>, item: &OpenRow) -> AnyView {
     let gone = move || {
         let gone =
             local && !id.is_empty() && s.index.with(|i| i.find(&id).is_none()) && s.index_here();
-        gone.then_some("not in the project now: ")
-            .unwrap_or_default()
+        match gone {
+            true => "not in the project now: ",
+            false => "",
+        }
     };
     let copies = path.map(|p| {
         let title = format!("Copy {p}");
@@ -290,7 +317,7 @@ fn foot_view(row: &OpenRow, path: Option<String>, item: &OpenRow) -> AnyView {
         });
     view! {
         <div class="results-foot">
-            <p>{part(move || gone())}{row.whole()}</p>
+            <p>{part(gone)}{row.whole()}</p>
             {there}{copies}
         </div>
     }
@@ -451,6 +478,29 @@ mod tests {
             doubt(&now, &now, None, None, false).0.is_some(),
             "not heard"
         );
+    }
+
+    /// <tyr-item id="a0f0cada-7eb3-4bd5-aab3-918242bba616" type="unittest">
+    /// Results judged again while the user writes in a form, or has the keyboard in another pane,
+    /// focus no other item, which would close the form; with the keyboard in the results they do.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_results_close_no_form() {
+        for at in [Keyboard::Opens, Keyboard::Here, Keyboard::Elsewhere] {
+            assert!(!may_focus(at, true), "a form is closed");
+        }
+        assert!(may_focus(Keyboard::Opens, false) && may_focus(Keyboard::Here, false));
+        assert!(!may_focus(Keyboard::Elsewhere, false));
+        // Every row selected by itself asks.
+        let code = include_str!("results.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        assert_eq!(code.matches("follow_row(").count(), 1);
+        assert!(code.contains("&& may_focus(keyboard, writes)"));
+        // An answer from before the server was silent is asked for again as it is heard.
+        let main = include_str!("../main.rs");
+        let again = main.find("s.results_may_differ(None)").unwrap();
+        assert!(again < main.find("s.live.set(up)").unwrap());
     }
 
     fn rows() -> Results {

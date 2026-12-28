@@ -1617,6 +1617,15 @@ fn webui_shows_the_results_of_the_files_named() {
     let left = ["test-results/hil.xml", "test-results/run.log"];
     let e = refused(d.path(), &[&web[..], &left].concat());
     assert!(e.contains("tyr webui --events"), "{e}");
+    let left = [
+        "test-results/hil.xml",
+        "test-results/run.log",
+        "test-results/run.log",
+    ];
+    let e = refused(d.path(), &[&web[..], &left].concat());
+    assert!(e.contains("tyr webui --events"), "{e}");
+    let e = refused(d.path(), &["webui", "--no-open", "SW-BRK-1", "SW-BRK-2"]);
+    assert!(e.contains("one ITEM"), "{e}");
     drop(s);
 
     let model = d.path().join("tyr-model.yaml");

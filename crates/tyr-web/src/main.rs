@@ -150,6 +150,10 @@ fn start(s: Store) {
             Rc::new(move |e| s.on_event(e)),
             Rc::new(move |up| {
                 let was = s.live.get_untracked();
+                if up && s.results_told.with_untracked(|t| t.0 > 0) {
+                    // Before it counts as heard again: the results shown are from before.
+                    s.results_may_differ(None);
+                }
                 s.live.set(up);
                 if !up {
                     failed.set(true);

@@ -94,16 +94,6 @@ impl Project {
         }
     }
 
-    /// [`Project::workspace`] with the state of its history, both as last published.
-    pub(crate) fn published(&self) -> tyr_core::Result<(Workspace, VcsState, u64)> {
-        let (ws, revision) = self.workspace()?;
-        let history = {
-            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            s.vcs_disk.clone()
-        };
-        Ok((ws, history, revision))
-    }
-
     /// What the last write to the project left when it was cut off, as it is now; while
     /// another write is under way, as last looked at.
     pub(crate) fn cut_off(&self) -> Option<String> {

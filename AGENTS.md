@@ -318,6 +318,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 - Web: a new form or box that asks the server again before it is answered asks through
   `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource`, or `resource_for` where another choice ends the read before (never `LocalResource::new`,
   which loses a choice made while the view opens). The answer to a write is never dropped.
+- Web: a signal read in the body of a view (`edit::writable()`), not in a `part` or a memo, has
+  the whole perspective made anew at each change of it: what is chosen and scrolled to is lost.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item

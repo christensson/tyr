@@ -112,15 +112,17 @@ impl Run {
     /// What the results are now: judged when they are out of date, unless the files are
     /// written still or the project on disk does not load (`unread`). The windows that are to
     /// ask again are told through `tell`.
-    fn answer(
+    pub(crate) fn answer(
         &self,
         p: &Project,
-        (ws, history): (Workspace, VcsState),
+        ws: Workspace,
         unread: bool,
         tell: impl Fn(Event),
     ) -> Shown {
         let ws = ws.opened_as(&self.named.opened);
         let args = &self.named.args;
+        // Before it is judged by it: a commit made meanwhile has the next question judge again.
+        let history = history(&ws);
         let was = self.state().watch.files().cloned();
         let files = match was {
             Some(f) => f.again(&ws, args, true),
@@ -129,11 +131,13 @@ impl Run {
         let judge = {
             let mut s = self.state();
             s.seen(&files);
+            // Told before they are judged: that takes a while, and ends unfinished when who asked
+            // is gone. The windows ask again, and wait for this answer.
+            s.news(p).into_iter().for_each(&tell);
             let by = Arc::downgrade(ws.snapshot());
             let other = s.at > 0 && (!Weak::ptr_eq(&s.by.0, &by) || s.by.1 != history);
             if unread || s.files.waits || !(s.files.due || other) {
                 let stale = s.stale(other, unread).map(str::to_string);
-                s.news(p).into_iter().for_each(&tell);
                 return Shown {
                     none: None,
                     at: s.at,
@@ -146,18 +150,10 @@ impl Run {
         let at = crate::point::now();
         let r = results::results(&ws, args, &self.kept);
         let mut s = self.state();
-        // Another window showing the answer before asks for this one, unless a look told it so.
-        let untold = s.at > 0 && s.files != s.told;
         s.watch.judged(files);
         s.shown = Arc::new(r.clone());
         (s.at, s.by) = (at, (judge, history));
         (s.files, s.told) = Default::default();
-        if untold {
-            tell(Event::Results {
-                project: p.id.clone(),
-                stale: None,
-            });
-        }
         Shown {
             none: None,
             at,
@@ -165,6 +161,18 @@ impl Run {
             results: r,
         }
     }
+}
+
+/// When the history of each project loaded last changed: a pass may be out of date by a commit
+/// in a library too, while no file of its items changes.
+fn history(ws: &Workspace) -> VcsState {
+    let world = ws.snapshot().world();
+    let mut paths: Vec<_> = (world.members.iter().flatten())
+        .flat_map(|m| tyr_core::vcs::watch_paths_of(&m.project.model))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    tyr_core::vcs::watch_state(&paths)
 }
 
 impl Hub {
@@ -199,9 +207,9 @@ impl Hub {
         let hub = self.clone();
         let done = self.reading(move || {
             let _turn = turn;
-            let (ws, history, revision) = p.published()?;
+            let (ws, revision) = p.workspace()?;
             let unread = p.served().broken.is_some();
-            let shown = run.answer(&p, (ws, history), unread, |ev| hub.emit(ev));
+            let shown = run.answer(&p, ws, unread, |ev| hub.emit(ev));
             Ok((shown.to_json(), revision))
         });
         match done.await.flatten() {
