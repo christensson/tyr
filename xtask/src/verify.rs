@@ -22,7 +22,7 @@
 //! test steps (their logs keep cargo's order: stdout and stderr through one pipe) and
 //! the self-test's events, the events of the test items written and checked as `cargo
 //! xtask test-events --check` does (`events.rs`), then judged by `tyr events`, with
-//! `--strict` when every lane ran (`--web`); with `--full` the dependency rule of
+//! `--strict` with `--web` (the default lane runs every test left out without its features); with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
 //! with dev-dependencies (else `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
@@ -732,7 +732,7 @@ impl Env {
     /// lane's name, command and output) as `OS-LANE.txt` in `<target>/tyr-events/`
     /// (emptied first), the self-test's events beside them, the events of the test items
     /// written and checked (`cargo xtask test-events --check`), then judged by
-    /// `tyr events`, with `--strict` when every lane ran (`strict`).
+    /// `tyr events`, with `--strict` for `--web` (`strict`).
     fn test_events(&self, lanes: Vec<(&'static str, String, String)>, strict: bool) -> Step {
         let tyr = || self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);
         let (mut self_test, list, mut judge) = (tyr(), tyr(), tyr());
@@ -1005,7 +1005,7 @@ fn coverage_complete(mut cmd: Command) -> Result<String, String> {
 }
 
 /// The line of the step "test events" from `tyr events`' text (`passed`: its exit
-/// status): its counts and its last line; without `strict` (not every lane ran) a failed
+/// status): its counts and its last line; without `strict` (the web lane did not run) a failed
 /// target still fails it.
 fn judged(text: &str, passed: bool, strict: bool) -> Result<String, String> {
     let counts = text

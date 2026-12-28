@@ -7,8 +7,8 @@
 //! `check` and coverage always run: the tests of each crate read documents, examples,
 //! models and sources all over the repository.
 //!
-//! A file that no rule knows, a file removed, no `main` to compare with and no change at
-//! all mean every step.
+//! A file that no rule knows, a file removed, work on `main` itself, no `main` to compare
+//! with and no change at all mean every step.
 
 use std::path::Path;
 use std::process::Command;
@@ -113,6 +113,10 @@ fn of(changes: &[(String, bool)]) -> (Needs, String) {
 type Changes = (String, Vec<(String, bool)>);
 
 fn changes(root: &Path) -> Result<Changes, String> {
+    // Commits made on main itself are in no comparison with it.
+    if git(root, &["symbolic-ref", "--short", "HEAD"]).is_ok_and(|b| b.trim() == "main") {
+        return Err("main itself is checked out".into());
+    }
     let base = git(root, &["merge-base", "main", "HEAD"])
         .map_err(|_| "no branch `main` to compare with".to_string())?;
     let base = base.trim().to_string();
@@ -340,6 +344,21 @@ mod tests {
             ("include", "include!(\""),
             ("path", "#[path = \""),
         ];
+        // A path put together some other way would go unseen; what a build script writes
+        // comes from files that run every step.
+        for (i, _) in text.match_indices("include") {
+            let rest = text[i..].trim_start_matches(|c: char| c.is_alphabetic() || c == '_');
+            let Some(path) = rest.strip_prefix("!(") else {
+                continue;
+            };
+            // Such as in the text of the code that it writes.
+            let script = file.ends_with("/build.rs") && needs(file) == ALL;
+            assert!(
+                script || path.starts_with('"') || path.starts_with("concat!(env!(\"OUT_DIR\")"),
+                "{file}: an included path this test cannot read: {:.60}",
+                &text[i..]
+            );
+        }
         let mut out = Vec::new();
         for (what, mark) in marks {
             for rest in text.split(mark).skip(1) {
@@ -361,8 +380,8 @@ mod tests {
     /// <tyr-item id="584bd21c-eb44-4954-8e96-22d944a5a1ef" type="unittest">
     /// The files changed since main are those committed on the branch, those changed or
     /// staged in the work tree and new ones the project does not ignore, a renamed one as one gone
-    /// and one new; not what main got meanwhile. Without a branch `main`, or with a file git
-    /// was told not to look at, every step runs.
+    /// and one new; not what main got meanwhile. On `main` itself, without such a branch, or
+    /// with a file git was told not to look at, every step runs.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -384,8 +403,14 @@ mod tests {
         write(".gitignore", "ignored\n");
         g(&["add", "-A"]);
         g(&["commit", "-q", "-m", "one"]);
-        assert_eq!(since_main(&dir).1, "every step: nothing changed since main");
+        // A commit on main would go unseen beside the one file changed since.
+        write("edited.md", "Edited on main\n");
+        let (needs, why) = since_main(&dir);
+        assert_eq!(needs, ALL);
+        assert_eq!(why, "every step: main itself is checked out");
+        g(&["checkout", "-q", "edited.md"]);
         g(&["switch", "-q", "-c", "work"]);
+        assert_eq!(since_main(&dir).1, "every step: nothing changed since main");
         g(&["mv", "docs/moved.md", "docs/new name.md"]);
         g(&["commit", "-q", "-m", "two"]);
         g(&["switch", "-q", "main"]);

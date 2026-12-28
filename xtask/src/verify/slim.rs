@@ -69,11 +69,17 @@ fn same(files: &[(Vec<Fn>, String)]) -> Vec<String> {
     let mut out: Vec<bool> = (all.iter())
         .map(|(n, f)| whole[*n] || differs(&f.code))
         .collect();
+    // Other files may use its constants and macros too.
+    let shared: Vec<&str> = (files.iter().zip(&whole))
+        .filter(|(_, w)| **w)
+        .flat_map(|((_, rest), _)| constants(rest))
+        .collect();
     // Whoever names one of them, by the name alone: two of the same name count as one.
     loop {
         let names: BTreeSet<&str> = (all.iter().zip(&out))
             .filter(|(_, o)| **o)
             .map(|((_, f), _)| f.name.as_str())
+            .chain(shared.iter().copied())
             .collect();
         let more: Vec<usize> = (0..all.len())
             .filter(|&i| !out[i] && words(&all[i].1.code).any(|w| names.contains(w)))
@@ -102,6 +108,65 @@ fn words(code: &str) -> impl Iterator<Item = &str> {
     code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
 }
 
+/// The names of the constants, statics and macros in `rest`.
+fn constants(rest: &str) -> impl Iterator<Item = &str> {
+    let mut all = words(rest).filter(|w| !w.is_empty());
+    std::iter::from_fn(move || {
+        all.find(|w| ["const", "static", "macro_rules"].contains(w))?;
+        all.next()
+    })
+}
+
+/// The name of the function whose first line is `line`, with any `pub(…)`, `async`, ….
+fn fn_name(line: &str) -> Option<&str> {
+    let (before, after) = match line.strip_prefix("fn ") {
+        Some(after) => ("", after),
+        None => line.split_once(" fn ")?,
+    };
+    let known = |w: &str| w.starts_with("pub") || ["async", "const", "unsafe"].contains(&w);
+    let head = !before.starts_with(' ') && before.split(' ').all(|w| w.is_empty() || known(w));
+    head.then(|| after.split(['(', '<']).next()).flatten()
+}
+
+/// Whether `code` ends inside a string, in which a line `}` or `fn …` is text.
+fn in_string(code: &str) -> bool {
+    let mut rest = code;
+    while let Some(at) = rest.find(['"', '\'', '/']) {
+        let (before, from) = rest.split_at(at);
+        rest = &from[1..];
+        if from.starts_with("//") {
+            rest = from.split_once('\n').map_or("", |(_, r)| r);
+        } else if let Some(after) = from.strip_prefix("'\"'") {
+            rest = after;
+        } else if from.starts_with("'\\") {
+            // An escaped character: its quote, if it is one, ends nothing.
+            rest = from.get(3..).unwrap_or("");
+        } else if from.starts_with('"') {
+            let hashes = before.len() - before.trim_end_matches('#').len();
+            let raw = before[..before.len() - hashes].ends_with('r');
+            if raw {
+                let end = format!("\"{}", "#".repeat(hashes));
+                match rest.split_once(&end) {
+                    Some((_, r)) => rest = r,
+                    None => return true,
+                }
+                continue;
+            }
+            let mut chars = rest.char_indices();
+            let end = loop {
+                match chars.next() {
+                    Some((_, '\\')) => drop(chars.next()),
+                    Some((i, '"')) => break i,
+                    Some(_) => {}
+                    None => return true,
+                }
+            };
+            rest = &rest[end + 1..];
+        }
+    }
+    false
+}
+
 /// The functions at the left margin of `text`, in `module`, and the code outside of them
 /// (without `mod` lines and comments).
 fn fns(text: &str, module: Option<&str>) -> (Vec<Fn>, String) {
@@ -116,16 +181,16 @@ fn fns(text: &str, module: Option<&str>) -> (Vec<Fn>, String) {
             head += "\n";
             continue;
         }
-        let name = (line.strip_prefix("pub(crate) "))
-            .or_else(|| line.strip_prefix("pub "))
-            .unwrap_or(line)
-            .strip_prefix("fn ")
-            .and_then(|r| r.split(['(', '<']).next());
-        let Some(name) = name else {
+        let Some(name) = fn_name(line) else {
             if !(line.starts_with("mod ") && line.ends_with(';')) {
                 rest += &std::mem::take(&mut head);
-                rest += line;
-                rest += "\n";
+                let mut code = format!("{line}\n");
+                while in_string(&code) {
+                    let Some(line) = lines.next() else { break };
+                    code += line;
+                    code += "\n";
+                }
+                rest += &code;
             }
             head.clear();
             continue;
@@ -138,7 +203,7 @@ fn fns(text: &str, module: Option<&str>) -> (Vec<Fn>, String) {
                     code += line;
                     code += "\n";
                 }
-                if line == "}" {
+                if line == "}" && !in_string(&code) {
                     break;
                 }
             }
@@ -158,67 +223,99 @@ mod tests {
     use super::*;
 
     /// Where the code that both builds of tyr have differs by a feature: the file, how the
-    /// line below the gate starts (or the gate's own, for `cfg!`), and by which of [`WORDS`]
+    /// line below the gate starts (or the gate's own, for `cfg!`), how many such there are, and by which of [`WORDS`]
     /// and [`COMMANDS`] a command reaches it; none where no test does.
-    const GATES: &[(&str, &str, &[&str])] = &[
-        ("main.rs", "Command::Mcp(", &["mcp"]),
-        ("main.rs", "Command::Webui(", &["webui"]),
-        ("main.rs", "Command::Point(", &["point"]),
-        ("main.rs", "Command::Tui(", &["tui"]),
-        // `tyr tui --mcp`, inside `Command::Tui`.
-        ("main.rs", "{", &["tui"]),
-        ("main.rs", "Command::Show(ShowCli {", &["tui"]),
-        ("main.rs", "Command::Doc(DocCli {", &["tui"]),
+    const GATES: &[(&str, &str, usize, &[&str])] = &[
+        ("main.rs", "Command::Mcp(", 4, &["mcp"]),
+        ("main.rs", "Command::Webui(", 2, &["webui"]),
+        ("main.rs", "Command::Point(", 2, &["point"]),
+        ("main.rs", "Command::Tui(TuiCli {", 2, &["tui"]),
+        // `tyr tui --mcp`.
+        ("main.rs", "{ in Command::Tui(TuiCli {", 2, &["tui"]),
+        ("main.rs", "Command::Show(ShowCli {", 1, &["tui"]),
+        ("main.rs", "Command::Doc(DocCli {", 1, &["tui"]),
         (
             "main.rs",
             "Command::List(cli::ListCli { tui: true",
+            1,
             &["tui"],
         ),
-        ("main.rs", "Command::List(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Trace(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Check(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Events(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Coverage(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Review(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Model(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Impact(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Diff(a) if a.tui", &["tui"]),
-        ("main.rs", "Command::Log(a) if a.tui", &["tui"]),
-        // `show_mode`: refuses --rendered; without it only a terminal gets rendered text.
+        ("main.rs", "Command::List(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Trace(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Check(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Events(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Coverage(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Review(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Model(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Impact(a) if a.tui", 1, &["tui"]),
+        ("main.rs", "Command::Diff(a) if a.tui", 2, &["tui"]),
+        ("main.rs", "Command::Log(a) if a.tui", 2, &["tui"]),
+        // Refuses --rendered; without it only a terminal gets rendered text.
         (
             "main.rs",
-            "if cfg!(not(feature = \"tui\")) {",
+            "if cfg!(not(feature = \"tui\")) { in fn show_mode(",
+            1,
             &["rendered"],
         ),
         // The width of a terminal: the output of a test is none.
-        ("render.rs", "if let Ok((w, _)) = ratatui", &[]),
-        ("render/document.rs", "TextMode::Rendered {", &["rendered"]),
+        ("render.rs", "if let Ok((w, _)) = ratatui", 1, &[]),
+        (
+            "render/document.rs",
+            "TextMode::Rendered {",
+            2,
+            &["rendered"],
+        ),
         (
             "render/show.rs",
             "if let (TextMode::Rendered {",
+            1,
             &["rendered"],
         ),
         (
             "render/show.rs",
             "for l in rendered_markdown(",
+            1,
             &["rendered"],
         ),
-        // No renderer, below the arm `TextMode::Rendered`.
-        ("render/show.rs", "{", &["rendered"]),
+        // No renderer.
+        (
+            "render/show.rs",
+            "{ in TextMode::Rendered {",
+            1,
+            &["rendered"],
+        ),
     ];
 
     /// The places of `text` where a feature changes code that both builds have: every line
-    /// that names a feature but for the gates of whole items (whose users the compiler
-    /// finds) and of lints.
+    /// that names a feature but for the gates of whole items at the left margin (whose
+    /// users the compiler finds) and of lints. One whose line says little is given with the
+    /// line it stands in.
     fn gates(text: &str) -> Vec<String> {
-        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        let full: Vec<&str> = text.lines().collect();
+        let lines: Vec<&str> = full.iter().map(|l| l.trim()).collect();
+        let indent = |i: usize| full[i].len() - full[i].trim_start().len();
+        let within = |i: usize, line: &str| {
+            let around = (0..i).rev().find(|&j| {
+                let l = lines[j];
+                !l.is_empty()
+                    && !l.starts_with("//")
+                    && !l.starts_with('}')
+                    && indent(j) < indent(i)
+            });
+            match around {
+                Some(j) if line == "{" || line.contains("cfg!(") => {
+                    format!("{line} in {}", lines[j])
+                }
+                _ => line.to_string(),
+            }
+        };
         let mut out = Vec::new();
         for (i, line) in lines.iter().enumerate() {
             if !line.contains("feature = \"") || line.starts_with("//") {
                 continue;
             }
             if !line.starts_with("#[") {
-                out.push(line.to_string());
+                out.push(within(i, line));
                 continue;
             }
             let lint = line.starts_with("#[cfg_attr(") && line.contains(", allow(");
@@ -235,10 +332,11 @@ mod tests {
                 "mod", "use", "fn", "type", "struct", "enum", "const", "static",
             ];
             // An item for a build without the feature may stand beside another one of its name.
-            if lint || (items.contains(&word) && !line.contains("not(")) {
+            let item = items.contains(&word) && indent(i) == 0 && line.starts_with("#[cfg(");
+            if lint || (item && !line.contains("not(")) {
                 continue;
             }
-            out.push(below.to_string());
+            out.push(within(i, below));
         }
         out
     }
@@ -282,20 +380,23 @@ mod tests {
             let module = f.split(['/', '.']).next().unwrap();
             !gated.contains(&module)
         });
-        let mut used = BTreeSet::new();
+        let mut used = vec![0; GATES.len()];
         for (file, text) in &files {
             for gate in gates(text) {
-                let known = (GATES.iter()).position(|(f, s, _)| f == file && gate.starts_with(s));
-                used.insert(known.unwrap_or_else(|| {
+                let known = (GATES.iter()).position(|(f, s, ..)| f == file && gate.starts_with(s));
+                let known = known.unwrap_or_else(|| {
                     panic!(
                         "crates/tyr/src/{file}: `{gate}` differs by a feature; add it to GATES \
                          in xtask/src/verify/slim.rs with the word by which a command reaches it"
                     )
-                }));
+                });
+                used[known] += 1;
             }
         }
-        assert_eq!(used.len(), GATES.len(), "a gate that is gone");
-        for (file, gate, by) in GATES {
+        for ((file, gate, known, _), n) in GATES.iter().zip(used) {
+            assert_eq!(n, *known, "{file}: places as `{gate}`, against GATES");
+        }
+        for (file, gate, _, by) in GATES {
             for w in *by {
                 assert!(
                     WORDS.contains(w) || COMMANDS.contains(w),
@@ -346,6 +447,29 @@ mod tests {
         );
         let constant = "const ALL: &[&str] = &[\"webui\"];\n#[test]\nfn t() {\n    x(ALL);\n}\n";
         assert!(same(&[fns(constant, Some("b"))]).is_empty());
+
+        // Another file's constant and helper, whatever its `pub`.
+        let shared = concat!(
+            "pub const FRONT: &str = \"--tui\";\n",
+            "pub(super) async fn opens() {\n    x(\"mcp\");\n}\n"
+        );
+        let users = concat!(
+            "#[test]\nfn a() {\n    x(super::FRONT);\n}\n",
+            "#[test]\nfn b() {\n    s::opens();\n}\n",
+            "#[test]\nfn c() {\n    x();\n}\n"
+        );
+        assert_eq!(
+            same(&[fns(shared, Some("s")), fns(users, Some("u"))]),
+            ["u::c"]
+        );
+        // A `}` and a `fn` in a string end nothing.
+        for (open, close) in [("r#\"", "\"#"), ("\"\\\"", "\"")] {
+            let text = format!(
+                "#[test]\nfn t() {{\n    let c = '\"';\n    x({open}\n}}\nfn foo() {{\n{close});\n    \
+                 y(\"--tui\");\n}}\n#[test]\nfn u() {{\n    x();\n}}\n"
+            );
+            assert_eq!(same(&[fns(&text, Some("a"))]), ["a::u"], "{open}");
+        }
 
         let same = same_tests(&crate::root());
         for t in ["doc::doc_command", "tui::tui_needs_a_terminal"] {

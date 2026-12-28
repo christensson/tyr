@@ -99,7 +99,8 @@ $X kill-server
 ```
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 
-For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a
+For a web UI change, `cargo xtask verify --web` builds the app into tyr, unless it left that step
+out (nothing of the app changed): then run `cargo xtask web` and build tyr. Then serve a
 git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and
 `TYR_STATE_DIR` set to scratch directories, `XDG_CONFIG_HOME` too) and open the one-time
 address it prints, in a headless Chrome driven over CDP or the Chrome extension; after a restart, open its new address (the old cookie

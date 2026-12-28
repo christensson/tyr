@@ -75,8 +75,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
   macOS (`cargo deny` runs in CI alone). While a change is made, `cargo xtask verify` without
   `--full` leaves out the compiling steps that no file changed since `main` is built into, and
   without the optional front ends the tests that end the same in both builds; it says so. With
-  `--full`, as before a merge, and in CI nothing is left out. Its step "test events" judges the results of the
-  tests it ran as CI's gate does (below), strictly with `--web`, when every lane ran.
+  `--full`, as before a merge, and in CI nothing is left out. Its step "test events" judges the
+  results of the tests it ran as CI's gate does (below), strictly with `--web`.
 - **tyr's own results** ([ADR 0045](adr/0045-own-tests-as-events.md)): each lane of tests in
   CI (default features on Linux, macOS and Windows; without the optional front ends, the
   build tasks and the web app on Linux) runs through `cargo xtask test-events run`, which
