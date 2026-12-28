@@ -662,6 +662,8 @@ pre-release and builds from source.
 - An assistant gets a long document in parts instead of a refusal: `tyr_doc` ends each part with the
   `from_line` of the next, and the first lists the headings. `tyr doc FILE --from-line N` reads
   from a line on. A file of a linked project is refused with the command that reads it there.
+- When only the data of an answer to an assistant is over 40 kB, the text comes alone, saying so;
+  it was refused before. What is refused still says how to ask that very tool for less.
 - `tyr set --check` takes `--title`, `--text` and `--replace` too, and says what `tyr check` would
   then report.
 - An argument of the wrong type is named, with what it takes (`` `depth`: expected a number, got

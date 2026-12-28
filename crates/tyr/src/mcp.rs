@@ -954,11 +954,21 @@ impl ServerHandler for TyrServer {
                 let left = move || Ok(checks.then(|| cut_off(&dir)).flatten());
                 if let Some(left) = blocking(left).await.ok().flatten() {
                     text = format!("{text}{left}\n");
-                    value["note"] = left.into();
+                    if value.is_object() {
+                        value["note"] = left.into();
+                    }
                 }
-                let mut r = CallToolResult::structured(value);
-                r.content = vec![ContentBlock::text(text)];
-                r
+                let content = vec![ContentBlock::text(text)];
+                // Null: the text alone, the data being too large. No structured result then:
+                // a client that has one may not show the text.
+                match value {
+                    Value::Null => CallToolResult::success(content),
+                    value => {
+                        let mut r = CallToolResult::structured(value);
+                        r.content = content;
+                        r
+                    }
+                }
             }
             Err(e) => {
                 // The kind lets a client react without parsing the message.

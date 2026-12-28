@@ -70,6 +70,8 @@ pub(super) struct Asked {
     writes: bool,
     /// It asked for the summary already.
     summary: bool,
+    /// It asked for the items with their text and fields, which only the data holds.
+    full: bool,
     /// In file mode, the text gives each item's lines.
     files: bool,
 }
@@ -82,13 +84,15 @@ impl Asked {
             project: (args.get("project").and_then(Value::as_str)).map(str::to_string),
             writes: op.writes(args),
             summary: given("summary"),
+            full: given("full"),
             files,
         }
     }
 
     /// The answer from the operation's result: the structured result with tyr's messages
     /// naming tools, and the text. Where a read's is larger than an answer should hold, a
-    /// document is given in parts, and any other is refused with what narrows it.
+    /// document is given in parts; of another the text alone, saying so, if that fits, and
+    /// no structured result (null), unless what was asked for is in the data only; else it is refused with what narrows it.
     pub(super) fn answer(&self, out: Output) -> tyr_core::Result<(Value, String)> {
         let (mut value, mut text) = self.both(&out);
         let mut out = out;
@@ -109,6 +113,14 @@ impl Asked {
         }
         let kb = |bytes: usize| bytes.div_ceil(1000);
         let (max, less) = (kb(MAX_RESULT), self.narrower(&out));
+        let alone = format!(
+            "The text alone: the data of this answer ({} kB) is more than an answer should hold ({max} kB) and was left out, with what only it has, such as fields, links and hashes. For the data, ask for less: {}.\n\n{text}",
+            kb(size),
+            for_tools(&less)
+        );
+        if alone.len() <= MAX_RESULT && !self.full {
+            return Ok((Value::Null, alone));
+        }
         Err(tyr_core::err!(
             InvalidInput,
             "the result is {} kB, more than an answer should hold ({max} kB): {less}",
@@ -151,6 +163,9 @@ impl Asked {
         }
         let how = (NARROWER.iter().find(|(name, _)| *name == self.op))
             .map_or("ask for less", |(_, how)| how);
+        if self.full {
+            return format!("leave out `full`, or {how}");
+        }
         match how.strip_prefix("give ") {
             Some(rest) if SUMMARY.contains(&self.op) && !self.summary => {
                 format!("give `summary: true`, or {rest}")

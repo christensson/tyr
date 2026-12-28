@@ -207,7 +207,9 @@ Create related items in one `tyr_create {type, file, items: [...]}` call: later 
 link to earlier ones by key, and keys count up in order. Read a whole document, prose and
 item text in order (and each item's id and layout values, `placed`), with `tyr_doc {file, item_text: true}`.
 A long one comes in parts: go on with the same call and `from_line`, which each part names
-(`next_line`); the first lists the headings with their lines.
+(`next_line`); the first lists the headings with their lines. When an answer says that it is
+the text alone, its data was too long and left out: ask for less where you need hashes,
+fields or links.
 
 ## The tools in detail
 

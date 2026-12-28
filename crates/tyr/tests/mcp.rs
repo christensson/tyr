@@ -1418,6 +1418,8 @@ fn results_kept_to_a_readable_size() {
     assert_eq!(r["isError"], true, "{}", r.to_string().len());
     let msg = r["content"][0]["text"].as_str().unwrap();
     assert!(msg.contains("kB") && msg.contains("select"), "{msg}");
+    // The texts it asked for are in the data only: refused, not told by titles alone.
+    assert!(msg.contains("leave out `full`"), "{msg}");
     let r = c.call("tyr_list", json!({"select": ["title"]}));
     assert_eq!(r["isError"], false);
     assert_eq!(
@@ -3316,6 +3318,59 @@ fn a_long_document_in_parts() {
             .starts_with("## Chapter 40\n")
     );
     assert_eq!(first["continued"], true);
+}
+
+/// <tyr-item id="4ab19871-398c-4cf4-bf3d-6f667027711b" type="integrationtest">
+/// Where only the data of an answer is over 40 kB, the text comes alone, whole: its first
+/// line says that the data was left out and what narrows that tool, the verdict and counts
+/// are in it, and there is no structured result; with less asked, the data is back.
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_text_alone_where_the_data_is_too_large() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-group-by"),
+        p,
+    );
+    // 200 requirements whose test has no event in the run.
+    let mut more = String::new();
+    for n in 1..=200 {
+        let (req, test) = (format!("{n:08x}-0000-4000-8000-00000000000a"), n + 5000);
+        more.push_str(&format!(
+            "\n<tyr-item id=\"{req}\" type=\"req\" key=\"OPEN-{n}\">\nOpen {n}\n</tyr-item>\n\n<tyr-item id=\"{test:08x}-0000-4000-8000-00000000000b\" type=\"test\" key=\"TEST-{n}\">\nTest {n}\n<tyr-link type=\"verifies\" target=\"{req}\"/>\n</tyr-item>\n"
+        ));
+    }
+    std::fs::write(p.join("open.md"), more).unwrap();
+    let mut c = Client::start(p, true);
+    let ask = json!({"paths": ["run.log"], "summary": true});
+    let r = c.call("tyr_events", ask);
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(r["structuredContent"].is_null(), "the text alone");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.len() <= 40_000, "{}", text.len());
+    let first = text.lines().next().unwrap();
+    assert!(
+        first.starts_with("The text alone: the data of this answer (") && first.contains("`paths`"),
+        "{first}"
+    );
+    assert!(!first.contains("`summary"), "asked for already: {first}");
+    for whole in [
+        "3 targets: 1 fail, 2 pass; 201 without a result",
+        "not all pass: 3 events",
+    ] {
+        assert!(text.contains(whole), "{whole}: {text}");
+    }
+    assert!(
+        (1..=200).all(|n| text.contains(&format!("OPEN-{n} "))),
+        "{text}"
+    );
+    // Less asked for: the data again.
+    let less = json!({"paths": ["run.log"], "summary": true, "query": "key == \"OPEN-7\""});
+    let r = c.call("tyr_events", less);
+    assert!(r["structuredContent"].is_object(), "{r}");
 }
 
 /// <tyr-item id="ea7aeabd-cc06-4db6-bf90-b30eb3d7ac7e" type="integrationtest">

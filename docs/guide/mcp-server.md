@@ -33,8 +33,12 @@ missing project is, and does not start a new one. `tyr_init` refuses to write ov
   `from_line` of the next (`next_line` in the data); the first also lists the document's
   headings with their lines, at most 100, to go straight to a chapter. A part is of the file
   as it is when it is read: an edit meanwhile moves the lines.
-- An answer of another tool is refused with its size and what narrows that very tool: `limit`
-  for a list, `summary` for a check.
+- Of another tool that reads, the text comes alone when only the data is too long: its first
+  line says so, and how to ask for less. The text has the verdict and the counts, and lacks
+  what only the data has, such as fields, links and hashes; `tyr_list` with `full`, whose texts
+  are in the data only, is refused instead.
+- When the text is too long as well, the call is refused with the size and what narrows that
+  very tool: `limit` for a list, `summary` for a check.
 - A write always answers in full.
 
 A mistaken argument is named with what it takes (`` `depth`: expected a number, got "x" ``),
