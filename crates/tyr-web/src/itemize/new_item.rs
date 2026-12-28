@@ -230,7 +230,7 @@ impl New {
     /// Whether it is not known yet if the file asked for is there.
     pub fn reading(&self) -> bool {
         let f = &self.file;
-        self.asks_file() && !f.fresh && f.outline.is_none() && is_markdown(&f.file)
+        self.asks_file() && !f.fresh && f.outline.is_none() && f.refused.is_none()
     }
 
     /// The id of the item it was asked for from.
@@ -312,6 +312,14 @@ impl New {
             }
             _ => vec![self.end()],
         }
+    }
+
+    /// The words of the places offered, and which of them is the one chosen: of two that read
+    /// the same but for their line, the other is chosen once they change places.
+    pub fn shown(&self) -> (Vec<String>, Option<usize>) {
+        let all = self.offered();
+        let chosen = (self.at.as_ref()).and_then(|at| all.iter().position(|(a, _)| a == at));
+        (all.into_iter().map(|(_, w)| w).collect(), chosen)
     }
 
     /// The same request in the file as it is `now`: under the same heading wherever it
@@ -2320,6 +2328,7 @@ mod tests {
     /// when the file changes, wherever a new item would start by then, and is asked for again
     /// once the function is gone or has an item. Another file, or another type, starts anew,
     /// but a place the user chose stays with another type, and a draft keeps the one it had.
+    /// Of two that read the same, the one chosen is shown so also after they changed places.
     /// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
@@ -2420,7 +2429,10 @@ mod tests {
             file: "tests/a.rs".into(),
             ..Default::default()
         });
+        // Not written before its places are there: it would go to the end.
+        assert!(typed.reading());
         let read = typed.follow(source(&was, 9, "test"), Some("T-1"));
+        assert!(!read.reading());
         assert_eq!(read.at, Some(Spot::Line(9)));
         assert_eq!(
             read.follow(source(&was, 0, "part"), Some("T-1")).at,
@@ -2432,6 +2444,27 @@ mod tests {
         };
         let part = chosen.follow(source(&was, 0, "part"), Some("T-1"));
         assert_eq!(part.at, Some(Spot::Line(14)));
+        // Two that read the same change places: the words stay, another of them is chosen.
+        let equal = |a: usize, b: usize| {
+            let mut now = source(
+                &[("fn o", a.min(b), None), ("fn o", a.max(b), None)],
+                4,
+                "test",
+            );
+            let codes = now.outline.iter_mut().flat_map(|o| &mut o.chapters);
+            for c in codes.filter_map(|c| c.code.as_mut()) {
+                c.twice = true;
+                c.text = format!("mod {} {{\nfn o() {{", if c.line == a { "a" } else { "b" });
+            }
+            now
+        };
+        let n = New {
+            at: Some(Spot::Line(14)),
+            ..New::open(equal(4, 14), Ask::File)
+        };
+        let swapped = n.follow(equal(14, 4), None);
+        assert_eq!((n.shown().1, swapped.shown().1), (Some(1), Some(0)));
+        assert_eq!(n.shown().0, swapped.shown().0);
         // A draft gone on with has the place it was left with: it is read for the same type.
         let left: New = serde_json::from_value(json!(read.to_keep())).unwrap();
         let on = left.follow(source(&was, 14, "test"), Some("T-1"));

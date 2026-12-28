@@ -914,7 +914,7 @@ pub fn check_anchor(model: &Model, path: &Path, id: &str) -> Result<()> {
 
 /// Refuse what [`insert_item`] cannot place an item above: Markdown, a line past the end, a
 /// blank line and a line in a comment or a string of the source file `path`; and other code
-/// than `code` there, the line as it was read.
+/// than `code` there, as it was read ([`AsRead::code`]).
 /// Answers the line that names the code ([`Declared::line`]), 1-based: `line` itself but in C
 /// and C++, where a declaration may take several.
 pub fn check_code_line(
@@ -940,15 +940,106 @@ pub fn above_code(model: &Model, path: &Path, ids: &[String], line: usize) -> Re
     Ok(true)
 }
 
-/// Refuse the `line` of `rel` whose code is another than `was`, the line as it was read,
-/// saying what stands there now and where that code is. Only the indentation may differ.
-fn still_there(text: &str, starts: &[usize], rel: &str, line: usize, was: &str) -> Result<()> {
-    let of = |ls: usize| line_at(text, ls).trim_start_matches('\u{feff}').trim();
-    let was = was.trim();
-    let now = (line.checked_sub(1))
-        .and_then(|k| starts.get(k))
-        .map(|&ls| of(ls));
-    if now == Some(was) {
+/// The lines of a source file, to tell the code on one from other code that reads the same.
+pub(super) struct AsRead<'a> {
+    text: &'a str,
+    starts: &'a [usize],
+    /// How many lines read so.
+    equal: std::collections::HashMap<&'a str, usize>,
+    /// For each line the one around it: the nearest above, no comment, that is less indented.
+    around: Vec<Option<usize>>,
+    /// The number of each line together with all those around it, equal where all read the
+    /// same, and how many lines have it.
+    numbers: Vec<usize>,
+    with: Vec<usize>,
+}
+
+impl<'a> AsRead<'a> {
+    pub fn of(doc: &'a Doc, starts: &'a [usize]) -> AsRead<'a> {
+        let comments = &doc.comments().0;
+        let mut out = AsRead {
+            text: &doc.text,
+            starts,
+            equal: Default::default(),
+            around: Vec::with_capacity(starts.len()),
+            numbers: Vec::with_capacity(starts.len()),
+            with: Vec::new(),
+        };
+        let mut known = std::collections::HashMap::new();
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        for (k, &ls) in starts.iter().enumerate() {
+            let line = line_at(out.text, ls);
+            let words = out.line(k);
+            let indent = line.len() - line.trim_start().len();
+            let code = !words.is_empty() && !comment_line(out.text, comments, ls);
+            if code {
+                while open.last().is_some_and(|o| o.0 >= indent) {
+                    open.pop();
+                }
+            }
+            let around = open.last().map(|o| o.1).filter(|_| code);
+            *out.equal.entry(words).or_default() += 1;
+            let next = out.with.len();
+            let n = *known
+                .entry((around.map(|k| out.numbers[k]), words))
+                .or_insert(next);
+            if n == next {
+                out.with.push(0);
+            }
+            out.with[n] += 1;
+            out.numbers.push(n);
+            out.around.push(around);
+            if code {
+                open.push((indent, k));
+            }
+        }
+        out
+    }
+
+    fn line(&self, k: usize) -> &'a str {
+        let line = line_at(self.text, self.starts[k]);
+        line.trim_start_matches('\u{feff}').trim()
+    }
+
+    /// The line `k` (0-based) below all those around it, the outermost first.
+    fn whole(&self, k: usize) -> String {
+        let mut lines = vec![self.line(k)];
+        let mut at = k;
+        while let Some(k) = self.around[at] {
+            lines.push(self.line(k));
+            at = k;
+        }
+        lines.reverse();
+        lines.join("\n")
+    }
+
+    /// What tells the code on the line `k` (0-based) from all other in the file: that line,
+    /// not indented; where others read so, below the lines around it; where that is there
+    /// twice too, the hash of the file, since nothing tells which is which once it changes.
+    pub fn code(&self, k: usize) -> String {
+        if self.equal[self.line(k)] == 1 {
+            self.line(k).to_string()
+        } else if self.with[self.numbers[k]] == 1 {
+            self.whole(k)
+        } else {
+            crate::scan::text_hash(self.text)
+        }
+    }
+}
+
+/// Refuse the `line` of `rel` whose code is another than `was`, as it was read
+/// ([`AsRead::code`]), saying what stands there now and where that code is. Only the
+/// indentation may differ. A line that others read like is told by those around it alone.
+fn still_there(doc: &Doc, starts: &[usize], rel: &str, line: usize, was: &str) -> Result<()> {
+    let read = AsRead::of(doc, starts);
+    let was: Vec<&str> = was.trim().lines().map(str::trim).collect();
+    let (whole, was) = (was.join("\n"), was.last().copied().unwrap_or_default());
+    let k = line.checked_sub(1).filter(|k| *k < starts.len());
+    let now = k.map(|k| read.line(k));
+    let code = k.map(|k| read.code(k)).unwrap_or_default();
+    // Read below the lines around it, and the only one that reads so by now.
+    let alone = |k: usize| read.equal[read.line(k)] == 1 && read.whole(k) == whole;
+    if now.is_some() && code == whole || k.is_some_and(alone) {
         return Ok(());
     }
     let short = |t: &str| {
@@ -956,13 +1047,29 @@ fn still_there(text: &str, starts: &[usize], rel: &str, line: usize, was: &str) 
         let more = if t.chars().count() > 80 { "…" } else { "" };
         format!("`{cut}{more}`")
     };
+    let changed = crate::api::CHANGED_SINCE_READ;
+    if now == Some(was) {
+        let what = match code.contains('\n') {
+            true => format!(
+                "give the lines around it too ({})",
+                short(&code.replace('\n', " / "))
+            ),
+            false => "leave out the code expected there".to_string(),
+        };
+        bail!(
+            Conflict,
+            "line {line} of {rel}{changed}: {} may be another one now, {} lines read so: read the file again, or {what}",
+            short(was),
+            read.equal[was]
+        );
+    }
     let now = match now {
         Some("") => "is blank now".to_string(),
         Some(now) => format!("holds {} now", short(now)),
         None => "is past the end of the file now".to_string(),
     };
     let at: Vec<usize> = (1..=starts.len())
-        .filter(|l| of(starts[l - 1]) == was)
+        .filter(|l| read.line(l - 1) == was)
         .collect();
     let found = match at[..] {
         [] => "which the file no longer has: read the file again".to_string(),
@@ -971,8 +1078,7 @@ fn still_there(text: &str, starts: &[usize], rel: &str, line: usize, was: &str) 
     };
     bail!(
         Conflict,
-        "line {line} of {rel}{}: it {now}, not {}, {found}",
-        crate::api::CHANGED_SINCE_READ,
+        "line {line} of {rel}{changed}: it {now}, not {}, {found}",
         short(was)
     )
 }
@@ -995,7 +1101,7 @@ fn code_line(
     }
     let starts = line_starts(&doc.text);
     if let Some(code) = code {
-        still_there(&doc.text, &starts, &rel, line, code)?;
+        still_there(doc, &starts, &rel, line, code)?;
     }
     if line == 0 || line > starts.len() {
         bail!(

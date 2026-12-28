@@ -3,8 +3,8 @@
 //! Markdown document's, a [`Chapter`] being the code its items stand above.
 
 use super::super::item::{
-    Codes, after_arguments, after_attributes, attributes_over, code_below_tag, comment_line,
-    line_at, line_starts,
+    AsRead, Codes, after_arguments, after_attributes, attributes_over, code_below_tag,
+    comment_line, line_at, line_starts,
 };
 use super::*;
 
@@ -17,7 +17,9 @@ pub struct Code {
     pub from: usize,
     /// Its own line: what `line` names.
     pub line: usize,
-    /// That line as it reads, not indented: what `create` takes as `expected`.
+    /// That line as it reads, not indented, below the lines around it where others read so:
+    /// what `create` takes as `expected`, equal for no other code of the file
+    /// ([`super::super::item::AsRead::code`]).
     #[serde(default)]
     pub text: String,
     /// More than one piece of code offered reads so.
@@ -61,14 +63,18 @@ impl Outline {
         code(c).is_some_and(|k| k.test) || c.checked_sub(1).and_then(code).is_some_and(|k| k.inside)
     }
 
-    /// The code of `was` on `line`, where this outline of the same file has it: the line that
-    /// reads the same, of several the one with as many before it; else the one of its name,
-    /// where that is the only one of it: which of two `it(…)` it became cannot be said.
+    /// The code of `was` on `line`, where this outline of the same file has it: the one that
+    /// reads the same ([`Code::text`]), else the one of its name, where that is the only one
+    /// of it and says more than what is called (`it`). Which of several equal ones it became
+    /// is never guessed.
     pub fn same_code(&self, was: &Outline, line: usize) -> Option<usize> {
-        // A name leaves out what tells `it('opens')` from `it('closes')`.
         let text = |c: &Code| Some(c.text.clone()).filter(|t| !t.is_empty());
-        (self.same_by(was, line, text))
-            .or_else(|| self.same_by(was, line, |c| (!c.twice).then(|| c.name.clone())))
+        // The name of a call leaves out what tells `it('opens')` from `it('closes')`.
+        let named = |c: &Code| {
+            let says = !c.twice && c.name.contains([' ', '(']);
+            says.then(|| c.name.clone())
+        };
+        (self.same_by(was, line, text)).or_else(|| self.same_by(was, line, named))
     }
 
     fn same_by(
@@ -86,9 +92,10 @@ impl Outline {
         let equal = |all: &[(String, usize)]| -> Vec<usize> {
             (all.iter().filter(|c| c.0 == *name)).map(|c| c.1).collect()
         };
-        let (old, new) = (equal(&old), equal(&new));
-        let nth = old.iter().position(|&l| l == line)?;
-        new.get(nth).filter(|_| new.len() == old.len()).copied()
+        match (&equal(&old)[..], &equal(&new)[..]) {
+            ([_], [now]) => Some(*now),
+            _ => None,
+        }
     }
 }
 
@@ -191,7 +198,16 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
         return false;
     }
     let mut head = true;
-    let mut open = 0;
+    // How many brackets are open, and how many braces.
+    let (mut open, mut braces) = (0, 0);
+    let mut clause = false;
+    // The rest of the line from `p`, without a comment.
+    let rest = |p: usize| {
+        let line = line_at(&doc.text, p);
+        let n = comments.partition_point(|r| r.end <= p);
+        let end = (comments.get(n)).map_or(line.len(), |r| r.start.saturating_sub(p));
+        line[..end.min(line.len())].trim()
+    };
     let mut p = starts[k];
     while let Some(c) = doc.text[p..at].chars().next() {
         if let Some(r) = within(comments, p).or_else(|| within(strings, p)) {
@@ -202,9 +218,25 @@ fn first_in_body(doc: &Doc, starts: &[usize], k: usize, at: usize) -> bool {
         match c {
             '(' => open += 1,
             ')' => open -= 1,
-            '\n' if open <= 0 => head = false,
-            // `it('boils', () => {`: the bracket around the body stays open.
-            '{' if line_at(&doc.text, p).trim().is_empty() => head = false,
+            // A `where` below a function of Rust is of its head.
+            '\n' if open <= 0 => {
+                clause |= head && rest(p).starts_with("where");
+                head &= clause;
+            }
+            '{' => {
+                braces += 1;
+                // `it('boils', () => {`: the bracket around the body stays open.
+                head &= !rest(p).is_empty();
+            }
+            '}' => {
+                braces -= 1;
+                // Past the body.
+                if !head && braces <= 0 {
+                    return false;
+                }
+            }
+            // `#ifdef`, or an attribute of what follows.
+            '#' if !head => p = at.min(p + line_at(&doc.text, p).len()),
             c if !head && (c.is_alphanumeric() || c == '_') => return false,
             _ => {}
         }
@@ -256,6 +288,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let starts = line_starts(text);
     let comments = &doc.comments().0;
     let codes = Codes::of(doc, &starts);
+    let read = AsRead::of(doc, &starts);
     let line_no = |at: usize| starts.partition_point(|&s| s <= at);
     let code = |ls: usize| {
         let line = line_no(ls);
@@ -265,10 +298,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
                 .at(doc, &starts, line - 1)
                 .map_or(line, |d| d.first + 1),
             line,
-            text: line_at(text, ls)
-                .trim_start_matches('\u{feff}')
-                .trim()
-                .to_string(),
+            text: read.code(line - 1),
             twice: false,
             test: test_on(doc, &starts, &codes, line - 1),
             inside: false,
@@ -674,7 +704,8 @@ mod tests {
     /// <tyr-item id="0a51545d-776e-46ef-80d8-78e58daad9a7" type="unittest">
     /// A place above code is found again by the line as it was read, which a source file's
     /// places give, also where the names of several are equal (`it("opens")`), and by its
-    /// name, the only one of it, once the line reads otherwise.
+    /// name, the only one of it, once the line reads otherwise; not by what is called alone
+    /// (`it`, `test`).
     /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -698,7 +729,66 @@ mod tests {
         assert_eq!(other.same_code(&was, 1), None);
         let was = outline("test('opens', () => {\n});\nit('closes', () => {\n});\n");
         let changed = outline("\ntest('opens late', () => {\n});\nit('closes', () => {\n});\n");
-        assert_eq!(changed.same_code(&was, 1), Some(2));
+        assert_eq!(changed.same_code(&was, 1), None);
+    }
+
+    /// <tyr-item id="2fe65e62-371e-4e1f-a98c-25c6244ef149" type="unittest">
+    /// Functions whose lines read the same are told apart by the lines around them, and are
+    /// found again so when they change places; one more that reads so, or one less, is asked
+    /// about, and so are those that nothing tells apart once the file changes. A write given
+    /// the code as read refuses them too, on whichever line it is given. A changed signature
+    /// leaves a function the one of its name.
+    /// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn equal_functions_are_not_confused() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = m.root.join("a.py");
+        let outline = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            outline(&m, &path).unwrap()
+        };
+        let class = |n: &str| format!("class Test{n}:\n    def test_o(self):\n        pass\n\n");
+        let (a, b, c) = (class("A"), class("B"), class("C"));
+        let was = outline(&format!("{a}{b}"));
+        let code = was.code_at(&At::Line(6)).unwrap().to_string();
+        assert_eq!(code, "class TestB:\ndef test_o(self):");
+        let holds = |line: usize, code: &str| {
+            crate::edit::check_code_line(&m, &path, line, Some(code)).is_ok()
+        };
+        assert!(holds(6, &code) && !holds(2, &code) && !holds(6, "def test_o(self):"));
+        for (now, line) in [
+            (format!("{b}{a}"), Some(2)),
+            (format!("{c}{a}{b}"), Some(10)),
+            (format!("{a}{c}"), None),
+            (format!("{a}{b}{b}"), None),
+        ] {
+            let o = outline(&now);
+            assert_eq!(o.same_code(&was, 6), line, "{now}");
+            for l in 1..=now.lines().count() {
+                assert_eq!(holds(l, &code), Some(l) == line, "{l}: {now}");
+            }
+        }
+        // Alone when it was read, and one more that reads so now.
+        let was = outline(&b);
+        let code = was.code_at(&At::Line(2)).unwrap().to_string();
+        assert_eq!(code, "def test_o(self):");
+        assert_eq!(outline(&format!("{a}{b}")).same_code(&was, 2), None);
+        assert!(!holds(2, &code) && !holds(6, &code));
+        // Nothing tells them apart: only while the file is as it was read.
+        let twice = "def test_o():\n    pass\n\n";
+        let was = outline(&twice.repeat(2));
+        let code = was.code_at(&At::Line(4)).unwrap().to_string();
+        assert!(holds(4, &code));
+        assert_eq!(
+            outline(&format!("\n{}", twice.repeat(2))).same_code(&was, 4),
+            None
+        );
+        assert!(!holds(4, &code) && !holds(5, &code));
+        let was = outline("def test_a():\n    pass\n");
+        let now = outline("import x\n\ndef test_a(x):\n    pass\n");
+        assert_eq!(now.same_code(&was, 1), Some(3));
     }
 
     /// <tyr-item id="0f1dc8a7-9e2c-44a7-8a28-c095fc43e66a" type="unittest">
@@ -738,6 +828,13 @@ mod tests {
             ("a.py", format!("def test_a():\n    x = 1\n    {pa}    assert x\n"), Some(A), false, Some(1)),
             ("a.cpp", format!("TEST(K, A) {{}}\n/**\n * {}*/\nstruct X {{}};\n", tag("", A).trim_start()), Some(A), false, Some(1)),
             ("a.rs", format!("#[test]\nfn a() {{}}\n\nmod x {{\n    {a}    fn h() {{}}\n}}\n"), Some(A), false, Some(2)),
+            // A comment behind the brace; past the body; a head of several lines; what
+            // stands before the item without being code.
+            ("a.js", format!("it('a', () => {{ // Slow.\n  f();\n  {a}  g();\n}});\n"), Some(A), false, Some(1)),
+            ("a.js", format!("it('a', () => {{ // Slow.\n  {a}  g();\n}});\n"), Some(A), true, None),
+            ("a.cpp", format!("TEST(K, A) {{\n}}\n  {a}  struct X {{}};\n"), Some(A), false, Some(1)),
+            ("a.rs", format!("#[test]\nfn a<T>()\nwhere\n    T: X,\n{{\n    {a}    f();\n}}\n"), Some(A), true, None),
+            ("a.cpp", format!("TEST(K, A) {{\n#ifdef X\n  {a}  f();\n#endif\n}}\n"), Some(A), true, None),
             // Two in one body, and one gone.
             ("a.py", format!("def test_a():\n    {pa}    {pb}    assert 1\n\ndef test_b():\n    pass\n"), Some(B), true, Some(6)),
             ("a.rs", format!("{c}#[test]\nfn a() {{}}\n\n#[test]\nfn b() {{}}\n"), Some(A), false, Some(6)),

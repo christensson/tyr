@@ -40,6 +40,13 @@ for an item: after "Limits" it would stand under Limits' last subsection.
   then has another order. What was shown is what is written: the form sends the line with
   the code seen there (`expected`), and a function that is gone or got an item is asked for
   again.
+- **Equal lines are told apart by the lines around them.** `def test_open(self):` can stand in
+  two classes, so its line alone would let the wrong one pass. The code as read is the line
+  where no other reads so, else the lines it stands in above it, by indentation, and where
+  these are equal too the hash of the file: then nothing can tell after a change which was
+  meant, and the place is asked for again. A line given alone that is there twice is
+  refused, also from the command line and over MCP. The position among the equal ones was
+  used before; it is wrong as soon as two change places.
 - **A move offers the item's own document**, in both UIs: its places in the order they have
   down the page, opened on the one the item has. Another file is a step of its own: whoever
   reads a document wants its places, and where the model does not limit files every source

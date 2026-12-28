@@ -833,10 +833,7 @@ fn a_new_test_goes_above_no_other_function() {
             } else {
                 "the place chosen is gone: choose another"
             };
-            assert!(
-                error.is_none() && !titled || error.as_ref().is_some_and(|e| e.contains(why)),
-                "{error:?}"
-            );
+            assert!(error.as_ref().is_some_and(|e| e.contains(why)), "{error:?}");
             assert!(
                 !rows(&app).iter().any(|r| r.starts_with('▶')),
                 "{:?}",
@@ -854,6 +851,39 @@ fn a_new_test_goes_above_no_other_function() {
                     read(&d)
                 );
             }
+        }
+    }
+}
+
+/// <tyr-item id="3f906b67-c2fd-429e-b84a-3855a2842f99" type="unittest">
+/// Of two functions that read the same, in two classes, a new item goes above the one its
+/// question showed, also when they change places while the title is typed; when one more
+/// reads so, the place is asked for again and nothing is written.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_test_goes_above_the_right_one_of_equal_functions() {
+    let model = "items:\n  - {name: test}\n";
+    let class = |n: &str| format!("class Test{n}:\n    def test_o(self):\n        pass\n\n");
+    let (a, b) = (class("A"), class("B"));
+    for (now, right) in [(format!("{b}{a}"), true), (format!("{a}{b}{b}"), false)] {
+        let (d, mut app) = small(model, "t.py", &format!("{a}{b}"));
+        let file = d.path().join("t.py");
+        app.start_under(super::super::app::NonItem::Document(0, "t.py".into()));
+        press(&mut app, KeyCode::Down);
+        assert_eq!(rows(&app)[1], "▶ above def test_o (line 6)");
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "Opens.");
+        write_later(&file, &now);
+        press(&mut app, KeyCode::Enter);
+        let text = std::fs::read_to_string(&file).unwrap();
+        if right {
+            assert!(text.contains("class TestB:\n    # <tyr-item"), "{text}");
+            assert!(text.contains("</tyr-item>\n    def test_o"), "{text}");
+        } else {
+            assert_eq!(text, now);
+            assert_eq!(question(&app).0, "New test: place in t.py");
         }
     }
 }

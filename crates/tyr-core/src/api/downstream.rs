@@ -170,8 +170,8 @@ pub fn offered(
 }
 
 /// The files `held`, one for each item of a type: `first`, then the one with the most, those
-/// with as many by name. The browser applies it to the index it holds.
-pub fn by_most<'a>(held: impl Iterator<Item = &'a str>, first: Option<&str>) -> Vec<&'a str> {
+/// with as many by name.
+fn by_most<'a>(held: impl Iterator<Item = &'a str>, first: Option<&str>) -> Vec<&'a str> {
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
     for f in held {
         *count.entry(f).or_default() += 1;

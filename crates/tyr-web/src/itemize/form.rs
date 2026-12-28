@@ -798,11 +798,8 @@ fn body() -> AnyView {
     let head = is_new.then(|| {
         let t = ty.get_untracked();
         let places = crate::effects::memo(|| {
-            // Their words: the same ones on other lines set nothing again.
-            let words = |n: &new_item::New| -> Vec<String> {
-                n.offered().into_iter().map(|(_, w)| w).collect()
-            };
-            st().new.with(|n| n.as_ref().map(|n| (words(n), n.gone.clone())))
+            // Their words, and which is chosen: the same on other lines set nothing again.
+            st().new.with(|n| n.as_ref().map(|n| (n.shown(), n.gone.clone())))
         });
         let place = move || {
             let gone = places.get().and_then(|(_, gone)| gone);
