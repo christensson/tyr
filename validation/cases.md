@@ -1750,6 +1750,27 @@ Malfunction it reveals: a pass of an earlier wording shown as a pass of the pres
 ```
 
 ```xml tyr
+<tyr-item id="bea6c6d3-c606-45c0-8eb9-071068f549bd" type="case">
+```
+
+### A test deleted since the run
+
+Fault: The run names an earlier commit, in which `T-2` failed. Since then `T-2` was deleted, and a new test, `T-3`, verifies its requirement.
+
+Near miss: an event of the same run whose id neither version has, which stays `deleted, or mistyped`; and `T-1`, which is there.
+
+Expected: `events --strict` is not ok: two `event-target-missing` errors, at `run.log:3`, which names `T-2` by its title and file as deleted since, with the command that shows it, and at `run.log:4`; `T-1` passes and `R-2` has no result.
+
+Malfunction it reveals: a deleted test taken for a mistyped id, or an unknown id given the name of a test.
+
+```xml tyr
+<tyr-field name="case">events-change-deleted</tyr-field>
+<tyr-link type="verifies" target="549e47d4-5a71-4939-b3b0-430240b7986d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="612a757a-cada-4084-84cb-845df7362b24" type="case">
 ```
 

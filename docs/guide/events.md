@@ -259,6 +259,20 @@ and `changed` (the names) mark it at the item.
 - Code is no item: a change of the code under test, or of a test's code below its item, marks
   nothing. The `events-other-commit` warning says that the run was on another commit.
 
+### A test deleted since the run
+
+A result whose test is gone is an error (`event-target-missing`). When the source names its commit
+(`role: commit`) and that commit still has the test, the message says which it was, and gives the
+command that shows it:
+
+```text
+run.log:3:1: error[event-target-missing]: no item has the id 29311f90-…: the run's commit 2ab7576c0d1e has it, "Does not warn at the limit itself." (test/test_alarm.c), so it was deleted since (`tyr diff 29311f90 --base 2ab7576c0d1e`)
+```
+
+`deleted since` is said only when the version judged was made on that commit; of a run from another
+branch the message says that this is not known. Without a commit, with one that tyr cannot read, on the
+last commit, or when the commit lacks the id too, it says `deleted, or mistyped`.
+
 ### Results kept in the repository
 
 A run cannot name the commit that its own results are committed in. So a commit that **only adds
@@ -781,7 +795,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-wrong-source` | The event type does not list the source's type |
 | `event-source-nested` | A source inside a wrapping source |
 | `event-source-unclosed` | A wrapping source without its closing tag |
-| `event-target-missing` | The target is no item's full id |
+| `event-target-missing` | The target is no item's full id. When the run's commit has it, the message names it ([A test deleted since the run](#a-test-deleted-since-the-run)) |
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |

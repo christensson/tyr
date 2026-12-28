@@ -302,8 +302,8 @@ impl Judged<'_> {
         }
     }
 
-    /// Read the items at each other commit that a pass was made on, those `versions` holds
-    /// aside, and report each commit once.
+    /// Read the items at each other commit that a pass was made on, or that may hold a target
+    /// deleted since, those `versions` holds aside, and report each commit once.
     pub(super) fn read_others(&mut self, versions: &mut Versions) {
         self.take_results_only();
         let passed: BTreeSet<usize> = (self.events.iter())
@@ -313,7 +313,13 @@ impl Judged<'_> {
                 _ => None,
             })
             .collect();
-        for n in passed {
+        let missing: BTreeSet<usize> = (self.missing.iter())
+            .filter_map(|m| match self.sources[m.source].run {
+                Run::Other(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        for n in passed.union(&missing).copied() {
             // A read that is stopped keeps no version half read: `versions` gets whole ones.
             crate::stop::here();
             let o = &self.others[n];
@@ -349,6 +355,8 @@ impl Judged<'_> {
                     versions.insert(key, then.clone());
                     self.others[n].then = Some(then);
                 }
+                // No pass depends on it.
+                Err(_) if !passed.contains(&n) => {}
                 Err(why) => {
                     // A model that does not load gives its place in several lines.
                     let why = why.lines().next().unwrap_or_default().trim_end_matches(':');
@@ -394,6 +402,74 @@ impl Judged<'_> {
                 ),
                 item: None,
             });
+        }
+    }
+
+    /// Say of each target that no item has the id of what the run's commit holds under that id:
+    /// it was deleted since where the version judged was made on that commit. As it was said
+    /// where the commit is not known, is the version judged, or lacks it too.
+    pub(super) fn name_deleted(&mut self) {
+        // Whether the version judged was made on that commit.
+        let mut before: HashMap<usize, bool> = HashMap::new();
+        for m in &self.missing {
+            let Run::Other(n) = self.sources[m.source].run else {
+                continue;
+            };
+            let o = &self.others[n];
+            let (Some(then), Ok(commit), Ok(head)) = (&o.then, &o.commit, &self.heads[&o.project])
+            else {
+                continue;
+            };
+            let Some(it) = then.items.get(&m.id).and_then(|copies| copies.first()) else {
+                continue;
+            };
+            let short = commit.get(..12).unwrap_or(commit);
+            let title = match it.title.is_empty() {
+                true => String::new(),
+                false => format!(", \"{}\"", it.title),
+            };
+            let since = *(before.entry(n))
+                .or_insert_with(|| head.vcs.in_history(commit, &head.commit).unwrap_or(false));
+            let mut command = format!("tyr diff {} --base {short}", self.diff_id(then, it));
+            // The name of the version judged is one of the opened project's history.
+            match (self.named(), o.project) {
+                (Some(a), 0) => {
+                    let rev = crate::api::command_word(&a.info.rev);
+                    command.push_str(&format!(" --head {rev}"));
+                }
+                (Some(_), _) => {
+                    let at = head.commit.get(..12).unwrap_or(&head.commit);
+                    command.push_str(&format!(" --head {at}"));
+                }
+                (None, _) => {}
+            }
+            if o.project > 0 {
+                let id = self.world.ids[o.project].unwrap_or_default();
+                command.push_str(&format!(" --project {id}"));
+            }
+            let what = match since {
+                true => format!(", so it was deleted since (`{command}`)"),
+                false => format!(
+                    ", but that commit is not known to come before the version judged (`{command}`)"
+                ),
+            };
+            self.diagnostics[m.diagnostic].message = format!(
+                "no item has the id {}: the run's commit {short} has it{title} ({}){what}",
+                m.id, it.file
+            );
+        }
+    }
+
+    /// The id of `it`, which only an earlier version has, as a command takes it: its short one
+    /// where no other item of that version or of any project now starts so.
+    fn diff_id(&self, then: &Then, it: &Item) -> String {
+        let short = it.short_id();
+        let there = then.items.keys().filter(|id| id.starts_with(short)).count();
+        let now = (self.world.members.iter().flatten())
+            .any(|m| m.project.items.iter().any(|x| x.id.starts_with(short)));
+        match there == 1 && !now {
+            true => short.to_string(),
+            false => it.id.clone(),
         }
     }
 
@@ -828,6 +904,121 @@ mod tests {
             crate::vcs::take_runs().len()
         };
         assert_eq!(runs(3), runs(300));
+    }
+
+    /// <tyr-item id="0041dbf6-2deb-49b9-98db-b596d064f55e" type="unittest">
+    /// A target that no item has the id of is named, with its title and file, from the commit
+    /// of the run it is in, also one that did not pass: as deleted since where the version
+    /// judged was made on that commit, and not so on another branch. It is `deleted, or
+    /// mistyped` for a commit that lacks it, though that of another run here has it, for the
+    /// last commit, one that is not there and none; and a model without version control.
+    /// <tyr-link type="verifies" target="549e47d4-5a71-4939-b3b0-430240b7986d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_target_deleted_since() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let dir = crate::store::canonical(d.path()).unwrap();
+        let first = repository(&dir, 1);
+        items(&dir, 2, "Within 9 s.");
+        let second = commit(&dir);
+        items(&dir, 1, "Within 9 s.");
+        let last = commit(&dir);
+        git(&dir, &["switch", "-qc", "side", &first]);
+        items(&dir, 3, "Within 9 s.");
+        let side = commit(&dir);
+        git(&dir, &["switch", "-q", "-"]);
+        // What is said of the target `t` of each run, in order.
+        let said = |runs: &[(&str, usize)], head: Option<&str>| -> Vec<String> {
+            let mut log = String::new();
+            for (c, t) in runs {
+                let commit = match c.is_empty() {
+                    true => String::new(),
+                    false => format!(" commit=\"{c}\""),
+                };
+                log += &format!("<tyr-event-source type=\"run\"{commit}/>\n");
+                log += &format!(
+                    "<tyr-event target=\"{}\" status=\"failed\"/>\n",
+                    id('b', *t)
+                );
+            }
+            std::fs::write(dir.join("run.log"), log).unwrap();
+            let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+            let args = EventsArgs {
+                paths: vec!["run.log".into()],
+                head: head.map(str::to_string),
+                ..Default::default()
+            };
+            let r = judge_with(&ws, &args, &mut Versions::default()).unwrap();
+            let missing = |d: &&crate::diagnostic::Diagnostic| {
+                d.code == crate::diagnostic::Code::EventTargetMissing
+            };
+            (r.diagnostics.iter().filter(missing))
+                .map(|d| {
+                    assert_eq!(d.severity, crate::diagnostic::Severity::Error);
+                    d.message.clone()
+                })
+                .collect()
+        };
+        let unknown = |t: usize| format!("no item has the id {}: deleted, or mistyped", id('b', t));
+        let has = |c: &str, t: usize| {
+            let c = &c[..12];
+            format!(
+                "no item has the id {}: the run's commit {c} has it, \"T\" (tests.md)",
+                id('b', t)
+            )
+        };
+        let since = |c: &str, more: &str| {
+            let command = format!("tyr diff b0000001 --base {}{more}", &c[..12]);
+            format!("{}, so it was deleted since (`{command}`)", has(c, 1))
+        };
+        let gone = "0123456789abcdef";
+        assert_eq!(
+            said(
+                &[
+                    (&second, 1),
+                    (&second[..9], 1),
+                    (&first, 1),
+                    (&last, 1),
+                    (gone, 1),
+                    ("", 1)
+                ],
+                None
+            ),
+            [
+                since(&second, ""),
+                since(&second, ""),
+                unknown(1),
+                unknown(1),
+                unknown(1),
+                unknown(1)
+            ]
+        );
+        assert_eq!(
+            said(&[(&side, 2), (&second, 2)], None),
+            [
+                format!(
+                    "{}, but that commit is not known to come before the version judged (`tyr diff b0000002 --base {}`)",
+                    has(&side, 2),
+                    &side[..12]
+                ),
+                unknown(2)
+            ]
+        );
+        // Judged at a version: that one has it, one after it does not, and one before it
+        // was not made on the run's commit.
+        assert!(said(&[(&last, 1)], Some(&second)).is_empty());
+        let at = format!(" --head {last}");
+        assert_eq!(said(&[(&second, 1)], Some(&last)), [since(&second, &at)]);
+        let earlier = said(&[(&second, 1)], Some(&first));
+        assert!(
+            earlier[0].contains("not known to come before"),
+            "{earlier:?}"
+        );
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL.replace("vcs: git\n", "")).unwrap();
+        assert_eq!(said(&[(&second, 1)], None), [unknown(1)]);
     }
 
     /// <tyr-item id="6b2cfff8-67c9-4794-93a7-8476b5cff129" type="unittest">

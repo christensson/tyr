@@ -1023,6 +1023,16 @@ struct Src {
     col: usize,
 }
 
+/// An event whose target no item has the id of.
+struct Missing {
+    /// What was reported of it: an index into `Judged::diagnostics`.
+    diagnostic: usize,
+    /// Its source: an index into `Judged::sources`.
+    source: usize,
+    /// The id as items hold theirs.
+    id: String,
+}
+
 /// The events of the files read so far.
 struct Judged<'a> {
     ws: &'a Workspace,
@@ -1048,6 +1058,8 @@ struct Judged<'a> {
     /// Events read per type, with a target or not.
     read: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
+    /// The targets that no item has the id of, in runs whose commit may still hold it.
+    missing: Vec<Missing>,
     /// The targets of a type their event's type does not list.
     wrong_type: BTreeSet<ItemRef>,
     /// The last commit of each project asked for, by its index in the world, or why it has
@@ -1075,6 +1087,7 @@ impl<'a> Judged<'a> {
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],
             diagnostics: Vec::new(),
+            missing: Vec::new(),
             wrong_type: BTreeSet::new(),
             heads: HashMap::new(),
             others: Vec::new(),
@@ -1349,13 +1362,22 @@ impl<'a> Judged<'a> {
             Some(t) => t.to_string(),
         };
         let Some(r) = self.find(&target) else {
-            let why = if uuid::Uuid::parse_str(&target).is_ok() && target.len() == 36 {
+            let whole = uuid::Uuid::parse_str(&target).is_ok() && target.len() == 36;
+            let why = if whole {
                 format!("no item has the id {target}: deleted, or mistyped")
             } else {
                 format!(
                     "'{target}' is not an item's full id: an event names its target by the full id, which stays the same"
                 )
             };
+            if whole && let Some(source) = source {
+                let diagnostic = self.diagnostics.len();
+                self.missing.push(Missing {
+                    diagnostic,
+                    source,
+                    id: crate::scan::canonical_id(&target),
+                });
+            }
             self.diagnostic(at, Severity::Error, Code::EventTargetMissing, why, None);
             return;
         };
@@ -1448,6 +1470,7 @@ impl<'a> Judged<'a> {
     /// result in each of its runs.
     fn finish(mut self, versions: &mut Versions) -> EventsResult {
         self.read_others(versions);
+        self.name_deleted();
         let asked = self.asked;
         let ws = self.ws;
         let model = &ws.project().model;

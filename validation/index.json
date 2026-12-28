@@ -612,6 +612,16 @@
       ]
     },
     {
+      "case": "events-change-deleted",
+      "hash": "d1ebefaecb9caf15",
+      "id": "bea6c6d3-c606-45c0-8eb9-071068f549bd",
+      "title": "A test deleted since the run",
+      "verifies": [
+        "SW-EVT-22",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-change-external-unnamed",
       "hash": "aec2289a54b623ce",
       "id": "59a00000-7c1e-4b52-9e0d-3f6a1b8c2e02",
@@ -3164,6 +3174,7 @@
         "event-unknown-source",
         "event-unknown-type",
         "event-wrong-source",
+        "events-change-deleted",
         "events-change-other-items",
         "events-change-results-and-code",
         "events-change-results-only",
@@ -3354,6 +3365,18 @@
       "title": "A run judged at a version",
       "uses": [
         "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-change-deleted"
+      ],
+      "hash": "fd6cd191d27d6810",
+      "id": "549e47d4-5a71-4939-b3b0-430240b7986d",
+      "key": "SW-EVT-22",
+      "title": "A target deleted since the run",
+      "uses": [
         "U7"
       ]
     },
@@ -4299,6 +4322,7 @@
         "SW-EVT-16",
         "SW-EVT-17",
         "SW-EVT-19",
+        "SW-EVT-22",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-29",

@@ -1338,6 +1338,13 @@ impl Vcs for Git {
         ))
     }
 
+    fn in_history(&self, commit: &str, of: &str) -> Result<bool> {
+        let (commit, of) = (&*self.commit(commit)?, format!("^{}", self.commit(of)?));
+        // The first commit of `commit`'s history that `of` does not have: none.
+        let missing = self.run(&["rev-list", "--max-count=1", commit, &of, "--"])?;
+        Ok(missing.trim().is_empty())
+    }
+
     fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Path) -> bool) -> Result<bool> {
         let (from, to) = (&*self.commit(from)?, &*self.commit(to)?);
         let top = self.run(&["rev-parse", "--show-toplevel"])?;

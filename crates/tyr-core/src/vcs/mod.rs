@@ -377,6 +377,12 @@ pub trait Vcs {
         let _ = (from, to, allowed);
         Ok(false)
     }
+    /// Whether `commit` is `of` or one of the commits it was made on, however far back;
+    /// `false` where it cannot be told.
+    fn in_history(&self, commit: &str, of: &str) -> Result<bool> {
+        let _ = (commit, of);
+        Ok(false)
+    }
     /// The commits, newest first, that changed files under `paths` (files or directories;
     /// empty for the whole project), each with every file it changed, also outside
     /// `paths`. A merge comes with its files against each version it joined

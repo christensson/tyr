@@ -304,6 +304,20 @@ The files of a run named in a UI shall be read from one line of text as a shell 
 ```
 
 ```xml tyr
+<tyr-item id="549e47d4-5a71-4939-b3b0-430240b7986d" type="sw-req" status="implemented" uses="U7">
+```
+
+### A target deleted since the run
+
+Of an event whose target no item has the id of (SW-EVT-5), tyr shall say what the item was, by its title and file, when the source names its commit (SW-EVT-15) and that commit of that project has an item with the id: as deleted since, when the version judged was made on that commit, else that this is not known; with the command that shows the item. It shall be named from no other commit and no other project. Without version control, for a run without a commit, on the last one or on one that cannot be read, or a commit that lacks the id too, the text shall say that the item was deleted or its id mistyped. Severity, outcome and verdict shall be the same in all of these.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-22</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
   status="implemented"
   uses="U5, U7">

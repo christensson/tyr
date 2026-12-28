@@ -78,7 +78,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `event-wrong-source` | A &lt;tyr-event>'s type does not list its source's type in `sources`; it counts as not concluded. |
 | `event-source-nested` | A &lt;tyr-event-source> is inside a wrapping one (`<tyr-event-source …>…</tyr-event-source>`): a wrapping source holds events only. The events after it count as not concluded. |
 | `event-source-unclosed` | A wrapping &lt;tyr-event-source …> has no closing tag: the file may be cut short, so its events count as not concluded. |
-| `event-target-missing` | A &lt;tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same). |
+| `event-target-missing` | A &lt;tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same). When the run's commit is known and has the item, the message names it. |
 | `event-target-type` | A &lt;tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded. |
 | `event-target-obsolete` | A &lt;tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links. |
 | `events-other-commit` | With `vcs: git`, a &lt;tyr-event-source>'s field with `role: commit` names another commit than the project's last one, or with `--head` than the version judged: its events were made on another version (a warning). `tyr events PATH… --head COMMIT` judges them at that version. A commit that only adds the results read is no other version. |

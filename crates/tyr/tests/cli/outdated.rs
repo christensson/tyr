@@ -449,3 +449,62 @@ fn an_item_that_cannot_be_compared() {
         "{note}items of project demo/req: the run names a commit of another project\n"
     ));
 }
+
+/// <tyr-item id="17cd8e6b-05aa-4dce-8ba9-bcf5660cd1a6" type="integrationtest">
+/// `tyr events` names a test deleted since the run, and the command it gives shows that
+/// test: here, and of another project whose commit the run names, whose own history alone
+/// is asked.
+/// <tyr-link type="verifies" target="549e47d4-5a71-4939-b3b0-430240b7986d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_test_deleted_since_the_run() {
+    let d = tempfile::tempdir().unwrap();
+    let top = &real_path(d.path());
+    let q = &top.join("q");
+    std::fs::create_dir(q).unwrap();
+    let items = versioned(q, false);
+    items(ONE, TWO, TEST);
+    if !git(q, &["init", "-q"]) {
+        return;
+    }
+    let model = read(q, "tyr-model.yaml").replace("vcs: git\n", "id: demo/req\nvcs: git\n");
+    write_file(q, "tyr-model.yaml", &model);
+    let first = commit(q);
+    let text = read(q, "r.md");
+    let at = text
+        .find("<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000b")
+        .unwrap();
+    write_file(q, "r.md", &text[..at]);
+    commit(q);
+    // A project that judges the tests of `demo/req`, in a repository of its own.
+    let p = &top.join("p");
+    std::fs::create_dir(p).unwrap();
+    let own = model
+        .replace(
+            "id: demo/req\n",
+            "id: demo/runs\nexternals:\n  - {id: demo/req, path: ../q}\n",
+        )
+        .replace("targets: [test]", "targets: [\"demo/req:test\"]")
+        .replace("through: [verifies]", "through: [\"demo/req:verifies\"]");
+    write_file(p, "tyr-model.yaml", &own);
+    assert!(git(p, &["init", "-q"]));
+    commit(p);
+    for (dir, project) in [(q, None), (p, Some("demo/req"))] {
+        passed(dir, "a.log", &first, "ab");
+        let r = tyr(dir, &["events", "a.log"]);
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        let short = &first[..12];
+        let id = "aaaaaaaa-0000-4000-8000-00000000000b";
+        let mut args = vec!["diff", id, "--base", short];
+        args.extend(project.iter().flat_map(|p| ["--project", p]));
+        let want = format!(
+            "no item has the id {id}: the run's commit {short} has it, \"The other test.\" (r.md), so it was deleted since (`tyr {}`)\n",
+            args.join(" ")
+        );
+        assert!(r.stdout.contains(&want), "{want}\n{}", r.stdout);
+        let shown = tyr(dir, &args);
+        assert_eq!(shown.code, 0, "{}", shown.stderr);
+        assert!(shown.stdout.contains("removed "), "{}", shown.stdout);
+        assert!(shown.stdout.contains("The other test."), "{}", shown.stdout);
+    }
+}

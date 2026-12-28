@@ -475,6 +475,9 @@ pre-release and builds from source.
   that of the build machine. Two files that would share a name keep it, on Windows as
   `C:/out/a.log`, without the `\\?\` of a resolved path; a file given with it is found. No case
   changed.
+- U7: words only. A target that no item has the id of (`event-target-missing`) is named, with its
+  title and file, when the run's commit still has it: a test deleted since the run is told from a
+  mistyped id. Severity and verdict stay. New case `events-change-deleted`; no other case changed.
 - U7: words only. When every target of a wrong type (`event-target-type`) is of one listed
   project whose own model judges it, a line after the errors names that project and the command
   that judges the files there. No case changed.
