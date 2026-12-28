@@ -12323,3 +12323,26 @@ fn a_write_without_its_lock_keeps_the_answers() {
     let now = std::fs::read_to_string(&file).unwrap();
     assert!(now.contains("My long typed title"), "{now}");
 }
+
+/// <tyr-item id="5dd55969-9ed8-45a6-9943-9ce899afae70" type="unittest">
+/// SIGTERM sets the terminal UI's flag to quit instead of ending the process, and the wait for
+/// a key ends with it, long before the time it may take.
+/// <tyr-link type="verifies" target="cec5fdc0-7dff-47ef-9dac-4df4329645c0"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn sigterm_asks_the_ui_to_quit() {
+    use std::sync::atomic::Ordering;
+    let stop = stop_on_sigterm();
+    assert!(!stop.load(Ordering::Relaxed));
+    signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
+    assert!(stop.load(Ordering::Relaxed));
+    let mut looks = 0;
+    let none = |_| {
+        looks += 1;
+        Ok(false)
+    };
+    let hour = std::time::Duration::from_secs(3600);
+    assert!(!event_within(hour, &stop, none).unwrap());
+    assert_eq!(looks, 1);
+}

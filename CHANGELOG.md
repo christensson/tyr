@@ -1206,3 +1206,5 @@ pre-release and builds from source.
 - Quitting `tyr tui --mcp` while the assistant's write was under way cut it off, between two files
   or before its answer. `q` gives the terminal back and waits until the write is made and
   answered, 30 s at most.
+- `kill PID` (SIGTERM) left the terminal in the terminal UI's screen with the mouse on, until
+  `reset`. On Linux and macOS it now ends the UI as `q` does.

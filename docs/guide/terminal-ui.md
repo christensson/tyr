@@ -27,7 +27,8 @@ Other commands open their own view with `--tui` and the same arguments:
 The terminal UI needs a terminal: when standard input or output is not one (a script, an
 agent, a pipe) it refuses to start, and an agent shows the user places with `tyr point`
 instead. It stops when its terminal goes away (the window closed, the tmux session killed),
-also where SIGHUP is ignored.
+also where SIGHUP is ignored. `kill PID` (SIGTERM) on Linux and macOS ends it as `q` does, with
+your terminal as it was; a second one ends it at once.
 
 ## The screen
 

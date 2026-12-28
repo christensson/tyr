@@ -745,6 +745,20 @@ A write of the terminal UI shall wait for the project's write lock at most 3 s (
 ```
 
 ```xml tyr
+<tyr-item id="cec5fdc0-7dff-47ef-9dac-4df4329645c0" type="sw-req" status="implemented">
+```
+
+### Leave the terminal as it was
+
+On Linux and macOS, SIGTERM (`kill PID`) shall end the terminal UI as `q` does, within a second while it waits for a key: the terminal back in its own screen, its cursor and its colours as before, the mouse given back, an agent's write finished (SW-TUI-35), the registration removed and the exit status 0. While your editor is open for a text, it shall end once that closes. A second SIGTERM shall end it at once.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-61</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="47de7152-5307-4113-98d8-8eefe6731cae" type="sw-req" status="implemented">
 ```
 

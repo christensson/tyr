@@ -212,6 +212,8 @@ pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     app.mcp = link.as_ref().map(|l| l.about.clone());
     app.on_screen = true;
     let root = app.ws.project().model.root.clone();
+    // Before the terminal is the UI's: from here SIGTERM gives it back.
+    let stop = stop_on_sigterm();
     let mut terminal = ratatui::init();
     std::thread::spawn(move || stop_without_terminal(&root));
     // ratatui restores the terminal on a panic; the mouse is given back first. A thread that
@@ -226,13 +228,48 @@ pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
         }
     }));
     set_mouse(app.mouse);
-    let result = event_loop(&mut terminal, &mut app, link.as_ref());
+    let result = event_loop(&mut terminal, &mut app, link.as_ref(), &stop);
     set_mouse(false);
     ratatui::restore();
     if let Some(link) = link {
         link.end();
     }
     result
+}
+
+/// A flag that SIGTERM (`kill PID`) sets instead of ending tyr at once, which would leave the
+/// terminal in the UI's screen with the mouse on: the event loop then quits as `q` does. A second
+/// SIGTERM ends tyr at once. Never set on Windows, which has no such signal.
+fn stop_on_sigterm() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(unix)]
+    {
+        use signal_hook::{consts::SIGTERM, flag};
+        // In this order: the first signal finds the flag unset. Where they cannot be set,
+        // SIGTERM ends tyr as it does any program.
+        let _ = flag::register_conditional_shutdown(SIGTERM, 128 + SIGTERM, stop.clone())
+            .and_then(|_| flag::register(SIGTERM, stop.clone()));
+    }
+    stop
+}
+
+/// Wait at most `idle` for an event with `poll`: whether one came. Looks at `stop` every half
+/// second.
+fn event_within(
+    idle: std::time::Duration,
+    stop: &std::sync::atomic::AtomicBool,
+    mut poll: impl FnMut(std::time::Duration) -> std::io::Result<bool>,
+) -> std::io::Result<bool> {
+    let until = std::time::Instant::now() + idle;
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if poll(left.min(std::time::Duration::from_millis(500)))? {
+            return Ok(true);
+        }
+        if left.is_zero() || stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(false);
+        }
+    }
 }
 
 /// The terminal UI reads keys from standard input and draws on standard output: refuse to
@@ -366,6 +403,7 @@ fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,
     link: Option<&Link>,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<()> {
     app.fit(terminal.size()?.width);
     // With an MCP server, what it sends is taken often; else the files are looked at now
@@ -373,6 +411,9 @@ fn event_loop(
     let idle = std::time::Duration::from_millis(if link.is_some() { 250 } else { 2000 });
     let mut due = false;
     loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
         exchange(app, link, &mut due);
         if std::mem::take(&mut app.repaint) {
             terminal.clear()?;
@@ -385,7 +426,7 @@ fn event_loop(
                 app.load();
                 continue;
             }
-        } else if !event::poll(idle)? {
+        } else if !event_within(idle, stop, event::poll)? {
             // Wake now and then to notice files changed on disk (an editor, a pull, an
             // agent).
             if link.is_none() {
