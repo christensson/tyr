@@ -50,7 +50,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a
-  document's text, `check.rs` `Checked`, a snapshot's check computed once;
+  document's text, `check.rs` `Checked`, a snapshot's check computed once
+  (`check/shown.rs` what the UIs' Check shows: also what only `--strict` finds, `ops/shown`);
   `used.rs` what `obsolete` and `delete` say of those projects' links;
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
@@ -169,7 +170,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
-  drawing and help (`ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
+  drawing and help (`ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
   (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff, model;

@@ -619,6 +619,9 @@ fn taken_json(m: &Model, kind: Kind, name: &str, mut v: Value) -> Value {
 /// An item type's wording rules, which `check --strict` applies, in one line; `None`
 /// without any.
 pub fn wording(i: &ItemType) -> Option<String> {
+    if !has_wording(i) {
+        return None;
+    }
     let mut parts = Vec::new();
     if !i.required_words.is_empty() {
         parts.push(format!("one of {}", i.required_words.join(", ")));
@@ -632,7 +635,15 @@ pub fn wording(i: &ItemType) -> Option<String> {
     if i.one_requirement {
         parts.push("one requirement".to_string());
     }
-    (!parts.is_empty()).then(|| parts.join("; "))
+    Some(parts.join("; "))
+}
+
+/// Whether an item type has any wording rule.
+pub fn has_wording(i: &ItemType) -> bool {
+    !i.required_words.is_empty()
+        || !i.forbidden_words.is_empty()
+        || !i.required_paragraphs.is_empty()
+        || i.one_requirement
 }
 
 /// A coverage rule as `tyr model --format json` gives it, with `tyr coverage`'s keys.

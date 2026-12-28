@@ -172,6 +172,22 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
+<tyr-item id="3837a6f4-ddca-4f4a-b541-f1c8c771fb90" type="sw-req">
+```
+
+### What only the strict check finds, in the UIs
+
+Check in the terminal UI and in the web UI shall list what `tyr check --strict` reports beyond `tyr check` (an item without a title, and the wording rules of SW-CHECK-19) as a last group named **Only with --strict**, with its count, the findings in the core's words and order, and that `--strict` fails on them and on warnings; the focused item's findings shall be listed the same way after its problems. They shall be muted and named as what they are, never as problems: they shall mark no item, count in no number of errors, gaps, warnings or problems (the tab's, the header's, the ready-made filter's, a notice that a change made the check worse) and leave what is green as it is; the header shall say beside its counts how many there are. In a project without a problem Check shall say so, and how many findings fail only the strict check. Without such a finding nothing shall be said of them, and a project with neither untitled items nor wording rules shall look as before. Paths given to the terminal UI shall limit them as they do the problems. A placeholder (SW-CHECK-14), of which `tyr check` warns, shall stay a warning. The terminal UI started by `tyr check --strict --tui` shall list them as errors, as that command does. Text of an item type without wording rules shall not be read for them, the others' once for each state of the files, and of thousands the web UI shall draw the first, with their number and a button for the rest, so that Check opens as fast with them.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-34</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented" uses="U2">
 ```
 

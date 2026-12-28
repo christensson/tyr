@@ -1471,123 +1471,155 @@ fn to_text(types: &[String]) -> String {
 /// item follows its type's wording rules: one of `required_words` as a whole word, in any
 /// case; none of `forbidden_words`; a paragraph starting with each of
 /// `required_paragraphs`; with `one_requirement`, one sentence holding a required word.
-/// Text in alerts (`> [!NOTE]`) does not count.
+/// Text in alerts (`> [!NOTE]`) does not count. Its codes are
+/// [`crate::diagnostic::ONLY_STRICT`].
 pub fn strict(project: &Project) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    for it in &project.items {
-        if it.title.trim().is_empty() {
-            out.push(diag(
-                it,
-                it.line,
-                it.col,
-                Severity::Error,
-                Code::MissingTitle,
-                "item has no title".into(),
-            ));
+    let of = |items: &[Item]| {
+        let mut out = Vec::new();
+        for it in items {
+            strict_of(project, it, &mut out);
         }
-        let Some(def) = project.model.item_type(&it.item_type) else {
-            continue;
+        out
+    };
+    // Items are independent: a large project shares them out over the cores, as in `derive`.
+    let threads = if cfg!(target_arch = "wasm32") || project.items.len() < 2000 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+    };
+    if threads == 1 {
+        return of(&project.items);
+    }
+    std::thread::scope(|sc| {
+        let parts = project.items.chunks(project.items.len().div_ceil(threads));
+        let found: Vec<_> = parts.map(|part| sc.spawn(|| of(part))).collect();
+        // In the items' order, so that the report is the same whoever was done first.
+        (found.into_iter())
+            .flat_map(|h| h.join().expect("a wording check panicked"))
+            .collect()
+    })
+}
+
+/// [`strict`] of one item.
+fn strict_of(project: &Project, it: &Item, out: &mut Vec<Diagnostic>) {
+    if it.title.trim().is_empty() {
+        out.push(diag(
+            it,
+            it.line,
+            it.col,
+            Severity::Error,
+            Code::MissingTitle,
+            "item has no title".into(),
+        ));
+    }
+    let Some(def) = project.model.item_type(&it.item_type) else {
+        return;
+    };
+    // The UIs ask this at each start: the text is read only where a rule is on it.
+    if !crate::model::describe::has_wording(def) {
+        return;
+    }
+    #[cfg(test)]
+    crate::growth::step();
+    let mut push = |code, message| {
+        out.push(diag(it, it.line, it.col, Severity::Error, code, message));
+    };
+    // The obligation belongs in the item's own text, not in a note beside it.
+    let own = crate::markdown::without_alerts(&it.data);
+    let has_word =
+        |text: &str| words(text).any(|w| def.required_words.iter().any(|r| is_lower_of(r, w)));
+    if !def.required_words.is_empty() && !has_word(&own) {
+        let only_in_alert = if has_word(&it.data) {
+            " (words in a note or other alert do not count)"
+        } else {
+            ""
         };
-        let mut push = |code, message| {
-            out.push(diag(it, it.line, it.col, Severity::Error, code, message));
-        };
-        // The obligation belongs in the item's own text, not in a note beside it.
-        let own = crate::markdown::without_alerts(&it.data);
-        let has_word = |text: &str| words(text).iter().any(|w| def.required_words.contains(w));
-        if !def.required_words.is_empty() && !has_word(&own) {
-            let only_in_alert = if has_word(&it.data) {
-                " (words in a note or other alert do not count)"
-            } else {
-                ""
-            };
-            push(
-                Code::MissingRequiredWord,
-                format!(
-                    "the text has none of the words {} (required_words of {}){only_in_alert}",
-                    def.required_words.join(", "),
-                    def.name
-                ),
-            );
-        }
-        let blocks = blocks(&own);
-        let prose: String = (blocks.iter().map(|b| b.text.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let forbidden = forbidden_in(&prose, &def.forbidden_words);
-        if !forbidden.is_empty() {
-            push(
-                Code::ForbiddenWord,
-                format!(
-                    "the text uses {} (forbidden_words of {}): say what is meant, measurably",
-                    quoted_list(&forbidden),
-                    def.name
-                ),
-            );
-        }
-        let required = |b: &Block| {
-            matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem)
-                && def
-                    .required_paragraphs
-                    .iter()
-                    .any(|p| starts_with(&b.text, p))
-        };
-        let missing: Vec<&str> = (def.required_paragraphs.iter())
-            .filter(|p| {
-                !blocks.iter().any(|b| {
-                    matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem)
-                        && starts_with(&b.text, p)
-                })
+        push(
+            Code::MissingRequiredWord,
+            format!(
+                "the text has none of the words {} (required_words of {}){only_in_alert}",
+                def.required_words.join(", "),
+                def.name
+            ),
+        );
+    }
+    let blocks = blocks(&own);
+    let prose: String = (blocks.iter().map(|b| b.text.as_str()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let forbidden = forbidden_in(&prose, &def.forbidden_words);
+    if !forbidden.is_empty() {
+        push(
+            Code::ForbiddenWord,
+            format!(
+                "the text uses {} (forbidden_words of {}): say what is meant, measurably",
+                quoted_list(&forbidden),
+                def.name
+            ),
+        );
+    }
+    let required = |b: &Block| {
+        matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem)
+            && def
+                .required_paragraphs
+                .iter()
+                .any(|p| starts_with(&b.text, p))
+    };
+    let missing: Vec<&str> = (def.required_paragraphs.iter())
+        .filter(|p| {
+            !blocks.iter().any(|b| {
+                matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem)
+                    && starts_with(&b.text, p)
             })
-            .map(String::as_str)
-            .collect();
-        if !missing.is_empty() {
+        })
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        push(
+            Code::MissingParagraph,
+            format!(
+                "no paragraph starts with {} (required_paragraphs of {}): add {} starting so",
+                quoted_list(&missing),
+                def.name,
+                if missing.len() == 1 {
+                    "one"
+                } else {
+                    "one each"
+                }
+            ),
+        );
+    }
+    if def.one_requirement {
+        // A required paragraph ending in `:` takes the list right after it with it.
+        let mut found: Vec<&str> = Vec::new();
+        let mut under = false;
+        for b in &blocks {
+            if required(b) {
+                under = b.text.trim_end_matches(['*', '_', ' ']).ends_with(':');
+                continue;
+            }
+            if under && b.kind == BlockKind::ListItem {
+                continue;
+            }
+            under = false;
+            if matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem) {
+                found.extend(sentences(&b.text).into_iter().filter(|s| has_word(s)));
+            }
+        }
+        if found.len() > 1 {
+            let starts: Vec<String> = found.iter().map(|s| sentence_start(s)).collect();
             push(
-                Code::MissingParagraph,
+                Code::SeveralRequirements,
                 format!(
-                    "no paragraph starts with {} (required_paragraphs of {}): add {} starting so",
-                    quoted_list(&missing),
+                    "{} sentences hold one of the words {} (one_requirement of {}): {}; split the item, one requirement each",
+                    found.len(),
+                    def.required_words.join(", "),
                     def.name,
-                    if missing.len() == 1 {
-                        "one"
-                    } else {
-                        "one each"
-                    }
+                    quoted_list(&starts)
                 ),
             );
-        }
-        if def.one_requirement {
-            // A required paragraph ending in `:` takes the list right after it with it.
-            let mut found: Vec<&str> = Vec::new();
-            let mut under = false;
-            for b in &blocks {
-                if required(b) {
-                    under = b.text.trim_end_matches(['*', '_', ' ']).ends_with(':');
-                    continue;
-                }
-                if under && b.kind == BlockKind::ListItem {
-                    continue;
-                }
-                under = false;
-                if matches!(b.kind, BlockKind::Paragraph | BlockKind::ListItem) {
-                    found.extend(sentences(&b.text).into_iter().filter(|s| has_word(s)));
-                }
-            }
-            if found.len() > 1 {
-                let starts: Vec<String> = found.iter().map(|s| sentence_start(s)).collect();
-                push(
-                    Code::SeveralRequirements,
-                    format!(
-                        "{} sentences hold one of the words {} (one_requirement of {}): {}; split the item, one requirement each",
-                        found.len(),
-                        def.required_words.join(", "),
-                        def.name,
-                        quoted_list(&starts)
-                    ),
-                );
-            }
         }
     }
-    out
 }
 
 /// `"a", "b"` for a message.
@@ -1599,12 +1631,30 @@ fn quoted_list(items: &[impl AsRef<str>]) -> String {
     quoted.join(", ")
 }
 
-/// The text's words, lower case, in order: runs of letters and digits.
-fn words(text: &str) -> Vec<String> {
+/// The text's words, as written, in order: runs of letters and digits.
+fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect()
+}
+
+/// Whether `word` in lower case is `lower`; without a copy of a plain word, since every word
+/// of every item is asked.
+fn is_lower_of(lower: &str, word: &str) -> bool {
+    match word.is_ascii() {
+        true => {
+            lower.len() == word.len()
+                && (lower.bytes().zip(word.bytes())).all(|(l, w)| l == w.to_ascii_lowercase())
+        }
+        false => word.to_lowercase() == lower,
+    }
+}
+
+/// Whether two words are the same in lower case.
+fn same_word(a: &str, b: &str) -> bool {
+    match a.is_ascii() && b.is_ascii() {
+        true => a.eq_ignore_ascii_case(b),
+        false => a.to_lowercase() == b.to_lowercase(),
+    }
 }
 
 /// The entries of `forbidden` (words or phrases, as the model writes them) that occur in
@@ -1613,11 +1663,16 @@ fn forbidden_in<'a>(text: &str, forbidden: &'a [String]) -> Vec<&'a str> {
     if forbidden.is_empty() {
         return Vec::new();
     }
-    let ws = words(text);
+    let ws: Vec<&str> = words(text).collect();
     (forbidden.iter())
         .filter(|f| {
-            let fw = words(f);
-            !fw.is_empty() && ws.windows(fw.len()).any(|w| w == fw.as_slice())
+            let Some(first) = words(f).next() else {
+                return false;
+            };
+            let rest = words(f).count() - 1;
+            (0..ws.len().saturating_sub(rest)).any(|at| {
+                same_word(ws[at], first) && words(f).zip(&ws[at..]).all(|(f, w)| same_word(f, w))
+            })
         })
         .map(String::as_str)
         .collect()
@@ -1746,14 +1801,17 @@ fn list_item(t: &str) -> (bool, &str) {
 /// Whether a block starts with `prefix`, in any case and with emphasis left out on both
 /// sides (`**Acceptance:**`, `**Acceptance**:`).
 fn starts_with(block: &str, prefix: &str) -> bool {
-    let plain = |s: &str| -> String {
+    fn plain(s: &str) -> impl Iterator<Item = char> {
         s.chars()
             .filter(|c| !matches!(c, '*' | '_'))
             .flat_map(char::to_lowercase)
-            .collect()
-    };
-    let p = plain(prefix);
-    !p.is_empty() && plain(block).trim_start().starts_with(p.trim_start())
+    }
+    if plain(prefix).next().is_none() {
+        return false;
+    }
+    // Only as much of the block as the prefix has.
+    let mut block = plain(block).skip_while(|c| c.is_whitespace());
+    (plain(prefix).skip_while(|c| c.is_whitespace())).all(|c| block.next() == Some(c))
 }
 
 /// A block's sentences: it is split after `.`, `!` or `?` followed by a space or its end,
@@ -2390,9 +2448,102 @@ pub fn items_without_id(project: &Project) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{blocks, forbidden_in, sentence_start, sentences, starts_with};
+    use super::{blocks, forbidden_in, is_lower_of, sentence_start, sentences, starts_with, words};
     use crate::api::{Access, Workspace};
     use crate::diagnostic::Code;
+
+    /// <tyr-item id="6b0de0c4-41a7-4f5d-8a3e-9e2c5d7b1f77" type="unittest">
+    /// The wording rules find the same words, phrases and starts without copying each word of a
+    /// text in lower case as they did with it: in every document of the repository, and in
+    /// letters whose lower case is longer, depends on their place or has emphasis in it.
+    /// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wording_reads_words_as_copies_of_them() {
+        fn copies(text: &str) -> Vec<String> {
+            text.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase)
+                .collect()
+        }
+        fn starts(block: &str, prefix: &str) -> bool {
+            let plain = |s: &str| -> String {
+                s.chars()
+                    .filter(|c| !matches!(c, '*' | '_'))
+                    .flat_map(char::to_lowercase)
+                    .collect()
+            };
+            let p = plain(prefix);
+            !p.is_empty() && plain(block).trim_start().starts_with(p.trim_start())
+        }
+        let entries: Vec<String> = [
+            "shall",
+            "İstanbul",
+            "ΟΔΟΣ",
+            "as appropriate",
+            "e.g.",
+            "the the",
+            "Straße",
+            "tyr",
+            "Acceptance:",
+            "**Accept",
+            "* ",
+            "--",
+            "ACCEPTANCE",
+            "x y z",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let mut texts: Vec<String> = [
+            "",
+            "The door SHALL. İSTANBUL ΟΔΟΣ οδος STRASSE straße",
+            "**Acceptance**: seen",
+            " _*Accept*ance:_ x",
+            "the",
+            "As  appropriate the The x-y z",
+            "* a",
+            "-- b",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for dir in ["docs", "docs/guide", "docs/adr", "reqs/sw"] {
+            for f in std::fs::read_dir(top.join(dir)).unwrap() {
+                let f = f.unwrap().path();
+                if f.extension().is_some_and(|e| e == "md") {
+                    texts.push(std::fs::read_to_string(f).unwrap());
+                }
+            }
+        }
+        let mut found = 0;
+        for text in &texts {
+            let was = copies(text);
+            let old: Vec<&str> = (entries.iter())
+                .filter(|f| {
+                    let fw = copies(f);
+                    !fw.is_empty() && was.windows(fw.len()).any(|w| w == fw.as_slice())
+                })
+                .map(String::as_str)
+                .collect();
+            assert_eq!(forbidden_in(text, &entries), old);
+            found += old.len();
+            for e in &entries {
+                let lower = e.to_lowercase();
+                let now = words(text).any(|w| is_lower_of(&lower, w));
+                assert_eq!(now, was.contains(&lower), "{e}");
+                for b in blocks(text) {
+                    assert_eq!(
+                        starts_with(&b.text, e),
+                        starts(&b.text, e),
+                        "{e}: {}",
+                        b.text
+                    );
+                }
+                assert_eq!(starts_with(text, e), starts(text, e), "{e}");
+            }
+        }
+        assert!(texts.len() > 60 && found > 60, "{} {found}", texts.len());
+    }
 
     /// <tyr-item id="5e285b0b-27c7-441a-8f76-b4f4ecbdd4c5" type="unittest">
     /// The wording helpers: phrases match whole words across punctuation and case, as the

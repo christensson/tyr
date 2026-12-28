@@ -171,6 +171,16 @@ pub const FIXED_BY_CHECK: &[Code] = &[
     Code::OldFingerprint,
 ];
 
+/// The codes only `tyr check --strict` reports, beyond what `tyr check` does. The UIs list
+/// their findings apart. A placeholder is none of them: `tyr check` warns of it.
+pub const ONLY_STRICT: &[Code] = &[
+    Code::MissingTitle,
+    Code::MissingRequiredWord,
+    Code::ForbiddenWord,
+    Code::MissingParagraph,
+    Code::SeveralRequirements,
+];
+
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
@@ -201,11 +211,7 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 pub fn after_write(d: &Diagnostic) -> (Severity, String) {
     match d.code {
         Code::Placeholder => (Severity::Warning, d.message.clone()),
-        Code::MissingRequiredWord
-        | Code::ForbiddenWord
-        | Code::MissingParagraph
-        | Code::SeveralRequirements
-        | Code::MissingTitle => (
+        code if ONLY_STRICT.contains(&code) => (
             Severity::Warning,
             format!("{} (only `tyr check --strict` reports it)", d.message),
         ),

@@ -9,6 +9,8 @@ use super::Workspace;
 use super::scope::Scope;
 use crate::diagnostic::{Diagnostic, Severity};
 
+pub mod shown;
+
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckArgs {
@@ -328,8 +330,11 @@ fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diag
 /// it so.
 pub struct Checked {
     base: Vec<Diagnostic>,
-    /// With `--strict`: `base` with placeholders as errors and the wording rules added;
-    /// computed on first use (only writes and `check --strict` ask for it).
+    /// What only `--strict` reports ([`crate::check::strict`]), computed on first use:
+    /// writes, `check --strict` and the UIs ask for it.
+    only_strict: std::sync::OnceLock<Vec<Diagnostic>>,
+    /// With `--strict`: `base` with placeholders as errors, and `only_strict`; computed on
+    /// first use (only writes and `check --strict` ask for it).
     strict: std::sync::OnceLock<Vec<Diagnostic>>,
 }
 
@@ -339,8 +344,21 @@ impl Checked {
         name_items(snap, &mut base);
         Checked {
             base,
+            only_strict: Default::default(),
             strict: Default::default(),
         }
+    }
+
+    /// What `--strict` reports beyond [`Checked::get`] without it, in the order of a report.
+    fn only_strict(&self, snap: &super::Snapshot) -> &[Diagnostic] {
+        self.only_strict.get_or_init(|| {
+            let mut found = crate::check::strict(&snap.project);
+            if !found.is_empty() {
+                name_items(snap, &mut found);
+                crate::diagnostic::sort_diagnostics(&mut found);
+            }
+            found
+        })
     }
 
     /// The diagnostics, with the wording checks when `strict`.
@@ -355,9 +373,7 @@ impl Checked {
                     d.severity = Severity::Error;
                 }
             }
-            let mut wording = crate::check::strict(&snap.project);
-            name_items(snap, &mut wording);
-            all.extend(wording);
+            all.extend_from_slice(self.only_strict(snap));
             crate::diagnostic::sort_diagnostics(&mut all);
             all
         })
