@@ -813,10 +813,14 @@ fn focused_row() -> Option<usize> {
     (state().results).with(|r| r.ids.iter().position(|i| *i == id))
 }
 
-/// The row the keys move from, where they left none: the focused item's, which is there only
-/// once both the matches and the items are.
-fn cursor_from(now: Option<usize>, focused: Option<usize>) -> Option<usize> {
-    now.or(focused)
+/// The row the keys move from: the focused item's when another item came into focus, also
+/// from outside the list, or when they have none; else where they are. The focused item's
+/// row is there only once both the matches and the items are read.
+fn cursor_from(now: Option<usize>, focused: Option<usize>, another: bool) -> Option<usize> {
+    match another {
+        true => focused.or(now),
+        false => now.or(focused),
+    }
 }
 
 /// Read the next page of a query's matches.
@@ -1148,10 +1152,13 @@ pub fn search() -> AnyView {
         }
     });
     // The keys go on from the focused item, whichever comes last: the matches or the items.
+    let last = StoredValue::new(None::<String>);
     crate::effects::effect(move || {
-        let focused = focused_row();
+        let (id, focused) = (focused_id(), focused_row());
+        let another = last.with_value(|l| *l != id);
+        last.set_value(id);
         let now = st.cursor.get_untracked();
-        let to = cursor_from(now, focused);
+        let to = cursor_from(now, focused, another);
         if to != now {
             st.cursor.set(to);
         }
@@ -2679,7 +2686,7 @@ mod tests {
 
     /// <tyr-item id="8f7b333b-6673-4ff0-a0e7-763fc9796907" type="unittest">
     /// The keys go on from the focused item once both the matches and the items are read, in either
-    /// order, unless they were moved meanwhile; every answer to a search, one of more matches than a
+    /// order, unless they were moved meanwhile, and from another one that comes into focus; every answer to a search, one of more matches than a
     /// page too, sets them there.
     /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
     /// </tyr-item>
@@ -2688,10 +2695,14 @@ mod tests {
         // The matches first, then the items; then a page more.
         let mut at = None;
         for focused in [None, Some(3), Some(3)] {
-            at = cursor_from(at, focused);
+            at = cursor_from(at, focused, false);
         }
         assert_eq!(at, Some(3));
-        assert_eq!(cursor_from(Some(5), Some(3)), Some(5));
+        // Moved by the keys, or a row let go: they stay. Another item focused: they follow.
+        assert_eq!(cursor_from(Some(5), Some(3), false), Some(5));
+        assert_eq!(cursor_from(Some(5), Some(3), true), Some(3));
+        // One that is not among the matches.
+        assert_eq!(cursor_from(Some(5), None, true), Some(5));
         let code = include_str!("search.rs");
         let code = &code[..code.find("mod tests").unwrap()];
         // Words, their answer and a query's; what is let go; and what comes later.
@@ -2699,6 +2710,6 @@ mod tests {
             code.matches("st.cursor.set(untrack(focused_row));").count(),
             4
         );
-        assert!(code.contains("cursor_from(now, focused)"));
+        assert!(code.contains("cursor_from(now, focused, another)"));
     }
 }

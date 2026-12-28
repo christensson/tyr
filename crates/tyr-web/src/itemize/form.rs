@@ -1921,14 +1921,14 @@ fn show_answer(sel: String) {
             let sel = format!(".make-items :is({sel})");
             doc().and_then(|d| d.query_selector(&sel).ok().flatten())
         };
-        let e = (Some(&sel).filter(|s| !s.is_empty()))
-            .and_then(|s| find(s))
-            .or_else(|| {
-                let lost = doc()
-                    .and_then(|d| d.active_element())
-                    .is_none_or(|e| e.tag_name() == "BODY");
-                lost.then(|| find("[data-act=make]")).flatten()
-            });
+        let e = (Some(&sel).filter(|s| !s.is_empty())).and_then(|s| find(s));
+        let there = sel.is_empty() || e.is_some();
+        let e = e.or_else(|| {
+            let lost = doc()
+                .and_then(|d| d.active_element())
+                .is_none_or(|e| e.tag_name() == "BODY");
+            lost.then(|| find("[data-act=make]")).flatten()
+        });
         if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
             // One of the folded fields: a control not shown takes no keyboard.
             if let Some(more) = e.closest("details").ok().flatten() {
@@ -1936,7 +1936,7 @@ fn show_answer(sel: String) {
             }
             crate::keyboard::give(&e);
         }
-        true
+        there
     });
 }
 

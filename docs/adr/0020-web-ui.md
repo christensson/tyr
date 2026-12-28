@@ -72,7 +72,8 @@ The plan is in `docs/plans/web-ui.md`.
   `Asking::read`). With `Latest`
   an answer is handed over only while no later question was asked, the place still waits
   and its project is shown, so no form has to judge an answer, or can forget to. A view
-  reads through a Leptos resource, one read at a time. The answer
+  reads through `effects::resource`, one read at a time, by a loop of its own: Leptos's
+  resource can miss a choice when a view that reads it follows that choice too. The answer
   to a write is never dropped: the user must hear of what was written. Whether an answer
   still fits what the form shows stays the form's own rule.
 - **A read ends with its client** (added 2026-12). A read, and only a read

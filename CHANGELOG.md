@@ -907,10 +907,12 @@ pre-release and builds from source.
   A reference to an item that does not exist is still marked.
 - In the web UI's Document opened by its address, the next document chosen, by a link, Go to or Back,
   is shown. The first one after opening the page was not read, and the old one stayed under the new address.
-- A letter typed right as a form of the web UI opens (Add link, the fields, a text, a new item, a list of
-  choices, the query builder, Ctrl+F) goes into it. The first ones were lost.
+- A letter typed as soon as a form of the web UI is there (Add link, the fields, a text, a new item, a list
+  of choices, the query builder, Ctrl+F) goes into it. The first ones were lost. New item and New
+  chapter ask the server for their places first; what is typed before that is still not theirs.
 - ↑ ↓ in the web UI's Search start at the focused item also when the page is opened by its address with a
-  query of more than 200 matches; they started at the first match.
+  query of more than 200 matches; they started at the first match. They go on
+  from it, too, when another item is focused from outside the list, such as by a link in the item pane.
 - `tyr move` out of a source file deleted code that stood between an item's tags. It now takes
   comment lines and blank lines only, and refuses, naming the line, where an item shares its lines
   with code, other text or another item, below a line that ends in `\`, and in a text of a YAML

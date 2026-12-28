@@ -190,7 +190,12 @@ pub fn combobox(b: Combo) -> AnyView {
     let start = move |typed: String| {
         // Open already: what is typed goes on, it does not begin again.
         if open.get_untracked() {
-            needle.update(|n| n.push_str(&typed));
+            if !typed.is_empty() {
+                entered.set(false);
+                held.set_value(String::new());
+                needle.update(|n| n.push_str(&typed));
+                active.set(0);
+            }
             return crate::keyboard::within(wrap.get_untracked().map(Into::into), ".choice-filter");
         }
         // The current choice active, unless a letter starts a filter.
