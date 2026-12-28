@@ -19,6 +19,7 @@ use super::check::CheckArgs;
 use super::coverage::RuleCoverage;
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
+use super::how_far::{Progress, decided_short};
 use super::review::ReviewArgs;
 use super::scope::Scope;
 use super::stamp::{ModelStamp, Stamp};
@@ -338,6 +339,12 @@ pub struct Verdict {
     /// With a reviewed link type: links never reviewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreviewed: Option<usize>,
+    /// How many items are decided, as `info` counts them; left out when no field is counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub progress: Vec<Progress>,
+    /// The same in short, for text output: `sw_req 12 of 41 approved`.
+    #[serde(skip)]
+    pub decided: Vec<String>,
     /// In a change report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<ChangeVerdict>,
@@ -712,6 +719,10 @@ pub struct ReportResult {
     pub verdict: Option<Verdict>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Rows<InventoryItem>>,
+    /// With `items`, for text output: how many are decided, a line per field counted
+    /// (`progress` of the verdict).
+    #[serde(skip)]
+    pub decided: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<RuleTrace>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -844,6 +855,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         scope: scope.labels().to_vec(),
         verdict: None,
         items: None,
+        decided: Vec::new(),
         trace: None,
         open: None,
         events: None,
@@ -966,6 +978,8 @@ struct State {
     rules: Vec<RuleCoverage>,
     /// Suspect and unreviewed links, when the model reviews a link type.
     links: Option<Vec<(LinkId, OpenLink)>>,
+    progress: Vec<Progress>,
+    decided: Vec<String>,
 }
 
 /// A link by the ids of its item, its type and its target.
@@ -983,6 +997,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
     )?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let rules = super::coverage::rules(ws, &scope, &[], &[], true);
+    let progress = super::how_far::progress(ws.project(), &scope);
     let links = if ws.project().model.reviewed_types().is_empty() {
         None
     } else {
@@ -1039,6 +1054,8 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
         findings: checked.diagnostics.unwrap_or_default(),
         rules,
         links,
+        decided: decided_short(&ws.project().model, &progress),
+        progress,
     })
 }
 
@@ -1069,6 +1086,8 @@ fn verdict(s: &State) -> Verdict {
         coverage: coverage_verdict(&s.rules),
         suspect: count("suspect"),
         unreviewed: count("unreviewed"),
+        progress: s.progress.clone(),
+        decided: s.decided.clone(),
         change: None,
         events: None,
     }
@@ -1187,6 +1206,10 @@ fn baseline(
     }
     if wants(Section::Items) {
         r.items = Some(Rows::new(inventory(ws, args, scope), size));
+        r.decided = super::how_far::decided(&ws.project().model, &s.progress)
+            .iter()
+            .map(super::how_far::Row::text)
+            .collect();
     }
     if wants(Section::Trace) {
         r.trace = Some(trace(ws, scope, size));

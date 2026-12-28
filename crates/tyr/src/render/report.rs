@@ -567,6 +567,16 @@ fn check_said(c: &CheckVerdict) -> String {
     format!("{word} {}", problems(c.errors, c.warnings))
 }
 
+/// How many items are decided, in the report's first line: at most three of the fields counted.
+fn decided_said(all: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let mut said = cell(&all[..all.len().min(SHOWN)].join(", "));
+    if all.len() > SHOWN {
+        said.push_str(&format!(" and {} more", all.len() - SHOWN));
+    }
+    said
+}
+
 /// The run's verdict, in the words of the report's first line and, but for a run without
 /// events, its last.
 fn events_said(e: &EventsVerdict) -> String {
@@ -649,6 +659,9 @@ impl Text for ReportResult {
                     ", {} not checked",
                     count(v.coverage.not_checked, "rule")
                 ));
+            }
+            if !v.decided.is_empty() {
+                out.push_str(&format!(" · **Decided:** {}", decided_said(&v.decided)));
             }
             if let (Some(sus), Some(un)) = (v.suspect, v.unreviewed) {
                 out.push_str(&format!(
@@ -806,6 +819,12 @@ impl Text for ReportResult {
                 .into_iter()
                 .collect();
             let mut t = String::new();
+            for row in &self.decided {
+                t.push_str(&format!("- **Decided:** {}\n", cell(row)));
+            }
+            if !self.decided.is_empty() {
+                t.push('\n');
+            }
             if !items.rows.is_empty() {
                 t.push_str("| Item | Type | Title |");
                 for c in &cols {
@@ -845,7 +864,7 @@ impl Text for ReportResult {
             let mut t = String::new();
             for r in rules {
                 t.push_str(&format!(
-                    "### {}\n\n{} of {} covered{}\n\n",
+                    "### {}\n\n{} of {} linked{}\n\n",
                     cell(&r.sentence),
                     r.covered,
                     r.total,

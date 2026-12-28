@@ -137,8 +137,8 @@ fn the_words_of_what_is_decided() {
     assert_eq!(
         decided_short(&ws.project().model, &r.progress),
         [
-            "req, review state: 0 of 2 approved or Built (SW)",
-            "req, Agreed by: 1 of 2 ok",
+            "req (review state) 0 of 2 approved or Built (SW)",
+            "req (Agreed by) 1 of 2 ok",
             "need 1 of 1 approved or Built (SW)",
         ]
     );

@@ -586,3 +586,76 @@ fn reports_count_an_item_with_only_a_review_apart() {
     assert_eq!(v["since"]["changed"]["count"], 2, "{v}");
     assert_eq!(v["since"]["only_reviewed"], 1, "{v}");
 }
+
+/// <tyr-item id="fc0cda79-bf78-404f-a1d8-d4c4487a5c84" type="integrationtest">
+/// A baseline report says in its first line how many items are decided, for three of the fields
+/// that count them and how many more, and per value above its items; its JSON has the numbers of
+/// `tyr info`, within the paths given and, with `--head`, at that version. A rule's count says
+/// linked. A model without `done` says nothing of it.
+/// <tyr-link type="verifies" target="d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6"></tyr-link>
+/// <tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_says_how_many_are_decided() {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    let model = |done: &str| {
+        let items: String = ["a", "b", "c", "d"]
+            .map(|t| format!("  - {{name: {t}, fields: [{{name: status, type: status}}]}}\n"))
+            .concat();
+        format!(
+            "vcs: git\nfield_types:\n  - {{name: status, type: enum, values: [draft, ok]{done}}}\nitems:\n{items}links:\n  - {{name: l, from: a, to: b, require_outgoing: warn}}\n"
+        )
+    };
+    write_file(&top, "tyr-model.yaml", &model(", done: [ok]"));
+    let item = |n: usize, t: &str, status: &str| {
+        format!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000{n}\" type=\"{t}\" status=\"{status}\">\nItem {n}.\n</tyr-item>\n\n"
+        )
+    };
+    let abc = [
+        item(1, "a", "ok"),
+        item(2, "a", "draft"),
+        item(3, "b", "ok"),
+        item(4, "c", "draft"),
+    ];
+    write_file(&top, "one.md", &abc.concat());
+    write_file(&top, "two.md", &item(5, "d", "ok"));
+    let r = tyr(&top, &["report"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for want in [
+        " · **Decided:** a 1 of 2 ok, b 1 of 1 ok, c 0 of 1 ok and 1 more",
+        "\n- **Decided:** a: 2, 1 draft, 1 ok\n- **Decided:** b: 1, 1 ok\n- **Decided:** c: 1, 1 draft, 0 ok\n- **Decided:** d: 1, 1 ok\n\n| Item |",
+        "\n\n0 of 2 linked (a warning rule)\n",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    assert!(!r.stdout.contains("covered"), "{}", r.stdout);
+    let progress = |args: &[&str]| {
+        let j = tyr(&top, &[args, &["--format", "json"]].concat()).json();
+        match args[0] {
+            "info" => j["progress"].clone(),
+            _ => j["verdict"]["progress"].clone(),
+        }
+    };
+    assert_eq!(progress(&["report"]), progress(&["info"]));
+    let part = progress(&["report", "two.md"]);
+    assert_eq!(part, progress(&["info", "two.md"]));
+    let counts = |v: &Value| -> Vec<(u64, u64)> {
+        let n = |x: &Value| x.as_u64().unwrap();
+        (v.as_array().unwrap().iter())
+            .map(|p| (n(&p["done"]), n(&p["total"])))
+            .collect()
+    };
+    assert_eq!(counts(&part), [(0, 0), (0, 0), (0, 0), (1, 1)]);
+    if git(&top, &["init", "-q"]) {
+        assert!(git(&top, &["add", "-A"]) && git(&top, &["commit", "-qm", "one"]));
+        write_file(&top, "two.md", &item(5, "d", "draft"));
+        let then = progress(&["report", "--head", "HEAD"]);
+        assert_eq!(counts(&then)[3], (1, 1));
+        assert_eq!(counts(&progress(&["report"]))[3], (0, 1));
+    }
+    write_file(&top, "tyr-model.yaml", &model(""));
+    assert!(!tyr(&top, &["report"]).stdout.contains("Decided"));
+    assert_eq!(progress(&["report"]), Value::Null);
+}

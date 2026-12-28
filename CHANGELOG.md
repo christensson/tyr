@@ -506,6 +506,9 @@ pre-release and builds from source.
   `events-runs-strict`, `events-runs-unlinked`, `events-selection`, `events-selection-stale`,
   `events-shared`, `events-shared-own`, `events-strict`, `events-xml-forms` and
   `invalid-out-of-scope-external`.
+- U5: the verdict of `tyr report` says how many items are decided, as `tyr info` counts them, over
+  its paths and at the version of `--head`. A model without `done` gives the same report. New cases
+  `info-done`, `info-done-shared` and `report-change-done`; no other case changed.
 
 ### Added
 
@@ -715,6 +718,10 @@ pre-release and builds from source.
   is new.
 - `tyr info --events PATH` (MCP `events`) adds what a run says: `Tested 41 sw_req: 35 pass, 4 fail, 2
   not run`, with the run's commit and the command that lists them.
+- `tyr report` says how many items are decided: `Decided: sw_req 12 of 41 approved` in its first
+  line, per value at the head of its Items (JSON: `verdict.progress`), where the model names with
+  `done` which values mean that. A rule's count reads `38 of 41 linked`, no longer `covered`: a link
+  is no test result.
 
 ### Changed
 

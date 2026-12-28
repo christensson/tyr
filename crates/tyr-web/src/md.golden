@@ -7,7 +7,7 @@ eff4e6fb50f96057 7367925b6bdbd59d docs/guide/items.md
 3b7c914b5ff28894 de66caf8a7591534 docs/guide/mcp-server.md
 1e717f4c322623d3 fbb22e255db21f0a docs/guide/model.md
 cb8c637f22b197a4 d9565a1465337228 docs/guide/product-lines.md
-71a99307007b04d7 ffb3b7adec6e091a docs/guide/review-and-history.md
+740ec497b7d402bb 173c0e3c1ca24af2 docs/guide/review-and-history.md
 496fa5d1bb58f45c 8a991134c1685a35 docs/guide/several-projects.md
 8d0efc0dd8f9e445 72862a6225d5fe5b docs/guide/terminal-ui.md
 2794f9a35881c308 4118c412826f3c8f docs/guide/web-ui.md
@@ -43,7 +43,7 @@ dc6bff5580a9c56e 9f82c9c13f8a0986 examples/wiper-vehicle/requirements/scope.md
 88b0eb3180fd9ffa 06c3630dabd3e2c7 examples/wiper-vehicle/requirements/vehicle.md
 a48f660fdfdc3ebd 0e4f4294e1b1f0f7 reqs/stakeholder/stakeholder-requirements.md
 3ef89e75665a7f87 38d58c61505cc4f7 reqs/sw/architecture.md
-4f3d0eee2f27dad3 f7b5fc07bd7695fe reqs/sw/checking.md
+e5e04b2f488a28b0 15bbe4baa1037126 reqs/sw/checking.md
 5ffaa6e6d4828626 fd60bb50de1cbc15 reqs/sw/cli.md
 8fec9279fe80766d e8016f9b6ec935ec reqs/sw/docs.md
 ebb6fee7600e333c a5be546a4db0b34c reqs/sw/editing.md
@@ -57,7 +57,7 @@ ced0dffff3ba6442 caf8cc284026391c reqs/sw/parsing.md
 137ea49842222e0e ca3e2b8c7f856a6a reqs/sw/projects.md
 de7b7e9fd17a6c5c 2656fc51f54ccda8 reqs/sw/querying.md
 000db7dc0ea3c791 b9c309dc9a9fe9fe reqs/sw/refs.md
-63f4448fcd3d7ba7 ae1aa3e7940405f1 reqs/sw/report.md
+a32944326e45250e 5e87b6aae93f138f reqs/sw/report.md
 5639a10f989ee6ad ee0f3f40cbf44378 reqs/sw/server.md
 60db5360d42c93b4 7b2e7423a67c236c reqs/sw/tui.md
 c241be97b199fc94 3f95805d1629e417 reqs/sw/validation.md

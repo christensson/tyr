@@ -93,7 +93,7 @@ With `--base REV`, the report shall flag a changed model for the tool owner with
 
 ### Report output
 
-The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->`, its verdict open below it with what a run leaves open (SW-EVT-7), and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
+The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->`, its verdict open below it with how many items are decided (SW-CHECK-35: three of the fields counted and how many more) and what a run leaves open (SW-EVT-7), and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-7</tyr-field>

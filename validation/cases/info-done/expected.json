@@ -299,7 +299,99 @@
         "met": 0,
         "ok": true,
         "rules": 0
-      }
+      },
+      "progress": [
+        {
+          "done": 2,
+          "field": "status",
+          "invalid": 1,
+          "total": 5,
+          "type": "req",
+          "unset": 1,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 1,
+              "done": true,
+              "value": "approved"
+            },
+            {
+              "count": 1,
+              "done": true,
+              "value": "implemented"
+            }
+          ]
+        },
+        {
+          "done": 1,
+          "field": "outcome",
+          "invalid": 0,
+          "total": 2,
+          "type": "review",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "open"
+            },
+            {
+              "count": 1,
+              "done": true,
+              "value": "agreed"
+            }
+          ]
+        },
+        {
+          "done": 1,
+          "field": "state",
+          "invalid": 0,
+          "total": 2,
+          "type": "need",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 1,
+              "done": true,
+              "value": "approved"
+            },
+            {
+              "count": 0,
+              "done": true,
+              "value": "implemented"
+            }
+          ]
+        },
+        {
+          "done": 0,
+          "field": "agreed",
+          "invalid": 0,
+          "total": 2,
+          "type": "need",
+          "unset": 1,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "open"
+            },
+            {
+              "count": 0,
+              "done": true,
+              "value": "agreed"
+            }
+          ]
+        }
+      ]
     }
   }
 }

@@ -193,7 +193,7 @@ Check in the terminal UI and in the web UI shall list what `tyr check --strict` 
 
 ### How many items are decided
 
-For every item type and each of its fields that holds one value of a type with `done` (SW-MODEL-31), `tyr info` shall give this project's items that are not obsolete: in all, done, per value, without a value and with a value the type does not have, which add up to all. Where no field is counted it shall say nothing of it.
+For every item type and each of its fields that holds one value of a type with `done` (SW-MODEL-31), `tyr info` and `tyr report` shall give this project's items that are not obsolete: in all, done, per value, without a value and with a value the type does not have, which add up to all. Where no field is counted they shall say nothing of it.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-35</tyr-field>

@@ -324,13 +324,18 @@ pub fn decided(m: &Model, list: &[Progress]) -> Vec<Row> {
     named(m, list).into_iter().map(row).collect()
 }
 
-/// The same in short, for one line: `sw_req 12 of 41 approved`, one for each field counted.
+/// The same in short, for one line: `sw_req 12 of 41 approved`, one for each field counted,
+/// named where its item type is counted by several: `need (state) 1 of 2 approved`.
 pub fn decided_short(m: &Model, list: &[Progress]) -> Vec<String> {
     (named(m, list).into_iter())
         .map(|(p, f, name)| {
-            let sep = if name == p.item_type { "" } else { ":" };
+            let field = match name == p.item_type {
+                true => String::new(),
+                false => format!(" ({})", name_in_text(f, m)),
+            };
             let (done, total) = (p.done, p.total);
-            format!("{name}{sep} {done} of {total} {}", done_values(p, f, m))
+            let values = done_values(p, f, m);
+            format!("{}{field} {done} of {total} {values}", p.item_type)
         })
         .collect()
 }

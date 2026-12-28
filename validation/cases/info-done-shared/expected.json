@@ -178,7 +178,69 @@
         "met": 0,
         "ok": true,
         "rules": 0
-      }
+      },
+      "progress": [
+        {
+          "done": 1,
+          "field": "state",
+          "invalid": 0,
+          "total": 2,
+          "type": "req",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 1,
+              "done": true,
+              "value": "approved"
+            }
+          ]
+        },
+        {
+          "done": 0,
+          "field": "status",
+          "invalid": 0,
+          "total": 1,
+          "type": "need",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 0,
+              "done": true,
+              "value": "approved"
+            }
+          ]
+        },
+        {
+          "done": 0,
+          "field": "seen",
+          "invalid": 0,
+          "total": 1,
+          "type": "need",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "no"
+            },
+            {
+              "count": 0,
+              "done": true,
+              "value": "yes_all"
+            }
+          ]
+        }
+      ]
     }
   }
 }

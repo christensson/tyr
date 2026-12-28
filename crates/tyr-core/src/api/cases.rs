@@ -241,6 +241,10 @@ fn assert_same_numbers(ws: &mut Workspace, paths: &[String], r: &super::info::In
 /// A run counts in `info` as it does in `events` and `report` (SW-CHECK-36): `v` are the
 /// reports of a case. Not with `--head`, which `info` does not take.
 fn assert_same_run(v: &Value, args: &[String]) {
+    // Of the same version, the items decided are the same too.
+    if let (None, Some(said)) = (judged_at(args), v["report"].get("verdict")) {
+        assert_eq!(v["info"].get("progress"), said.get("progress"));
+    }
     if event_paths(args).is_empty() || judged_at(args).is_some() {
         return;
     }
