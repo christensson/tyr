@@ -88,7 +88,6 @@ impl Family {
             );
             f.write("common/a.md", &five(90, &|_| String::new()));
         }
-        f.nudge(0);
         f.write("old/tyr-model.yaml", &old);
         let older = five(0, &|_| String::new()).replace("shall start", "shall stop");
         f.write("old/a.md", &older);
@@ -134,16 +133,6 @@ impl Family {
         let text = self.read(file);
         assert!(text.contains(from), "{file} has no {from}: {text}");
         self.write(file, &text.replacen(from, to, 1));
-    }
-
-    /// A file without a tag changed in every project but the older copy, so that each is
-    /// looked at again: a project that could not be loaded is tried again only then.
-    fn nudge(&self, step: usize) {
-        let mut dirs = vec!["product".to_string(), "common".to_string()];
-        dirs.extend((1..=self.n).map(|v| format!("v{v}")));
-        for d in dirs.iter().filter(|d| step == 0 || self.path(d).exists()) {
-            self.write(&format!("{d}/nudge.md"), &format!("Step {step}.\n"));
-        }
     }
 
     async fn serve(&self) -> Arc<Hub> {
@@ -230,7 +219,8 @@ fn same_as_fresh(hub: &Hub, of: &[Arc<crate::hub::Project>], when: &str) {
 /// reaches it.
 fn one_copy_each(hub: &Hub, when: &str) {
     let mut copies = std::collections::HashMap::new();
-    for p in hub.projects() {
+    // One that can't be read holds what it read last.
+    for p in (hub.projects().iter()).filter(|p| p.served().broken.is_none()) {
         let (ws, _) = p.workspace().unwrap();
         let snap = ws.snapshot().clone();
         let all = (snap.externals.iter()).filter_map(|e| Some(&e.loaded()?.project));
@@ -261,8 +251,14 @@ async fn linked_projects_are_loaded_once_each() {
         let projects = n + 3;
         let hub = f.serve().await;
         let last = || hub.rounds.lock().unwrap().pop().unwrap();
-        let read = |loads, rescans| Counts { loads, rescans };
-        assert_eq!(last(), read(projects, 0), "{n}: opened");
+        // Of a round: the times read by a look are counted where they are asked for.
+        let read = |loads, rescans, walks| Counts {
+            loads,
+            rescans,
+            walks,
+            stats: 0,
+        };
+        assert_eq!(last(), read(projects, 0, 0), "{n}: opened");
         one_copy_each(&hub, "opened");
 
         // Changed outside: read once, the copy before it freed.
@@ -272,7 +268,7 @@ async fn linked_projects_are_loaded_once_each() {
         };
         f.edit("product/reqs/a.md", "shall start", "shall start at once");
         hub.rescan(Source::Disk).await;
-        assert_eq!(last(), read(0, 1), "{n}: a file changed");
+        assert_eq!(last(), read(0, 1, projects), "{n}: a file changed");
         one_copy_each(&hub, "a file changed");
         assert!(old.upgrade().is_none(), "{n}: the copy before is held");
 
@@ -283,7 +279,7 @@ async fn linked_projects_are_loaded_once_each() {
         r.unwrap();
         let written = hub.home().workspace().unwrap().0.snapshot().project.clone();
         hub.rescan(Source::Disk).await;
-        assert_eq!(last(), read(0, 1), "{n}: a write");
+        assert_eq!(last(), read(0, 1, projects), "{n}: a write");
         one_copy_each(&hub, "a write");
         let now = hub.home().workspace().unwrap().0.snapshot().project.clone();
         assert!(Arc::ptr_eq(&written, &now));
@@ -296,16 +292,37 @@ async fn linked_projects_are_loaded_once_each() {
         );
         hub.rescan(Source::Disk).await;
         // The older product but not: nothing it is read from changed.
-        assert_eq!(last(), read(projects - 1, 0), "{n}: a model changed");
+        assert_eq!(
+            last(),
+            read(projects - 1, 0, projects),
+            "{n}: a model changed"
+        );
         one_copy_each(&hub, "a model changed");
 
-        // Nothing changed: nothing is read.
+        // Nothing changed: nothing is read, and every project walked once; a look reads the
+        // time of each project's model, directory and file with tags once.
         hub.rescan(Source::Disk).await;
-        assert_eq!(last(), Counts::default(), "{n}: nothing changed");
+        assert_eq!(last(), read(0, 0, projects), "{n}: nothing changed");
+        look(&hub).await;
+        let stats = 3 * projects + 1; // The product's file is in a directory of its own.
+        assert_eq!(
+            last(),
+            Counts {
+                stats,
+                ..read(0, 0, 0)
+            },
+            "{n}: a look"
+        );
         let of = hub.projects();
         let hub = hub.clone();
         blocking(move || same_as_fresh(&hub, &of, "at the end")).await;
     }
+}
+
+/// The look the server takes every 2 s, with nothing a watcher named.
+async fn look(hub: &Arc<Hub>) {
+    let look = crate::hub::Scan::Look(Default::default());
+    hub.rescan_by(Source::Disk, "", look).await;
 }
 
 /// Numbers that look random and are the same on every run.
@@ -358,7 +375,6 @@ async fn change(
             && dice.below(2) == 0
         {
             f.write(&model, right);
-            f.nudge(step);
             return outside(format!("{model} repaired"));
         }
     }
@@ -371,7 +387,6 @@ async fn change(
     let model = format!("{dir}/tyr-model.yaml");
     if !f.path(&dir).exists() {
         std::fs::rename(f.path(&format!("away{v}")), f.path(&dir)).unwrap();
-        f.nudge(step);
         return outside(format!("{dir} came back"));
     }
     match what {
@@ -430,14 +445,15 @@ async fn change(
                 Some(right) => f.write(&model, right),
                 None => f.write(&model, &format!("items: [\n{text}")),
             }
-            f.nudge(step);
             outside(format!("{model} broken or repaired"))
         }
         11 => {
-            // A file without a tag gains one in place, or the file goes.
+            // A file without a tag gains one in place, or the file goes, or gets another name.
             let plain = format!("{dir}/plain{v}.md");
+            let moved = f.path(&format!("{dir}/moved{v}.md"));
             match f.path(&plain).exists() {
-                true if dice.below(2) == 0 => std::fs::remove_file(f.path(&plain)).unwrap(),
+                true if dice.below(3) == 0 => std::fs::remove_file(f.path(&plain)).unwrap(),
+                true if dice.below(3) == 0 => std::fs::rename(f.path(&plain), moved).unwrap(),
                 true => f.write(&plain, &item(p, 1000 + step, "review", "")),
                 false => f.write(&plain, "No tag here.\n"),
             }
@@ -450,7 +466,6 @@ async fn change(
                 true => std::fs::rename(&here, &away).unwrap(),
                 false => std::fs::rename(&away, &here).unwrap(),
             }
-            f.nudge(step);
             outside(format!("v{v} went or came back"))
         }
         _ => {
@@ -479,7 +494,7 @@ async fn change(
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn a_family_answers_as_a_fresh_load() {
-    // More, or others, by hand: TYR_FAMILY_SEEDS=1..40 TYR_FAMILY_STEPS=60.
+    // More, or others, by hand: TYR_FAMILY_FIRST=1 TYR_FAMILY_SEEDS=40 TYR_FAMILY_STEPS=60.
     let number =
         |name: &str, or: usize| (std::env::var(name).ok()).map_or(or, |v| v.parse().unwrap());
     let (first, seeds) = (number("TYR_FAMILY_FIRST", 1), number("TYR_FAMILY_SEEDS", 2));
@@ -498,7 +513,12 @@ async fn a_family_answers_as_a_fresh_load() {
                 let (hub, when) = (hub.clone(), format!("{when}, at once"));
                 blocking(move || same_as_fresh(&hub, &[p], &when)).await;
             }
-            hub.rescan(Source::Disk).await;
+            // The look finds every change but a first tag written in place, which is for the
+            // walk; now and then the walk finds the others too.
+            match what.contains("plain") || dice.below(3) == 0 {
+                true => hub.rescan(Source::Disk).await,
+                false => look(&hub).await,
+            }
             let of = hub.projects();
             let hub = hub.clone();
             blocking(move || same_as_fresh(&hub, &of, &when)).await;
@@ -597,33 +617,34 @@ async fn two_copies_of_one_id_stay_apart() {
 }
 
 /// <tyr-item id="6f9309a1-a9fa-47b2-8e05-f3db4f50c9c7" type="unittest">
-/// A file removed, or replaced by an older one, while a project is being opened is read as it
+/// A file removed, or it or the model replaced by an older one, while a project is being opened is read as it
 /// is then: at the start of the server, and for a project that comes back after another one
 /// read it in the same look.
 /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_replaced_while_a_project_opens_is_read() {
-    /// `v1/a.md` removed, or another text with a time long before.
-    fn replace(f: &Family, removed: bool) {
-        let path = f.path("v1/a.md");
-        if removed {
-            return std::fs::remove_file(path).unwrap();
+    /// `v1/a.md` removed, or `file` with another text and a time long before.
+    fn replace(f: &Family, file: &str) {
+        let path = f.path(file);
+        match file {
+            "v1/a.md" => f.edit(file, "shall start", "shall start as it did"),
+            "v1/tyr-model.yaml" => f.edit(file, "[draft, ", "[first, "),
+            _ => return std::fs::remove_file(f.path("v1/a.md")).unwrap(),
         }
-        f.edit("v1/a.md", "shall start", "shall start as it did");
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(9000);
         let file = std::fs::File::options().write(true).open(path).unwrap();
         file.set_modified(old).unwrap();
     }
-    for removed in [true, false] {
+    for file in ["removed", "v1/a.md", "v1/tyr-model.yaml"] {
         // Between the opening and the first look at the files.
         let f = Arc::new(Family::new(3));
         let g = f.clone();
         blocking(move || {
             let hub = Hub::open(&g.path("product"), false, true, Locations::default()).unwrap();
-            replace(&g, removed);
+            replace(&g, file);
             hub.settle();
-            same_as_fresh(&hub, &hub.projects(), &format!("start, removed: {removed}"));
+            same_as_fresh(&hub, &hub.projects(), &format!("at the start: {file}"));
         })
         .await;
 
@@ -633,14 +654,13 @@ async fn a_file_replaced_while_a_project_opens_is_read() {
         let hub = f.serve().await;
         assert!(hub.project("x/v1").unwrap().served().unavailable.is_some());
         std::fs::rename(f.path("away1"), f.path("v1")).unwrap();
-        f.write("product/nudge.md", "Once more, longer.\n");
         let (h, g) = (hub.clone(), f.clone());
         blocking(move || {
             let round = Round::new(&h.shared);
             for (i, p) in h.projects().iter().enumerate() {
                 let changes = || {
                     if i == 0 {
-                        replace(&g, removed);
+                        replace(&g, file);
                     }
                 };
                 h.rescan_one_by(
@@ -656,7 +676,126 @@ async fn a_file_replaced_while_a_project_opens_is_read() {
         .await;
         hub.rescan(Source::Disk).await;
         let of = vec![hub.home(), hub.project("x/v1").unwrap()];
-        let when = format!("back, removed: {removed}");
+        let when = format!("back again: {file}");
         blocking(move || same_as_fresh(&hub, &of, &when)).await;
     }
+}
+
+/// <tyr-item id="baa0d99a-8ad9-4778-8c88-57894ca3db4b" type="unittest">
+/// A project that others use and that could not be loaded is joined by all of them on the
+/// next look once it can be, with no other file changed, and only it is read: a directory
+/// moved away and back, a model left invalid and repaired. While it is missing, a look
+/// reads nothing, and a change elsewhere is read alone. An
+/// assistant's read looks for it too.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_comes_back_is_joined() {
+    let f = Family::new(4);
+    let hub = f.serve().await;
+    let last = || hub.rounds.lock().unwrap().pop().unwrap();
+    let same = async |when: &'static str| {
+        let (h, of) = (hub.clone(), hub.projects());
+        blocking(move || same_as_fresh(&h, &of, when)).await;
+        one_copy_each(&hub, when);
+    };
+    let (dir, away) = (f.path("v1"), f.path("away1"));
+    for moved in [true, false] {
+        let model = f.read("v1/tyr-model.yaml");
+        match moved {
+            true => std::fs::rename(&dir, &away).unwrap(),
+            false => f.write("v1/tyr-model.yaml", "items: ["),
+        }
+        look(&hub).await;
+        same("gone").await;
+        last();
+        look(&hub).await;
+        let c = last();
+        assert_eq!((c.loads, c.rescans, c.walks), (0, 0, 0), "{moved}: {c:?}");
+        f.edit("v3/a.md", "shall", "shall not");
+        look(&hub).await;
+        let c = last();
+        assert_eq!((c.loads, c.rescans), (0, 1), "moved {moved}: {c:?}");
+        same("a change while it is gone").await;
+        match moved {
+            true => std::fs::rename(&away, &dir).unwrap(),
+            false => f.write("v1/tyr-model.yaml", &model),
+        }
+        look(&hub).await;
+        let c = last();
+        // Read when it is joined, and as the walk after found its files; it reads the file
+        // changed meanwhile itself, as the others did before.
+        assert_eq!((c.loads, c.rescans), (1, 2), "moved {moved}: {c:?}");
+        same("back").await;
+        // Known to every project's look from now on.
+        f.edit("v1/a.md", "shall", "should");
+        look(&hub).await;
+        same("changed after it came back").await;
+    }
+    let model = f.read("v1/tyr-model.yaml");
+    f.write("v1/tyr-model.yaml", "items: [");
+    look(&hub).await;
+    f.write("v1/tyr-model.yaml", &model);
+    let by = crate::By {
+        source: Source::Mcp,
+        who: &Principal::local(),
+        look: true,
+        access: None,
+    };
+    let args = json!({"project": "x/v1", "full": true});
+    let (read, _) = hub
+        .run_then("_", "list", args, &by, |o| o.to_json().to_string())
+        .await;
+    assert!(read.unwrap().contains("pump of project 1 should start"));
+}
+
+/// <tyr-item id="149d1aa4-f190-4834-8c7d-14f9508c5b88" type="integrationtest">
+/// A change in a linked project that no event told of is found all the same by every project:
+/// a file with tags by the look, and a file without tags that gains its first one in place
+/// by the walk, as often as `watch.walk_every` says.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missed_event_is_found_in_every_project() {
+    const NEVER: std::time::Duration = std::time::Duration::from_secs(3600);
+    const SOON: std::time::Duration = std::time::Duration::from_millis(50);
+    let f = Family::new(3);
+    f.write("v1/plain.md", "No tag here.\n");
+    let hub = f.serve().await;
+    f.write("v1/plain.md", &item(1, 77, "draft", ""));
+    look(&hub).await;
+    let there = |hub: &Hub, n: usize| {
+        (hub.projects().iter()).all(|p| {
+            let (ws, _) = p.workspace().unwrap();
+            let snap = ws.snapshot();
+            let mut all = std::iter::once(&*snap.project).chain(
+                snap.externals
+                    .iter()
+                    .filter_map(|e| Some(&*e.loaded()?.project)),
+            );
+            // `x/v2` uses the older product, which lists no variant.
+            p.id == "x/v2" || all.any(|p| p.items.iter().any(|i| i.id == id(1, n)))
+        })
+    };
+    assert!(!there(&hub, 77), "a look does not read a file without tags");
+    crate::watch::start_polling_every(hub.clone(), NEVER, SOON, false);
+    let found = async |hub: &Arc<Hub>, n: usize| {
+        for _ in 0..600 {
+            if there(hub, n) {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        false
+    };
+    assert!(found(&hub, 77).await, "the walk finds the first tag");
+
+    let hub = f.serve().await;
+    crate::watch::start_polling_every(hub.clone(), SOON, NEVER, false);
+    let text = f.read("v1/plain.md");
+    f.write(
+        "v1/plain.md",
+        &format!("{text}{}", item(1, 78, "draft", "")),
+    );
+    assert!(found(&hub, 78).await, "the look finds a file with tags");
 }

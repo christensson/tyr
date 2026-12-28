@@ -231,6 +231,19 @@ impl Snapshot {
         }
     }
 
+    /// The projects as [`Snapshot::world`] counts them: the opened one, then the externals in
+    /// order, `None` for one not loaded.
+    pub(crate) fn projects(&self) -> impl Iterator<Item = Option<&Arc<Project>>> {
+        std::iter::once(Some(&self.project))
+            .chain((self.externals.iter()).map(|e| Some(&e.loaded()?.project)))
+    }
+
+    /// Whether `other` counts the same projects by the same numbers.
+    pub fn same_projects(&self, other: &Snapshot) -> bool {
+        let file = |p: Option<&Arc<Project>>| p.map(|p| p.model.model_path.clone());
+        self.projects().map(file).eq(other.projects().map(file))
+    }
+
     /// The check of this state, computed on first use and kept ([`check::Checked`]).
     pub(crate) fn checked(&self) -> &check::Checked {
         self.memo.checked.get_or_init(|| check::Checked::new(self))
@@ -417,7 +430,7 @@ impl Workspace {
         let with = shared::Sharing {
             shared: round.map(|r| &*r.shared),
             round,
-            seen: None,
+            ..Default::default()
         };
         let snapshot = Snapshot::load_keeping(start, &locations, keep, with)?;
         let model = &snapshot.project.model;
@@ -871,13 +884,13 @@ impl Workspace {
 
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
-        self.refresh_with(None)
+        self.refresh_with(None, false)
     }
 
     /// [`Workspace::refresh`] in a round, after `now` was found on disk: what the round read
     /// already is not read again where it stands for what a read would find.
     pub fn refresh_in(&mut self, round: &shared::Round, now: &DiskState) -> Result<()> {
-        self.refresh_with(Some((round, now)))
+        self.refresh_with(Some((round, now)), false)
     }
 
     /// Whether its projects were read from the files as `found` since: the files with tags at
@@ -912,21 +925,65 @@ impl Workspace {
         (self.shared.clone()).filter(|_| !crate::store::writes_in_memory())
     }
 
-    fn refresh_with(&mut self, round: Option<(&shared::Round, &DiskState)>) -> Result<()> {
+    /// With `up_to_date`, the snapshot holds its projects as their files are: only what it
+    /// does not hold yet, or holds of another model, is read.
+    fn refresh_with(
+        &mut self,
+        round: Option<(&shared::Round, &DiskState)>,
+        up_to_date: bool,
+    ) -> Result<()> {
         let wrote = crate::edit::mark();
         // A full scan parses every file: the parses edits handed over are not needed.
         crate::edit::drop_handed();
         let shared = self.shared();
-        let seen = round.map(|(_, now)| shared::Seen::new(now, &self.snapshot));
+        let old = self.snapshot.clone();
+        let seen = round.map(|(_, now)| shared::Seen::new(now, &old));
         let with = shared::Sharing {
             shared: shared.as_deref(),
             round: round.map(|(r, _)| r),
             seen: seen.as_ref(),
+            held: up_to_date.then_some(&*old),
         };
         let snap = Snapshot::load_keeping(&self.start, &self.locations, self.keep, with)?;
         self.replace_snapshot(snap);
         self.wrote = wrote;
         Ok(())
+    }
+
+    /// Whether an external project that could not be loaded can be now, or is looked for
+    /// elsewhere, or cannot be for another reason than before: the next refresh joins it, or
+    /// says so.
+    pub fn missing_moved(&self, round: Option<&shared::Round>) -> bool {
+        if self.locations.skip {
+            return false;
+        }
+        let with = shared::Sharing {
+            round,
+            ..Default::default()
+        };
+        let texts = Texts::default();
+        let own = &self.snapshot.project.model;
+        (self.snapshot.externals.iter()).any(|e| {
+            let ExternalState::Unavailable(was) = &e.state else {
+                return false;
+            };
+            // The declaration a load goes by: the first one, in its order.
+            let decl = (self.snapshot.projects().flatten())
+                .find_map(|p| Some((p, p.model.externals.iter().find(|d| d.id == e.id)?)));
+            let Some((by, decl)) = decl else {
+                return false;
+            };
+            match resolver::locate(&own.root, &by.model.root, decl, &self.locations) {
+                // The refresh tells why.
+                Err(_) => true,
+                Ok(at) if at != e.location => true,
+                Ok(None) => false,
+                Ok(Some(at)) => match with.external(&at.path, &e.id, &texts) {
+                    Ok(_) => true,
+                    Err(why) => why != *was,
+                },
+            }
+        })
     }
 
     /// From now on, [`Workspace::refresh_written`] reads the files written on this thread
@@ -1073,10 +1130,9 @@ impl Workspace {
     /// changed (ADR 0030): `now` is the disk state the files are read at, `changes` what
     /// differs from the state of the last scan. A [`Workspace::watched`] one reads only
     /// the files whose kept parse cannot stand for them at their stamp in `now`, and
-    /// reuses the others. The result is the full scan's. A changed
-    /// model, or an external project that could not be loaded (it may be there now),
-    /// scans everything again ([`Workspace::refresh`]); no file changed keeps the
-    /// snapshot as it is.
+    /// reuses the others. The result is the full scan's. A changed model scans everything
+    /// again ([`Workspace::refresh`]); an external project that could not be loaded and can
+    /// be now is read, and no other; no file changed keeps the snapshot as it is.
     pub fn refresh_files(
         &mut self,
         now: &crate::disk::DiskState,
@@ -1096,17 +1152,52 @@ impl Workspace {
         self.refresh_files_with(now, changes, Some(round))
     }
 
+    /// Whether the project's model can be read, or why not: asked, before its files are looked
+    /// at, of one whose last refresh failed.
+    pub fn opens_in(&self, round: &shared::Round) -> Result<()> {
+        let with = shared::Sharing {
+            round: Some(round),
+            ..Default::default()
+        };
+        (with.opened(&self.start, &self.locations, &Texts::default())).map(|_| ())
+    }
+
+    /// [`Workspace::refresh_files_in`] after one that failed: the models are read again though
+    /// no file changed, and the projects whose model says what it did are kept.
+    pub fn refresh_again_in(
+        &mut self,
+        now: &crate::disk::DiskState,
+        changes: &crate::disk::Changes,
+        round: &shared::Round,
+    ) -> Result<()> {
+        self.read_changed(now, changes, Some(round));
+        self.refresh_with(Some((round, now)), true)
+    }
+
     fn refresh_files_with(
         &mut self,
         now: &crate::disk::DiskState,
         changes: &crate::disk::Changes,
         round: Option<&shared::Round>,
     ) -> Result<()> {
-        let old = &self.snapshot;
-        let unavailable = (old.externals.iter()).any(|e| e.loaded().is_none());
-        if changes.model || unavailable {
-            return self.refresh_with(round.map(|r| (r, now)));
+        if changes.model {
+            return self.refresh_with(round.map(|r| (r, now)), false);
         }
+        self.read_changed(now, changes, round);
+        match self.missing_moved(round) {
+            true => self.refresh_with(round.map(|r| (r, now)), true),
+            false => Ok(()),
+        }
+    }
+
+    /// The files `changes` names read again, no model among them.
+    fn read_changed(
+        &mut self,
+        now: &crate::disk::DiskState,
+        changes: &crate::disk::Changes,
+        round: Option<&shared::Round>,
+    ) {
+        let old = &self.snapshot;
         let t0 = Instant::now();
         // Per project (as `Entry::member` counts them): the files to read, and how many
         // files of a scanned type the walk found.
@@ -1119,7 +1210,7 @@ impl Workspace {
         }
         // Nothing to read (a directory's time changed, say): the snapshot stands.
         if !touched.contains(&true) {
-            return Ok(());
+            return;
         }
         let mut read: Vec<Vec<(PathBuf, crate::disk::Stamp)>> = vec![Vec::new(); members];
         let mut total = vec![0; members];
@@ -1148,7 +1239,34 @@ impl Workspace {
             t0,
             round,
         );
-        Ok(())
+    }
+
+    /// The disk state `now`, found for the projects of `before`, for those this workspace
+    /// holds after a refresh in `round`: without the ones that went, and with a walk of
+    /// those that joined, which were read before it and are read again as it finds them
+    /// (another program's change between the two would else never be read).
+    pub fn follow(
+        &mut self,
+        now: DiskState,
+        before: &Snapshot,
+        round: &shared::Round,
+    ) -> DiskState {
+        if before.same_projects(&self.snapshot) {
+            return now;
+        }
+        let snap = self.snapshot.clone();
+        let (now, joined) = round.follow(&now, before, &snap);
+        let files = (now.entries().iter())
+            .filter(|e| e.is_file() && joined.contains(&e.member))
+            .map(|e| (e.member, e.path.clone()))
+            .collect();
+        let changes = crate::disk::Changes {
+            files,
+            unreadable: joined,
+            ..Default::default()
+        };
+        self.read_changed(&now, &changes, Some(round));
+        now
     }
 
     /// The snapshot again with the projects `touched` (as `Entry::member` counts them)
@@ -1175,6 +1293,7 @@ impl Workspace {
             shared: shared.as_deref(),
             round: round.map(|(r, _)| r),
             seen: seen.as_ref(),
+            held: None,
         };
         // Whether every project read again holds what it held: the snapshot's state is the
         // old one's then, and so are its check and what else it computes.

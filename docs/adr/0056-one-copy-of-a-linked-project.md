@@ -37,6 +37,16 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   with that project's model, not with one's own.
 - **Only files as they are now are shared.** A project read at another version lives for one
   request. What an operation writes in memory to try a change is not shared either.
+- **A round looks at each project's files once.** A walk is kept for the round by model file,
+  the times a look read by path; each workspace gives the entries its own numbers. What a
+  round reads it reads after its look, so a file changed in between has another time at the
+  next look. The walk every `watch.walk_every` (ADR 0030) stays the net under a missed event
+  and under a file without tags that gains its first one in place.
+- **A project that can't be loaded is looked for by itself.** Each workspace that uses one asks
+  on every look whether it can be loaded now, or is missing for another reason. When it can,
+  only it is read, and walked after that; the others are kept, as their files were just
+  compared. Before, one missing project made every change read everything again, and its
+  return was noticed only with the next change of another file.
 - **Locks, revisions and events stay per project.** A read keeps the copies it started with; one
   that no workspace and no read holds is freed.
 - **The command line, MCP on standard input and the terminal UI are as before.** They keep one
@@ -59,8 +69,10 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   items.
 - A server keeps the parses from its first scan on, not from its first rescan on. Opening one
   project alone costs about a tenth more time.
-- Each workspace still walks and checks every project it reaches at every look; the time of a
-  look still grows with the square, though it is small.
+- Each workspace still joins the links of all the projects it reaches, and is checked, after
+  every change of one of them; and each compares the times of all their files at every look.
+  Both grow with the square of the number of projects, the second in memory only.
+  `cargo xtask bench linked N` measures it.
 - A new way to read a project in the server must go through a round or compare with the copy.
   The tests `a_family_answers_as_a_fresh_load` and
   `a_change_while_the_projects_are_looked_at_is_read_later` hold this.

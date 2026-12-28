@@ -194,8 +194,6 @@ impl Operation {
         // What the walk marked its files by: only what the refresh changed is marked again.
         let mut walked = ws.snapshot().clone();
         let changes = disk.changes_for_write(&now);
-        // What it walks changes with the model, and an external project may be back.
-        let full = changes.model || (ws.snapshot().externals.iter()).any(|e| e.loaded().is_none());
         let mut unread = false;
         match (ws.refresh_files(&now, &changes), self.run) {
             (Err(e), Runner::Project(_)) => return (Err(e), disk.clone()),
@@ -203,7 +201,8 @@ impl Operation {
             (Err(_), Runner::Dir(_)) => unread = true,
             // Walked again after the read, for what the new model walks: what differs
             // from the walk before is read, a change landing meanwhile too.
-            (Ok(()), run) if full => {
+            // What it walks changes with the model, and when an external project is back.
+            (Ok(()), run) if changes.model || !walked.same_projects(ws.snapshot()) => {
                 walked = ws.snapshot().clone();
                 let again = DiskState::walk(&walked);
                 let changes = now.changes(&again);

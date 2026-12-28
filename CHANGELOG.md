@@ -613,6 +613,11 @@ pre-release and builds from source.
   not change in the target and the other links to it stand in the cards, no longer the target folded
   under its diff, and the list names each link by its item's title and says where in it you are. Both
   answers are whole at every width, and after the last link none is left on the page.
+- The same servers look at each linked project's files once, not once for each project that uses it.
+  With 20 listed projects the idle server took 17 % of a processor and now takes under 1 %, with 50
+  it took 57 % and takes 6 %; a write in the product is shown everywhere after 0.7 s instead of 2 s
+  with 20, and after 2.5 s instead of 20 s with 50. The guide says what to expect
+  ([How many projects](docs/guide/several-projects.md#how-many-projects)).
 - `tyr projects` (MCP `tyr_projects`) answers also where the project cannot be read since one it takes
   definitions from is missing: each project with its place, and for the missing one what is taken
   from it and what to run. `tyr projects add` records a project that needs a missing one itself, so
@@ -762,6 +767,11 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A linked project that was missing when it was needed, its directory gone or its model invalid,
+  is joined in the web UI and in MCP over HTTP within 2 s once it is there. The projects using it
+  went on without it, their check included, until another of their files changed. While one is
+  missing, each change and each write reads only what changed, in the terminal UI and in a write
+  from the command line too; it read every linked project again.
 - What is typed in the web UI's New item while the model changes on disk stays where it is typed.
   The form was drawn again with the keyboard in its title, so that the end of a sentence went
   there, or ran as shortcuts.

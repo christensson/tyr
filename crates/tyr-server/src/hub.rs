@@ -244,10 +244,6 @@ pub struct Hub {
 /// The walk of the paths a project's snapshot was read from, its externals' included;
 /// sorted by path, each path once, so that two of them are compared in one pass
 /// (`changed_files`).
-fn disk_state(ws: &Workspace) -> DiskState {
-    DiskState::walk(ws.snapshot())
-}
-
 fn vcs_state(ws: &Workspace) -> VcsState {
     let paths = tyr_core::vcs::watch_paths_of(&ws.project().model);
     tyr_core::vcs::watch_state(&paths)
@@ -318,7 +314,7 @@ fn external(
 /// file an older time or removes it. What the round read stands for the read only where the
 /// walk found the same files ([`Workspace::refresh_in`]).
 fn read_as_walked(ws: &mut Workspace, round: &Round) -> tyr_core::Result<DiskState> {
-    let mut disk = disk_state(ws);
+    let mut disk = round.walk(ws.snapshot());
     ws.refresh_in(round, &disk)?;
     disk.know(ws.snapshot());
     Ok(disk)
@@ -708,7 +704,8 @@ impl Hub {
 
     /// Before a read that must see the files as they are: look at the project's model,
     /// directories and known files, and at the files the watcher named since its last
-    /// rescan ([`Hub::named`]), and when one changed, rescan and publish it under the gate
+    /// rescan ([`Hub::named`]), and for the projects it uses that could not be loaded; when
+    /// one changed or came back, rescan and publish it under the gate
     /// (from the disk). Nothing is read when nothing changed. The stats run off the async
     /// workers; the gate is waited for on them, as a write waits for it.
     ///
@@ -725,13 +722,14 @@ impl Hub {
             let (hub, project) = (self.clone(), p.clone());
             let named = self.named();
             let changed = tokio::task::spawn_blocking(move || {
-                let disk = {
+                let (ws, disk) = {
                     let s = project.state.lock().unwrap_or_else(|e| e.into_inner());
-                    s.ws.as_ref()?;
-                    s.disk.clone()
+                    (s.ws.clone()?, s.disk.clone())
                 };
-                (unknown(&named, &disk) || disk.look(&|f| named.contains(f)).is_some())
-                    .then_some(named)
+                (unknown(&named, &disk)
+                    || disk.look(&|f| named.contains(f)).is_some()
+                    || ws.missing_moved(None))
+                .then_some(named)
             })
             .await;
             let Ok(Some(named)) = changed else { return };
@@ -1047,44 +1045,56 @@ impl Hub {
                 });
             }
         }
+        let tell = |e: tyr_core::Error| {
+            // A model left invalid: the last snapshot stays, and the windows say so. Its
+            // file by its name alone: people read this, and the cause comes sooner.
+            self.tell_broken(p, Some(within(&p.dir, &e.message)));
+        };
+        // Still: nothing to look at until it can be read.
+        if broken && let Err(e) = ws.opens_in(round) {
+            return tell(e);
+        }
+        // A project it uses that could not be loaded is no file it looks at.
+        let back = !broken && ws.missing_moved(Some(round));
         // Taken before the files are read: a write landing while they are read then
         // differs on the next tick and is read then. A look that finds a directory or an
         // ignore file changed walks: files may have come or gone.
         let now = match scan {
-            Scan::Walk => disk_state(&ws),
+            Scan::Walk => round.walk(ws.snapshot()),
             Scan::Look(named) => {
                 // A file named that the state lacks: the walk finds it.
                 if broken || unknown(named, &disk) {
-                    disk_state(&ws)
+                    round.walk(ws.snapshot())
                 } else {
-                    let Some(now) = disk.look(&|f| named.contains(f)) else {
-                        return;
-                    };
-                    let c = disk.changes(&now);
-                    if c.walk || c.model {
-                        disk_state(&ws)
-                    } else {
-                        now
+                    match round.look(&disk, &|f| named.contains(f)) {
+                        None if !back => return,
+                        None => (*disk).clone(),
+                        Some(now) => {
+                            let c = disk.changes(&now);
+                            match c.walk || c.model {
+                                true => round.walk(ws.snapshot()),
+                                false => now,
+                            }
+                        }
                     }
                 }
             }
         };
-        if now.same(&disk) && !broken {
+        if now.same(&disk) && !broken && !back {
             return;
         }
         // Only the files that changed are read, the others' parses reused (ADR 0030). Of a
-        // project that could not be read, everything: files put back as they were are no
+        // project that could not be read, its model too: files put back as they were are no
         // change, and it can be read again.
+        let before = ws.snapshot().clone();
         let done = match broken {
-            true => ws.refresh_in(round, &now),
+            true => ws.refresh_again_in(&now, &disk.changes(&now), round),
             false => ws.refresh_files_in(&now, &disk.changes(&now), round),
         };
         if let Err(e) = done {
-            // A model left invalid: the last snapshot stays, and the windows say so. Its
-            // file by its name alone: people read this, and the cause comes sooner.
-            self.tell_broken(p, Some(within(&p.dir, &e.message)));
-            return;
+            return tell(e);
         }
+        let now = ws.follow(now, &before, round);
         read();
         self.publish(p, ws, now, source, actor, Some(round));
         self.tell_broken(p, None);
@@ -1116,7 +1126,7 @@ impl Hub {
             let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             let s = &mut *s;
             if let Some(ws) = &mut s.ws {
-                let mut disk = disk_state(ws);
+                let mut disk = round.walk(ws.snapshot());
                 if !ws.read_from(&disk, self.opened) {
                     disk = match ws.refresh_in(&round, &disk) {
                         Ok(()) => {

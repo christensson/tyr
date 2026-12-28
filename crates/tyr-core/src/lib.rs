@@ -273,6 +273,16 @@ pub(crate) mod tests {
             "a disk::Entry's kind",
         ),
         (
+            "api/mod.rs",
+            ".filter(|e| e.is_file() && joined.contains(&e.member))",
+            "a disk::Entry's kind",
+        ),
+        (
+            "api/shared.rs",
+            "kind: match e.is_file() && other {",
+            "a disk::Entry's kind",
+        ),
+        (
             "disk.rs",
             "Some(t) if t.is_dir() => {",
             "a walk entry's file type",

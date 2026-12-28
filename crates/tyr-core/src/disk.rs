@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use crate::api::Snapshot;
 use crate::diagnostic::Diagnostic;
 use crate::model::Model;
-use crate::scan::{SETTLED, is_scanned, scanned_extensions, walker};
+use crate::scan::{Project, SETTLED, is_scanned, scanned_extensions, walker};
 
 /// When a path last changed and its length; `None` when it cannot be looked at (gone).
 /// The length catches a rewrite within one tick of a coarse clock.
@@ -65,6 +65,11 @@ pub struct DiskState {
     /// diagnostics the scan reports ([`crate::scan::walk_diagnostics`]), in path order.
     unreadable: Vec<(usize, Diagnostic)>,
 }
+
+/// How a project is walked: its entries, with the number given as their project's, and what
+/// could not be read.
+pub(crate) type WalkOne<'a> =
+    dyn Fn(usize, &std::sync::Arc<Project>) -> (Vec<Entry>, Vec<Diagnostic>) + 'a;
 
 /// What differs between two [`DiskState`]s.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -210,7 +215,7 @@ fn order_key(path: &Path) -> Vec<u8> {
 
 /// Whether `rel` is one of a project's known files (sorted, as
 /// [`crate::scan::Project::known_files`]).
-fn known_in(known: &[String]) -> impl Fn(&str) -> bool + Sync + '_ {
+pub(crate) fn known_in(known: &[String]) -> impl Fn(&str) -> bool + Sync + '_ {
     move |rel| known.binary_search_by(|k| k.as_str().cmp(rel)).is_ok()
 }
 
@@ -220,13 +225,19 @@ impl DiskState {
     pub fn walk(snap: &Snapshot) -> DiskState {
         #[cfg(test)]
         tests::WALKS.with(|n| n.set(n.get() + 1));
-        let w = snap.world();
+        DiskState::walk_by(snap, &|member, p| {
+            walk_project(&p.model, member, &known_in(&p.known_files))
+        })
+    }
+
+    /// [`DiskState::walk`], each project's walk as `walk` gives it, its entries numbered as
+    /// its first argument says.
+    pub(crate) fn walk_by(snap: &Snapshot, walk: &WalkOne) -> DiskState {
         let mut entries = Vec::new();
         let mut unreadable = Vec::new();
-        for (member, m) in w.members.iter().enumerate() {
-            if let Some(m) = m {
-                let p = m.project;
-                let (found, problems) = walk_project(&p.model, member, &known_in(&p.known_files));
+        for (member, p) in snap.projects().enumerate() {
+            if let Some(p) = p {
+                let (found, problems) = walk(member, p);
                 entries.extend(found);
                 unreadable.extend(problems.into_iter().map(|d| (member, d)));
             }
@@ -268,6 +279,54 @@ impl DiskState {
         .map(|i| &self.entries[i])
     }
 
+    /// This state, found for the projects of `before`, for those of `after`: what it holds
+    /// of a project both have, by the number `after` gives it, and `walk` of the others,
+    /// whose numbers come with it.
+    pub(crate) fn follow(
+        &self,
+        before: &Snapshot,
+        after: &Snapshot,
+        walk: &WalkOne,
+    ) -> (DiskState, Vec<usize>) {
+        let file = |p: Option<&std::sync::Arc<Project>>| p.map(|p| p.model.model_path.clone());
+        let old: Vec<Option<PathBuf>> = before.projects().map(file).collect();
+        let mut number = vec![None; old.len()];
+        let mut new = Vec::new();
+        for (member, p) in after.projects().enumerate() {
+            let Some(p) = p else { continue };
+            match old
+                .iter()
+                .position(|o| o.as_ref() == Some(&p.model.model_path))
+            {
+                Some(was) => number[was] = Some(member),
+                None => new.push((member, p)),
+            }
+        }
+        let numbered = |m: usize| number.get(m).copied().flatten();
+        let mut entries: Vec<Entry> = (self.entries.iter())
+            .filter_map(|e| {
+                Some(Entry {
+                    member: numbered(e.member)?,
+                    ..e.clone()
+                })
+            })
+            .collect();
+        let mut unreadable: Vec<(usize, Diagnostic)> = (self.unreadable.iter())
+            .filter_map(|(m, d)| Some((numbered(*m)?, d.clone())))
+            .collect();
+        for (member, p) in &new {
+            let (found, problems) = walk(*member, p);
+            entries.extend(found);
+            unreadable.extend(problems.into_iter().map(|d| (*member, d)));
+        }
+        unreadable.sort_by_key(|(m, _)| *m);
+        let state = DiskState {
+            unreadable,
+            ..DiskState::from_entries(entries)
+        };
+        (state, new.into_iter().map(|(m, _)| m).collect())
+    }
+
     /// The directories the walk entered.
     pub fn dirs(&self) -> impl Iterator<Item = &Path> {
         (self.entries.iter())
@@ -280,24 +339,37 @@ impl DiskState {
     /// differs; else the state with the new stamps (and whether each stat'ed one is racy
     /// now).
     pub fn look(&self, also: &dyn Fn(&Path) -> bool) -> Option<DiskState> {
+        // Before any stat: a time after it is racy.
         let taken = SystemTime::now();
-        let mut seen: Vec<(usize, Stamp)> = Vec::new();
+        self.look_by(also, &|f| {
+            let s = stamp(f);
+            (s, racy(&s, taken))
+        })
+    }
+
+    /// [`DiskState::look`], each path's stamp, and whether it is racy, as `stat` gives them.
+    pub(crate) fn look_by(
+        &self,
+        also: &dyn Fn(&Path) -> bool,
+        stat: &dyn Fn(&Path) -> (Stamp, bool),
+    ) -> Option<DiskState> {
+        let mut seen: Vec<(usize, Stamp, bool)> = Vec::new();
         let mut changed = false;
         for (i, e) in self.entries.iter().enumerate() {
             if e.kind == Kind::Other && !also(&e.path) {
                 continue;
             }
-            let s = stamp(&e.path);
+            let (s, racy) = stat(&e.path);
             changed |= s != e.stamp;
-            seen.push((i, s));
+            seen.push((i, s, racy));
         }
         if !changed {
             return None;
         }
         let mut now = self.clone();
-        for (i, s) in seen {
+        for (i, s, racy) in seen {
             let e = &mut now.entries[i];
-            e.racy = racy(&s, taken);
+            e.racy = racy;
             e.stamp = s;
         }
         Some(now)

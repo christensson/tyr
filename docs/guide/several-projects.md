@@ -384,3 +384,42 @@ still link to it, and `tyr delete` is refused while there are any. With one of t
 not available, both do their work and end with the line
 `warning[external-unavailable]: links to PRD-3 may be in acme/display, which is not
 available`: tyr can't read the links there.
+
+## How many projects
+
+Any number of projects may use one product. A project loads what it lists under `externals`,
+and what those projects list in turn:
+
+- The product lists none of the projects that use it: each of them loads the product and no
+  other, however many there are.
+- The product lists them, to see their links (above): opening any one of them, or the product,
+  loads them all.
+
+On the command line, and for an assistant over standard input, 50 listed projects are no
+burden: `tyr check` took 0.4 s and 200 MB. The web UI's server, and MCP over HTTP, answer for
+every project they load and keep them all open:
+
+| Projects the product lists | 20 | 50 |
+|---|---|---|
+| Ready to open after | 0.4 s | 2.7 s |
+| Memory at the start | 170 MB | 500 MB |
+| Memory after changes in several projects | 270 MB | 1 GB |
+| Processor while nothing changes | under 1 % | 6 % |
+| A change in another program is shown everywhere within | 0.4 s | 2.4 s |
+| A write in the product is answered after | 0.1 s | 0.3 s |
+| A write in a listed project is answered after | 0.5 s | 1.9 s |
+
+Measured in December 2026 on a laptop with 16 processors running Linux, busy with
+other work: a product and its projects of 1,000 items in 100 files each, three of ten items
+linked to the product. The time counts from the moment the file is saved. Where the system
+tells tyr of no changes (a network drive, WSL's `/mnt/c`), add up to 2 s, and for a file that
+gets its first item the time of `watch.walk_every`, 15 s unless you set another.
+
+Time and memory follow the number of projects and of items: plan about 10 MB for each 1,000
+items at the start and twice that later. List the projects in the product only if you need
+their links, for its coverage or for what a change reaches. For more than 50, or on a small
+machine, use the command line for the whole family, or start `tyr webui --no-externals`,
+which loads the opened project alone and checks no links into others.
+
+A project that is missing (not cloned here, or its model invalid) doesn't slow the others
+down, and is joined within 2 s once it is there.
