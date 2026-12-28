@@ -1916,13 +1916,14 @@ mod tests {
         assert!(rule(".review-cards").contains("flex-direction: column"));
         assert!(rule(".review-cards").contains("overflow: hidden"));
         assert!(rule(".rcard.item-card").contains("var(--share, 40%)"));
-        assert!(rule(".rcard.changed-card").contains("flex: 1 1 0"));
+        assert!(rule(".rcard.changed-card").contains("flex: 1 0 0"));
         let p = crate::panes::REVIEW_SHARE;
         assert_eq!((p.1, p.2, p.3), (40, 15, 85));
         assert_eq!(crate::panes::Share::Review.clamp(5), 15);
         assert_eq!(crate::panes::Share::Review.clamp(95), 85);
         assert_eq!(crate::panes::Share::Review.clamp(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
+        assert!(rule(".rcard.changed-card").contains("min-height: min(260px, 60%)"));
         // Both answers are whole at every width: they go to a line of their own first.
         assert!(rule(".rcard-head").contains("flex-wrap: wrap"));
         assert!(rule(".answers").contains("flex-wrap: wrap"));

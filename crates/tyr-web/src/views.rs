@@ -818,7 +818,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn no_offers_what_can_be_done() {
-        use review::no::{blocked, link_words};
+        use review::no::{blocked, link_words, stands};
         use tyr_core::api::review::card::{ANSWERS, Answer};
         let all = |here: Option<&str>, there: Option<Option<&str>>| {
             ANSWERS.map(|a| blocked(a, here, there))
@@ -839,10 +839,20 @@ mod tests {
         assert_eq!(link_words(&l), "T-1 verifies → K-7");
         let shell = include_str!("shell.rs");
         assert!(shell.contains(".builder, .no-menu\";"));
+        // An answer goes to the link it was asked of, and only while none is being written.
+        assert!(stands(Some("a"), Some("a"), None));
+        assert!(stands(Some("a"), Some("a"), Some("b")));
+        assert!(!stands(Some("a"), Some("b"), None));
+        assert!(!stands(Some("a"), Some("a"), Some("a")));
+        assert!(!stands(Some("a"), None, None) && !stands(None, None, None));
         let no = include_str!("views/review/no.rs");
-        let press = &no[no.find("fn press(self)").unwrap()..];
-        let press = &press[..press.find("self.asked.set(").unwrap()];
-        assert!(press.contains("if self.busy.get_untracked()"));
+        for (f, write) in [
+            ("fn answer(self", "blocked("),
+            ("fn remove(self", "edit::write("),
+        ] {
+            let f = &no[no.find(f).unwrap()..];
+            assert!(f.find("self.stands()").unwrap() < f.find(write).unwrap());
+        }
     }
 
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">

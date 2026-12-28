@@ -535,11 +535,20 @@ pub(super) fn review() -> AnyView {
             compared.with(|c| hash_to_mark(&l, c.as_ref()))
         })
     };
-    // Whether a write about the chosen link is on its way.
-    let busy = RwSignal::new(false);
+    // The link that a write is on its way about; another one may be answered meanwhile.
+    let writing = RwSignal::new(None::<String>);
+    let busy =
+        crate::effects::memo(move || writing.with(|w| w.is_some() && chosen_id.with(|c| c == w)));
+    // Read again after a failure, whether or not anything changed: `r`, a stream back.
+    crate::effects::effect(move || {
+        s.index.track();
+        if untrack(|| unread.with(Option::is_some)) {
+            again.update(|n| *n += 1);
+        }
+    });
     let no = no::No::new(
         chosen,
-        busy,
+        writing,
         Callback::new(move |()| step(true) == Some(true)),
     );
     // Each card starts at its top for another link.
@@ -547,7 +556,9 @@ pub(super) fn review() -> AnyView {
         let now = chosen_id.get();
         if was.is_some_and(|w| w != now) {
             for b in crate::keyboard::all_drawn(".rcard-body") {
-                b.set_scroll_top(0);
+                if b.scroll_top() != 0 {
+                    b.set_scroll_top(0);
+                }
             }
         }
         list_to_chosen();
@@ -676,18 +687,21 @@ pub(super) fn review() -> AnyView {
                                 {no.button()}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" data-marks=marks aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
-                                        if busy.get_untracked() { return; }
+                                        if busy.get_untracked() { return s.toast(no::WRITING, false); }
                                         let Some(hash) = hash_shown() else {
                                             // Nothing of the target could be read, or not yet.
                                             return match unread.get_untracked() {
-                                                Some(e) => s.toast(e, true),
+                                                Some(e) => {
+                                                    again.update(|n| *n += 1);
+                                                    s.toast(e, true)
+                                                }
                                                 None => s.toast(sentence(tyr_core::api::review::STILL_READING), false),
                                             };
                                         };
-                                        busy.set(true);
+                                        writing.set(Some(link_id(&link)));
                                         let (l, marked_link) = (link.clone(), link.clone());
                                         crate::edit::mark_reviewed(to_mark(&l, &hash), &l, move |marked| {
-                                            busy.try_set(false);
+                                            no::written(writing, &link_id(&marked_link));
                                             if marked {
                                                 taken_out(&marked_link)
                                             } else {

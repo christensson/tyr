@@ -340,7 +340,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   since is refused with a notice, and the card reads again. A link pointed at that waits no
   more goes to its item in Browse; no other row is chosen for it. A separator between the cards
   (`ShareSplitter`: drag, ↑ ↓, Shift for more, double-click or Home resets) gives the item
-  card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
+  card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. The target's card keeps 260 px (at
+  most 60 %) whatever the share: its head with both answers and the start of what changed. A diff with no change
   since the review is replaced by the target as it is now under a note. When no change can be shown (never
   reviewed, no version control, the version reviewed not found in the history: the core's
   `no_diff_reason`, `no_diff_why`, from the link's `history` in `review --list`), no diff
@@ -351,7 +352,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `.no-menu` (`review/no.rs`) between head and body, pushing the body down, so that it covers
   nothing and is never cut: a row per answer with its letter in a `kbd`, one that cannot be
   given `aria-disabled` with its reason; removing asks in its place. It belongs to the link it
-  was asked of and closes with it. After the last link no card is left.
+  was asked of (`stands`) and closes with it, or once that link is being marked. After the last link no card is left.
   Under the list's intro (or the empty state), `.review-elsewhere` (muted, as the intro, the
   External icon) says per other project "N links from NAME wait for review there." from
   `review --list`'s `elsewhere` (`views::elsewhere`), with **Review there →** to that

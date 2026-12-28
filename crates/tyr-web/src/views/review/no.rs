@@ -11,12 +11,15 @@ const FIRST: &str = ".no-menu [role=menuitem]:not([aria-disabled=true])";
 const BUTTON: &str = "#review-no";
 const LIST: &str = "#review-list";
 
-/// What the menu needs of the view: the link chosen, whether a write about it is on its way,
+/// Said when an answer is asked for while one about the same link is being written.
+pub const WRITING: &str = "The last answer is still being written.";
+
+/// What the menu needs of the view: the link chosen, the one a write is on its way about,
 /// and the way to the next one (whether there is one).
 #[derive(Clone, Copy)]
 pub(super) struct No {
     chosen: RwSignal<Option<Value>>,
-    busy: RwSignal<bool>,
+    writing: RwSignal<Option<String>>,
     next: Callback<(), bool>,
     /// The link it was asked of; open while that is the one chosen.
     asked: RwSignal<Option<String>>,
@@ -27,6 +30,12 @@ pub(super) struct No {
 pub fn link_words(l: &Value) -> String {
     let ty = l["type"].as_str().unwrap_or("");
     format!("{} {ty} → {}", name_of(&l["item"]), name_of(&l["target"]))
+}
+
+/// Whether the answers `asked` of a link may still be given: it is the one shown (`now`), and
+/// no other answer about it is being written (`writing`).
+pub fn stands(asked: Option<&str>, now: Option<&str>, writing: Option<&str>) -> bool {
+    asked.is_some() && asked == now && writing != now
 }
 
 /// Why an answer cannot be given: `here`, why this project is not written, and `there`, the
@@ -50,7 +59,10 @@ fn not_there(l: &Value) -> Option<Option<String>> {
         Some(s) if !s.readonly && s.unavailable.is_none() => None,
         _ => {
             let project = served.as_ref().map_or(p, |s| s.name.as_str());
-            let read_only = served.as_ref().map(|s| s.readonly);
+            // One that cannot be read is as one not served.
+            let read_only = (served.as_ref())
+                .filter(|s| s.unavailable.is_none())
+                .map(|s| s.readonly);
             let (why, _) = crate::edit::elsewhere_words(&name_of(&l["target"]), project, read_only);
             Some(why.trim_end_matches([':', ' ']).to_string())
         }
@@ -60,24 +72,33 @@ fn not_there(l: &Value) -> Option<Option<String>> {
 impl No {
     pub(super) fn new(
         chosen: RwSignal<Option<Value>>,
-        busy: RwSignal<bool>,
+        writing: RwSignal<Option<String>>,
         next: Callback<(), bool>,
     ) -> No {
         let no = No {
             chosen,
-            busy,
+            writing,
             next,
             asked: RwSignal::new(None),
             removing: RwSignal::new(false),
         };
-        // Another link is chosen, by whatever means: an answer is of the one asked.
+        // Another link is chosen, by whatever means, or this one is marked: closed.
         crate::effects::effect(move || {
-            let now = chosen.with(|c| c.as_ref().map(link_id));
-            if untrack(|| no.asked.with(|a| a.is_some() && *a != now)) {
+            let gone = !no.stands();
+            if untrack(|| no.open()) && gone {
                 no.close(true);
             }
         });
         no
+    }
+
+    /// Whether the menu still asks of the link shown ([`stands`]).
+    fn stands(self) -> bool {
+        let now = self.chosen.with(|c| c.as_ref().map(link_id));
+        (self.asked).with(|a| {
+            self.writing
+                .with(|w| stands(a.as_deref(), now.as_deref(), w.as_deref()))
+        })
     }
 
     fn open(self) -> bool {
@@ -99,11 +120,14 @@ impl No {
             return self.close(false);
         }
         // The next link is chosen once the write is answered: which one is meant?
-        if self.busy.get_untracked() {
-            return store().toast(sentence(tyr_core::api::review::STILL_READING), false);
+        let now = untrack(|| self.chosen.with(|c| c.as_ref().map(link_id)));
+        if untrack(|| {
+            self.writing
+                .with(|w| !stands(now.as_deref(), now.as_deref(), w.as_deref()))
+        }) {
+            return store().toast(WRITING, false);
         }
-        self.asked
-            .set(self.chosen.with_untracked(|c| c.as_ref().map(link_id)));
+        self.asked.set(now);
         crate::keyboard::to(&[FIRST]);
         // In a narrow window the page scrolls: the whole menu, not its first answer alone.
         let see = || {
@@ -216,6 +240,9 @@ impl No {
         let Some(l) = self.chosen.get_untracked() else {
             return;
         };
+        if !untrack(|| self.stands()) {
+            return;
+        }
         let there = not_there(&l);
         let here = (!crate::edit::writable())
             .then(|| crate::edit::read_only_why(None).unwrap_or_else(|| "Read-only.".into()));
@@ -260,21 +287,31 @@ impl No {
     }
 
     fn remove(self, l: &Value) {
-        if self.busy.get_untracked() {
+        if !untrack(|| self.stands()) {
             return;
         }
-        self.busy.set(true);
+        let id = link_id(l);
+        self.writing.set(Some(id.clone()));
         self.close(true);
         let args = json!({"from": l["item"]["id"], "to": target_of(l), "link_type": l["type"]});
         let l = l.clone();
         crate::edit::write("unlink", args, "Removed the link", move |r| {
-            self.busy.try_set(false);
+            written(self.writing, &id);
             if r.is_ok() {
                 taken_out(&l);
             }
             crate::keyboard::after(&[LIST]);
         });
     }
+}
+
+/// The write about link `id` is answered; one about another link goes on.
+pub(super) fn written(writing: RwSignal<Option<String>>, id: &str) {
+    writing.try_update(|w| {
+        if w.as_deref() == Some(id) {
+            *w = None;
+        }
+    });
 }
 
 /// `x`: as the button of the link shown.

@@ -536,7 +536,23 @@ async fn a_link_is_read_as_it_is_judged() {
         .collect();
     assert!(!fields.iter().any(|(n, _)| *n == "key"), "{fields:?}");
     assert!(fields.contains(&("status", false)), "{fields:?}");
-    assert_eq!(j.beside.types.len(), j.beside.others.len());
+    let others: Vec<_> = (j.beside.others.iter())
+        .map(|(_, o)| (o.link_type.as_str(), o.title.as_str(), o.state.as_str()))
+        .collect();
+    assert_eq!(others, [("relates", "Sensor filtering", "")]);
+    let up = r#"{"item":"SW-BRK-1","link":"refines","target":"SYS-BRK-1"}"#;
+    let r = ask("judged", up.to_string()).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let up: Judged = serde_json::from_value(v["result"].clone()).unwrap();
+    let test = &up
+        .beside
+        .others
+        .iter()
+        .find(|(_, o)| o.link_type == "verifies")
+        .unwrap()
+        .1;
+    assert_eq!(test.state, "reviewed");
+    assert!(up.beside.code.is_none());
     let code = j.beside.code.as_ref().unwrap();
     assert!(code.lines[0].contains("test_pedal_latency"), "{code:?}");
     let mark = format!(
