@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use serde_json::{Map, Value, json};
+
 use super::outdated::Versions;
 use super::words::{
     count_of, judged_line, outdated_lines, qualified, section_counts, verdict_words,
@@ -15,6 +17,7 @@ use super::words::{
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
 };
+use crate::api::activity::ago;
 use crate::api::coverage::may_be_in_line;
 use crate::api::{Workspace, command_word};
 use crate::diagnostic::{Code, Severity};
@@ -77,12 +80,171 @@ pub const LOOKING: &str = "looking whether the result files changed";
 pub const JUDGED_AGAIN: &str = "result files changed: judged again";
 /// Where nobody named files.
 pub const NONE_NAMED: &str = "no result files named: start with `tyr events PATH… --tui`";
+/// The same in the browser.
+pub const NONE_NAMED_WEB: &str = "no result files named: tyr reads results only from the files you name, `tyr webui --events PATH`";
+
+/// In the browser with another project chosen than `named`, the one the files were named for.
+pub fn named_elsewhere(named: &str) -> String {
+    format!("the result files were named for {named}: choose it in the top bar to see them")
+}
+
+/// How a line or a word is to stand out, in the colours of each UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Muted,
+    Warn,
+    /// The verdict of a run that leaves nothing open.
+    Strong,
+    /// What failed; as a line, the verdict of a run that leaves something open.
+    Failed,
+}
+
+/// How an outcome, a status or a group's name stands out.
+fn word_tone(word: &str) -> Tone {
+    match word {
+        w if w.starts_with("fail") || w.starts_with("error") => Tone::Failed,
+        w if w.starts_with("pass") || w.is_empty() => Tone::Plain,
+        _ => Tone::Warn,
+    }
+}
+
+/// A part of a row's line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Name,
+    /// Its [`Results::tone`] says how it stands out.
+    Word,
+    Text,
+    Title,
+}
+
+impl OpenRow {
+    /// What a row says in one line, in its order. A heading's count stands apart, at the end.
+    pub fn line(&self) -> Vec<(Part, &str)> {
+        let (name, word) = ((Part::Name, &self.name), (Part::Word, &self.word));
+        let (text, title) = ((Part::Text, &self.text), (Part::Title, &self.title));
+        let all = match self.level {
+            0 => vec![word, title],
+            // Why it is open, before a title that may be long.
+            _ => vec![name, word, text, title],
+        };
+        (all.into_iter())
+            .filter(|(_, t)| !t.is_empty())
+            .map(|(p, t)| (p, t.as_str()))
+            .collect()
+    }
+
+    /// The file it names and the line in it.
+    pub fn place(&self) -> Option<String> {
+        (!self.file.is_empty()).then(|| format!("{}:{}", self.file, self.line))
+    }
+
+    /// All it says, for a place where it may take several lines.
+    pub fn whole(&self) -> String {
+        let place = self.place().unwrap_or_default();
+        let parts = [&place, &self.name, &self.word, &self.text, &self.title];
+        let said: Vec<&str> = (parts.into_iter().map(String::as_str))
+            .filter(|p| !p.is_empty())
+            .collect();
+        said.join(" · ")
+    }
+}
 
 impl Results {
     /// Where the file a row names is.
     pub fn path(&self, file: &str) -> Option<&Path> {
         let found = self.files.iter().find(|(name, _)| name == file);
         found.map(|(_, path)| path.as_path())
+    }
+
+    /// How the word of row `k` stands out: a heading's only when it is of what is open.
+    pub fn tone(&self, k: usize) -> Tone {
+        match self.rows.get(k) {
+            Some(r) if r.level > 0 || k < self.open || r.word == PROBLEMS => word_tone(&r.word),
+            _ => Tone::Plain,
+        }
+    }
+
+    /// What stands above the rows, always, a line each: how sure it is, when it was judged (`at`,
+    /// in seconds since 1970, 0 before) and that it is not the evidence, the verdict, the
+    /// counts, and by what. `doubt`: why it may be out of date; `again`: it is being judged
+    /// again, or for the first time; `part`: the UI shows only a part of the project.
+    pub fn head(
+        &self,
+        at: u64,
+        now: u64,
+        doubt: Option<&str>,
+        again: bool,
+        part: bool,
+    ) -> Vec<(Tone, String)> {
+        let mut out = Vec::new();
+        match (doubt, at) {
+            (Some(why), 0) => out.push((Tone::Warn, why.to_string())),
+            (None, 0) => out.push((Tone::Muted, "judging…".to_string())),
+            (Some(why), _) => {
+                let more = if again { "; judging again…" } else { "" };
+                out.push((Tone::Warn, format!("may be out of date: {why}{more}")));
+            }
+            (None, _) => {}
+        }
+        if at == 0 {
+            return out;
+        }
+        // Before what a small screen has no room for.
+        let when = match ago(at, now) {
+            now if now == "now" => now,
+            t => format!("{t} ago"),
+        };
+        out.push((Tone::Muted, format!("judged {when}; {NOT_THE_EVIDENCE}")));
+        if let Some(why) = &self.refused {
+            out.push((Tone::Warn, why.clone()));
+            return out;
+        }
+        let tone = match self.failed {
+            true => Tone::Failed,
+            false => Tone::Strong,
+        };
+        out.push((tone, self.verdict.clone()));
+        out.extend(self.alert.clone().map(|a| (Tone::Warn, a)));
+        out.extend(self.counts.iter().map(|c| (Tone::Plain, c.clone())));
+        out.push((Tone::Muted, self.against.clone()));
+        if part {
+            let whole = "the whole run, also outside the paths given";
+            out.push((Tone::Warn, whole.to_string()));
+        }
+        out.push((Tone::Muted, format!("{THE_EVIDENCE} `{}`", self.command)));
+        out
+    }
+
+    /// Where the file `row` names is, with the line: in full, but for a file of the project.
+    pub fn path_of(&self, row: &OpenRow) -> Option<String> {
+        let at = row.place()?;
+        let path = self.path(&row.file).map(|p| p.to_string_lossy());
+        Some(path.map_or(at, |p| format!("{p}:{}", row.line)))
+    }
+
+    /// The row whose item row `k` is about: itself, or the test above a result.
+    pub fn item_row(&self, k: usize) -> Option<&OpenRow> {
+        let row = self.rows.get(k)?;
+        match row.level {
+            3 => self.rows[..k].iter().rev().find(|r| r.level < 3),
+            _ => Some(row),
+        }
+        .filter(|r| !r.id.is_empty())
+    }
+
+    /// The row at `k`, or, where a heading is, the nearest one in the direction moved, else in
+    /// the other.
+    pub fn nearest(&self, k: usize, down: bool) -> Option<usize> {
+        let k = k.min(self.rows.len().checked_sub(1)?);
+        let is = |n: &usize| self.rows[*n].level > 0;
+        let forward = (k..self.rows.len()).find(is);
+        let back = (0..=k).rev().find(is);
+        match down {
+            true => forward.or(back),
+            false => back.or(forward),
+        }
     }
 
     /// The row that is what `was` was in an earlier answer, near place `k`: the same item,
@@ -106,6 +268,119 @@ impl Results {
     }
 }
 
+/// What the server answers a browser that shows the results: them, and how sure they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// Why there is nothing to show: nobody named files, or not for this project.
+    pub none: Option<String>,
+    /// When they were judged, in seconds since 1970; 0: not yet.
+    pub at: u64,
+    /// Why they are out of date though the server judges no newer ones now.
+    pub stale: Option<String>,
+    pub results: Results,
+}
+
+/// The names below stand here alone, for the server that writes them and the browser that
+/// reads them: by hand, since serde's reading of these types is 8 kB of the browser app.
+impl Shown {
+    pub fn to_json(&self) -> Value {
+        let r = &self.results;
+        let mut out = Map::new();
+        let mut put = |name: &str, v: Value| {
+            out.insert(name.to_string(), v);
+        };
+        put("none", json!(self.none));
+        put("at", json!(self.at));
+        put("stale", json!(self.stale));
+        put("refused", json!(r.refused));
+        put("verdict", json!(r.verdict));
+        put("failed", json!(r.failed));
+        put("alert", json!(r.alert));
+        put("counts", json!(r.counts));
+        put("against", json!(r.against));
+        put("command", json!(r.command));
+        put("open", json!(r.open));
+        put("rows", r.rows.iter().map(row_to_json).collect());
+        let file = |(name, path): &(String, PathBuf)| json!([name, path.to_string_lossy()]);
+        put("files", r.files.iter().map(file).collect());
+        Value::Object(out)
+    }
+
+    /// What [`Shown::to_json`] wrote; `None` for anything else, so that no field an older or
+    /// newer server leaves out passes for one that says nothing.
+    pub fn read(v: &Value) -> Option<Shown> {
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        // Absent is not the same as null.
+        let may_be = |name: &str| match v.get(name)? {
+            Value::Null => Some(None),
+            t => Some(Some(text(t)?)),
+        };
+        let list = |name: &str| v[name].as_array();
+        let file = |f: &Value| Some((text(&f[0])?, PathBuf::from(f[1].as_str()?)));
+        Some(Shown {
+            none: may_be("none")?,
+            at: v["at"].as_u64()?,
+            stale: may_be("stale")?,
+            results: Results {
+                refused: may_be("refused")?,
+                verdict: text(&v["verdict"])?,
+                failed: v["failed"].as_bool()?,
+                alert: may_be("alert")?,
+                counts: list("counts")?.iter().map(text).collect::<Option<_>>()?,
+                against: text(&v["against"])?,
+                command: text(&v["command"])?,
+                open: v["open"].as_u64()? as usize,
+                rows: list("rows")?
+                    .iter()
+                    .map(row_of_json)
+                    .collect::<Option<_>>()?,
+                files: list("files")?.iter().map(file).collect::<Option<_>>()?,
+            },
+        })
+    }
+}
+
+/// A row without what it says nothing in: a run has thousands.
+fn row_to_json(r: &OpenRow) -> Value {
+    let mut out = Map::new();
+    out.insert("level".into(), json!(r.level));
+    let project = r.project.as_deref().unwrap_or_default();
+    let said = [
+        ("word", r.word.as_str()),
+        ("id", &r.id),
+        ("project", project),
+        ("name", &r.name),
+        ("title", &r.title),
+        ("text", &r.text),
+        ("file", &r.file),
+    ];
+    for (name, t) in said.into_iter().filter(|(_, t)| !t.is_empty()) {
+        out.insert(name.into(), json!(t));
+    }
+    if r.line > 0 {
+        out.insert("line".into(), json!(r.line));
+    }
+    Value::Object(out)
+}
+
+fn row_of_json(v: &Value) -> Option<OpenRow> {
+    let text = |name: &str| match v.get(name) {
+        None => Some(String::new()),
+        Some(t) => t.as_str().map(str::to_string),
+    };
+    Some(OpenRow {
+        level: v["level"].as_u64()? as u8,
+        word: text("word")?,
+        id: text("id")?,
+        project: Some(text("project")?).filter(|p| !p.is_empty()),
+        name: text("name")?,
+        title: text("title")?,
+        text: text("text")?,
+        file: text("file")?,
+        line: v.get("line").map_or(Some(0), Value::as_u64)? as usize,
+    })
+}
+
 /// The project's items as earlier commits held them, kept from one judgement to the next.
 #[derive(Clone, Default)]
 pub struct Kept(Arc<Mutex<Versions>>);
@@ -124,6 +399,24 @@ pub fn results(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> Results {
             ..Results::default()
         },
     }
+}
+
+/// Where the files `args` names are or would be, each name whole: the same for the same files
+/// named from another directory.
+pub fn places(ws: &Workspace, args: &ResultsArgs) -> Vec<String> {
+    let bases = ws.bases();
+    let names = args.paths.iter().map(|p| p.trim());
+    let mut out: Vec<String> = (names.filter(|p| !p.is_empty()))
+        .map(|raw| {
+            let raw = &plain(Path::new(raw));
+            let at = glob_dir(raw).unwrap_or(raw);
+            let base = (bases.iter()).find(|b| crate::store::exists(&b.join(at)));
+            plain(&base.unwrap_or(&bases[0]).join(raw))
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Results> {

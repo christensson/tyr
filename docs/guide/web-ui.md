@@ -234,7 +234,8 @@ A list or table in an item's text whose query fails says why in its place, as Do
 
 ### Check
 
-Check has two views. **Problems** lists what `tyr check` finds in the terminal UI's groups:
+Check has two views, and a third, [Results](#results-of-a-test-run), where the model has events.
+**Problems** lists what `tyr check` finds in the terminal UI's groups:
 errors, gaps (a link a rule requires or wants and an item lacks, see
 [Coverage](model.md#coverage)) and warnings; the top bar counts them the same way. A click
 on a problem focuses its item, and a `suspect-link` or `unreviewed-link` warning has a
@@ -253,6 +254,29 @@ left](configuration.md#editing-behaviour) above both views, until the files are 
 
 **Coverage** shows each rule as a sentence with how many items have the link, and the items
 without it, as `tyr coverage` does.
+
+#### Results of a test run
+
+```sh
+tyr webui --events 'build/logs/*.log'       # opens on the results
+```
+
+**Results** shows what the run leaves open, the worst first, and why, down to the failing test, its
+run and the line in the log, in the words and order of `tyr events --strict` and of the
+[terminal UI](events.md#in-the-terminal-ui). Further down are the problems in the events, the
+notes, the files read and what is not open. A click on a row, or ↑ ↓, focuses its item, which the
+item pane shows; the selected row stands whole below the list, with **Copy the place** for the
+file and line, to open it in your editor.
+
+- It is **not the evidence**: the command whose output is stands above the rows, with a button that
+  copies it. No count, mark or verdict elsewhere in the web UI changes with the results.
+- When a file, the project or its history changes, the view says `may be out of date` and why, and
+  follows by itself, as the terminal UI does. It says so too when the server stops answering.
+- The server reads the files you named when you started it, and no others: the page can't name any.
+  They belong to the project you started it in, so with another project chosen in the top bar the view
+  shows no results.
+- `tyr webui --events` for a project whose web UI runs already opens it when it shows the same
+  files. With others it says so: stop the running one (Ctrl+C) and start again.
 
 ### Review
 
@@ -730,7 +754,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | Ctrl+K, `/` | Go to an item, a document (by path) or a command (**Go to…** in the top bar) |
 | Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
 | `1` – `8` | Browse, Document, Search (in its box when nothing is searched), Check, Review, Impact, Log, Model |
-| ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more); in Log, Impact and Review, the previous or next row of the list, as a click on it |
+| ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more); in Log, Impact, Review and Check's Results, the previous or next row of the list, as a click on it |
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box; in Review, show only some links (`F` all) |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |

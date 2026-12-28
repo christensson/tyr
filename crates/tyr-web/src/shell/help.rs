@@ -13,7 +13,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "↑ ↓, j k",
-        "the previous or next item in the tree; the list's row in Search, Log, Impact, Review",
+        "the previous or next item in the tree; the list's row in Search, Log, Impact, Review and Check's Results",
     ),
     (
         "f",

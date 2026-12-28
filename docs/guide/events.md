@@ -821,5 +821,14 @@ requirement and test judged is there with its verdict.
 - `--head REV` with `tyr events … --tui` judges [at a version](#judging-a-version-that-was-released); the
   items beside the rows are those of now, and one that is gone since is said to be so.
 
-Not yet: events in the web UI, a status carried up `refines`, and reading
+## In the web UI
+
+```sh
+tyr webui --events 'build/logs/*.log'
+```
+
+[Results](web-ui.md#results-of-a-test-run) in Check shows the same rows in the browser, by the same
+rules: they are followed as their files change and are not the evidence.
+
+Not yet: a status carried up `refines`, and reading
 JUnit or CTest results without tags.

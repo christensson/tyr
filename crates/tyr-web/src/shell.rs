@@ -708,12 +708,13 @@ fn keys() {
             }
             "j" | "ArrowDown" | "k" | "ArrowUp" => {
                 let down = k == "j" || k == "ArrowDown";
-                // Log, Impact and Review: their own list's rows, as in the TUI.
+                // Log, Impact, Review and Check's results: their own rows, as in the TUI.
                 let p = s.route.with_untracked(|r| r.persp);
-                if views::steps_own_list(p) {
-                    if views::step_list(p, down) {
-                        e.prevent_default();
-                    }
+                let stepped = views::step_list(p, down);
+                if stepped {
+                    e.prevent_default();
+                }
+                if stepped || views::steps_own_list(p) {
                     return;
                 }
                 // From the tree's row of the focus kept (the one clicked or stepped to).
@@ -751,6 +752,7 @@ fn keys() {
             }
             "r" => {
                 s.reload();
+                s.results_may_differ(None);
                 s.toast("Read the project again", false);
             }
             // `A` as in the terminal UI, where `a` adds a link.

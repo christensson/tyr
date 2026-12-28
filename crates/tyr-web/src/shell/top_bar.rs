@@ -320,7 +320,7 @@ pub(super) fn TopBar() -> impl IntoView {
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
             <div class="top-end">
-            <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
+            <button class="chip-btn check-chip" on:click=move |_| s.problems()
                 title=chip_title
                 aria-label=chip_title>
                 {part(move || {

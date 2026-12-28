@@ -1672,6 +1672,10 @@ pub struct WebuiCli {
     /// Print the address instead of opening the browser.
     #[arg(long)]
     pub no_open: bool,
+    /// Files of a test run, for Results in Check: what is open and why, as `tyr events`
+    /// says it (one file, or a glob in quotes; repeatable).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub events: Vec<String>,
     /// Browse and review without changing any file.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,

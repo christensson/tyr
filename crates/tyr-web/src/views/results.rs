@@ -1,0 +1,528 @@
+//! Results, the view of Check that shows a test run (ADR 0060): the lines and rows the core
+//! makes of the files named when the server started. Nothing is judged here, and what is shown
+//! says that it may be out of date from the moment something is known to have changed under it
+//! until the server's next answer.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tyr_core::api::events::OpenRow;
+use tyr_core::api::events::results::{
+    LOOKING, PROJECT_CHANGED, PROJECT_UNREAD, Part, Results, Shown, Tone,
+};
+
+use super::review::rows::{ROW_H, in_sight, scrolled};
+use super::*;
+use crate::effects::{memo, part};
+
+/// The list, a scrolling part of its own.
+const LIST: &str = "#results-list";
+
+/// The button for the selected row's place.
+const COPIES: &str = ".results-foot button";
+
+/// The place of what the windows were told of the result files, in [`asked_now`].
+const TOLD: usize = 3;
+/// The place of whether the project on disk can't be read.
+const UNREAD: usize = 4;
+
+/// All that an answer depends on, as this window knows it: an answer to another question than
+/// this one is out of date. A change of the project counts from when the server tells of it,
+/// before its items are read.
+fn asked_now() -> Value {
+    let s = store();
+    let project = s.route.with(|r| r.project.clone());
+    let (changes, unread) = (s.changes_told.get(), s.broken().is_some());
+    let told = s.results_told.with(|t| t.0);
+    json!([project, changes, s.vcs_rev.get(), told, unread])
+}
+
+/// Why the answer to the question `asked` may be out of date `now`, and whether another one is
+/// on its way. `told`: what the server said of the files last; `stale`: what it said with the
+/// answer; `live`: it can tell this window of changes.
+pub fn doubt(
+    asked: &Value,
+    now: &Value,
+    told: Option<&str>,
+    stale: Option<&str>,
+    live: bool,
+) -> (Option<String>, bool) {
+    if !live {
+        let why = "the server does not answer, so no change is seen";
+        return (Some(why.to_string()), false);
+    }
+    if asked == now {
+        return (stale.map(str::to_string), false);
+    }
+    let unread = now[UNREAD] == true;
+    let why = match asked[TOLD] == now[TOLD] {
+        _ if unread => PROJECT_UNREAD,
+        true => PROJECT_CHANGED,
+        false => told.unwrap_or(LOOKING),
+    };
+    (Some(why.to_string()), !unread)
+}
+
+/// The row to select in `r`, and whether its item takes the focus: `k`, the one selected, until
+/// another item is focused (`moved`) that has a row; without one, the first.
+pub fn settle(r: &Results, k: Option<usize>, focus: &Focus, moved: bool) -> Option<(usize, bool)> {
+    let of = |k: usize| r.item_row(k).filter(|i| i.project.is_none());
+    let first = |id: &str| {
+        let is = |&n: &usize| r.rows[n].level > 0 && of(n).is_some_and(|i| i.id == id);
+        (0..r.rows.len()).find(is)
+    };
+    let k = k.filter(|&k| k < r.rows.len());
+    match (focus, k) {
+        (Focus::Id(f), Some(k)) if moved && of(k).is_none_or(|i| i.id != *f) => {
+            Some((first(f).unwrap_or(k), false))
+        }
+        (_, Some(k)) => Some((k, false)),
+        (Focus::Id(f), None) if first(f).is_some() => Some((first(f)?, false)),
+        // Its item is not known yet.
+        (Focus::Pending(_), None) => None,
+        (_, None) => Some((r.nearest(0, true)?, true)),
+    }
+}
+
+/// The class of a tone, whose colours the style sheet has.
+fn class_of(t: Tone) -> &'static str {
+    match t {
+        Tone::Plain => "",
+        Tone::Muted => "muted",
+        Tone::Warn => "warn",
+        Tone::Strong => "strong",
+        Tone::Failed => "failed",
+    }
+}
+
+/// What is shown, and which row of it is selected.
+#[derive(Clone, Copy)]
+struct List {
+    shown: Memo<Option<Arc<Shown>>>,
+    sel: RwSignal<Option<usize>>,
+    /// The rows drawn.
+    seen: RwSignal<(usize, usize)>,
+}
+
+impl List {
+    fn count(self) -> usize {
+        (self.shown)
+            .try_with_untracked(|s| s.as_ref().map_or(0, |s| s.results.rows.len()))
+            .unwrap_or(0)
+    }
+
+    /// The user selects row `k`: its item is focused, where it is one of this project.
+    fn choose(self, k: usize) {
+        let Some(shown) = self.shown.get_untracked() else {
+            return;
+        };
+        self.sel.set(Some(k));
+        if let Some(i) = here(&shown.results, k) {
+            store().focus_row(&i);
+        }
+    }
+
+    fn step(self, down: bool) -> bool {
+        let Some(shown) = self.shown.get_untracked() else {
+            return false;
+        };
+        let k = self.sel.get_untracked().map_or(0, |k| match down {
+            true => k + 1,
+            false => k.saturating_sub(1),
+        });
+        let to = shown.results.nearest(k, down);
+        to.into_iter().for_each(|k| self.choose(k));
+        to.is_some()
+    }
+
+    fn look(self) {
+        let n = self.count();
+        let now = crate::keyboard::drawn_one(LIST).map_or((0, 0), |l| {
+            in_sight(f64::from(l.scroll_top()), f64::from(l.client_height()), n)
+        });
+        if self.seen.try_get_untracked().is_some_and(|s| s != now) {
+            self.seen.set(now);
+        }
+    }
+
+    /// The selected row follows the answers and the focused item, and stays in sight.
+    fn follow(self) {
+        let last = StoredValue::new(None::<(Arc<Shown>, Option<Focus>)>);
+        crate::effects::effect(move || {
+            let Some(shown) = self.shown.get() else {
+                return;
+            };
+            let (r, focus) = (&shown.results, focus());
+            let (was, focused) = last.get_value().unzip();
+            let k = self.sel.get_untracked();
+            // The same row in a new answer, else what stands in its place.
+            let again = match (&was, k) {
+                (Some(w), Some(k)) if !Arc::ptr_eq(w, &shown) => {
+                    r.row_again(&w.results.rows, k).ok_or(k)
+                }
+                _ => k.ok_or(0),
+            };
+            let moved = focused.flatten().is_none_or(|f| f != focus);
+            last.set_value(Some((shown.clone(), Some(focus.clone()))));
+            let to = match (again, was.is_some() && k.is_some()) {
+                (Err(k), true) => r.nearest(k, true).map(|k| (k, true)),
+                (again, _) => settle(r, again.ok(), &focus, moved),
+            };
+            self.sel.set(to.map(|(k, _)| k));
+            if let Some((k, true)) = to
+                && let Some(i) = here(r, k)
+            {
+                store().follow_row(&i);
+            }
+        });
+        // Scrolled to when another row is selected, not when the user scrolled away from it.
+        let at = StoredValue::new(None::<usize>);
+        crate::effects::effect(move || {
+            let (k, _) = (self.sel.get(), store().panes.win.get());
+            self.shown.track();
+            let see = move || {
+                if at.try_get_value().is_some_and(|was| was != k) {
+                    at.set_value(k);
+                    if let (Some(k), Some(l)) = (k, crate::keyboard::drawn_one(LIST)) {
+                        let (top, high) = (l.scroll_top(), l.client_height());
+                        let row = k as f64 * ROW_H;
+                        let to = scrolled(f64::from(top), f64::from(high), 0.0, row);
+                        if to as i32 != top {
+                            l.set_scroll_top(to as i32);
+                        }
+                    }
+                }
+                self.look();
+            };
+            set_timeout(see, Duration::ZERO);
+        });
+    }
+
+    /// The rows in sight, at their place in a list as high as all of them.
+    fn view(self) -> AnyView {
+        part(move || {
+            let shown = self.shown.get()?;
+            let r = &shown.results;
+            let n = r.rows.len();
+            let to = self.seen.get().1.min(n);
+            let from = self.seen.get().0.min(to);
+            let rows = (from..to).map(|k| self.row(r, k)).collect_view();
+            let (high, above) = (n as f64 * ROW_H, from as f64 * ROW_H);
+            let place = format!("height: {high}px; padding-top: {above}px");
+            Some(view! { <ul style=place>{rows}</ul> })
+        })
+    }
+
+    fn row(self, r: &Results, k: usize) -> AnyView {
+        let row = &r.rows[k];
+        let tone = class_of(r.tone(k));
+        let said = (row.line().into_iter())
+            .map(|(p, t)| {
+                let class = match p {
+                    Part::Name => "name",
+                    Part::Word => tone,
+                    Part::Text => "text",
+                    Part::Title => "title",
+                };
+                view! { <span class=class>{t.to_string()}</span> }
+            })
+            .collect_view();
+        if row.level == 0 {
+            let n = row.text.clone();
+            return view! { <li class="r0"><h3>{said}</h3><span class="count">{n}</span></li> }
+                .into_any();
+        }
+        let place =
+            (row.place()).map(|p| view! { <span class="where"><bdi>{p}</bdi></span> }.into_any());
+        view! {
+            <li class=format!("r{}", row.level) class:active=move || self.sel.get() == Some(k)
+                on:click=move |_| if selecting() { self.choose(k) }>{said}{place}</li>
+        }
+        .into_any()
+    }
+
+    /// The selected row, whole, with what can be done with it.
+    fn foot(self) -> AnyView {
+        // Not drawn again as the same is judged again: its buttons keep the keyboard.
+        let row = memo(move || {
+            let shown = self.shown.get()?;
+            let k = self.sel.get()?;
+            let r = &shown.results;
+            let row = r.rows.get(k)?;
+            Some((
+                row.clone(),
+                r.path_of(row),
+                r.item_row(k).cloned().unwrap_or_default(),
+            ))
+        });
+        part(move || {
+            let (row, path, item) = row.get()?;
+            if crate::keyboard::is_in(".results-foot") {
+                crate::keyboard::after(&[COPIES, LIST]);
+            }
+            Some(foot_view(&row, path, &item))
+        })
+    }
+}
+
+fn foot_view(row: &OpenRow, path: Option<String>, item: &OpenRow) -> AnyView {
+    let s = store();
+    let (id, local) = (item.id.clone(), item.project.is_none());
+    let gone = move || {
+        let gone =
+            local && !id.is_empty() && s.index.with(|i| i.find(&id).is_none()) && s.index_here();
+        gone.then_some("not in the project now: ")
+            .unwrap_or_default()
+    };
+    let copies = path.map(|p| {
+        let title = format!("Copy {p}");
+        view! {
+            <button class="sm" title=title on:click=move |_| crate::shell::copy(&p, "the place")>
+                {icon(Icon::Copy)}"Copy the place"</button>
+        }
+        .into_any()
+    });
+    let there = (item.project.as_ref())
+        .filter(|p| s.served_ids().contains(p))
+        .map(|p| {
+            let to = crate::shell::other_route(p, &item.id);
+            crate::shell::route_chip(item.name.clone(), item.title.clone(), to)
+        });
+    view! {
+        <div class="results-foot">
+            <p>{part(move || gone())}{row.whole()}</p>
+            {there}{copies}
+        </div>
+    }
+    .into_any()
+}
+
+/// The name of the item that row `k` is about, where it is one of this project as it is now.
+fn here(r: &Results, k: usize) -> Option<String> {
+    let i = r.item_row(k).filter(|i| i.project.is_none())?;
+    store()
+        .index
+        .with_untracked(|x| x.find(&i.id).map(Row::name))
+}
+
+pub(super) fn results() -> AnyView {
+    let s = store();
+    let now = memo(asked_now);
+    // Asked once the server tells this window of changes: one made before would go unseen.
+    let ready = memo(move || s.results_told.with(|t| t.0 > 0));
+    let read = crate::effects::resource_for(
+        move || now.with(|n| n[0].to_string()),
+        move || {
+            let (asked, ready) = (now.get(), ready.get());
+            let p = asked[0].as_str().unwrap_or_default().to_string();
+            async move {
+                if !ready || p.is_empty() {
+                    return None;
+                }
+                let r = api::read(&p, "results", json!({})).await;
+                // With the question: what is shown while another one is asked is of this one.
+                Some(r.map(|shown| json!([asked, shown])))
+            }
+        },
+    );
+    // The answer for the project shown, with its question.
+    let answer = memo(move || {
+        let a = read.get()??;
+        let a = a.map_err(|e| e.message).and_then(|v| {
+            let not = "The server's answer cannot be read: load the page again";
+            let shown = Shown::read(&v[1]).ok_or_else(|| not.to_string())?;
+            Ok((v[0].clone(), Arc::new(shown)))
+        });
+        match &a {
+            Ok((asked, _)) if now.with(|n| n[0] != asked[0]) => None,
+            _ => Some(a),
+        }
+    });
+    let shown = memo(move || answer.get()?.ok().map(|(_, shown)| shown));
+    let doubts = memo(move || {
+        let told = s.results_told.with(|t| t.1.clone());
+        answer.with(|a| match a {
+            Some(Ok((asked, shown))) => now.with(|n| {
+                let stale = shown.stale.as_deref();
+                doubt(asked, n, told.as_deref(), stale, s.live.get())
+            }),
+            _ => (None, true),
+        })
+    });
+    let list = List {
+        shown,
+        sel: RwSignal::new(None),
+        seen: RwSignal::new((0, 0)),
+    };
+    list.follow();
+    steps_list(Persp::Check, move |down| list.step(down));
+    let tick = RwSignal::new(0u32);
+    let aged = move || {
+        tick.try_update(|t| *t = t.wrapping_add(1));
+    };
+    if let Ok(h) = set_interval_with_handle(aged, Duration::from_secs(30)) {
+        on_cleanup(move || h.clear());
+    }
+    let head = memo(move || {
+        tick.track();
+        let (why, again) = doubts.get();
+        shown.with(|v| {
+            let v = v.as_ref().filter(|v| v.none.is_none())?;
+            let secs = (js_sys::Date::now() / 1000.0) as u64;
+            Some(v.results.head(v.at, secs, why.as_deref(), again, false))
+        })
+    });
+    let command = memo(move || {
+        shown.with(|v| {
+            let r = &v.as_ref().filter(|v| v.at > 0)?.results;
+            r.refused.is_none().then(|| r.command.clone())
+        })
+    });
+    let instead = memo(move || match answer.get()? {
+        Err(e) => Some(Err(e)),
+        Ok((_, v)) => v.none.clone().map(Ok),
+    });
+    view! {
+        <div class="run-results" class:stale=move || doubts.with(|d| d.0.is_some())>
+            {part(move || instead.get().map(|why| match why {
+                Err(e) => view! { <p class="error-text">{crate::shell::said(&e)}</p> }.into_any(),
+                Ok(why) => view! { <p class="muted">{crate::shell::said(&sentence(&why))}</p> }.into_any(),
+            }))}
+            {part(move || answer.with(Option::is_none).then(|| crate::shell::loading_block("Judging the run…")))}
+            <div class="results-head">
+                {part(move || head.get().map(|lines| lines.into_iter().map(|(t, l)| {
+                    view! { <p class=class_of(t)>{crate::shell::said(&l)}</p> }
+                }).collect_view()))}
+                {part(move || command.get().map(|c| view! {
+                    <button class="sm" title="Copy the command whose output is the evidence" on:click=move |_| crate::shell::copy(&c, "the command")>
+                        {icon(Icon::Copy)}"Copy the command"</button>
+                }))}
+            </div>
+            // Not drawn again with the answers: the keyboard in it stays, and where it is scrolled.
+            <div id="results-list" tabindex="0" role="region" aria-label="Results" on:scroll=move |_| list.look()>{list.view()}</div>
+            {list.foot()}
+        </div>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tyr_core::api::events::results::FILES_CHANGED;
+
+    fn question(project: &str, changes: u64, history: u64, told: u64, unread: bool) -> Value {
+        json!([project, changes, history, told, unread])
+    }
+
+    /// <tyr-item id="64896ff2-4b81-46d4-a776-8c543d39bdd7" type="unittest">
+    /// An answer to an earlier question than the one that stands now is out of date, whatever
+    /// changed: the files, the project, its history, or that it can't be read. So is every
+    /// answer while the server is not heard, and one the server gives as out of date. Only the
+    /// answer to the present question is shown without a doubt.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_older_answer_is_never_current() {
+        let now = question("p", 5, 2, 3, false);
+        assert_eq!(doubt(&now, &now, None, None, true), (None, false));
+        // What the server said of the files before this answer says nothing of it.
+        assert_eq!(
+            doubt(&now, &now, Some(FILES_CHANGED), None, true),
+            (None, false)
+        );
+        let stale = doubt(&now, &now, None, Some(FILES_CHANGED), true);
+        assert_eq!(stale, (Some(FILES_CHANGED.into()), false));
+        let files = question("p", 5, 2, 2, false);
+        let said = doubt(&files, &now, Some(FILES_CHANGED), None, true);
+        assert_eq!(said, (Some(FILES_CHANGED.into()), true));
+        assert_eq!(
+            doubt(&files, &now, None, None, true),
+            (Some(LOOKING.into()), true)
+        );
+        for older in [question("p", 4, 2, 3, false), question("p", 5, 1, 3, false)] {
+            let said = doubt(&older, &now, None, None, true);
+            assert_eq!(said, (Some(PROJECT_CHANGED.into()), true));
+        }
+        let unread = question("p", 5, 2, 3, true);
+        let said = doubt(&now, &unread, None, None, true);
+        assert_eq!(said, (Some(PROJECT_UNREAD.into()), false));
+        assert!(
+            doubt(&now, &now, None, None, false).0.is_some(),
+            "not heard"
+        );
+    }
+
+    fn rows() -> Results {
+        let row = |level, id: &str, project: Option<&str>| OpenRow {
+            level,
+            id: id.into(),
+            project: project.map(str::to_string),
+            ..OpenRow::default()
+        };
+        let mut r = Results::default();
+        r.rows = vec![
+            row(0, "", None),
+            row(1, "req-1", None),
+            row(2, "test-1", None),
+            row(3, "", None),
+            row(1, "req-1", Some("other")),
+            row(1, "", None),
+            row(1, "req-2", None),
+        ];
+        r
+    }
+
+    /// <tyr-item id="7a9731a8-4983-4cf1-8ae6-3ea42c4bd5ac" type="unittest">
+    /// The results open on the row of the focused item, or on the first row, whose item then
+    /// takes the focus; a heading is never selected, nor an item of another project taken for
+    /// one of this. The selected row stays while no other item is focused, and where the item
+    /// focused has no row.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_selected_row_follows_the_focused_item() {
+        let r = rows();
+        let id = |s: &str| Focus::Id(s.into());
+        assert_eq!(settle(&r, None, &id("test-1"), true), Some((2, false)));
+        assert_eq!(settle(&r, None, &id("none"), true), Some((1, true)));
+        assert_eq!(settle(&r, None, &Focus::Pending("x".into()), true), None);
+        // On a result of the test: the focus is the test's.
+        assert_eq!(settle(&r, Some(3), &id("test-1"), true), Some((3, false)));
+        assert_eq!(settle(&r, Some(3), &id("req-2"), true), Some((6, false)));
+        assert_eq!(settle(&r, Some(3), &id("req-2"), false), Some((3, false)));
+        assert_eq!(settle(&r, Some(3), &id("none"), true), Some((3, false)));
+        assert_eq!(settle(&r, Some(4), &id("req-1"), true), Some((1, false)));
+        assert_eq!(
+            settle(&Results::default(), Some(2), &id("req-1"), true),
+            None
+        );
+    }
+
+    /// <tyr-item id="8d47c3c0-4725-479a-98b0-5c26a977e477" type="unittest">
+    /// The results view judges nothing: it takes the answer through the core's reader, names no
+    /// field of it, and has no word of an outcome of its own. It draws an answer for the project
+    /// it was asked for only.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_view_only_draws_what_the_core_said() {
+        let all = include_str!("results.rs");
+        let code = &all[..all.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("Shown::read(&v[1])"));
+        assert!(!code.contains("[\""), "a field read by name");
+        for word in ["\"pass\"", "\"fail\"", "\"none\"", "outdated"] {
+            assert!(!code.contains(word), "{word}");
+        }
+        assert!(code.contains("if now.with(|n| n[0] != asked[0]) => None"));
+        // A change counts as soon as it is told, not once its items are read.
+        let events = include_str!("../state.rs");
+        let told = events.find("Event::Changed {").unwrap();
+        let first = &events[told..][..events[told..].find("self.waited()").unwrap()];
+        assert!(first.contains("self.changes_told.update"));
+        // Nothing read as Check is made draws it all again, and the results with it.
+        let check = include_str!("check.rs");
+        assert_eq!(check.matches("writable").count(), 1);
+        assert!(check.contains("memo(crate::edit::writable)"));
+    }
+}

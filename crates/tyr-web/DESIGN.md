@@ -157,7 +157,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   an icon, and the first to go where the bar is short of room (the tooltip has it); in Check a last group
   "Only with --strict", heading and messages in `--muted`, no icons, and what it is in one
   line; in the item pane a last section of that name. What a write cut off left stands above
-  Check's views as a `.alert-warning`. The order on screen is
+  Check's views as a `.alert-warning`. Check's third view, Results (a model with events), is as high
+  as its place: the lines above the rows (`.results-head`, the core's, in its `Tone`s: `--err`,
+  `--warn`, `--muted`, 600), the only part that scrolls (`#results-list`, rows of 32 px, those in sight
+  drawn, one Tab stop, the place in a log cut at its start), and the selected row whole
+  (`.results-foot`) with Copy the place. No green and no ✓: it is not the evidence. What may be out of
+  date is drawn at 75 % under the line that says why. The order on screen is
   the page's, and so the Tab order. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select

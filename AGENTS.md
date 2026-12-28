@@ -65,7 +65,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   both UIs (`judged`: read at once with the hash that is marked, `ops/judged`), `review/shown.rs` the
   groups and choices of a browser, in the core's words (`ops/groups`, `ops/narrow`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end;
-  `events/results.rs` a run as a UI shows it, and when to judge it again; ADR 0060),
+  `events/results.rs` a run as a UI shows it, its words above the rows, what stands out, and when to judge it again; `Shown` is how it goes to the browser; ADR 0060),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
   (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `trace.rs` the trace schema
@@ -120,7 +120,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo; `reading` runs a read until nobody waits for it), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
+  `results.rs` (a run's results for the web UI: judged when a browser asks, ADR 0060), `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
   (assets gzipped), `address.rs` (where the server is reached), `point.rs` (point requests,
   ADR 0023), `tests.rs` (its tests; `tests/family.rs` a product and the projects using it);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
@@ -129,7 +129,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`,
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
-  `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
+  `overview.rs` `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says) `diff.rs` (the diff panel) `impact.rs`
   `review.rs` (`review/card.rs` its cards, `review/rows.rs` the list's rows, what is chosen, only those in sight drawn,
   `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
   `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),

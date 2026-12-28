@@ -50,4 +50,8 @@ looks like one of now.
 
 - A run on a machine whose log never arrived is not known to a UI either: the model's expected runs
   (ADR 0055) name it.
-- The web UI shows the same view from the same functions; it is to come.
+- The web UI shows the same view from the same functions (`Shown`, which the server writes and the
+  browser reads through the core). Which files it shows is said on the command line that starts it and
+  by no request, and only for the project it was started in. The server looks at them while a window is
+  open and judges when one asks; an answer to an earlier question than the present one says that it
+  may be out of date.

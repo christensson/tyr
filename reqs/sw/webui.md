@@ -921,3 +921,27 @@ Typing in the text editor shall lay out the items of the document around it agai
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f661a0c5-4366-436f-a282-57280d0dbe1a" type="sw-req" status="implemented">
+```
+
+### Results in the web UI
+
+The web UI shall take the files of a test run when it starts (`tyr webui --events PATH`, repeatable) and show in Check, beside the problems and the coverage, what they leave open, with the words, order, states and rows of the terminal UI (SW-TUI-62), from the requirement down to the line in the log, whose place can be copied. It judges nothing itself: verdict, counts, rows and what stands out are the core's.
+
+What is shown shall never be more than it is:
+
+- When the files, the project or its history changed since they were judged, when the project can't be read, or when the server does not answer, the view says that it may be out of date and why, until the server's next answer. Files that are gone show the refusal of `tyr events` and nothing else.
+- Results are those of the project the files were named for: with another project chosen the view says so and shows none.
+- No request names a file: a browser gets the results of the files named on the command line and of no others.
+- A web UI that runs already is opened again only with the same files; with others `tyr webui --events` is refused and names those it shows.
+- Outside this view no count, mark or verdict changes with the results.
+
+While a window is open, the files shall be looked at every 2 s and the view follow their change; a run still being written is waited for as in the terminal UI. The selected row stays what it was when they are judged again, and so does the keyboard. ↑ ↓ and `j` `k` step the rows. Only the rows in sight are drawn, so that a run of thousands of results opens and scrolls as a short one. The view is in the address, so that a reload stays on it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-65</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```

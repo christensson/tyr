@@ -1541,3 +1541,89 @@ fn the_web_ui_reviews_in_an_external_project() {
         assert!(left.get("elsewhere").is_none(), "vcs {vcs}: {left}");
     }
 }
+
+/// <tyr-item id="fb9a4200-5132-4aec-8516-b446d4a85a13" type="integrationtest">
+/// `tyr webui --events` shows the files named from the directory it is started in, and opens on
+/// the results.
+///
+/// The page it opens is Check's results, of an item when one is given, and the server gives those
+/// of the files named. Started again with the same files, also named from another directory, or
+/// without any, it opens the running server; with others, or against a server without files, it
+/// is refused, naming the files that are shown. So are files a shell made of a pattern without
+/// quotes, and a model that knows no events.
+/// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn webui_shows_the_results_of_the_files_named() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let logs = d.path().join("test-results");
+    let run = |dir: &Path, args: &[&str]| {
+        tyr_core::vcs::command_outside_repository(EXE)
+            .args(args)
+            .current_dir(dir)
+            .env("NO_COLOR", "1")
+            .env(
+                "TYR_CONFIG",
+                d.path().join(".no-user-config/tyr-config.yml"),
+            )
+            .env("TYR_RUNTIME_DIR", runtime.path().join("tyr"))
+            .env("TYR_STATE_DIR", common::state_dir())
+            .output()
+            .unwrap()
+    };
+    let refused = |dir: &Path, args: &[&str]| {
+        let o = run(dir, args);
+        assert!(!o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8(o.stderr).unwrap()
+    };
+    let web = ["webui", "--no-open", "--port", "0", "--events"];
+    let s = start(&logs, runtime.path(), &[&web[..], &["run.log"]].concat(), 2);
+    let next = "&next=/p/tyr/brake-example/check?view=results";
+    assert!(s.lines[1].ends_with(next), "{:?}", s.lines);
+    let port = port_of(&s.lines[0]);
+    let headers = [
+        ("Authorization", web_bearer(runtime.path())),
+        ("Content-Type", "application/json".to_string()),
+    ];
+    let headers = headers.each_ref().map(|(k, v)| (*k, v.as_str()));
+    let ask = "/api/v1/projects/_/ops/results";
+    let (status, answer) = http(port, "POST", ask, &headers, "{}");
+    assert_eq!(status, 200, "{answer}");
+    let v = body(&answer)["result"].clone();
+    let shown = tyr_core::api::events::results::Shown::read(&v).unwrap();
+    assert!(shown.results.verdict.starts_with("failed: "), "{v}");
+    // The command that gives the evidence is the one to type where it was started.
+    assert!(shown.results.command.contains(" run.log"), "{v}");
+
+    // The same files, by another name; and none named.
+    let same = [&web[..], &["test-results/run.log", "SW-BRK-1"]].concat();
+    let again = start(d.path(), runtime.path(), &same, 2);
+    let lines = again.lines.concat();
+    assert!(lines.contains(&format!("127.0.0.1:{port}/")), "{lines}");
+    let next = "/check?item=SW-BRK-1%26view=results";
+    assert!(lines.contains(next), "{lines}");
+    let plain = start(d.path(), runtime.path(), &["webui", "--no-open"], 2);
+    let lines = plain.lines.concat();
+    assert!(lines.contains(&format!("127.0.0.1:{port}/")), "{lines}");
+    // Others.
+    let e = refused(d.path(), &[&web[..], &["test-results/hil.xml"]].concat());
+    assert!(
+        e.contains("with other result files (") && e.contains("run.log"),
+        "{e}"
+    );
+    assert!(e.contains("hil.xml") && e.contains("stop it"), "{e}");
+    // What a shell makes of `test-results/*` without quotes.
+    let left = ["test-results/hil.xml", "test-results/run.log"];
+    let e = refused(d.path(), &[&web[..], &left].concat());
+    assert!(e.contains("tyr webui --events"), "{e}");
+    drop(s);
+
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let (before, rest) = text.split_once("event_sources:").unwrap();
+    let after = rest.split_once("\n\n").map_or("", |(_, after)| after);
+    std::fs::write(&model, format!("{before}{after}")).unwrap();
+    let e = refused(d.path(), &[&web[..], &["test-results/run.log"]].concat());
+    assert!(e.contains("event"), "{e}");
+}

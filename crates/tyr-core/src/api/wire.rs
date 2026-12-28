@@ -325,6 +325,14 @@ pub enum Event {
     Check {
         project: String,
     },
+    /// The result files named for the project changed since they were judged, or were judged
+    /// anew: a window that shows them asks for them again
+    /// ([`Shown`](super::events::results::Shown)). `stale`: why what it shows is out of date.
+    Results {
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stale: Option<String>,
+    },
     /// A request to point the user at places (`tyr point`), new or changed: answered,
     /// a place seen, or marked by a change. A window shows it by its id.
     Point(PointRequest),

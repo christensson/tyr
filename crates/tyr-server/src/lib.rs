@@ -12,6 +12,7 @@ mod address;
 pub mod auth;
 pub mod hub;
 pub mod point;
+pub mod results;
 mod watch;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -82,6 +83,8 @@ pub struct Options {
     /// How often the watcher walks the whole tree for files that gained their first tag
     /// in place (ADR 0030); the user's `watch.walk_every`.
     pub walk_every: Duration,
+    /// The files of a test run to show in Check (`--events`), named for the opened project.
+    pub results: Option<results::Named>,
 }
 
 /// How often the watcher walks the whole tree unless told otherwise.
@@ -108,6 +111,7 @@ impl Options {
             point: false,
             relay: None,
             walk_every: WALK_EVERY,
+            results: None,
         }
     }
 }
@@ -197,6 +201,7 @@ impl Server {
         .map_err(|e| e.message)?;
         let mut hub = hub;
         hub.relay = opts.relay.clone();
+        hub.run = (opts.results.clone()).map(|n| Arc::new(results::Run::new(n)));
         let hub = Arc::new(hub);
         {
             let h = hub.clone();
@@ -244,6 +249,7 @@ impl Server {
                     post(downstream),
                 )
                 .route("/api/v1/projects/{project}/ops/find", post(find))
+                .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -292,6 +298,7 @@ impl Server {
         reads_end: Duration,
     ) -> Result<(), String> {
         watch::start(self.hub.clone(), self.walk_every);
+        results::watch(self.hub.clone(), watch::LOOK_EVERY, self.walk_every);
         let hub = self.hub.clone();
         let stopped = async move {
             stopped.await;
@@ -445,12 +452,17 @@ async fn auth_code(
 }
 
 /// `POST /api/v1/codes` (bearer only): a fresh login code, for a second `tyr webui` that
-/// opens the running server.
+/// opens the running server, with the result files this one shows.
 async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
     if auth::bearer(&headers).is_none() {
         return plain(StatusCode::FORBIDDEN, "a token is needed");
     }
-    axum::Json(serde_json::json!({"code": app.local.new_code(), "port": app.port})).into_response()
+    let answer = serde_json::json!({
+        "code": app.local.new_code(),
+        "port": app.port,
+        "events": app.hub.named_results(),
+    });
+    axum::Json(answer).into_response()
 }
 
 fn hello_of(app: &App, who: &Principal) -> Hello {
@@ -649,6 +661,30 @@ async fn shown(State(app): State<App>, UrlPath(project): UrlPath<String>) -> Res
         serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/results`: what the web UI's Check shows of the test run named when the server
+/// started ([`Shown`](tyr_core::api::events::results::Shown)). Which files those are, no
+/// request says: arguments are refused.
+async fn run_results(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let named = match body_of(&body) {
+        Ok(serde_json::Value::Null) => false,
+        Ok(v) => v.as_object().is_none_or(|o| !o.is_empty()),
+        Err(refused) => return *refused,
+    };
+    if named {
+        let e = tyr_core::err!(
+            InvalidInput,
+            "results: takes no arguments; the files are named with `tyr webui --events PATH`"
+        );
+        return answer(Err(e), 0);
+    }
+    let (out, revision) = app.hub.results(&project).await;
     answer(out, revision)
 }
 

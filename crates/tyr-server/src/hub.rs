@@ -36,7 +36,7 @@ use tyr_core::model::Model;
 use tyr_core::resolver::Locations;
 
 /// The version control's files with their times ([`tyr_core::vcs::watch_state`]).
-type VcsState = Vec<(PathBuf, Option<SystemTime>)>;
+pub(crate) type VcsState = Vec<(PathBuf, Option<SystemTime>)>;
 
 /// How a rescan finds what changed (ADR 0030).
 pub(crate) enum Scan {
@@ -92,6 +92,16 @@ impl Project {
                 s.unavailable.as_deref().unwrap_or("not loaded")
             )),
         }
+    }
+
+    /// [`Project::workspace`] with the state of its history, both as last published.
+    pub(crate) fn published(&self) -> tyr_core::Result<(Workspace, VcsState, u64)> {
+        let (ws, revision) = self.workspace()?;
+        let history = {
+            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            s.vcs_disk.clone()
+        };
+        Ok((ws, history, revision))
     }
 
     /// What the last write to the project left when it was cut off, as it is now; while
@@ -225,6 +235,8 @@ pub struct Hub {
     pub points: crate::point::Points,
     /// Passes an answer given here on to the other UIs (`Options::relay`).
     pub relay: Option<crate::Relay>,
+    /// The result files named for the opened project, and what they were judged as.
+    pub(crate) run: Option<Arc<crate::results::Run>>,
     /// The windows open on the events (and a terminal UI's link): who a request reaches.
     windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
@@ -399,6 +411,7 @@ impl Hub {
             locations,
             points: Default::default(),
             relay: None,
+            run: None,
             windows: Default::default(),
             gate: Default::default(),
             released: Default::default(),

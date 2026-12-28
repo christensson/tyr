@@ -348,3 +348,124 @@ fn a_target_of_two_types_is_in_a_row_of_each() {
     assert_eq!(r.rows[k + 1].id, id(0x11));
     assert!(!(r.rows.iter()).any(|r| r.word == TARGETS_PASS && r.title == "Results"));
 }
+
+/// <tyr-item id="6bfade4a-3407-4859-9b22-84e6092d47ad" type="unittest">
+/// What the server writes of a run's results is read back whole by the browser's reader, for
+/// every case with a run's results and for a refusal, each field in use somewhere; an answer
+/// that lacks a field, or has one of another kind, is not read at all.
+/// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_browser_reads_what_the_server_wrote() {
+    let mut used = std::collections::BTreeSet::new();
+    let mut rows = 0;
+    for name in cases::case_names() {
+        let dir = cases::cases_dir().join(&name);
+        let text = std::fs::read_to_string(dir.join("expected.json")).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let args: Vec<String> = serde_json::from_value(v["args"].clone()).unwrap_or_default();
+        let paths = cases::event_paths(&args);
+        let Ok(ws) = Workspace::open(&dir, Access::ReadOnly) else {
+            continue;
+        };
+        if paths.is_empty() {
+            continue;
+        }
+        let shown = Shown {
+            none: None,
+            at: 1_800_000_000,
+            stale: Some(FILES_CHANGED.into()),
+            results: results(&ws, &ResultsArgs { paths, head: None }, &Kept::default()),
+        };
+        let wire = serde_json::to_string(&shown.to_json()).unwrap();
+        let wire: Value = serde_json::from_str(&wire).unwrap();
+        assert_eq!(Shown::read(&wire), Some(shown), "{name}");
+        rows += wire["rows"].as_array().unwrap().len();
+        let row_fields = wire["rows"].as_array().into_iter().flatten().flat_map(|r| {
+            let r = r.as_object().unwrap();
+            r.keys().map(|k| format!("rows.{k}")).collect::<Vec<_>>()
+        });
+        used.extend(row_fields);
+        for (field, value) in wire.as_object().unwrap() {
+            if !value.is_null() {
+                used.insert(field.clone());
+            }
+            let mut other = wire.clone();
+            other.as_object_mut().unwrap().remove(field);
+            assert_eq!(Shown::read(&other), None, "{name}: without {field}");
+            other[field] = json!({"of": "another kind"});
+            assert_eq!(Shown::read(&other), None, "{name}: another {field}");
+        }
+    }
+    assert!(rows > 100, "{rows}");
+    let all = "against alert at command counts failed files open rows stale verdict \
+               rows.file rows.id rows.level rows.line rows.name rows.text rows.title rows.word";
+    for field in all.split_whitespace() {
+        assert!(used.contains(field), "{field}: in no case");
+    }
+    let of_another = Shown {
+        none: Some(NONE_NAMED_WEB.into()),
+        results: Results {
+            refused: Some("no such file".into()),
+            rows: vec![OpenRow {
+                level: 1,
+                project: Some("tyr/library".into()),
+                ..OpenRow::default()
+            }],
+            ..Results::default()
+        },
+        ..Shown::default()
+    };
+    assert_eq!(Shown::read(&of_another.to_json()), Some(of_another));
+    assert_eq!(Shown::read(&json!({"error": "x"})), None);
+}
+
+/// <tyr-item id="6f3add53-df64-4b9c-a815-7bb60cdfe03d" type="unittest">
+/// What stands above the rows says first that results may be out of date and why, always that they
+/// are not the evidence, and gives no verdict before anything was judged. A word that is no pass
+/// stands out in every row, and that of a heading only where something is open.
+/// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_head_says_how_sure_the_results_are() {
+    let (_d, dir) = two_tests();
+    let log = "<tyr-event-source type=\"run\"/>\n";
+    write(
+        &dir.join("logs/a.log"),
+        &format!("{log}{}", event(0x11, "passed")),
+        LONG_AGO,
+    );
+    let r = judged(&opened(&dir), &["logs/a.log"]);
+    let lines = r.head(1000, 1300, Some(FILES_CHANGED), true, false);
+    let first = format!("may be out of date: {FILES_CHANGED}; judging again…");
+    assert_eq!(lines[0], (Tone::Warn, first));
+    assert_eq!(lines[1].1, format!("judged 5 min ago; {NOT_THE_EVIDENCE}"));
+    assert_eq!(lines[2], (Tone::Failed, r.verdict.clone()));
+    let last = format!("{THE_EVIDENCE} `{}`", r.command);
+    assert_eq!(lines.last().unwrap(), &(Tone::Muted, last));
+    // Nothing judged yet: whatever the results hold, no verdict.
+    assert_eq!(
+        r.head(0, 1300, None, true, false),
+        [(Tone::Muted, "judging…".into())]
+    );
+    let unread = r.head(0, 1300, Some(PROJECT_UNREAD), false, false);
+    assert_eq!(unread, [(Tone::Warn, PROJECT_UNREAD.into())]);
+    for (k, row) in r.rows.iter().enumerate() {
+        let tone = r.tone(k);
+        match row.level {
+            0 => assert!(
+                k < r.open || row.word == PROBLEMS || tone == Tone::Plain,
+                "{row:?}"
+            ),
+            _ if row.word.is_empty() || row.word.starts_with("pass") => {
+                assert_eq!(tone, Tone::Plain, "{row:?}")
+            }
+            _ => assert_ne!(tone, Tone::Plain, "{row:?}"),
+        }
+    }
+    assert!(
+        (0..r.open).any(|k| r.rows[k].word == "none"),
+        "{:?}",
+        r.rows
+    );
+}

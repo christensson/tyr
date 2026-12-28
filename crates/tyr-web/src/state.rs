@@ -41,6 +41,13 @@ pub struct Store {
     pub rev: RwSignal<u64>,
     /// Bumped when the version control's state changes.
     pub vcs_rev: RwSignal<u64>,
+    /// How often the server said that the results of a run may be others, 0 until its stream
+    /// is open, and why those shown are out of date, as it said last.
+    pub results_told: RwSignal<(u64, Option<String>)>,
+    /// How many changes of the project shown the server told of, those not read yet included.
+    pub changes_told: RwSignal<u64>,
+    /// The project whose results Check showed last, unless it shows another view since.
+    pub left_results: StoredValue<Option<String>>,
     /// What `show` gave for the focused item, as the item pane read it: Browse takes
     /// the links to other projects from it, without reading it again.
     pub shown: RwSignal<Option<Value>>,
@@ -323,6 +330,9 @@ impl Store {
             }),
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
+            results_told: RwSignal::new((0, None)),
+            changes_told: RwSignal::new(0),
+            left_results: StoredValue::new(None),
             shown: RwSignal::new(None),
             index,
             model,
@@ -629,11 +639,25 @@ impl Store {
         }
     }
 
+    /// Check's problems, which the counts in the top bar lead to.
+    pub fn problems(&self) {
+        self.left_results.set_value(None);
+        self.persp(Persp::Check);
+        let mut r = self.route.get_untracked();
+        r.view = None;
+        self.go(r);
+    }
+
     pub fn persp(&self, p: Persp) {
         let mut r = self.route.get_untracked();
-        // Model opens on its Summary, and stays on the view shown when chosen again.
-        if !(p == Persp::Model && r.persp == Persp::Model) {
-            r.view = None;
+        // Model opens on its Summary, Check on the results if it was left on them (as in the
+        // terminal UI); each stays on the view shown when chosen again.
+        if p != r.persp {
+            let back = p == Persp::Check
+                && self
+                    .left_results
+                    .with_value(|l| l.as_ref() == Some(&r.project));
+            r.view = back.then(|| "results".to_string());
         }
         r.persp = p;
         if p == Persp::Document && r.file.is_none() {
@@ -1302,6 +1326,11 @@ impl Store {
         }
     }
 
+    /// The results shown of a run are asked for again; `why` they are out of date, if they are.
+    pub fn results_may_differ(&self, why: Option<String>) {
+        self.results_told.update(|t| *t = (t.0 + 1, why));
+    }
+
     pub fn on_event(&self, e: Event) {
         match e {
             Event::Hello(h) => {
@@ -1320,6 +1349,7 @@ impl Store {
                     });
                 self.requests.set(requests);
                 self.hello.set(Some(h));
+                self.results_may_differ(None);
                 if new_instance {
                     // Another count of revisions, which a clock set back starts lower:
                     // nothing read before is newer than what this server says.
@@ -1368,6 +1398,8 @@ impl Store {
                     });
                 }
                 if mine {
+                    // Before the items are read: results judged by those before are out of date.
+                    self.changes_told.update(|n| *n += 1);
                     // What the write waited for was another writer's: a change on disk.
                     if By::from(source) != By::Disk {
                         self.waited();
@@ -1441,6 +1473,11 @@ impl Store {
             Event::Check { project } => {
                 if project == self.project() {
                     self.read_check(&project);
+                }
+            }
+            Event::Results { project, stale } => {
+                if project == self.project() {
+                    self.results_may_differ(stale);
                 }
             }
             // A write of this server waits for another writer: a notice, in every window of

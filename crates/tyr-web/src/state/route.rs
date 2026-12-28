@@ -49,6 +49,10 @@ impl Persp {
             Persp::Model => "model",
         }
     }
+    /// Whether the address says which of its views is shown.
+    pub fn has_views(self) -> bool {
+        matches!(self, Persp::Model | Persp::Check)
+    }
     pub fn from_slug(s: &str) -> Option<Persp> {
         Persp::ALL.into_iter().find(|p| p.slug() == s)
     }
@@ -219,7 +223,8 @@ pub fn place_route(
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
 /// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
 /// adds what was searched, `&q=…`, and the sort, `&sort=-status`; Impact the version it
-/// compares with, `?base=v0.9`; Model its Source, `?view=source`.
+/// compares with, `?base=v0.9`; Model its Source, `?view=source`, and Check a run's results,
+/// `?view=results`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
@@ -228,7 +233,8 @@ pub struct Route {
     pub file: Option<String>,
     /// What Search searches for (only in Search).
     pub q: Option<String>,
-    /// Model's view other than the Summary: `source` (only in Model).
+    /// Model's view other than the Summary: `source`; Check's other than the problems and the
+    /// coverage: `results`.
     pub view: Option<String>,
     /// What Search's matches are sorted by, `-NAME` descending (only in Search).
     pub sort: Option<String>,
@@ -237,10 +243,10 @@ pub struct Route {
 }
 
 impl Route {
-    /// Only Model keeps a view and only Impact a base: the address drops them elsewhere, and
-    /// so does the route.
+    /// Only Model and Check keep a view and only Impact a base: the address drops them
+    /// elsewhere, and so does the route.
     pub fn drop_others(&mut self) {
-        if self.persp != Persp::Model {
+        if !self.persp.has_views() {
             self.view = None;
         }
         if self.persp != Persp::Impact {
@@ -280,7 +286,7 @@ impl Route {
             u.push_str(&encode(b));
             sep = '&';
         }
-        if let Some(v) = self.view.as_ref().filter(|_| self.persp == Persp::Model) {
+        if let Some(v) = self.view.as_ref().filter(|_| self.persp.has_views()) {
             u.push(sep);
             u.push_str("view=");
             u.push_str(&encode(v));
@@ -334,7 +340,7 @@ impl Route {
                 r.q = None;
                 r.sort = None;
             }
-            if p == Persp::Model {
+            if p.has_views() {
                 r.view = param("view=");
             }
             if p == Persp::Impact {

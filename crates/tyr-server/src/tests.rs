@@ -5,6 +5,7 @@ use tyr_core::api::shared::Round;
 use tyr_core::api::wire::Event;
 
 mod family;
+mod results;
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

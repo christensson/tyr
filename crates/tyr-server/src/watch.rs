@@ -25,7 +25,7 @@ use crate::Hub;
 use crate::hub::Scan;
 
 /// How often the files known to hold tags are looked at.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+pub(crate) const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 pub fn start(hub: Arc<Hub>, walk_every: Duration) {
     let notify = !std::env::var("TYR_WATCH").is_ok_and(|v| v == "poll");

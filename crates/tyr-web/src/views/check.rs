@@ -6,6 +6,28 @@ pub(super) fn check() -> AnyView {
     // Not the route: a row chosen does not draw the list again.
     let wait = crate::effects::memo(move || s.check_wait());
     let tab = RwSignal::new(false);
+    // In the address, as a run is looked at for long: a reload stays there.
+    let on_results =
+        crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some("results")));
+    crate::effects::effect(move || {
+        // Check left for another perspective comes back to them.
+        if s.route.with(|r| r.persp == Persp::Check) {
+            let on = on_results.get().then(|| s.project());
+            s.left_results.set_value(on);
+        }
+    });
+    let show = move |coverage: bool, results: bool| {
+        tab.set(coverage);
+        let mut r = s.route.get_untracked();
+        r.view = results.then(|| "results".to_string());
+        s.go(r);
+    };
+    // Only for a model that says what a run's events are.
+    let has_events = crate::effects::memo(move || {
+        on_results.get()
+            || s.model
+                .with(|m| m["events"].as_array().is_some_and(|e| !e.is_empty()))
+    });
     // The project whose findings of the strict check are all drawn.
     let all_strict = RwSignal::new(None::<String>);
     let broken = crate::effects::memo(move || s.broken().is_some());
@@ -30,15 +52,24 @@ pub(super) fn check() -> AnyView {
             }
         }
     });
+    // A memo, read where it is drawn: read here, every change of the project would draw all of
+    // Check again, and the results would lose their selected row and their place.
+    let can_write = crate::effects::memo(crate::edit::writable);
+    let coverage_on = move || tab.get() && !on_results.get();
+    let problems = move || !tab.get() && !on_results.get();
     view! {
-        <div class="pad check-view">
+        <div class="pad check-view" class:with-results=move || on_results.get()>
             <div class="toolbar">
                 <div class="seg" role="group" aria-label="Check">
-                    <button class:active=move || !tab.get() aria-pressed=move || (!tab.get()).to_string() on:click=move |_| tab.set(false)>{icon(Icon::Warning)}"Problems"</button>
-                    <button class:active=move || tab.get() aria-pressed=move || tab.get().to_string() on:click=move |_| tab.set(true)>{icon(Icon::Table)}"Coverage"</button>
+                    <button class:active=problems aria-pressed=move || problems().to_string() on:click=move |_| show(false, false)>{icon(Icon::Warning)}"Problems"</button>
+                    <button class:active=coverage_on aria-pressed=move || coverage_on().to_string() on:click=move |_| show(true, false)>{icon(Icon::Table)}"Coverage"</button>
+                    {part(move || has_events.get().then(|| view! {
+                        <button class:active=move || on_results.get() aria-pressed=move || on_results.get().to_string() on:click=move |_| show(false, true)
+                            title="What the files of a test run leave open, and why: tyr events">{icon(Icon::Run)}"Results"</button>
+                    }))}
                 </div>
-                {part(move || (!crate::edit::writable()).then(crate::edit::read_only_badge))}
-                {crate::edit::writable().then(|| {
+                {part(move || (!can_write.get()).then(crate::edit::read_only_badge))}
+                {part(move || can_write.get().then(|| {
                     let busy = RwSignal::new(false);
                     view! {
                         <button aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
@@ -46,16 +77,18 @@ pub(super) fn check() -> AnyView {
                             title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">
                             {part(move || if busy.get() { crate::icons::spinner().into_any() } else { icon(Icon::Tick).into_any() })}"Fix what tyr can"</button>
                     }
-                })}
+                }))}
             </div>
             // Not of the project left, while this one's check is read.
             {part(move || s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done)).map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> }))}
-            {part(move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
+            {part(move || only.get().filter(|_| problems()).map(|(_, _, label)| view! {
                 <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
                     {format!("In {label}")}{icon(Icon::X)}</button></div>
             }))}
-            {part(move || if tab.get() {
+            {part(move || if on_results.get() {
+                super::results::results()
+            } else if tab.get() {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
                     Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),

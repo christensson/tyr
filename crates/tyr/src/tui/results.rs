@@ -104,14 +104,9 @@ impl ResultsView {
         self.shown.rows.get(k)
     }
 
-    /// The row whose item the row `k` is about: itself, or the test above a result.
+    /// The row whose item the row `k` is about.
     pub fn row_of_item(&self, k: usize) -> Option<&OpenRow> {
-        let row = self.row(k)?;
-        match row.level {
-            3 => self.shown.rows[..k].iter().rev().find(|r| r.level < 3),
-            _ => Some(row),
-        }
-        .filter(|r| !r.id.is_empty())
+        self.shown.item_row(k)
     }
 
     /// Whether what is shown was judged by another state of the project or its history.
@@ -195,21 +190,9 @@ impl ResultsView {
         self.at = at;
         (self.stale, self.failed) = (None, None);
         (self.changed, self.waits) = (false, false);
-        self.sel = again.or_else(|| self.nearest(self.sel, true)).unwrap_or(0);
-    }
-
-    /// The row at `k`, or, where a heading is, the nearest one in the direction moved, else in
-    /// the other.
-    pub fn nearest(&self, k: usize, down: bool) -> Option<usize> {
-        let rows = &self.shown.rows;
-        let k = k.min(rows.len().checked_sub(1)?);
-        let is = |n: &usize| rows[*n].level > 0;
-        let forward = (k..rows.len()).find(is);
-        let back = (0..=k).rev().find(is);
-        match down {
-            true => forward.or(back),
-            false => back.or(forward),
-        }
+        self.sel = again
+            .or_else(|| self.shown.nearest(self.sel, true))
+            .unwrap_or(0);
     }
 
     /// Why what is shown may not be what the files say now.

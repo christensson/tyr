@@ -1,9 +1,8 @@
 //! The drawing of Results, the view of Check that shows a test run.
 
 use super::*;
-use tyr_core::api::activity::ago;
-use tyr_core::api::events::results::{NOT_THE_EVIDENCE, THE_EVIDENCE};
-use tyr_core::api::events::{EXCUSED, OpenRow};
+use tyr_core::api::events::OpenRow;
+use tyr_core::api::events::results::{Part, Tone};
 
 /// The results, whose lines are long: half of the width with the panes beside them, or, on a
 /// narrow terminal, all of it with one pane below.
@@ -32,71 +31,37 @@ pub(super) fn draw_beside_results(f: &mut Frame, app: &App, body: Rect) {
     }
 }
 
-fn color_of(word: &str) -> Color {
-    match word {
-        w if w.starts_with("fail") || w.starts_with("error") => Color::Red,
-        w if w.starts_with("pass") => Color::Reset,
-        _ => Color::Yellow,
+/// How the terminal shows what the core says stands out.
+fn style_of(tone: Tone) -> Style {
+    match tone {
+        Tone::Plain => Style::new(),
+        Tone::Muted => Style::new().fg(Color::DarkGray),
+        Tone::Warn => Style::new().fg(Color::Yellow),
+        Tone::Strong => Style::new().add_modifier(Modifier::BOLD),
+        Tone::Failed => Style::new().fg(Color::Red),
     }
 }
 
-/// What stands above the rows, always: how sure it is, the verdict, the counts, what it was
-/// judged by and when, and that it is not the evidence.
+/// What stands above the rows, always.
 fn head(app: &App) -> Vec<(String, Style)> {
     let v = &app.results;
-    let r = &v.shown;
-    let (dim, yellow) = (
-        Style::new().fg(Color::DarkGray),
-        Style::new().fg(Color::Yellow),
-    );
-    let mut out = Vec::new();
     let judging = v.job.as_ref().is_some_and(|j| j.judges) || v.due;
-    match (v.doubt(), v.at) {
-        (Some(why), 0) => out.push((why.to_string(), yellow)),
-        (None, 0) => out.push(("judging…".to_string(), dim)),
-        (Some(why), _) => {
-            let more = if judging && !app.project_unread {
-                "; judging again…"
-            } else {
-                ""
+    let lines = v.shown.head(
+        v.at,
+        crate::tui::app::tyr_server_now(),
+        v.doubt(),
+        judging && !app.project_unread,
+        !app.scope_paths.is_empty(),
+    );
+    (lines.into_iter())
+        .map(|(tone, l)| {
+            let style = match tone {
+                Tone::Failed => style_of(tone).add_modifier(Modifier::BOLD),
+                _ => style_of(tone),
             };
-            out.push((format!("may be out of date: {why}{more}"), yellow));
-        }
-        (None, _) => {}
-    }
-    if v.at == 0 {
-        return out;
-    }
-    // Before what a small terminal has no room for.
-    let when = format!("judged {}; {NOT_THE_EVIDENCE}", ago_words(v.at));
-    out.push((when, dim));
-    if let Some(why) = &r.refused {
-        out.push((why.clone(), yellow));
-        return out;
-    }
-    let of_verdict = match r.failed {
-        true => Style::new().fg(Color::Red),
-        false => Style::new(),
-    };
-    out.push((r.verdict.clone(), of_verdict.add_modifier(Modifier::BOLD)));
-    out.extend(r.alert.clone().map(|a| (a, yellow)));
-    out.extend(r.counts.iter().map(|c| (c.clone(), Style::new())));
-    out.push((r.against.clone(), dim));
-    if !app.scope_paths.is_empty() {
-        out.push((
-            "the whole run, also outside the paths given".to_string(),
-            yellow,
-        ));
-    }
-    out.push((format!("{THE_EVIDENCE} `{}`", r.command), dim));
-    out
-}
-
-fn ago_words(at: u64) -> String {
-    match ago(at, crate::tui::app::tyr_server_now()) {
-        now if now == "now" => now,
-        t => format!("{t} ago"),
-    }
+            (l, style)
+        })
+        .collect()
 }
 
 /// The Results pane.
@@ -152,7 +117,7 @@ fn draw_results(f: &mut Frame, app: &App, area: Rect) {
             let here = k == v.sel;
             let mark = if here && active { "▶" } else { " " };
             let mut left = vec![Span::raw(mark)];
-            let (words, right) = row_spans(r, k < v.shown.open);
+            let (words, right) = row_spans(r, v.shown.tone(k));
             left.extend(words);
             let mut line = row(left, right, width);
             if here {
@@ -177,7 +142,7 @@ fn draw_results(f: &mut Frame, app: &App, area: Rect) {
     if foot > 0
         && let Some(r) = v.row(v.sel)
     {
-        let mut text = whole(r);
+        let mut text = r.whole();
         if app.result_item_gone() {
             text = format!("not in the project now: {text}");
         }
@@ -192,62 +157,29 @@ fn draw_results(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// A row in one line, and what stands at its right end; `open`: of what is open.
-fn row_spans(r: &OpenRow, open: bool) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
-    let dim = Style::new().fg(Color::DarkGray);
-    let indent = Span::raw("  ".repeat(r.level.into()));
-    let place = (!r.file.is_empty()).then(|| format!("{}:{}", r.file, r.line));
-    let word = Style::new().fg(color_of(&r.word));
-    let mut left = vec![indent];
-    let mut say = |text: &str, style: Style| {
-        if !text.is_empty() {
-            left.push(Span::styled(format!("{text}  "), style));
-        }
+/// A row in one line, its word standing out as `tone` says, and what stands at its right end.
+fn row_spans(r: &OpenRow, tone: Tone) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let dim = style_of(Tone::Muted);
+    let word = match r.level {
+        0 => style_of(tone).add_modifier(Modifier::BOLD),
+        _ => style_of(tone),
     };
-    match r.level {
-        0 => {
-            let bold = match open || r.word.starts_with("problems") {
-                true => word.add_modifier(Modifier::BOLD),
-                false => Style::new().add_modifier(Modifier::BOLD),
-            };
-            debug_assert!(!open || r.word != EXCUSED);
-            say(&r.word, bold);
-            say(&r.title, dim);
-            return (left, vec![Span::styled(r.text.clone(), bold)]);
-        }
-        3 => {
-            say(&r.name, Style::new());
-            say(&r.word, word);
-            say(&r.text, dim);
-        }
-        _ => {
-            say(&r.name, Style::new().fg(ACCENT));
-            say(&r.word, word);
-            match r.title.is_empty() {
-                true => say(&r.text, Style::new()),
-                false => {
-                    // Why it is open, before a title that may be long.
-                    say(&r.text, dim);
-                    say(&r.title, Style::new());
-                }
-            }
-        }
-    }
-    (
-        left,
-        place.into_iter().map(|p| Span::styled(p, dim)).collect(),
-    )
-}
-
-/// A row, whole.
-fn whole(r: &OpenRow) -> String {
-    let place = match r.file.is_empty() {
-        true => String::new(),
-        false => format!("{}:{}", r.file, r.line),
+    let mut left = vec![Span::raw("  ".repeat(r.level.into()))];
+    left.extend(r.line().into_iter().map(|(part, text)| {
+        let style = match (part, r.level) {
+            (Part::Word, _) => word,
+            (Part::Name, 1 | 2) => Style::new().fg(ACCENT),
+            (Part::Title, 0) => dim,
+            // A line of its own, where there is no title.
+            (Part::Text, 1 | 2) if r.title.is_empty() => Style::new(),
+            (Part::Text, _) => dim,
+            _ => Style::new(),
+        };
+        Span::styled(format!("{text}  "), style)
+    }));
+    let right = match r.level {
+        0 => Some(Span::styled(r.text.clone(), word)),
+        _ => r.place().map(|p| Span::styled(p, dim)),
     };
-    let parts = [&place, &r.name, &r.word, &r.text, &r.title];
-    let said: Vec<&str> = (parts.into_iter().map(String::as_str))
-        .filter(|p| !p.is_empty())
-        .collect();
-    said.join(" · ")
+    (left, right.into_iter().collect())
 }

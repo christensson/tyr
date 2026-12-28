@@ -491,6 +491,9 @@ pre-release and builds from source.
   events 'logs/*.log' --tui` or `tyr tui --events 'logs/*.log'`. The files are judged again when they
   or the project change; the view says when and by what they were judged, and that it is not the
   evidence. No other view and no check changes with them.
+- The web UI shows them too: `tyr webui --events 'logs/*.log'` opens Check on **Results**, with the
+  rows, words and rules of the terminal UI, and copies the place in the log. The server reads only the
+  files named when it starts, and shows them for the project it was started in alone.
 - `--head REV` for `tyr events`, and for `tyr report` without `--base` (`head` over MCP): the results
   of a release are judged by the requirements, tests and model of that release, with each other
   project at the version its model named, so that the same evidence gives the same answer later.

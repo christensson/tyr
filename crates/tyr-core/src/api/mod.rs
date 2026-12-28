@@ -434,6 +434,17 @@ pub struct Home {
     pub read_only: Option<String>,
 }
 
+/// How a workspace was opened ([`Workspace::as_opened`]).
+#[derive(Debug, Clone)]
+pub struct AsOpened {
+    cwd: PathBuf,
+    shell: Option<PathBuf>,
+    opened: Option<PathBuf>,
+    home_vcs: Option<crate::vcs::VcsKind>,
+    home_dir: Option<PathBuf>,
+    home_id: Option<String>,
+}
+
 impl Workspace {
     /// Find the project containing `start` (walking up to its model file, or to a
     /// `tyr-index.yaml` naming one) and scan it. Relative paths in arguments are resolved
@@ -638,6 +649,31 @@ impl Workspace {
     /// directory the program was started in, when it was told to run elsewhere.
     pub fn with_shell_dir(mut self, dir: PathBuf) -> Workspace {
         self.shell = (dir != self.cwd).then_some(dir);
+        self
+    }
+
+    /// How this workspace was opened, for another one of the same project: a server's own is
+    /// opened at the project's root, whatever directory the user started it in.
+    pub fn as_opened(&self) -> AsOpened {
+        AsOpened {
+            cwd: self.cwd.clone(),
+            shell: self.shell.clone(),
+            opened: self.opened.clone(),
+            home_vcs: self.home_vcs,
+            home_dir: self.home_dir.clone(),
+            home_id: self.home_id.clone(),
+        }
+    }
+
+    /// This workspace as if it had been opened as `o`: relative paths in arguments are looked
+    /// up there, and the project that opened it as its external is the same.
+    pub fn opened_as(mut self, o: &AsOpened) -> Workspace {
+        self.cwd.clone_from(&o.cwd);
+        self.shell.clone_from(&o.shell);
+        self.opened.clone_from(&o.opened);
+        self.home_vcs = o.home_vcs;
+        self.home_dir.clone_from(&o.home_dir);
+        self.home_id.clone_from(&o.home_id);
         self
     }
 

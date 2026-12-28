@@ -22,6 +22,7 @@ mod document;
 mod impact;
 mod log;
 mod overview;
+mod results;
 mod review;
 
 pub use diff::*;
@@ -39,7 +40,7 @@ use document::document;
 thread_local! {
     /// The navigator's rows, for ↑ ↓.
     pub static ORDER: RefCell<std::sync::Arc<Vec<crate::tree::NavRow>>> = RefCell::new(Default::default());
-    /// What steps the chosen row of the list Log, Impact or Review shows (j k ↑ ↓), with
+    /// What steps the chosen row of the list Log, Impact, Review or Check's results show (j k ↑ ↓), with
     /// the perspective it belongs to: the one drawn last.
     static LIST_STEP: RefCell<Option<(Persp, ListStep)>> = const { RefCell::new(None) };
 }
@@ -389,6 +390,7 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/overview.rs"),
     include_str!("views/document.rs"),
     include_str!("views/check.rs"),
+    include_str!("views/results.rs"),
     include_str!("views/diff.rs"),
     include_str!("views/impact.rs"),
     include_str!("views/review/card.rs"),

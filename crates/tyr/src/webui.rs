@@ -539,14 +539,39 @@ fn open_or_print(url: &str, no_open: bool, browser: Option<&str>) {
     }
 }
 
+/// The result files `paths` of `tyr webui --events`, as they are looked up in `ws`; refused
+/// for a model without event types, whatever they hold.
 #[cfg(feature = "webui")]
-pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
+pub fn results_named(
+    ws: &tyr_core::api::Workspace,
+    paths: Vec<String>,
+) -> Result<tyr_server::results::Named> {
+    use tyr_core::api::events::results::{ResultsArgs, places, results};
+    let args = ResultsArgs { paths, head: None };
+    if ws.project().model.events.is_empty()
+        && let Some(why) = results(ws, &args, &Default::default()).refused
+    {
+        anyhow::bail!("{why}");
+    }
+    Ok(tyr_server::results::Named {
+        places: places(ws, &args),
+        opened: ws.as_opened(),
+        args,
+    })
+}
+
+#[cfg(feature = "webui")]
+pub fn run(dir: &Path, a: WebuiCli, results: Option<tyr_server::results::Named>) -> Result<()> {
     let model = Model::discover(dir)?;
     let root = model.root.clone();
     let (config, _) = crate::config::load().unwrap_or_default();
-    let next = match &a.item {
-        Some(item) => format!("/p/{}/item/{item}", project_id(&model)),
-        None => "/".into(),
+    let project = project_id(&model);
+    let next = match (&a.item, &results) {
+        (Some(item), None) => format!("/p/{project}/item/{item}"),
+        // The address is itself a value in the login address.
+        (Some(item), _) => format!("/p/{project}/check?item={item}%26view=results"),
+        (None, Some(_)) => format!("/p/{project}/check?view=results"),
+        (None, None) => "/".into(),
     };
     // A web UI for this project runs already: open it.
     let running = registrations(&root)
@@ -555,11 +580,26 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         .find_map(|r| match ask(&r, "/api/v1/codes", "") {
             Reached::Answer(200, answer) => {
                 let v = serde_json::from_str::<serde_json::Value>(&answer).ok()?;
-                Some((r.address, v["code"].as_str()?.to_string()))
+                let named = serde_json::from_value(v["events"].clone()).unwrap_or_default();
+                Some((r.address, v["code"].as_str()?.to_string(), named))
             }
             _ => None,
         });
-    if let Some((address, code)) = running {
+    if let Some((address, code, named)) = running {
+        let named: Vec<String> = named;
+        // It shows the files it was started with, and no others under their name.
+        if let Some(asked) = results.as_ref().filter(|r| r.places != named) {
+            let has = match named.is_empty() {
+                true => "without result files".to_string(),
+                false => format!("with other result files ({})", named.join(", ")),
+            };
+            anyhow::bail!(
+                "a web UI of {} runs already at {}, {has}: stop it (Ctrl+C) and start again to see {}",
+                root.display(),
+                address.url("/"),
+                asked.places.join(", ")
+            );
+        }
         let url = address.login_url(&code, &next);
         println!(
             "tyr webui: already serving {} at {}{}",
@@ -585,6 +625,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         // endpoint needs `--write-externals`.
         opts.externals_writable = true;
         opts.locations = crate::config::locations();
+        opts.results = results;
         if let Some(h) = a.host {
             opts.host = h;
         }
@@ -859,7 +900,7 @@ pub fn tui_server(
                         // The terminal UI looks at the pins file itself.
                         Ok(Event::Pins { .. }) => continue,
                         // Looked at by the terminal UI too.
-                        Ok(Event::Check { .. }) => continue,
+                        Ok(Event::Check { .. } | Event::Results { .. }) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed(None)
                         }

@@ -571,8 +571,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if served_read_only(&read_only) {
                 (a.readonly, a.write_externals) = (true, false);
             }
+            let results = match a.events.is_empty() {
+                true => None,
+                false => {
+                    let ws = open(Access::ReadOnly)?;
+                    let item: Vec<String> = a.item.iter().cloned().collect();
+                    api::report::refuse_left_out(&ws, &item, &a.events, "webui")?;
+                    Some(crate::webui::results_named(&ws, a.events.clone())?)
+                }
+            };
             say_cut_off(&dir);
-            crate::webui::run(&dir, a)?;
+            crate::webui::run(&dir, a, results)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "webui")]

@@ -97,7 +97,7 @@ impl App {
 
     /// Select row `k`, or the nearest one that is no heading, and focus its item.
     pub(super) fn select_result(&mut self, k: usize, down: bool) {
-        self.results.sel = self.results.nearest(k, down).unwrap_or(0);
+        self.results.sel = self.results.shown.nearest(k, down).unwrap_or(0);
         let of = self.results.row_of_item(self.results.sel);
         if let Some(r) = of.and_then(|r| self.row_ref(r))
             && self.focus != Some(r)
