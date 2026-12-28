@@ -1,6 +1,9 @@
 use super::*;
 
-use tyr_core::api::diff::{FieldDiff, TextDiff};
+use tyr_core::api::diff::{FieldDiff, Moved, TextDiff};
+use tyr_core::api::history;
+
+use crate::state::Route;
 
 use crate::md::Leaf;
 
@@ -223,10 +226,7 @@ pub fn long_and_short(d: &Value) -> (Vec<(FieldDiff, TextDiff)>, Vec<FieldDiff>)
         ignore_whitespace: false,
     };
     let (mut long, mut short) = (Vec::new(), Vec::new());
-    for f in d["fields"].as_array().into_iter().flatten() {
-        let Ok(f) = serde_json::from_value::<FieldDiff>(f.clone()) else {
-            continue;
-        };
+    for f in fields_of(d) {
         match f.text(&opts) {
             Some(t) => long.push((f, t)),
             None => short.push(f),
@@ -288,6 +288,35 @@ pub(super) fn prose_words(d: &Value, full: bool) -> Option<String> {
     })
 }
 
+/// The fields that changed, as `diff` and `impact` give them.
+fn fields_of(d: &Value) -> Vec<FieldDiff> {
+    (d["fields"].as_array().into_iter().flatten())
+        .filter_map(|f| serde_json::from_value(f.clone()).ok())
+        .collect()
+}
+
+/// What a row on a document says of it. Read by name: a deserializer for each of its types
+/// is 8 kB of wasm.
+pub fn document_change(d: &Value) -> history::DocumentChange {
+    history::DocumentChange {
+        moved: d["moved"]["from"].as_str().map(|from| Moved {
+            from: from.to_string(),
+            to: String::new(),
+        }),
+        fields: fields_of(d),
+        derived: d["derived"]["items"].as_u64().map(|n| history::Derived {
+            fields: texts(&d["derived"]["fields"]),
+            types: Vec::new(),
+            items: n as usize,
+        }),
+    }
+}
+
+/// Of a document in a diff: which derived fields of how many items its change changes.
+pub fn derived_words(d: &Value) -> Option<String> {
+    document_change(d).derived.map(|d| d.words())
+}
+
 /// The strings of list `v`; none when it is absent.
 fn texts(v: &Value) -> Vec<String> {
     (v.as_array().into_iter().flatten())
@@ -327,11 +356,42 @@ pub fn from_project(mut v: Value, project: &str) -> Value {
     v
 }
 
-/// The chip of a changed item: to it, also in another project served here.
-fn changed_chip(item: &Value) -> AnyView {
+/// Whether a changed `item` is a document, whose own fields changed.
+pub fn is_document(item: &Value) -> bool {
+    item["type"] == tyr_core::model::DOC_TYPE
+}
+
+/// Where the chip of the document `item` goes: Document, in the project it is in (`here`: the
+/// address now). `None` for one of a project not served here.
+pub fn document_route(item: &Value, served: &[String], here: &Route) -> Option<Route> {
+    let project = match link_place(&json!({"item": item}), served, &here.project) {
+        Place::Here => here.project.clone(),
+        Place::Served(p) => p,
+        _ => return None,
+    };
+    Some(Route {
+        // The focus stays, as for a row about no item.
+        item: here.item.clone().filter(|_| project == here.project),
+        project,
+        persp: Persp::Document,
+        file: item["file"].as_str().map(str::to_string),
+        ..Default::default()
+    })
+}
+
+/// The chip of a changed item: to it, also in another project served here; a document's
+/// opens it in Document.
+pub(super) fn changed_chip(item: &Value) -> AnyView {
     let s = store();
     let title = item["title"].as_str().unwrap_or("").to_string();
     let name = name_of(item);
+    if is_document(item) {
+        let name = impact::whole_name(item);
+        return match document_route(item, &s.served_ids(), &s.route.get_untracked()) {
+            Some(to) => crate::shell::route_chip(name, title, to),
+            None => view! { <span class="chip" title=title>{name}</span> }.into_any(),
+        };
+    }
     match link_place(&json!({"item": item}), &s.served_ids(), &s.project()) {
         Place::Served(p) => {
             let to = crate::shell::other_route(&p, &name);
@@ -378,7 +438,7 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         <span class="ltitle">{d["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                         {moved.map(|m| view! { <span class="muted">{m}</span> })}
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
-                        {prose_words(&d, true).map(|p| view! { <span class="muted">{p}</span> })}
+                        {prose_words(&d, true).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
                     {(!hunks.is_empty()).then(|| if rich {
                         // Not redrawn when another project changes (`markdown_leaves` follows them).

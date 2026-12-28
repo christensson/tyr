@@ -857,7 +857,8 @@ mod tests {
             json!({"change": "added", "item": {"id": "a"}}),
             json!({"change": "modified", "item": {"id": "c"}}),
         ];
-        assert_eq!(impact_order(&changed), ["b", "c", "a", "d"]);
+        let order: Vec<String> = impact_order(&changed).into_iter().map(|(i, _)| i).collect();
+        assert_eq!(order, ["b", "c", "a", "d"]);
     }
 
     /// <tyr-item id="8efbbeea-6ac1-496b-a1d9-4f71a70e478b" type="unittest">
@@ -1674,6 +1675,64 @@ mod tests {
                 ("Reviewed (2)".to_string(), 2),
             ]
         );
+    }
+
+    /// <tyr-item id="59c02d94-be3f-4b70-98ca-9ff064eb2d77" type="unittest">
+    /// A document whose fields changed: its chip goes to Document, in its own project where
+    /// that is served and nowhere otherwise, the focus as it was; Impact's row is known by the
+    /// path, with the project for another one's, and says the new values and the derived fields
+    /// of its items, in the terminal's words, as its diff does. The focused item's row is
+    /// not taken while the document's is chosen, but as soon as the focus moves.
+    /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
+    /// <tyr-link type="verifies" target="6f0602b6-98c2-4ee9-a76f-d3a6c8e4c1a1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_changed_document() {
+        use crate::state::Route;
+        let derived = json!({"fields": ["key"], "types": ["req"], "items": 2});
+        let here = json!({"id": "r.md", "file": "r.md", "type": "tyr-doc", "title": "Reqs"});
+        let mut there = here.clone();
+        there["project"] = json!("demo/lib");
+        let at = Route {
+            project: "demo/app".into(),
+            persp: Persp::Impact,
+            item: Some("R-1".into()),
+            base: Some("main".into()),
+            ..Default::default()
+        };
+        let served = ["demo/app".to_string(), "demo/lib".to_string()];
+        let to = document_route(&here, &served, &at).unwrap();
+        assert_eq!(
+            to,
+            Route {
+                project: "demo/app".into(),
+                persp: Persp::Document,
+                file: Some("r.md".into()),
+                item: Some("R-1".into()),
+                ..Default::default()
+            }
+        );
+        let to = document_route(&there, &served, &at).unwrap();
+        assert_eq!((to.project.as_str(), to.item), ("demo/lib", None));
+        assert_eq!(document_route(&there, &served[..1], &at), None);
+        assert_eq!(impact::row_id(&here), "r.md");
+        assert_eq!(impact::row_id(&there), "demo/lib:r.md");
+        assert_eq!(impact::row_id(&json!({"id": "x", "type": "req"})), "x");
+
+        let c = json!({"change": "modified", "affects": false, "parts": ["fields"],
+            "item": here, "derived": derived,
+            "fields": [{"name": "state", "old": "draft", "new": "approved"}]});
+        assert_eq!(
+            impact::what_changed(&c).as_deref(),
+            Some("state: draft → approved (changes key of 2 items)")
+        );
+        assert_eq!(derived_words(&c).as_deref(), Some("changes key of 2 items"));
+        assert_eq!(derived_words(&json!({"item": {}})), None);
+
+        let id = |s: &str| Focus::Id(s.into());
+        assert_eq!(impact::focus_beside(Some(&id("a")), id("a")), Focus::None);
+        assert_eq!(impact::focus_beside(Some(&id("a")), id("b")), id("b"));
+        assert_eq!(impact::focus_beside(None, id("a")), id("a"));
     }
 
     /// <tyr-item id="af13d3a9-67d2-4df2-a267-bcdcd7f142f4" type="unittest">

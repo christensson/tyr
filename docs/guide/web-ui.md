@@ -323,6 +323,9 @@ modified item in its text, as `tyr impact` lists them. **Changes since** takes a
 empty, it is the last commit. The address keeps it (`?base=main`), to bookmark or share. The chosen item's change shows beside the list. Only with
 `vcs:` in the model.
 
+A document whose [own fields](model.md#documents) changed is a row with the new values. Its name,
+here and in the Log, opens it in Document; choosing the row leaves the item pane as it is.
+
 ### Log
 
 The Log reads the history a page at a time, as the terminal UI does: **Show older history**

@@ -22,12 +22,34 @@ pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
     .collect()
 }
 
-/// Impact's changed items' ids in the order its list shows them (`impact_groups`).
-pub fn impact_order(changed: &[Value]) -> Vec<String> {
+/// What Impact chooses the row of `item` by, and asks its diff with: its id; a document's
+/// path, `PROJECT:PATH` for one of another project (this one may have a file of that name).
+pub fn row_id(item: &Value) -> String {
+    match super::diff::is_document(item) {
+        true => match item["project"].as_str() {
+            Some(p) => format!("{p}:{}", item["file"].as_str().unwrap_or("")),
+            None => item["file"].as_str().unwrap_or("").to_string(),
+        },
+        false => item["id"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+/// Impact's changed items' ids ([`row_id`]) in the order its list shows them
+/// (`impact_groups`), each with whether it is a document's.
+pub fn impact_order(changed: &[Value]) -> Vec<(String, bool)> {
     (impact_groups(changed).into_iter())
         .flat_map(|(_, list)| list)
-        .map(|c| c["item"]["id"].as_str().unwrap_or("").to_string())
+        .map(|c| (row_id(&c["item"]), super::diff::is_document(&c["item"])))
         .collect()
+}
+
+/// The focus as Impact's rows follow it: none while the document's row chosen at the focus
+/// `at` stays chosen, which has no item to focus, and the focus is still that one.
+pub fn focus_beside(at: Option<&Focus>, focus: Focus) -> Focus {
+    match at {
+        Some(f) if *f == focus => Focus::None,
+        _ => focus,
+    }
 }
 
 /// An item's id where the project's items are read, else the name as it is (the index
@@ -111,8 +133,12 @@ fn mark(v: &Value) -> Option<AnyView> {
     Some(view! { <span class=format!("state {class}")>{m}</span> }.into_any())
 }
 
-/// What changed in the modified item `c`: `(text, fields)`.
+/// What changed in the modified item `c`: `(text, fields)`; of a document the new values.
 pub fn what_changed(c: &Value) -> Option<String> {
+    if super::diff::is_document(&c["item"]) {
+        let d = super::diff::document_change(c);
+        return Some(d.words(c["change"] == "modified"));
+    }
     let parts: Vec<String> = (c["parts"].as_array().into_iter().flatten())
         .filter_map(|p| p.as_str().map(str::to_string))
         .collect();
@@ -266,6 +292,8 @@ pub(super) fn impact() -> AnyView {
             .map(|(_, _, r)| r)
     };
     let chosen = RwSignal::new(None::<String>);
+    // The focus a document's row was chosen beside (`focus_beside`).
+    let beside = RwSignal::new(None::<Focus>);
     // The item an agent pointed at, with its project, until its list is read; and, when
     // that list does not hold it, its id and what to say, until the user chooses.
     let pick = RwSignal::new(None::<(String, String)>);
@@ -273,6 +301,17 @@ pub(super) fn impact() -> AnyView {
     let by_user = move || {
         pick.set(None);
         missed.set(None);
+    };
+    // A row chosen by the user: an item takes the focus, a document leaves it.
+    let choose = move |id: String, document: bool| {
+        if document {
+            beside.set(Some(untrack(focus)));
+        } else {
+            beside.set(None);
+            s.focus_row(&id);
+        }
+        chosen.set(Some(id));
+        by_user();
     };
     crate::effects::effect(move || {
         shown.track();
@@ -288,6 +327,7 @@ pub(super) fn impact() -> AnyView {
             s.focus_row(&item);
             // Rows are chosen by id.
             chosen.set(Some(id_here(&item)));
+            beside.set(None);
             missed.set(None);
             pick.set(Some((s.route.with_untracked(|r| r.project.clone()), item)));
         }
@@ -298,14 +338,14 @@ pub(super) fn impact() -> AnyView {
         let changed = v["changed"].as_array().cloned().unwrap_or_default();
         let ids: Vec<String> = changed
             .iter()
-            .map(|c| {
-                let id = c["item"]["id"].as_str().unwrap_or("");
-                s.index
-                    .with_untracked(|i| i.find(id).map_or(id.to_string(), |r| r.id.clone()))
+            .map(|c| match super::diff::is_document(&c["item"]) {
+                true => row_id(&c["item"]),
+                false => id_here(&row_id(&c["item"])),
             })
             .collect();
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let focus = focus();
+        let at = focus();
+        let focus = beside.with_untracked(|b| focus_beside(b.as_ref(), at.clone()));
         // The row chosen, by id: an agent may have pointed at an item by its name before
         // the project's items were read.
         let pointed = chosen.with_untracked(|c| c.as_deref().map(id_here));
@@ -343,7 +383,9 @@ pub(super) fn impact() -> AnyView {
             if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
                 chosen.set(Some(ids[k].to_string()));
             }
-            if take {
+            let document = super::diff::is_document(&changed[k]["item"]);
+            beside.set(document.then_some(at));
+            if take && !document {
                 s.follow_row(ids[k]);
             }
         }
@@ -351,7 +393,7 @@ pub(super) fn impact() -> AnyView {
     // j k ↑ ↓ choose the next changed item or the one before, in the order shown, as a
     // click on its row does.
     steps_list(Persp::Impact, move |down| {
-        let ids: Vec<String> = res
+        let ids: Vec<(String, bool)> = res
             .try_with_untracked(|r| match r {
                 Some((p, _, Ok(v))) if shown.with_untracked(|s| s == p) => {
                     impact_order(v["changed"].as_array().map_or(&[][..], Vec::as_slice))
@@ -364,13 +406,12 @@ pub(super) fn impact() -> AnyView {
             .try_get_untracked()
             .flatten()
             .map(|c| id_here(&c))
-            .and_then(|c| ids.iter().position(|i| *i == c));
+            .and_then(|c| ids.iter().position(|(i, _)| *i == c));
         let Some(k) = stepped(ids.len(), at, down) else {
             return false;
         };
-        s.focus_row(&ids[k]);
-        chosen.set(Some(ids[k].clone()));
-        by_user();
+        let (id, document) = ids[k].clone();
+        choose(id, document);
         scroll_active("impact-list");
         true
     });
@@ -418,12 +459,17 @@ pub(super) fn impact() -> AnyView {
                                 (!list.is_empty()).then(|| view! {
                                     <h3>{title}</h3>
                                     <ul class="queue">{list.into_iter().map(|c| {
-                                        let id = c["item"]["id"].as_str().unwrap_or("").to_string();
+                                        let id = row_id(&c["item"]);
                                         let id2 = id.clone();
-                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); by_user(); }>
-                                            {item_chip(whole_name(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
+                                        let document = super::diff::is_document(&c["item"]);
+                                        let chip = match document {
+                                            true => super::diff::changed_chip(&c["item"]),
+                                            false => item_chip(whole_name(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string()),
+                                        };
+                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| choose(id.clone(), document)>
+                                            {chip}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
-                                            {super::diff::prose_words(&c, false).or_else(|| what_changed(&c)).map(|p| view! { <span class="muted">{p}</span> })}
+                                            {super::diff::prose_words(&c, false).or_else(|| what_changed(&c)).map(|p| { let whole = p.clone(); view! { <span class="muted" title=whole>{p}</span> } })}
                                             {mark(&c)}
                                         </li> }
                                     }).collect_view()}</ul>

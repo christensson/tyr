@@ -5,7 +5,10 @@ AffectedItem.reviewed
 AffectedItem.via
 ChangedItem.affects
 ChangedItem.change
+ChangedItem.derived
+ChangedItem.fields
 ChangedItem.item
+ChangedItem.moved
 ChangedItem.parts
 ChangedItem.prose
 ChangedItem.review
@@ -80,6 +83,9 @@ DeleteResult.deleted
 DeleteResult.files_removed
 DeleteResult.findings
 DeleteResult.stays
+Derived.fields
+Derived.items
+Derived.types
 Diagnostic.code
 Diagnostic.col
 Diagnostic.file
@@ -234,6 +240,7 @@ InfoResult.project
 InfoResult.refs
 InfoResult.review
 ItemDiff.change
+ItemDiff.derived
 ItemDiff.fields
 ItemDiff.formatting_only
 ItemDiff.item
