@@ -21,11 +21,17 @@ not enough: its product has to be at the version it had then.
   version that stood for it then, found as for a change report (`Across::at`, ADR 0058). A run
   is on another version when its commit is not the one judged, and what changed "since the run" is
   what changed up to the version judged.
+- **Read from version control only.** The version is written out into a temporary directory, with its
+  submodules, and scanned there. The way of a change report, the working tree with what differs
+  read at the version, trusts the working tree for the rest, which can hide a difference: a
+  file git was told to take as unchanged, a sparse checkout, a model or ignore file added in a
+  directory. The other projects are those the version's model lists, where it lists them.
 - **What cannot be read is refused or named.** For the project itself, tyr refuses: no version
   control, a revision not in the history, a model that does not load or has no event types there,
-  a file whose text git does not hold (Git LFS), a submodule with tags at another commit. A
+  a file whose text git does not hold (Git LFS), a submodule whose recorded commit is not here. A
   change report may leave such a file out and still be of use; here it would be a requirement
-  silently not judged. For an external project it is read as it is now with the warning
+  silently not judged. A submodule that is not checked out gets a note, as it does not judge
+  now either. An external project is read as it is now, or left out where it is gone, with the warning
   `external-version-unnamed`, so that `--strict` never passes on evidence that cannot be made
   again. One code for every reason, each in its message: what to do is the same. Only for a
   project the run rests on, as twenty others say nothing about it.
@@ -42,10 +48,14 @@ not enough: its product has to be at the version it had then.
   several versions, and a run on an old commit would pass for a release it is not of.
 - **An external project's version as an argument**: a second place that says what the model at
   that version says, and twenty of them.
-- **A temporary checkout**: slower, and it does not know the versions of other repositories.
 
 ## Consequences
 
+- Three limits, none of them silent for a run's verdict: a version whose template or `uses:` source
+  is gone from the directory now is refused; a project in a directory of a submodule, without a
+  `version`, is taken as it is now with the warning; and the section "Since" of a report is
+  `tyr diff`'s, which looks for nested projects in the directory as it is now.
+- Where a project another one lists in turn is found is taken from that project's model as it is now.
 - A release made before its model named the `version` of a project in another repository
   keeps the warning: nothing can tell what it was judged with. The remedy is for the next release.
 - A shallow clone needs the release's commit (`git fetch --depth 1 origin tag v0.9`).

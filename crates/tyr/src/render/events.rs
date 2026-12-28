@@ -976,7 +976,7 @@ fn judged_line(h: &VersionInfo) -> String {
         .map(|e| match (&e.commit, &e.version) {
             (Some(c), Some(v)) => format!("; {} at {} ({})", e.id, short(c), v.words()),
             (Some(c), None) => format!("; {} at {}", e.id, short(c)),
-            (None, _) => format!("; {} as it is now", e.id),
+            (None, _) => format!("; {}: version then not known", e.id),
         })
         .collect();
     let what = "its requirements, tests and model";

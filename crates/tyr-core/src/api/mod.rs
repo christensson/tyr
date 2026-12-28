@@ -400,6 +400,9 @@ pub struct Workspace {
     /// Why the workspace is read-only, when the project that opened it as its external
     /// marks it `readonly: true` ([`Home::read_only`]): the refusal of a write.
     read_only_why: Option<String>,
+    /// The files of the version this workspace is of ([`version::AtVersion`]): paths in
+    /// arguments are of it, not of the directory.
+    held: Option<Arc<std::collections::HashSet<String>>>,
     /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
     /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
     keep: Keep,
@@ -500,6 +503,7 @@ impl Workspace {
             home_id: None,
             home_ws: None,
             read_only_why: None,
+            held: None,
             keep,
             judged: matches!(keep, Keep::Stamped).then(Arc::default),
             shared: round.map(|r| r.shared.clone()),

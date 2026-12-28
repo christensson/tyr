@@ -294,13 +294,13 @@ same repository or of the submodule, or the [`version`](several-projects.md#whic
 your model named then. So each variant of a product is judged with the product at its own
 version, from one copy of the product, and the first line names it:
 `…; demo/lib at 0427f7fd3b1c (version v2.0)`. Where that version is not known, or this copy does
-not have it, the project is taken as it is now, and a warning (`external-version-unnamed`) says
+not have it, the project is taken as it is now (or left out, if it is gone), and a warning (`external-version-unnamed`) says
 why; `--strict` then fails, since the same evidence could be judged otherwise tomorrow.
 
 tyr refuses a version it cannot read whole, with exit status 2: without `vcs: git`, a commit that
 is not in the history (in a shallow clone, first `git fetch --depth 1 origin tag v0.9`), a model
-that does not load there, a file that Git LFS keeps elsewhere, a submodule that is at another
-commit now. Then check that version out in a directory of its own.
+that does not load there, a file that Git LFS keeps elsewhere, a submodule without the commit
+recorded then. Then check that version out in a directory of its own.
 `tyr report --head v0.9 --events …` makes the [baseline report](#in-a-baseline-report) of it.
 
 ### Exit status and gates

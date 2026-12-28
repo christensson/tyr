@@ -256,18 +256,21 @@ fn a_version_that_cannot_be_read_is_refused() {
         here.stdout,
         here.stderr
     );
+    // At another commit now, it is read at the one recorded then.
     write_file(&p.join("sub"), "s.md", "Nothing.\n");
     release(&p.join("sub"), "s2");
-    refused(
-        &p,
-        "v4",
-        "the submodule 'sub' is not at the commit recorded there",
-    );
+    let moved = tyr(&p, &["events", "run.log", "--head", "v4"]);
+    assert_eq!(moved.stdout, here.stdout);
+    // Another repository in its place has no such commit.
+    std::fs::remove_dir_all(p.join("sub")).unwrap();
+    std::fs::create_dir(p.join("sub")).unwrap();
+    assert!(git(&p.join("sub"), &["init", "-q"]));
+    refused(&p, "v4", "the submodule 'sub' has no commit");
     // One that is not checked out: what it holds is not known, as in a checkout without it.
     std::fs::remove_dir_all(p.join("sub")).unwrap();
     std::fs::create_dir(p.join("sub")).unwrap();
     let r = tyr(&p, &["events", "run.log", "--head", "v4"]);
-    let note = "note: the submodule 'sub' is not checked out: items it holds at v4 are not known";
+    let note = "note: the submodule 'sub' is not checked out: what it held is not known";
     assert!(r.stdout.contains(note), "{}{}", r.stdout, r.stderr);
     write_file(&p, "tyr-model.yaml", &good.replace("vcs: git\n", ""));
     refused(&p, "v1", "vcs");
@@ -404,7 +407,11 @@ fn a_variant_is_judged_with_the_product_it_named() {
     assert_eq!(r.code, 1, "{}", r.stdout);
     let said = "warning[external-version-unnamed]: project 'x/lib' is judged as it is now, not as it was at r1: ";
     assert!(r.stdout.contains(said), "{}", r.stdout);
-    assert!(r.stdout.contains("; x/lib as it is now\n"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("; x/lib: version then not known\n"),
+        "{}",
+        r.stdout
+    );
 
     // No version named at r1.
     let Some((_d, _, app, [_, r1])) = product("") else {
@@ -468,7 +475,7 @@ fn a_baseline_of_a_version_is_that_of_its_checkout() {
     }
     let r = tyr(&app, &["report", "--head", "r2", "added.md"]);
     assert_eq!(r.code, 2);
-    let said = "no file or directory 'added.md' at r2";
+    let said = "no file or directory 'added.md' in that version";
     assert!(r.stderr.contains(said), "{}", r.stderr);
 }
 
@@ -508,4 +515,138 @@ fn only_a_project_the_run_rests_on_is_warned_of() {
             .contains("warning[external-version-unnamed]: project 'x/lib'");
         assert_eq!(said, warned, "{tag}: {}", r.stdout);
     }
+}
+
+/// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d09" type="integrationtest">
+/// Nothing in the working tree or in git's settings hides what a version holds: a file taken as unchanged, one left out of a sparse checkout, a model added in a directory, an ignore file of one's own, a file without text diffs; and a path of the version is found though it is deleted since.
+/// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+/// <tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_working_tree_hides_nothing_of_a_version() {
+    type Hide = fn(&Path);
+    let hide: [(&str, Hide); 6] = [
+        ("nothing", |_| ()),
+        ("assume-unchanged", |p| {
+            assert!(git(p, &["update-index", "--assume-unchanged", "r.md"]));
+            write_file(p, "r.md", "Nothing.\n");
+        }),
+        ("skip-worktree", |p| {
+            assert!(git(p, &["update-index", "--skip-worktree", "d/q.md"]));
+            std::fs::remove_file(p.join("d/q.md")).unwrap();
+        }),
+        ("a model", |p| {
+            write_file(p, "d/tyr-model.yaml", "items: [{name: x}]\n");
+            release(p, "model");
+        }),
+        ("ignored", |p| {
+            write_file(p, ".git/info/exclude", ".tyrignore\n");
+            write_file(p, ".tyrignore", "d/\n");
+        }),
+        ("no diff", |p| {
+            write_file(p, ".gitattributes", "*.md -diff\n");
+            write_file(p, "r.md", "Nothing.\n");
+            assert!(git(p, &["rm", "-qrf", "d"]));
+            release(p, "attributes");
+        }),
+    ];
+    let mut want: Option<Vec<String>> = None;
+    for (how, hide) in hide {
+        let Some((_d, p, _)) = one() else { return };
+        let q = item(4, "req", "R-4", "Nobody tests it.", "");
+        write_file(&p, "d/q.md", &q);
+        // The same commit id each time.
+        let date = "2026-01-01T00:00:00+00:00";
+        let amend = ["commit", "-q", "--amend", "--no-edit", "--date", date];
+        assert!(git(&p, &["checkout", "-qf", "v1"]));
+        write_file(&p, "d/q.md", &q);
+        assert!(git(&p, &["add", "-A"]) && git(&p, &amend));
+        assert!(git(&p, &["tag", "v0"]));
+        hide(&p);
+        let commit = git_out(&p, &["rev-parse", "v0"]);
+        let commit = commit.trim();
+        run(&p, "run.log", commit, &[11]);
+        let mut got = Vec::new();
+        for args in [
+            vec!["events", "run.log"],
+            vec!["report"],
+            vec!["report", "d/q.md"],
+            vec!["report", "d", "--events", "run.log"],
+        ] {
+            let r = tyr(&p, &[&args[..], &["--head", "v0"]].concat());
+            assert_eq!(r.code, 0, "{how}: {}", r.stderr);
+            assert!(r.stdout.contains("R-4"), "{how}: {}", r.stdout);
+            let sha = r.stdout.lines().filter(|l| !l.contains("sha256"));
+            let text = sha.collect::<Vec<_>>().join("\n");
+            got.push(text.replace(commit, "C").replace(&commit[..12], "C"));
+        }
+        match &want {
+            None => want = Some(got),
+            Some(w) => assert_eq!(&got, w, "{how}"),
+        }
+    }
+}
+
+/// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d10" type="integrationtest">
+/// The other projects are those that the model of the version lists, at the places it gives: one moved since is not read from its new place, one that is gone here is warned of, and one listed since is not there.
+/// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_projects_of_a_version_are_those_it_lists() {
+    let d = tempfile::tempdir().unwrap();
+    let p = common::real_path(d.path()).join("app");
+    let key = "    fields:\n      - {name: key, type: string, unique: true}\n";
+    let lib = |text: &str, more: &str| {
+        let model = "id: x/lib\nvcs: git\nfiles:\n  - {name: markdown, tags: hidden}\n";
+        let model = format!("{model}items:\n  - name: need\n{key}");
+        (model, item(1, "need", "N-1", text, "") + more)
+    };
+    let write = |dir: &str, (model, text): (String, String)| {
+        write_file(&p.join(dir), "tyr-model.yaml", &model);
+        write_file(&p.join(dir), "n.md", &text);
+    };
+    let model = |externals: &str| {
+        format!(
+            "id: x/app\nvcs: git\nexternals:\n{externals}files:\n  \
+             - {{name: markdown, tags: hidden}}\nitems:\n  - name: test\n{key}links:\n  \
+             - {{name: verifies, from: test, to: 'x/lib:need'}}\n{EVENTS}events:\n  \
+             - name: result\n    label: Results\n    targets: [test]\n{OUTCOME}    \
+             outcome: {{field: status, pass: [passed], fail: [failed], through: [verifies]}}\n"
+        )
+    };
+    let lib_at = |place: &str| format!("  - {{id: x/lib, path: {place}}}\n");
+    write(
+        "a",
+        lib("As it was.", &item(2, "need", "N-2", "Untested.", "")),
+    );
+    write("b", lib("Elsewhere.", ""));
+    write_file(&p, "tyr-model.yaml", &model(&lib_at("a")));
+    write_file(
+        &p,
+        "t.md",
+        &item(11, "test", "T-1", "T.", &verifies(1, "x/lib")),
+    );
+    if !git(&p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let v1 = release(&p, "v1");
+    run(&p, "run.log", &v1, &[11]);
+    let judge = || tyr(&p, &["events", "run.log", "--strict", "--head", "v1"]);
+    let want = judge();
+    assert!(want.stdout.contains("no link  N-2"), "{}", want.stdout);
+    // Listed at another place now, beside a project of its own.
+    let other = "id: x/new\nvcs: git\nitems: [{name: need}]\n";
+    write_file(&p.join("new"), "tyr-model.yaml", other);
+    let more = lib_at("b") + "  - {id: x/new, path: new}\n";
+    write_file(&p, "tyr-model.yaml", &model(&more));
+    release(&p, "v2");
+    assert_eq!(judge().stdout, want.stdout);
+    // Gone from here.
+    std::fs::remove_dir_all(p.join("a")).unwrap();
+    release(&p, "v3");
+    let r = judge();
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let said = "warning[external-version-unnamed]: project 'x/lib' is not judged as it was at v1: it is not available here";
+    assert!(r.stdout.contains(said), "{}", r.stdout);
 }

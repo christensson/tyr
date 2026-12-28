@@ -107,7 +107,64 @@ impl Scope {
 
     fn resolve_raw(ws: &Workspace, paths: &[String]) -> Result<Scope> {
         let root = &ws.project().model.root;
-        Scope::resolve_in(root, &ws.bases(), paths)
+        match &ws.held {
+            Some(files) => Scope::resolve_held(root, &ws.bases(), paths, files),
+            None => Scope::resolve_in(root, &ws.bases(), paths),
+        }
+    }
+
+    /// [`Scope::resolve_in`] for a version of the project that holds `files`: a path is one
+    /// of them, or a directory over some, whatever the directory here holds.
+    fn resolve_held(
+        root: &Path,
+        bases: &[&Path],
+        paths: &[String],
+        files: &std::collections::HashSet<String>,
+    ) -> Result<Scope> {
+        let canon_root = crate::store::canonical(root).unwrap_or_else(|_| root.to_path_buf());
+        let mut scope = Scope::default();
+        for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+            if has_glob(raw) {
+                let one = Scope::resolve_in(root, bases, &[raw.to_string()])?;
+                scope.parts.extend(one.parts);
+                scope.labels.extend(one.labels);
+                continue;
+            }
+            let inside: Vec<String> = (bases.iter())
+                .filter_map(|b| {
+                    let joined = lexical(&b.join(raw));
+                    (joined.strip_prefix(&canon_root))
+                        .or_else(|_| joined.strip_prefix(root))
+                        .ok()
+                        .map(slashed)
+                })
+                .collect();
+            if inside.is_empty() {
+                return Err(outside(raw, root));
+            }
+            if inside.iter().any(String::is_empty) {
+                return Ok(Scope::default());
+            }
+            let part = inside.iter().find_map(|rel| {
+                let dir = format!("{rel}/");
+                match files.contains(rel) {
+                    true => Some((rel.clone(), Part::File(rel.clone()))),
+                    false => (files.iter().any(|f| f.starts_with(&dir)))
+                        .then(|| (dir.clone(), Part::Dir(dir))),
+                }
+            });
+            let (label, part) = part.ok_or_else(|| {
+                err!(
+                    NotFound,
+                    "no file or directory '{raw}' in that version: paths are of the version \
+                     reported on ({})",
+                    relative_to(bases)
+                )
+            })?;
+            scope.labels.push(label);
+            scope.parts.push(part);
+        }
+        Ok(scope)
     }
 
     /// Resolve `paths` against `bases`, in order: a path is taken under the first base

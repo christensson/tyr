@@ -200,6 +200,11 @@ impl Scratch {
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
+
+    /// Make the directory `dir`, one in a scratch directory.
+    pub(crate) fn dir(dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)
+    }
 }
 
 impl Drop for Scratch {

@@ -164,6 +164,7 @@ EventRow.source
 EventsResult.diagnostics
 EventsResult.errors
 EventsResult.files
+EventsResult.head
 EventsResult.notes
 EventsResult.ok
 EventsResult.query
@@ -179,6 +180,8 @@ ExternalStamp.id
 ExternalStamp.model
 ExternalStamp.vcs
 ExternalStamp.version
+ExternalVersion.id
+ExternalVersion.version
 FieldChange.added
 FieldChange.name
 FieldChange.new
@@ -605,6 +608,9 @@ ValueChange.name
 ValueChange.new
 ValueChange.old
 Version.label
+VersionInfo.externals
+VersionInfo.model
+VersionInfo.rev
 Wants.name
 WithoutResult.count
 model.autolinks

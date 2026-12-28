@@ -811,9 +811,6 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         bail!(InvalidInput, "{}", take_as_events(&args.events, left));
     }
     let scope = Scope::resolve(ws, &args.paths)?;
-    if let Some(a) = &at {
-        a.holds(&scope, &args.paths)?;
-    }
     let size = Size {
         summary: args.summary,
         limit: args.limit,

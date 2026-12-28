@@ -22,12 +22,6 @@ mod whole;
 
 pub(crate) use whole::AtVersion;
 
-/// What the note of a submodule that is not here says.
-const NOT_HERE: &str = "is not checked out: items it holds";
-
-/// How the note starts that says how a version with other ignore files was read.
-const IGNORES_DIFFER: &str = "the ignore files differ at";
-
 /// A version of the project: its snapshot (`None` when its model does not load there),
 /// what names it, and what could not be read as it was.
 pub(super) struct At {
@@ -45,133 +39,14 @@ pub(super) struct ExternalAt {
     pub commit: Option<String>,
     /// The version that version's model names, and what the project read there is against it.
     pub version: Option<NamedVersion>,
-    /// Why it was read as it is now, when its version there is not known.
-    pub unknown: Option<String>,
-    /// The project as it is now, for the histories of its files.
-    pub now: Option<Arc<Project>>,
-}
-
-/// What [`read_at`] is asked for a version that is judged in place of the working tree: all
-/// that a checkout of it would hold, or to say what is missing.
-pub(super) struct Whole<'a> {
-    /// The files with tyr tags as they are now.
-    known: &'a [String],
-    /// What could not be read there, in words.
-    unread: Vec<String>,
-}
-
-impl Whole<'_> {
-    fn of(project: &Project) -> Whole<'_> {
-        Whole {
-            known: &project.known_files,
-            unread: Vec::new(),
-        }
-    }
-
-    fn add(&mut self, what: String) {
-        if !self.unread.contains(&what) {
-            self.unread.push(what);
-        }
-    }
-
-    /// The files with tags of the repositories nested in the project (git submodules), as the
-    /// commits `rev` records hold them: those here, where nothing the project reads differs
-    /// from that commit. Where something does, or cannot be compared, that is said: the
-    /// project's own history does not hold them. One not checked out holds nothing here now
-    /// either: a note says so.
-    fn nested(
-        &mut self,
-        model: &Model,
-        vcs: &dyn Vcs,
-        rev: &str,
-        notes: &mut Vec<String>,
-    ) -> Result<Vec<String>> {
-        let mut out = Vec::new();
-        for (path, commit) in vcs.nested(rev)? {
-            crate::stop::here();
-            let lead = format!("{path}/");
-            let external = |e: &crate::model::ExternalDecl| {
-                (e.path.as_deref()).is_some_and(|p| {
-                    let p = p.trim_start_matches("./");
-                    p == path || p.starts_with(&lead)
-                })
-            };
-            let dir = model.root.join(&path);
-            if !crate::store::exists(&dir.join(".git")) {
-                if !model.externals.iter().any(external) {
-                    notes.push(format!(
-                        "the submodule '{path}' {NOT_HERE} at {rev} are not known"
-                    ));
-                }
-                continue;
-            }
-            let inside: Vec<&String> = (self.known.iter())
-                .filter(|f| f.starts_with(&lead))
-                .collect();
-            let differs = || -> Option<bool> {
-                let git = crate::vcs::git_at(&dir)?;
-                for c in git.changed(&commit, None).ok()? {
-                    let file = format!("{lead}{}", c.path);
-                    if super::history::in_project(model, &file)
-                        && (inside.iter().any(|f| **f == file)
-                            || c.status != FileStatus::Added
-                                && (git.read_at(Some(&commit), &c.path).ok()?)
-                                    .is_none_or(|t| t.contains("<tyr-") || kept_elsewhere(&t)))
-                    {
-                        return Some(true);
-                    }
-                }
-                Some(false)
-            };
-            match differs() {
-                Some(false) => out.extend(inside.into_iter().cloned()),
-                _ => self.unread.push(format!(
-                    "the submodule '{path}' is not at the commit recorded there"
-                )),
-            }
-        }
-        Ok(out)
-    }
-
-    /// Note file `path` when `text`, what version control holds of it, is no text, or stands
-    /// for a content kept elsewhere.
-    fn look(&mut self, path: &str, text: Option<&str>) {
-        if text.is_none_or(kept_elsewhere) {
-            self.add(format!("version control holds no text of {path}"));
-        }
-    }
-}
-
-/// Whether version control holds `text` in place of a file's own: a pointer of Git LFS, or an
-/// encrypted file.
-fn kept_elsewhere(text: &str) -> bool {
-    text.starts_with("version https://git-lfs.github.com/") || text.starts_with("\0GITCRYPT")
 }
 
 /// The project of `ws` and its externals as revision `rev` of `vcs` (the project's version
 /// control) holds them.
 pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
-    at_with(ws, vcs, rev, None)
-}
-
-/// [`at`]; with `unread`, for a version judged in place of the working tree: what of the
-/// project could not be read there is added to it, and an external project that could not be
-/// read whole is taken as it is now.
-fn at_with(
-    ws: &Workspace,
-    vcs: &dyn Vcs,
-    rev: &str,
-    unread: Option<&mut Vec<String>>,
-) -> Result<At> {
     let snap = ws.snapshot();
     let mut notes = Vec::new();
-    let mut whole = unread.is_some().then(|| Whole::of(&snap.project));
-    let read = read_at(&snap.project.model, vcs, rev, &mut notes, whole.as_mut())?;
-    let as_whole = whole.is_some();
-    if let (Some(out), Some(w)) = (unread, whole) {
-        out.extend(w.unread);
-    }
-    let project = match read {
+    let project = match project_at(&snap.project.model, vcs, rev, &mut notes)? {
         Ok(p) => p,
         Err(why) => {
             return Ok(At {
@@ -212,18 +87,10 @@ fn at_with(
         // The version this version's model names, not the one the model here does.
         let version = named::of(&project.model, &e.id);
         let mut judged = None;
-        let mut unknown = None;
         let (state, commit) = match &e.state {
             ExternalState::Loaded(l) => {
-                let of = (e.id.as_str(), version, as_whole);
                 let (project, commit) =
-                    match external_at(ws, &across, rev, of, &l.project, &mut notes)? {
-                        Ok((project, commit)) => (Some(project), Some(commit)),
-                        Err(why) => {
-                            unknown = Some(why);
-                            (None, None)
-                        }
-                    };
+                    external_at(ws, &across, rev, (&e.id, version), &l.project, &mut notes)?;
                 let loaded = match project {
                     Some(project) => {
                         let graph = Arc::new(Graph::new(&project));
@@ -241,8 +108,6 @@ fn at_with(
             id: e.id.clone(),
             commit,
             version: judged.as_ref().map(|j| j.named.clone()),
-            unknown,
-            now: e.loaded().map(|l| l.project.clone()),
         });
         externals.push(External {
             id: e.id.clone(),
@@ -288,22 +153,21 @@ fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
 /// ([`Across::at`]): in this project's repository, at `rev`; in a repository of its own
 /// nested here (a git submodule), at the commit `rev` records for it; elsewhere, at `rev`
 /// when its history has the same commit, else at `version`, which the model names at `rev`.
-/// Otherwise it is taken as it is now: why, and a note says so. With `whole`, also when a part
-/// of it cannot be read there.
+/// Otherwise it is taken as it is now (`None`), and a note says so.
 fn external_at(
     ws: &Workspace,
     across: &Across,
     rev: &str,
-    (id, version, whole): (&str, Option<&str>, bool),
+    (id, version): (&str, Option<&str>),
     project: &Project,
     notes: &mut Vec<String>,
-) -> Result<std::result::Result<(Project, String), String>> {
+) -> Result<(Option<Project>, Option<String>)> {
     let model = &project.model;
     let as_now = |why: &str, notes: &mut Vec<String>| {
         notes.push(format!(
             "project '{id}': {why}; it is taken as it is now at {rev}"
         ));
-        Err(why.to_string())
+        (None, None)
     };
     let vcs = match crate::vcs::open_external(&ws.project().model, model) {
         Ok(Some(v)) => v,
@@ -313,17 +177,11 @@ fn external_at(
     let at = match across.at(rev, vcs.as_ref(), &model.root, version)? {
         Ok(s) => s.rev,
         Err(Unknown::Unnamed) => {
-            let unnamed =
-                "it is in another repository, and the model there names no `version` of it";
-            if whole {
-                return Ok(as_now(unnamed, notes));
-            }
             let why = format!(
                 "it is in another repository that this version does not name \
                  (`tyr report --base REV --project {id}` compares it in its own)"
             );
-            let _ = as_now(&why, notes);
-            return Ok(Err(unnamed.into()));
+            return Ok(as_now(&why, notes));
         }
         Err(Unknown::Named(why)) => {
             return Ok(as_now(
@@ -333,17 +191,8 @@ fn external_at(
         }
     };
     let commit = vcs.show(&at)?.commit.id;
-    let mut whole = whole.then(|| Whole::of(project));
-    let from = notes.len();
-    let read = read_at(model, vcs.as_ref(), &at, notes, whole.as_mut())?;
-    for n in notes[from..].iter_mut().filter(|n| n.contains(NOT_HERE)) {
-        *n = format!("project '{id}': {n}");
-    }
-    if let Some(what) = whole.and_then(|w| w.unread.into_iter().next()) {
-        return Ok(as_now(&format!("it cannot be read whole: {what}"), notes));
-    }
-    match read {
-        Ok(p) => Ok(Ok((p, commit))),
+    match project_at(model, vcs.as_ref(), &at, notes)? {
+        Ok(p) => Ok((Some(p), Some(commit))),
         Err(why) => Ok(as_now(
             &format!("its model does not load there: {why}"),
             notes,
@@ -358,17 +207,6 @@ pub(crate) fn project_at(
     vcs: &dyn Vcs,
     rev: &str,
     notes: &mut Vec<String>,
-) -> Result<std::result::Result<Project, String>> {
-    read_at(model, vcs, rev, notes, None)
-}
-
-/// [`project_at`], and with `whole` what of the project could not be read there.
-fn read_at(
-    model: &Model,
-    vcs: &dyn Vcs,
-    rev: &str,
-    notes: &mut Vec<String>,
-    mut whole: Option<&mut Whole>,
 ) -> Result<std::result::Result<Project, String>> {
     let changes = vcs.changed(rev, None)?;
     let model_rel = model.rel_path(&model.model_path);
@@ -397,33 +235,12 @@ fn read_at(
     };
     if changes.iter().any(|c| ignores(&c.path)) {
         notes.push(format!(
-            "{IGNORES_DIFFER} {rev}: it was read whole from version control"
+            "the ignore files differ at {rev}: it was read whole from version control"
         ));
-        if let Some(w) = whole {
-            // Written out, no submodule is there.
-            if let Some(f) = w.nested(&at_model, vcs, rev, notes)?.first() {
-                w.add(format!(
-                    "{f} is in a submodule, and the ignore files differ since"
-                ));
-            }
-            for c in changes.iter().filter(|c| c.status != FileStatus::Added) {
-                crate::stop::here();
-                if super::history::in_project(&at_model, &c.path) {
-                    w.look(&c.path, vcs.read_at(Some(rev), &c.path)?.as_deref());
-                }
-            }
-        }
-        return written_out(model, at_model, vcs, rev).map(Ok);
+        return written_out(model, at_model, vcs, rev, &mut |_| Ok(())).map(Ok);
     }
     let mut over: HashMap<String, Option<String>> = HashMap::new();
     let mut extra = Vec::new();
-    let mut look = |path: &str, text: Option<&str>| {
-        if let Some(w) = whole.as_deref_mut()
-            && super::history::in_project(&at_model, path)
-        {
-            w.look(path, text);
-        }
-    };
     for c in changes {
         crate::stop::here();
         let text = || -> Result<Option<String>> {
@@ -438,14 +255,12 @@ fn read_at(
             }
             FileStatus::Modified => {
                 let t = text()?;
-                look(&c.path, t.as_deref());
                 over.insert(c.path, t);
             }
             FileStatus::Deleted => {
                 if super::history::in_project(&at_model, &c.path)
                     && let Some(t) = text()?
                 {
-                    look(&c.path, Some(&t));
                     extra.push((c.path, t));
                 }
             }
@@ -454,13 +269,7 @@ fn read_at(
     // A file here that the version does not hold, though version control did not name it
     // as added (one it ignores, as `.git/info/exclude` says, and the walk does not): absent
     // there.
-    let mut known = vcs.files_at(rev)?;
-    if let Some(w) = whole {
-        let nested = w.nested(model, vcs, rev, notes)?;
-        if let Some(k) = &mut known {
-            k.extend(nested);
-        }
-    }
+    let known = vcs.files_at(rev)?;
     crate::stop::here();
     Ok(Ok(Project::scan_overlaid(
         at_model,
@@ -472,11 +281,19 @@ fn read_at(
 
 /// The project as `rev` has it, written out whole into a directory of its own and scanned
 /// there, then given `at_model` (rooted at the project's root, as the version's other
-/// parts are named): for a version whose ignore files differ.
-fn written_out(model: &Model, at_model: Model, vcs: &dyn Vcs, rev: &str) -> Result<Project> {
+/// parts are named): for a version whose ignore files differ, and for one that is judged in
+/// place of the working tree. `fill` is given the root there before it is scanned.
+fn written_out(
+    model: &Model,
+    at_model: Model,
+    vcs: &dyn Vcs,
+    rev: &str,
+    fill: &mut dyn FnMut(&std::path::Path) -> Result<()>,
+) -> Result<Project> {
     crate::stop::here();
     let dir = crate::store::Scratch::new("tyr-report")?;
     let root = vcs.export(rev, dir.path())?;
+    fill(&root)?;
     crate::stop::here();
     let rel = model.rel_path(&model.model_path);
     let text = (crate::store::read_utf8(&root.join(&rel)).ok().flatten()).unwrap_or_default();

@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::{Ev, Judged, Verdict};
+use crate::api::version::AtVersion;
 use crate::diagnostic::{Code, Severity};
 use crate::graph::ItemRef;
 use crate::model::Model;
@@ -325,7 +326,13 @@ impl Judged<'_> {
             }
             // What it could not read as it was (`notes`) are other projects' definitions
             // and ignore files: the items' text is read either way.
-            let read = crate::api::version::project_at(model, &*head.vcs, &commit, &mut Vec::new());
+            let read = match self.at {
+                // Judged at a version, nothing is of the working tree.
+                Some(_) => AtVersion::project(model, &*head.vcs, &commit),
+                None => {
+                    crate::api::version::project_at(model, &*head.vcs, &commit, &mut Vec::new())
+                }
+            };
             match read.map_err(|e| e.message).and_then(|r| r) {
                 Ok(project) => {
                     let mut items: HashMap<String, Vec<Item>> = HashMap::new();
@@ -385,7 +392,7 @@ impl Judged<'_> {
     }
 
     /// The version judged, where the words name it.
-    pub(super) fn named(&self) -> Option<&crate::api::version::AtVersion> {
+    pub(super) fn named(&self) -> Option<&AtVersion> {
         self.at.filter(|_| self.named)
     }
 
