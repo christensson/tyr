@@ -17,6 +17,8 @@ use crate::review::{LinkReview, fingerprint_in, is_fingerprint, link_review};
 use crate::vcs::{Commit, Vcs};
 use crate::{Result, bail};
 
+pub mod card;
+
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewArgs {
@@ -378,8 +380,15 @@ pub const UNCHANGED: &str = "As it is now, unchanged since the review";
 /// What it says beside a field that is not part of a review ([`counts`]).
 pub const NOT_COUNTED: &str = "not part of the review";
 
-/// What Review asks of the link chosen.
-pub const HOLDS: &str = "Does it still hold?";
+/// What Review asks of the link chosen, a `suspect` one or one never reviewed; `narrow`:
+/// in few words.
+pub fn holds(suspect: bool, narrow: bool) -> &'static str {
+    match (suspect, narrow) {
+        (true, false) => "Does it still hold?",
+        (true, true) => "Still holds?",
+        (false, _) => "Does it hold?",
+    }
+}
 
 /// The heading of the `n` other links to the target, `name`: `Other links to K-7 (2)`.
 pub fn others(name: &str, n: usize) -> String {

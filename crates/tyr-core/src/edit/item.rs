@@ -994,6 +994,36 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     Ok(code_after(&doc, &comments, close).map(|ls| code_name(line_at(&doc.text, ls))))
 }
 
+/// The text of a source file below the comment of its item `id` (and the items' comments
+/// right after it), with the 1-based line it starts on; `None` in Markdown and at the
+/// file's end. What of it is the item's code: [`crate::api::review::card::code`].
+pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<(usize, String)>> {
+    if model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
+        return Ok(None);
+    }
+    let doc = Doc::load(model, path)?;
+    let it = doc.item(id)?;
+    let Some(close) = &it.close else {
+        return Ok(None);
+    };
+    let (comments, _) = doc.comments();
+    let mut ls = doc.line_end(comment_end(&comments, close)) + 1;
+    while ls < doc.text.len() && comment_line(&doc.text, &comments, ls) {
+        ls = doc.line_end(ls) + 1;
+    }
+    let Some(below) = doc.text.get(ls..).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    let line = doc.text[..ls].matches('\n').count() + 1;
+    Ok(Some((line, below.to_string())))
+}
+
+/// Where the comment ends that holds an item's closing tag `close`; the tag's own end when
+/// it stands in none.
+fn comment_end(comments: &[Range<usize>], close: &Range<usize>) -> usize {
+    (comments.iter().find(|r| r.contains(&close.start))).map_or(close.end, |r| r.end.max(close.end))
+}
+
 /// Where the line of code starts that an item closed at `close` stands above, as
 /// [`code_below`] finds it.
 pub(super) fn code_after(
@@ -1001,11 +1031,7 @@ pub(super) fn code_after(
     comments: &[Range<usize>],
     close: &Range<usize>,
 ) -> Option<usize> {
-    let end = comments
-        .iter()
-        .find(|r| r.contains(&close.start))
-        .map_or(close.end, |r| r.end.max(close.end));
-    let mut ls = doc.line_end(end) + 1;
+    let mut ls = doc.line_end(comment_end(comments, close)) + 1;
     while ls < doc.text.len() {
         let line = line_at(&doc.text, ls);
         if line.trim().is_empty() {

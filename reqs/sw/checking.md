@@ -216,6 +216,20 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
+<tyr-item id="8c7cc733-6577-44b2-829e-c58c93ba566a" type="sw-req" status="implemented">
+```
+
+### What a review shows of the target
+
+Beside a link to review, both UIs shall show its target in the same parts and order, given by the core: first what changed since the reviewed version, where that can be compared, with the text and the long fields before the short ones; then, under a heading that says it is unchanged since the review, the target as it is now, whole, less what the first part shows already: the text if it did not change, then the fields, those a review counts first and of them the long ones, a field that is no part of a review saying so (`not part of the review`); then the other links to the target with their number, each with its type, the item it is written in and its state (`reviewed`, `suspect`, `unreviewed`, nothing for a type that is not reviewed), those of the type under review first, at most ten and then how many more. Where the change cannot be compared, the second part shall hold the whole target under a heading that claims nothing of what changed. For an item in the comment of a source file they shall show the code that stands below the comment, from its attributes to the end of the function, at most 20 lines and then how many more there are; a comment above a blank line stands on no code.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-32</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="ce20e746-d2fa-4c42-b096-04a33011d54e" type="sw-req" status="implemented">
 ```
 
