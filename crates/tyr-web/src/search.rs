@@ -84,6 +84,12 @@ pub struct Results {
 }
 
 impl Results {
+    /// Whether Search, opened again, asks anew: matches that are `old`, or a read whose
+    /// answer was dropped since another project was shown when it came, a first one too.
+    fn asked_again(&self, old: bool) -> bool {
+        self.loading || (old && self.mode.is_some())
+    }
+
     pub fn complete(&self) -> bool {
         self.ids.len() >= self.total
     }
@@ -1054,13 +1060,11 @@ pub fn search() -> AnyView {
         st.text.set(from_address);
         st.forced.set(None);
         run();
-    // An answer that came while another project was shown was dropped: asked again.
-    } else if (sort_differs
-        || st.results.with_untracked(|r| r.loading)
-        || st.ran_at.get_value() != s.index.with_untracked(|i| i.revision))
-        && st.results.with_untracked(|r| r.mode.is_some())
-    {
-        run();
+    } else {
+        let old = sort_differs || st.ran_at.get_value() != s.index.with_untracked(|i| i.revision);
+        if st.results.with_untracked(|r| r.asked_again(old)) {
+            run();
+        }
     }
     // A change of the project finds the matches again.
     Effect::new(move |prev: Option<u64>| {
@@ -2368,11 +2372,18 @@ mod tests {
             &f[..f.find("\n}\n").unwrap()]
         };
         assert!(f("pub fn run() {").contains("for asked in [st.asks, st.keeps, st.every] {"));
-        // One dropped while another project was shown is asked for again.
-        assert!(
-            f("pub fn search() -> AnyView {")
-                .contains("|| st.results.with_untracked(|r| r.loading)")
-        );
+        // One dropped while another project was shown is asked for again, also when it was
+        // the first query, which has no matches yet to be old.
+        assert!(f("pub fn search() -> AnyView {").contains(".asked_again(old)"));
+        let reads = |mode, loading| Results {
+            mode,
+            loading,
+            ..Results::default()
+        };
+        assert!(reads(None, true).asked_again(false));
+        assert!(!reads(None, false).asked_again(true));
+        assert!(reads(Some(QueryMode::Cel), false).asked_again(true));
+        assert!(!reads(Some(QueryMode::Cel), false).asked_again(false));
         for choice in ["pub fn clear_choice() {", "fn choose("] {
             assert!(
                 f(choice).contains("st.every.with_value(Latest::forget);"),
