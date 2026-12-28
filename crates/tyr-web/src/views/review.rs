@@ -339,7 +339,7 @@ pub(super) fn review() -> AnyView {
             && laid.with_untracked(|r| r.as_ref().is_some_and(|r| r.place(&link_id(l)).is_none()))
             && kept.only.with_untracked(Option::is_some)
         {
-            kept.only.set(None);
+            kept.narrow(None);
         }
         s.pick.set(None);
         match found {
@@ -536,6 +536,13 @@ pub(super) fn review() -> AnyView {
         let n = kept.marked.get();
         (n > 0).then(|| view! { <span>{format!("{n} marked since you started")}</span> }.into_any())
     };
+    let some = |v: &Value| v["links"].as_array().map_or(0, Vec::len);
+    let links = crate::effects::memo(move || {
+        list.with(|v| Some(some(v.as_ref()?.as_ref().ok()?)))
+            .unwrap_or(0)
+    });
+    let listed = crate::effects::memo(move || links.get() > 0);
+    let many = crate::effects::memo(move || links.get() > 1);
     // A narrowed list with nothing in it.
     let nothing = move || {
         let all = laid.with(|l| l.as_ref().filter(|l| l.links.is_empty()).map(|l| l.all))?;
@@ -550,27 +557,27 @@ pub(super) fn review() -> AnyView {
                 {part(move || match list.get() {
                     None => crate::shell::loading_block("Reading links to review…"),
                     Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
-                    Some(Ok(v)) => {
-                        let n = v["links"].as_array().map_or(0, Vec::len);
-                        let others = elsewhere_view(&v);
-                        if n == 0 {
-                            return view! {
-                                {empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.")}
-                                {others}
-                            }.into_any();
-                        }
-                        view! {
-                            <h2>{words(heading)}</h2>
-                            {(n > 1).then(narrow::view)}
-                            <p class="muted">{review_intro(crate::edit::writable())}</p>
-                            {others}
-                            {rows.view()}
-                            {part(nothing)}
-                            // Below the rows, all that comes and goes: nothing moves a row under the mouse.
-                            <p class="list-place muted">{part(place)}{part(marked)}{found.said()}</p>
-                        }.into_any()
-                    }
+                    Some(Ok(v)) if some(&v) == 0 => view! {
+                        {empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.")}
+                        {elsewhere_view(&v)}
+                    }.into_any(),
+                    Some(Ok(_)) => view! { <h2>{words(heading)}</h2> }.into_any(),
                 })}
+                // Outside the list's closure: what is typed stays as the list is read again.
+                {part(move || many.get().then(narrow::view))}
+                {part(move || {
+                    let v = list.get()?.ok().filter(|v| some(v) > 0)?;
+                    Some(view! {
+                        <p class="muted">{review_intro(crate::edit::writable())}</p>
+                        {elsewhere_view(&v)}
+                    }.into_any())
+                })}
+                {part(move || listed.get().then(|| view! {
+                    {rows.view()}
+                    {part(nothing)}
+                    // Below the rows, all that comes and goes: nothing moves a row under the mouse.
+                    <p class="list-place muted">{part(place)}{part(marked)}{found.said()}</p>
+                }.into_any()))}
             </div>
             // Outside the list's closure, as the cards' separator: a drag survives a rescan.
             <crate::panes::ShareSplitter which=crate::panes::Share::ReviewList/>
@@ -647,6 +654,7 @@ pub(super) fn review() -> AnyView {
                                                 s.in_review.marked.update(|n| *n += 1);
                                                 taken_out(&[link_id(&marked_link)])
                                             } else {
+                                                rows.refused(&link_id(&marked_link));
                                                 again.try_update(|n| *n += 1);
                                             }
                                         })
@@ -716,6 +724,7 @@ fn taken_out(marked: &[String]) {
     if let Some(v) = left {
         s.review_count
             .set(v["links"].as_array().map_or(0, Vec::len));
+        s.in_review.awaited.set_value(true);
         s.review.set(Some(Ok(v)));
     }
 }

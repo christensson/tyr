@@ -22,6 +22,13 @@ pub struct InReview {
     pub marked: RwSignal<usize>,
     /// The item focused when the chosen row was settled last.
     pub focus: StoredValue<Option<Focus>>,
+    /// The user narrowed the list, or widened it, and chose no row since.
+    pub own: StoredValue<bool>,
+    /// The groups are not read yet since the user narrowed the list or marked a link: the
+    /// chosen one's id is another one once they are, which is no news.
+    pub awaited: StoredValue<bool>,
+    /// The narrowing last asked for, forgotten where all links are shown meanwhile.
+    pub asks: StoredValue<crate::latest::Latest>,
 }
 
 impl InReview {
@@ -32,15 +39,27 @@ impl InReview {
             only: RwSignal::new(None),
             marked: RwSignal::new(0),
             focus: StoredValue::new(None),
+            own: StoredValue::new(false),
+            awaited: StoredValue::new(false),
+            asks: StoredValue::new(crate::latest::Latest::default()),
         }
     }
 
-    /// Another project is shown.
+    /// What the list is narrowed to, as the user has it.
+    pub fn narrow(self, only: Option<narrow::Only>) {
+        self.asks.with_value(crate::latest::Latest::forget);
+        if self.only.with_untracked(|o| *o != only) {
+            self.own.set_value(true);
+            self.awaited.set_value(true);
+            self.only.set(only);
+        }
+    }
+
+    /// Another project is shown. What was marked counts on: the page is the same.
     pub fn clear(self) {
         self.open.set(Vec::new());
         self.small.set(None);
-        self.only.set(None);
-        self.marked.set(0);
+        self.narrow(None);
         self.focus.set_value(None);
     }
 
@@ -99,6 +118,9 @@ impl Found {
                     .set(r.as_ref().err().map(|e| core::cannot_look(&e.message)));
                 f.groups.set(r.ok());
                 f.looking.set(false);
+                // Once what is chosen followed them.
+                let read = || store().in_review.awaited.set_value(false);
+                set_timeout(read, std::time::Duration::ZERO);
             });
         });
         f
@@ -184,16 +206,20 @@ impl Card {
             again,
             asked: RwSignal::new(None),
         };
+        // The change of the group asked about.
+        let words = StoredValue::new(None::<String>);
         // Asked of a group that is another one now, or of one not chosen any more: closed.
         crate::effects::effect(move || {
             let Some(asked) = c.asked.get() else { return };
             let small = store().in_review.small.get();
-            if small.is_some_and(|(_, id)| id == asked.of()) {
-                return;
+            if small.as_ref().is_some_and(|(_, id)| id == asked.of()) {
+                return words.set_value(small.map(|(w, _)| w));
             }
             let still = (list.now()).is_some_and(|l| l.groups.iter().any(|g| g.id == asked.of()));
             c.close();
-            if !still && matches!(asked, Asked::Mark(_)) {
+            // With the same change still chosen, `List::settle` says so.
+            let said = small.is_some_and(|(w, _)| Some(w) == words.get_value());
+            if !still && !said && matches!(asked, Asked::Mark(_)) {
                 store().toast_warn(sentence(core::GROUP_REFUSED));
             }
         });
@@ -269,17 +295,15 @@ impl Card {
         self.list.moved.set_value(false);
         self.asked.set(None);
         crate::keyboard::after(&["#review-list"]);
-        let project = s.project();
         let then = move |r: Result<Value, api::ApiError>| {
             no::written(self.writing, &g.id);
             match r {
                 Ok(_) => {
-                    if s.project() == project {
-                        s.in_review.marked.update(|n| *n += links.len());
-                    }
+                    s.in_review.marked.update(|n| *n += links.len());
                     taken_out(&links);
                 }
                 Err(e) => {
+                    self.list.refused(&g.id);
                     let said = core::group_changed(e.kind.as_str(), &e.message);
                     s.toast(said.map_or(e.message, sentence), true);
                     // Another group now, or none: the list and its groups anew.
@@ -433,10 +457,15 @@ fn targets(g: &Value, l: &Rows, members: &[usize]) -> AnyView {
         )
     };
     let mut out = Vec::new();
+    // By their ids: all links to one may have gone since the groups were read.
+    let named: std::collections::HashMap<&str, &Value> =
+        (g["targets"].as_array().into_iter().flatten())
+            .filter_map(|t| Some((t["id"].as_str()?, t)))
+            .collect();
     // They stand together, in the order of the group's targets.
-    for (these, t) in (members.chunk_by(|&a, &b| to(a) == to(b)))
-        .zip(g["targets"].as_array().map_or(&[][..], Vec::as_slice))
-    {
+    for these in members.chunk_by(|&a, &b| to(a) == to(b)) {
+        let id = to(these[0]).1.as_str().unwrap_or("");
+        let Some(t) = named.get(id) else { continue };
         let target = &l.links[these[0]]["target"];
         let was = t["was"].as_str().map(|w| format!("was {w}"));
         let links = (these.iter()).map(|&i| {

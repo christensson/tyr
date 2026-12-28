@@ -795,6 +795,7 @@ model.takes.field_types
 model.takes.items
 model.takes.links
 model.target.id
+model.targets[].id
 model.targets[].name
 model.targets[].was
 model.title.field

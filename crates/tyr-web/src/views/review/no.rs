@@ -302,6 +302,8 @@ impl No {
             written(self.writing, &id);
             if r.is_ok() {
                 taken_out(&[link_id(&l)]);
+            } else {
+                self.list.refused(&id);
             }
             crate::keyboard::after(&[LIST]);
         });

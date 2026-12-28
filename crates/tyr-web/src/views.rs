@@ -619,6 +619,10 @@ mod tests {
         assert_eq!(scrolled(0.0, 800.0, 30.0, 400.0), 0.0);
         assert_eq!(scrolled(0.0, 800.0, 30.0, 1000.0), 262.0);
         assert_eq!(scrolled(900.0, 800.0, 30.0, 400.0), 400.0);
+        // As the list is read again it stays where the user scrolled it.
+        use review::rows::scrolls;
+        assert!(scrolls(true, false, false) && scrolls(false, true, true));
+        assert!(!scrolls(false, true, false) && !scrolls(false, false, true));
     }
 
     /// <tyr-item id="18fcd672-6450-438d-93ce-ae9f1dbeeb15" type="unittest">
@@ -648,6 +652,47 @@ mod tests {
             to_mark_group("g1", Some("type == \"t\"")),
             json!({"group": "g1", "query": "type == \"t\""})
         );
+        // What another's write takes away is news, so that the next answer is refused; what was
+        // answered here is not, nor what the user's narrowing does.
+        use review::rows::{News, news};
+        let was = |link: Option<usize>| Was {
+            link: link.map(|i| link_id(&l.links[i])),
+            group: link
+                .is_none()
+                .then(|| "priority: high → essential".to_string()),
+            ..Was::default()
+        };
+        let gone = Rows::of(&left, Some(&found), &[], None);
+        let id = link_id(&l.links[1]);
+        let link = |wrote, own| news(&gone, &was(Some(1)), None, wrote, own, false);
+        assert_eq!(link(None, false), News::Gone);
+        assert_eq!(link(Some("another"), false), News::Gone);
+        assert_eq!(link(Some(&id), false), News::Nothing);
+        assert_eq!(link(None, true), News::Nothing);
+        assert_eq!(
+            news(&l, &was(Some(1)), None, None, false, false),
+            News::Nothing
+        );
+        let group =
+            |now: &str, wrote, awaited| news(&l, &was(None), Some(now), wrote, false, awaited);
+        assert_eq!(group("g1", None, false), News::Nothing);
+        assert_eq!(group("g0", None, false), News::Changed);
+        assert_eq!(group("g0", None, true), News::Nothing);
+        let none = Rows::of(&v, None, &[], None);
+        let group = |wrote| news(&none, &was(None), Some("g1"), wrote, false, true);
+        assert_eq!(
+            (group(None), group(Some("g1"))),
+            (News::Gone, News::Nothing)
+        );
+        assert!(l.holds("g1") && l.holds(&id) && !gone.holds(&id) && !none.holds("g1"));
+        // A refused answer is none: what goes after it went by another's.
+        for (file, code) in [
+            ("groups", include_str!("views/review/groups.rs")),
+            ("no", include_str!("views/review/no.rs")),
+            ("review", include_str!("views/review.rs")),
+        ] {
+            assert_eq!(code.matches(".refused(").count(), 1, "{file}");
+        }
         let code = include_str!("views/review/groups.rs");
         let body = |f: &str| {
             let f = &code[code.find(f).unwrap()..];
@@ -709,6 +754,15 @@ mod tests {
             only_of(query.into(), Some("in a/".into()), &answer).words,
             "in a/"
         );
+        // A refused query takes no other typing away, nor the keyboard from another form; the
+        // box is not part of what is drawn again with the list.
+        use review::narrow::{Again, drawn_again};
+        assert_eq!(drawn_again(false, "", true), Again::Open);
+        assert_eq!(drawn_again(true, "", false), Again::Typed);
+        assert_eq!(drawn_again(true, "type", true), Again::Said);
+        assert_eq!(drawn_again(false, "", false), Again::Said);
+        let code = include_str!("views/review.rs");
+        assert!(code.contains("{part(move || many.get().then(narrow::view))}"));
     }
 
     /// <tyr-item id="83779edb-2159-4742-adf9-95a027e1a404" type="unittest">

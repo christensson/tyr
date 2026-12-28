@@ -361,7 +361,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `ops/groups` after the list is shown; until then, and while one of its links is not in the list,
   a group answers nothing (`waits`). **Show only…** is a `combobox` over the choices of
   `ops/narrow`, its last row what is typed as a query. What went by another's write leaves the
-  first answer unanswered (`List::moved`). **No…** opens
+  first answer unanswered (`List::moved`). What is
+  news and what the user did here is one rule (`rows::news`). Read again, the list stays where
+  the user scrolled it (`rows::scrolls`), and the box keeps what is typed. **No…** opens
   `.no-menu` (`review/no.rs`) between head and body, pushing the body down, so that it covers
   nothing and is never cut: a row per answer with its letter in a `kbd`, one that cannot be
   given `aria-disabled` with its reason; removing asks in its place. It belongs to the link it

@@ -175,6 +175,11 @@ impl Rows {
         self.rows.iter().position(|r| r == line)
     }
 
+    /// Whether the link or group `id` is in the list.
+    pub fn holds(&self, id: &str) -> bool {
+        self.place(id).is_some() || self.groups.iter().any(|g| g.id == id)
+    }
+
     /// The rows that can be chosen, in order.
     pub fn stops(&self) -> Vec<Line> {
         (self.rows.iter())
@@ -311,6 +316,53 @@ pub fn settle(l: &Rows, was: &Was, focus: &Focus, other: bool) -> Option<Settled
     to(stops[at].clone(), false, true)
 }
 
+/// What the list tells of what was chosen as it is read again.
+#[derive(Debug, PartialEq)]
+pub enum News {
+    Nothing,
+    /// It went by another's write: what stands chosen now was not looked at.
+    Gone,
+    /// The group chosen has other links or items now.
+    Changed,
+}
+
+/// Of what `was` chosen, a group with its `id`, in `l`: not news are what the last answer given
+/// here was about (`wrote`), the user's `own` narrowing of the list, and the other id that a
+/// group gets by what the user did once the groups are read (`awaited`).
+pub fn news(
+    l: &Rows,
+    was: &Was,
+    id: Option<&str>,
+    wrote: Option<&str>,
+    own: bool,
+    awaited: bool,
+) -> News {
+    let mine = wrote.is_some() && (wrote == was.link.as_deref() || wrote == id);
+    let there = match (&was.link, &was.group) {
+        (Some(link), _) => l.place(link).is_some(),
+        (_, Some(words)) => match l.group_named(words) {
+            Some(k) if id.is_some_and(|id| l.groups[k].id != id) => {
+                return match own || awaited || mine {
+                    true => News::Nothing,
+                    false => News::Changed,
+                };
+            }
+            k => k.is_some(),
+        },
+        _ => true,
+    };
+    match there || own || mine {
+        true => News::Nothing,
+        false => News::Gone,
+    }
+}
+
+/// Whether the list is scrolled to the chosen row: another one is chosen, or the row, which
+/// was in sight, moved. Else it stays where the user scrolled it.
+pub fn scrolls(other: bool, moved: bool, was_in_sight: bool) -> bool {
+    other || (moved && was_in_sight)
+}
+
 /// The rows drawn of `n` in a list scrolled `top` pixels below the first one and `height` high.
 pub fn in_sight(top: f64, height: f64, n: usize) -> (usize, usize) {
     if n <= WHOLE {
@@ -367,6 +419,14 @@ fn show(row: usize) {
     }
 }
 
+/// Whether the place of `row` is in sight.
+fn is_in_sight(row: usize) -> bool {
+    list().is_some_and(|(l, start)| {
+        let (top, at) = (f64::from(l.scroll_top()), start + row as f64 * ROW_H);
+        at + ROW_H > top && at < top + f64::from(l.client_height())
+    })
+}
+
 /// What is chosen in the list, and how it is.
 #[derive(Clone, Copy)]
 pub(super) struct List {
@@ -379,9 +439,6 @@ pub(super) struct List {
     pub moved: StoredValue<bool>,
     /// The link or group last answered about here, by its id.
     pub wrote: StoredValue<Option<String>>,
-    /// The user narrowed the list, or widened it, and the groups of the links it shows now are
-    /// not read yet: the chosen one's id is another one then, which is no news.
-    narrowed: StoredValue<bool>,
     /// The rows drawn.
     seen: RwSignal<(usize, usize)>,
 }
@@ -394,7 +451,6 @@ impl List {
             was: StoredValue::new(Was::default()),
             moved: StoredValue::new(false),
             wrote: StoredValue::new(None),
-            narrowed: StoredValue::new(false),
             seen: RwSignal::new((0, 0)),
         }
     }
@@ -459,7 +515,7 @@ impl List {
         }
         self.was.update_value(|w| w.touched = true);
         self.moved.set_value(false);
-        self.narrowed.set_value(false);
+        store().in_review.own.set_value(false);
         self.set(&l, line);
     }
 
@@ -509,11 +565,7 @@ impl List {
             let other = st.focus.with_value(|f| f.as_ref() != Some(&focus));
             let query = narrow::query_now();
             // The user's own narrowing changes groups and takes links away.
-            let own = last.with_value(|q| q.as_ref() != Some(&query));
-            // Not Review opened with a list narrowed before.
-            if own && last.with_value(Option::is_some) {
-                self.narrowed.set_value(true);
-            }
+            let own = st.own.get_value() && last.with_value(|q| q.as_ref() != Some(&query));
             last.set_value(Some(query));
             let was = self.was.get_value();
             let Some(now) = settle(&l, &was, &focus, other) else {
@@ -524,23 +576,17 @@ impl List {
                 return;
             };
             st.focus.set_value(Some(focus));
-            let gone = match (&was.link, &was.group) {
-                (Some(id), _) => l.place(id).is_none(),
-                (_, Some(w)) => l.group_named(w).is_none(),
-                _ => false,
-            };
-            if gone && !own && !self.mine(&was, small.as_ref()) {
-                self.moved.set_value(true);
+            let wrote = self.wrote.get_value();
+            let id = small.as_ref().map(|(_, id)| id.as_str());
+            match news(&l, &was, id, wrote.as_deref(), own, st.awaited.get_value()) {
+                News::Nothing => {}
+                News::Gone => self.moved.set_value(true),
+                News::Changed => {
+                    s.toast_warn(sentence(tyr_core::api::review::GROUP_CHANGED));
+                }
             }
-            if let (Line::Small(k), Some((words, id)), false) = (&now.line, &small, own || gone)
-                && l.groups[*k].words == *words
-                && l.groups[*k].id != *id
-                && !self
-                    .narrowed
-                    .try_update_value(std::mem::take)
-                    .unwrap_or(false)
-            {
-                s.toast_warn(sentence(tyr_core::api::review::GROUP_CHANGED));
+            if wrote.is_some_and(|w| !l.holds(&w)) {
+                self.wrote.set_value(None);
             }
             self.set(&l, &now.line);
             if let Line::Link(i) = now.line {
@@ -554,11 +600,13 @@ impl List {
         });
     }
 
-    /// Whether what was chosen went by an answer given here.
-    fn mine(self, was: &Was, small: Option<&(String, String)>) -> bool {
-        self.wrote.with_value(|w| {
-            w.is_some() && (*w == was.link || *w == small.map(|(_, id)| id.clone()))
-        })
+    /// The answer about the link or group `id` was refused: what goes now goes by another's.
+    pub fn refused(self, id: &str) {
+        self.wrote.try_update_value(|w| {
+            if w.as_deref() == Some(id) {
+                *w = None;
+            }
+        });
     }
 
     /// The next row or the one before, as a click on it does; whether it is another.
@@ -634,12 +682,29 @@ impl List {
 
     /// The chosen row is in sight once it is drawn, and the rows around it are.
     pub fn follow(self) {
+        // What was chosen, its row and the window's size then.
+        let last = StoredValue::new((None::<String>, None::<usize>, None));
         crate::effects::effect(move || {
-            let _ = store().panes.win.get();
+            let win = Some(store().panes.win.get());
             let line = self.at();
-            let row = self.laid.with(|l| l.as_ref()?.row_of(line.as_ref()?));
+            let (row, id) = self.laid.with(|l| {
+                let (Some(l), Some(line)) = (l, &line) else {
+                    return (None, None);
+                };
+                let id = match line {
+                    Line::Link(i) => Some(link_id(&l.links[*i])),
+                    Line::Small(k) => Some(l.groups[*k].words.clone()),
+                    _ => None,
+                };
+                (l.row_of(line), id)
+            });
+            let (was, at, size) = last.get_value();
+            let (other, moved) = (was != id || size != win, at != row);
+            last.set_value((id, row, win));
             let see = move || {
-                if let Some(r) = row {
+                if let Some(r) = row
+                    && scrolls(other, moved, at.is_some_and(is_in_sight))
+                {
                     show(r);
                 }
                 look(self.seen, self.count());

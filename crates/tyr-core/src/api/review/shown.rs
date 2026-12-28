@@ -58,6 +58,7 @@ pub struct GroupShown {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct TargetShown {
+    pub id: String,
     pub name: String,
     /// The key it had, or the keys, when that changed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +125,7 @@ fn shown(g: &ReviewGroup, mut links: Vec<&ReviewLink>) -> GroupShown {
         stays: g.stays(),
         targets: (g.targets.iter())
             .map(|t| TargetShown {
+                id: t.item.1.clone(),
                 name: t.name.clone(),
                 was: (!t.was.is_empty()).then(|| t.was.join(" and ")),
             })

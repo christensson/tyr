@@ -113,7 +113,8 @@ pub(super) fn view() -> AnyView {
     // The choices, read as it opens; the query that was refused, with why.
     let choices = RwSignal::new(None::<Value>);
     let refused = RwSignal::new(None::<(String, String)>);
-    let asks = crate::latest::Latest::of_view();
+    let asks = st.asks.with_value(Clone::clone);
+    on_cleanup(move || st.asks.with_value(crate::latest::Latest::forget));
     let offers = crate::latest::Latest::of_view();
     crate::effects::effect(move || {
         if !open.get() {
@@ -154,15 +155,22 @@ pub(super) fn view() -> AnyView {
             move |r| match r {
                 Ok(v) => {
                     refused.set(None);
-                    st.only.set(Some(only_of(q, words, &v)));
+                    st.narrow(Some(only_of(q, words, &v)));
                 }
                 // What was typed stands in its field again, with what is wrong.
                 Err(e) => {
-                    refused.set(Some((q.clone(), e.message)));
-                    if let Some(b) = crate::keyboard::drawn_one(BUTTON) {
-                        b.click();
+                    refused.set(Some((q.clone(), e.message.clone())));
+                    let free = crate::keyboard::nowhere() || crate::keyboard::is_in("#review-list");
+                    match drawn_again(open.get_untracked(), &needle.get_untracked(), free) {
+                        Again::Typed => needle.set(q),
+                        Again::Open => {
+                            if let Some(b) = crate::keyboard::drawn_one(BUTTON) {
+                                b.click();
+                            }
+                            needle.set(q);
+                        }
+                        Again::Said => s.toast(format!("{q}: {}", e.message), true),
                     }
-                    needle.set(q);
                 }
             },
         );
@@ -195,6 +203,26 @@ pub(super) fn view() -> AnyView {
     view! { <div class="row-tools" id="review-only">{combo}{all}</div> }.into_any()
 }
 
+/// Where a refused query is shown.
+#[derive(Debug, PartialEq)]
+pub enum Again {
+    /// In the box, which is open.
+    Typed,
+    /// In the box, opened for it.
+    Open,
+    /// In a notice: the user types something else meanwhile.
+    Said,
+}
+
+/// Whether the box is `open`, with what is `typed` in it, and the keyboard is `free`.
+pub fn drawn_again(open: bool, typed: &str, free: bool) -> Again {
+    match (open, typed.trim().is_empty(), free) {
+        (true, true, _) => Again::Typed,
+        (false, _, true) => Again::Open,
+        _ => Again::Said,
+    }
+}
+
 /// `f` in Review.
 pub fn open() {
     if let Some(b) = crate::keyboard::drawn_one(BUTTON) {
@@ -205,9 +233,10 @@ pub fn open() {
 /// `F` in Review.
 pub fn show_all() {
     let s = store();
-    match s.in_review.only.with_untracked(Option::is_some) {
+    let narrowed = s.in_review.only.with_untracked(Option::is_some);
+    s.in_review.narrow(None);
+    match narrowed {
         true => {
-            s.in_review.only.set(None);
             crate::keyboard::after(&["#review-list"]);
         }
         false => s.toast("All links are shown: f narrows the list", false),
