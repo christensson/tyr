@@ -113,7 +113,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
   `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
-  `review.rs` (`review/card.rs` its cards) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
+  `review.rs` (`review/card.rs` its cards, `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading

@@ -3,6 +3,9 @@ use tyr_core::api::review::card::Judged;
 use super::*;
 
 pub(super) mod card;
+pub(super) mod no;
+
+pub use no::press_no;
 
 /// What tells link `l` of the list from every other: its item, type and target.
 pub fn link_id(l: &Value) -> String {
@@ -534,6 +537,11 @@ pub(super) fn review() -> AnyView {
     };
     // Whether a write about the chosen link is on its way.
     let busy = RwSignal::new(false);
+    let no = no::No::new(
+        chosen,
+        busy,
+        Callback::new(move |()| step(true) == Some(true)),
+    );
     // Each card starts at its top for another link.
     Effect::new(move |was: Option<Option<String>>| {
         let now = chosen_id.get();
@@ -665,6 +673,7 @@ pub(super) fn review() -> AnyView {
                                 <div class="answers">
                                 {(!writable).then(crate::edit::read_only_badge)}
                                 <span class="muted holds">{holds}</span>
+                                {no.button()}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" data-marks=marks aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
                                         if busy.get_untracked() { return; }
@@ -704,6 +713,7 @@ pub(super) fn review() -> AnyView {
                             })}
                         }
                     })}
+                    {no.menu()}
                     <div class="rcard-body" tabindex="0">{move || if finding.get() {
                         crate::shell::loading_block(match version.with(Option::is_some) {
                             true => "Finding the version reviewed…",

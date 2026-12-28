@@ -262,6 +262,11 @@ press ↑ ↓) to give either more room.
 meanwhile, nothing is marked, a message says so, and the card shows the new text: look again,
 then `R`.
 
+**No…** (`x`) is the other answer, for a link that does not hold: change the item's title or text,
+change the linked item, remove the link, or leave it suspect and go on. Click one or press its
+letter; `Esc` closes the menu. Leaving it writes nothing: the link stays suspect, and `tyr check`
+goes on saying so.
+
 A linked item with no change since the review is shown as it is now, saying so. When what changed cannot be shown (never reviewed, no
 version control, the version reviewed not found in the history), it is shown as it is now under
 the reason, as in the terminal UI; a linked item of another project that is in no repository
@@ -608,7 +613,7 @@ left byte for byte.
 ### Review changed links
 
 `5` opens [Review](#review): read what changed in the linked item, then **Mark reviewed**
-(`R`) and go on with the next link.
+(`R`) and go on with the next link, or **No…** (`x`) for what to do when it does not hold.
 
 ### When someone else changed it
 
@@ -697,6 +702,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves; not within a typed word |
 | `R` | Mark the link reviewed (Review); not within a typed word |
+| `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `x` remove the link, `g` leave it and go on, `Esc` close |
 | `r` | Read the project again |
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |

@@ -392,6 +392,7 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/diff.rs"),
     include_str!("views/impact.rs"),
     include_str!("views/review/card.rs"),
+    include_str!("views/review/no.rs"),
     include_str!("views/review.rs"),
     include_str!("views/log.rs"),
     include_str!("views.rs"),
@@ -806,6 +807,42 @@ mod tests {
         assert_eq!(place_of(&now, None), None);
         assert_eq!(as_drawn(&was), as_drawn(&now[1]));
         assert_ne!(as_drawn(&was), as_drawn(&l("t2", "On", 3)));
+    }
+
+    /// <tyr-item id="62a2edc2-3efd-419f-805b-bb9b9e23dd84" type="unittest">
+    /// No… in the web UI offers the core's answers. Read-only, all but going on say why not;
+    /// a target of another project is changed where that can be, whatever holds here. A
+    /// letter in the menu is no command of the page, and nothing opens while a link is marked.
+    /// <tyr-link type="verifies" target="323bbe47-a380-4b78-b5ba-6d8528ec1bb5"></tyr-link>
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_offers_what_can_be_done() {
+        use review::no::{blocked, link_words};
+        use tyr_core::api::review::card::{ANSWERS, Answer};
+        let all = |here: Option<&str>, there: Option<Option<&str>>| {
+            ANSWERS.map(|a| blocked(a, here, there))
+        };
+        let why = |w: &str| Some(w.to_string());
+        assert_eq!(all(None, None), [None, None, None, None, None]);
+        assert_eq!(
+            all(Some("no"), None),
+            [why("no"), why("no"), why("no"), why("no"), None]
+        );
+        assert_eq!(blocked(Answer::Target, Some("no"), Some(None)), None);
+        assert_eq!(
+            blocked(Answer::Target, None, Some(Some("there"))),
+            why("there")
+        );
+        assert_eq!(blocked(Answer::Text, None, Some(Some("there"))), None);
+        let l = json!({"item": {"key": "T-1"}, "type": "verifies", "target": {"key": "K-7"}});
+        assert_eq!(link_words(&l), "T-1 verifies → K-7");
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains(".builder, .no-menu\";"));
+        let no = include_str!("views/review/no.rs");
+        let press = &no[no.find("fn press(self)").unwrap()..];
+        let press = &press[..press.find("self.asked.set(").unwrap()];
+        assert!(press.contains("if self.busy.get_untracked()"));
     }
 
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">

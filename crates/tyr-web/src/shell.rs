@@ -492,7 +492,7 @@ pub fn around(ev: &web_sys::Event, sel: &str) -> Option<web_sys::Element> {
 }
 
 /// Where letters are for what is being written, on a form's buttons too: no shortcuts.
-const FORMS: &str = ".edit-form, .text-editor, .model-editor, .builder";
+const FORMS: &str = ".edit-form, .text-editor, .model-editor, .builder, .no-menu";
 
 /// Whether `e` is where one writes: letters are text there.
 fn writes(e: &web_sys::Element) -> bool {
@@ -775,6 +775,8 @@ fn keys() {
                     e.prevent_default();
                 }
             }
+            // Review's second answer, as the TUI's `x`.
+            "x" if s.route.with_untracked(|r| r.persp == Persp::Review) => views::press_no(),
             // `e` and `R` wait first (`held`).
             "f" => {
                 e.prevent_default();
@@ -1897,7 +1899,7 @@ mod tests {
     /// Review lays out the list beside the item's card and the changed target's card, one
     /// above the other with a separator between them that shares the height (the item's
     /// from 15 % to 85 %, 40 % at first); the list and each card scroll on their own, the
-    /// perspective not at all. The answer is whole at every width, and in a
+    /// perspective not at all. The answers wrap before anything of them is cut, and in a
     /// narrow window a long list keeps to less than half of its height.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
@@ -1921,7 +1923,7 @@ mod tests {
         assert_eq!(crate::panes::Share::Review.clamp(95), 85);
         assert_eq!(crate::panes::Share::Review.clamp(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
-        // The answer is whole at every width: it goes to a line of its own first.
+        // Both answers are whole at every width: they go to a line of their own first.
         assert!(rule(".rcard-head").contains("flex-wrap: wrap"));
         assert!(rule(".answers").contains("flex-wrap: wrap"));
         assert!(css.contains(".split > #review-list { max-height: 45vh; overflow: auto; }"));

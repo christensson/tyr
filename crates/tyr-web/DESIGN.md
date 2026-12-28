@@ -331,7 +331,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   (`review::card::parts`, drawn by `target_whole`: `section.now` under a rule, short fields in a
   wrapping row, the other links as `ul.links` rows whose end is free), read with the hash in
   one answer (`ops/judged`). Its header has the version reviewed and `.answers`, which go to a line
-  of their own before anything of them is cut: the core's question and
+  of their own before anything of them is cut: the core's question, **No… (x)** and
   **Mark reviewed (R)**; once marked, the link now in its
   place is chosen, `row_for`'s `prev`, as soon as the write answers: the link leaves the
   list then (`without_link`), before the list is read again). It is marked with the hash of
@@ -347,7 +347,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   is read: the TUI's reason, as a sentence in
   `--warn`, stands over the target. The
   list and each card scroll on their own, as in the Log and Impact (`.split`); the list's
-  sticky last line (`.list-place`) says which link of how many is chosen. After the last link no card is left.
+  sticky last line (`.list-place`) says which link of how many is chosen. **No…** opens
+  `.no-menu` (`review/no.rs`) between head and body, pushing the body down, so that it covers
+  nothing and is never cut: a row per answer with its letter in a `kbd`, one that cannot be
+  given `aria-disabled` with its reason; removing asks in its place. It belongs to the link it
+  was asked of and closes with it. After the last link no card is left.
   Under the list's intro (or the empty state), `.review-elsewhere` (muted, as the intro, the
   External icon) says per other project "N links from NAME wait for review there." from
   `review --list`'s `elsewhere` (`views::elsewhere`), with **Review there →** to that
@@ -924,7 +928,7 @@ shows its error and a link to the Source.
   | A link removed | the next link's ×, else the one before, else Add link |
   | An item deleted | the tree, on the row of the item now focused |
   | A list or table removed | the block after it |
-  | Mark reviewed | the list, never the next link's button, which the same key would press |
+  | Mark reviewed, No…: answered | the list, never the next link's button, which the same key would press |
   | Go to, the pins: something chosen | the item or document gone to |
   | Go to, help, activity, find closed without a choice | where it was, a text at its caret |
   | The emptied search box, by Escape | the matches |

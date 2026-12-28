@@ -74,6 +74,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "R",
         "mark the link reviewed (Review); not within a typed word",
     ),
+    (
+        "x",
+        "what to do when the link does not hold (Review): T e change its item's title or text, C change the linked item, x remove the link, g leave it and go on, Esc close",
+    ),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),
     ("Esc", "close"),

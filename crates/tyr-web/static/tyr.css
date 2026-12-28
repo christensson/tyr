@@ -698,8 +698,13 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .rcard-head { display: flex; flex-wrap: wrap; gap: 4px var(--s2); align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; font-size: var(--t-ui); min-width: 0; }
 .rcard-what { margin: 0; font-size: var(--t-ui); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
 .rcard-at { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The answer whole, on a line of their own where the heading leaves no room. */
+/* Both answers whole, on a line of their own where the heading leaves no room. */
 .answers { display: flex; flex-wrap: wrap; gap: 4px var(--s2); align-items: center; margin-left: auto; }
+/* No…: what to do now, between the head and the body, never over them. */
+.no-menu { flex: none; max-height: calc(100% - 38px); overflow: auto; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: var(--t-ui); }
+.no-menu p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.no-menu [role=menuitem] { display: flex; width: 100%; height: auto; min-height: 28px; gap: var(--s2); justify-content: flex-start; align-items: baseline; text-align: left; white-space: normal; }
+.no-menu [role=menuitem] > span { min-width: 0; overflow-wrap: anywhere; }
 /* Read-only: why, in place of Mark reviewed (R), wrapped under the card's head. */
 .rcard > .read-only-note { flex: none; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 /* A command stays on one line (a browser breaks after the hyphens of `--readonly`); one

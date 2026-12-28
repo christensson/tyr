@@ -67,7 +67,7 @@ Without it, `tyr review` confirms the target as it is when the command runs.
 
 Review in the [terminal UI](terminal-ui.md#review) and the [web UI](web-ui.md#review) (`5`) goes
 through them one link at a time: the item, for a test with its code, over that diff, the rest of the target and
-the other links to it. `x` in the terminal UI offers what to do when a link does not hold; one left as it is
+the other links to it. `x` there offers what to do when a link does not hold; one left as it is
 stays suspect, which is all that is recorded of a no.
 
 `tyr link` and `tyr create` write the fingerprint, except to an obsolete item

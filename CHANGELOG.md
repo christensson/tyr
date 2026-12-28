@@ -598,10 +598,10 @@ pre-release and builds from source.
   The list is shown at first at every width; it started hidden under 120 columns.
 - `x` in the terminal UI's Review offers what to do about a link that does not hold: change the
   title or text of its item, change the target, remove the link, or leave it suspect and go on.
-- The web UI's Review shows the same: a test's code, what did
+- The web UI's Review shows the same, and has the same answers (**No…**, `x`): a test's code, what did
   not change in the target and the other links to it stand in the cards, no longer the target folded
-  under its diff, and the list names each link by its item's title and says where in it you are. **Mark
-  reviewed** is whole at every width, and after the last link none is left on the page.
+  under its diff, and the list names each link by its item's title and says where in it you are. Both
+  answers are whole at every width, and after the last link none is left on the page.
 - `tyr projects` (MCP `tyr_projects`) answers also where the project cannot be read since one it takes
   definitions from is missing: each project with its place, and for the missing one what is taken
   from it and what to run. `tyr projects add` records a project that needs a missing one itself, so
