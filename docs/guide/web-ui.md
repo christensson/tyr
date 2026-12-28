@@ -205,6 +205,9 @@ a relative link to another Markdown file of the project opens it in Document at 
 its `#anchor` names (the browser's Back comes back); an image shows as a chip naming it and
 is never loaded, and front matter shows as written.
 
+An alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, with a title after it
+if you like) shows its kind by its label, an icon and a colour: blue, green, violet, yellow and red.
+
 ### Search
 
 Search finds items by words from their titles, keys, text or text fields such as acceptance

@@ -256,7 +256,7 @@ fn html_as_markdown(html: &str) -> Option<(String, Vec<&'static str>)> {
         let _ = a.set_attribute("href", &safe);
     }
     let mut said = Vec::new();
-    if !all("img, svg, picture").is_empty() {
+    if !all("img, svg:not([aria-hidden=true]), picture").is_empty() {
         said.push("An image was left out: the text can't hold it.");
     }
     if !all("s, del, strike").is_empty() {

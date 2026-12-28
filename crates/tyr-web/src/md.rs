@@ -4,6 +4,8 @@
 //! output is the renderer's own. Links to items become in-app links: `resolve` names an
 //! item by the text of a link or a reference's target.
 
+use crate::icons::Icon;
+
 /// Finds an item for a reference: its target (a UUID or key), or the text of a link
 /// that starts with a key. Answers the item's key (or short id), for an in-app link.
 pub trait Resolve {
@@ -163,12 +165,25 @@ pub enum Block<'a> {
     /// The title of an alert or of a tyr block, its class naming which.
     Label {
         class: &'static str,
+        /// The icon before it, also in no [`Leaf`]: decoration.
+        icon: Option<Icon>,
         html: &'a str,
     },
     /// A table's row: its cells' HTML.
     Row(&'a str),
     /// A task list item's box, before its text.
     Task(bool),
+}
+
+/// The icon of an alert's kind, one of `tyr_core::markdown::ALERT_TYPES`.
+fn alert_icon(kind: &str) -> Icon {
+    match kind {
+        "Note" => Icon::Info,
+        "Tip" => Icon::Tip,
+        "Important" => Icon::Important,
+        "Warning" => Icon::Warning,
+        _ => Icon::Caution,
+    }
 }
 
 /// Where the renderer writes: the markup that holds blocks (lists, quotes, tables) and the
@@ -277,7 +292,7 @@ impl Sink for Leaves {
             Block::Heading(n, html) => self.push(Kind::Heading(n), html),
             Block::Footnote(html) => self.push(Kind::Footnote, html),
             Block::Rule => self.push(Kind::Rule, ""),
-            Block::Label { class, html } => self.push(Kind::Label(class), html),
+            Block::Label { class, html, .. } => self.push(Kind::Label(class), html),
             Block::Row(cells) => self.push(Kind::Row, cells),
         }
     }
@@ -321,8 +336,9 @@ impl Sink for String {
                 escape(code)
             )),
             Block::Rule => self.push_str("<hr>"),
-            Block::Label { class, html } => {
-                self.push_str(&format!("<div class=\"{class}\">{html}</div>"));
+            Block::Label { class, icon, html } => {
+                let icon = icon.map(crate::icons::html).unwrap_or_default();
+                self.push_str(&format!("<div class=\"{class}\">{icon}{html}</div>"));
             }
             Block::Row(cells) => {
                 self.push_str("<tr>");
@@ -713,6 +729,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
             out.open(Holder::Frame, None);
             out.block(Block::Label {
                 class: "tyr-block-label",
+                icon: None,
                 html: &label,
             });
             // Why its queries list nothing, each reason once, below what it holds.
@@ -778,21 +795,20 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 inner.push(t);
                 i += 1;
             }
-            let kind = inner.first().and_then(|f| {
-                let f = f.trim();
-                f.strip_prefix("[!")
-                    .and_then(|k| k.strip_suffix(']'))
-                    .map(str::to_ascii_lowercase)
-            });
-            match kind {
-                Some(k)
-                    if ["note", "tip", "important", "warning", "caution"].contains(&k.as_str()) =>
-                {
+            match inner.first().and_then(|f| tyr_core::markdown::alert(f)) {
+                Some((label, title)) => {
+                    let k = label.to_ascii_lowercase();
                     out.markup(&format!("<div class=\"alert alert-{k}\">"));
-                    out.open(Holder::Alert(k.clone()), None);
+                    out.open(Holder::Alert(k), None);
+                    // The kind first, always: a title says more, not what it is.
+                    let html = match title {
+                        "" => label.to_string(),
+                        t => format!("{label}: {}", inline(t, r)),
+                    };
                     out.block(Block::Label {
                         class: "alert-title",
-                        html: &escape(&(k[..1].to_uppercase() + &k[1..])),
+                        icon: Some(alert_icon(label)),
+                        html: &html,
                     });
                     blocks(&inner[1..], r, out);
                     out.close();
@@ -1623,6 +1639,66 @@ mod tests {
         // Text that once crashed the renderer.
         render("x <tyr-ref</tyr-ref> y", &(), false);
         render("- a\n\u{3000}\u{3000}b", &(), false);
+    }
+
+    /// <tyr-item id="5cb81418-a39d-46ba-ac21-e7640eb76f23" type="unittest">
+    /// A quote that opens an alert is drawn as one of its kind, in any case, with the icon
+    /// of its kind, hidden from screen readers, before its label; a title after the kind
+    /// follows the label as rendered Markdown, its markup escaped, and never takes the
+    /// kind's place; a quote of another word in brackets stays a quote.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn alerts_by_kind_with_titles() {
+        let titled = render(
+            "> [!warning] Safety review\n> Needs:\n>\n> - one\n",
+            &(),
+            false,
+        );
+        assert!(
+            titled.contains("<div class=\"alert alert-warning\">"),
+            "{titled}"
+        );
+        assert!(
+            titled.contains("</svg>Warning: Safety review</div>"),
+            "{titled}"
+        );
+        assert!(titled.contains("<li>one</li>"), "{titled}");
+        assert!(
+            !titled.contains("[!") && !titled.contains("<blockquote>"),
+            "{titled}"
+        );
+        let mut icons = std::collections::HashSet::new();
+        for kind in tyr_core::markdown::ALERT_TYPES {
+            let html = render(
+                &format!("> [!{}]\n> Text.\n", kind.to_uppercase()),
+                &(),
+                false,
+            );
+            let class = format!("alert alert-{}\"", kind.to_lowercase());
+            assert!(html.contains(&class), "{html}");
+            assert!(html.contains(&format!("</svg>{kind}</div>")), "{html}");
+            let svg = &html[html.find("<svg").unwrap()..html.find("</svg>").unwrap()];
+            assert!(svg.contains("aria-hidden=\"true\""), "{html}");
+            assert!(icons.insert(svg.to_string()), "{kind} has another's icon");
+        }
+        let html = render(
+            "> [!note] <img src=x onerror=y> **a** `<b>`\n> T.\n",
+            &(),
+            false,
+        );
+        assert!(!html.contains("<img") && !html.contains("<b>"), "{html}");
+        assert!(html.contains("Note: &lt;img"), "{html}");
+        assert!(html.contains("<strong>a</strong>"), "{html}");
+        let html = render("> [!TODO] Later\n> T.\n", &(), false);
+        assert!(
+            html.contains("<blockquote>") && !html.contains("alert"),
+            "{html}"
+        );
+        // In a diff the leaf is the label's text alone, so that a changed title is a change.
+        let l = leaves("> [!warning] Safety review\n> T.\n", &());
+        assert_eq!(l[0].html, "Warning: Safety review");
+        assert_eq!(l[0].holders, [Holder::Alert("warning".into())]);
     }
 
     fn references_and_blocks() {

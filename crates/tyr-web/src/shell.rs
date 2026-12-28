@@ -1377,7 +1377,7 @@ mod tests {
 
     /// <tyr-item id="0125346a-0c48-4cdd-9e68-32f6cad9e297" type="unittest">
     /// In the light and the dark theme, text, muted text and the colours of links, errors,
-    /// warnings and success have a contrast of at least 4.5:1 against the backgrounds they
+    /// warnings, success and an alert's kind have a contrast of at least 4.5:1 against the backgrounds they
     /// are shown on, and the edges of inputs and buttons at least 3:1.
     /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
     /// </tyr-item>
@@ -1405,6 +1405,21 @@ mod tests {
                 ("warn", "warn-soft"),
                 ("ok", "panel"),
                 ("ok", "ok-soft"),
+                ("violet", "violet-soft"),
+                // An alert's text and its links, on each kind's background.
+                ("text", "accent-soft"),
+                ("text", "ok-soft"),
+                ("text", "violet-soft"),
+                ("text", "warn-soft"),
+                ("text", "err-soft"),
+                ("accent", "ok-soft"),
+                ("accent", "violet-soft"),
+                ("accent", "warn-soft"),
+                ("accent", "err-soft"),
+                // An alert's label in a diff, also on an added or removed line.
+                ("violet", "panel"),
+                ("violet", "ins"),
+                ("violet", "del"),
                 ("text", "mark-ins"),
                 ("text", "mark-del"),
             ];
@@ -1417,6 +1432,45 @@ mod tests {
                 assert!(r >= 3.0, "{theme} control on {bg}: {r:.2}");
             }
         }
+    }
+
+    /// <tyr-item id="35106a43-5abc-44cb-9440-bfa12e5a4242" type="unittest">
+    /// Each of the five kinds of alert has a colour of its own for its bar, its label and its
+    /// background, and in a diff for its bar alone, without a background.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn alerts_have_a_colour_each() {
+        let css = include_str!("../static/tyr.css");
+        let c = colours(css, ":root {");
+        let mut seen = std::collections::HashSet::new();
+        for (kind, token) in [
+            ("tip", "ok"),
+            ("important", "violet"),
+            ("warning", "warn"),
+            ("caution", "err"),
+        ] {
+            let title = format!(".alert-{kind} .alert-title {{ color: var(--{token}); }}");
+            let edge = format!("border-color: var(--{token});");
+            for rule in [
+                format!(".alert-{kind} {{ {edge} background: var(--{token}-soft); }}"),
+                title,
+                format!(".rdiff .rq.alert-{kind} {{ {edge} }}"),
+            ] {
+                assert!(css.contains(&rule), "{rule}");
+            }
+            assert!(seen.insert(&c[token]), "{kind}");
+        }
+        assert!(css.contains(
+            ".alert { border-left: 3px solid var(--accent); background: var(--accent-soft);"
+        ));
+        // The class that gives an alert its background is the diff's too.
+        assert!(
+            css.contains(".rdiff .rq[class*=\"alert-\"] { color: var(--text); background: none; }")
+        );
+        assert!(css.contains(".rdiff .rq.alert-note { border-color: var(--accent); }"));
+        assert!(seen.insert(&c["accent"]));
     }
 
     /// <tyr-item id="a1e11922-e074-44d4-9751-8cb8bb00b8f3" type="unittest">

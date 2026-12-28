@@ -21,6 +21,7 @@ quick to scan. Text is the content; colour only carries state.
 | `--err` / `--err-soft` | #a40e26 / #fde2e1 | #ff8a8a / #3a1d20 | errors, removed, delete |
 | `--warn` / `--warn-soft` | #875a00 / #fff1d6 | #f0b429 / #362a10 | warnings, suspect, draft |
 | `--ok` / `--ok-soft` | #166b2e / #dcf5e3 | #3fb950 / #15301d | passing check, approved, added |
+| `--violet` / `--violet-soft` | #6d28d9 / #f1eaff | #c9a2ff / #2a1f40 | the alert Important, nothing else |
 | `--ins` `--del`, `--mark-ins` `--mark-del` | | | diff lines and changed words |
 
 `--shadow` and `--scrim` (behind dialogs) differ per theme too. No colour is written
@@ -841,6 +842,12 @@ shows its error and a link to the Source.
   `md::front_matter`). In a document's prose a relative link to a Markdown file of the
   project is an in-app link (`a.doc-link`, `shell::InDoc`): Document opens that file and
   scrolls to the heading its anchor names; any other relative link stays an inert span.
+- **An alert's kind shows three ways** (`> [!NOTE]`, by the core's `markdown::alert`): its label,
+  a 14 px icon before it (`md::alert_icon`: Lucide `info`, `lightbulb`, `message-square-warning`,
+  `triangle-alert`, `octagon-alert`) and the colour of label, bar and pale ground: Note `--accent`, Tip
+  `--ok`, Important `--violet`, Warning `--warn`, Caution `--err`; never by the colour alone. A
+  title follows the label ("Warning: Safety review"). The text stays `--text`. In a diff only the
+  bar has the colour (its kind as the tip): a ground would read as added or removed.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

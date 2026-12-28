@@ -345,7 +345,13 @@ pub fn cell(l: &Leaf, flags: &[bool], tag: &str) -> String {
                 format!("<div class=\"ri\">{m}{body}</div>")
             }
             Holder::Quote => format!("<div class=\"rq\">{body}</div>"),
-            Holder::Alert(k) => format!("<div class=\"rq alert-{}\">{body}</div>", md::escape(k)),
+            // Its kind in words too: a hunk may hold a line of it without its label.
+            Holder::Alert(k) => {
+                format!(
+                    "<div class=\"rq alert-{0}\" title=\"{0}\">{body}</div>",
+                    md::escape(k)
+                )
+            }
             Holder::Frame => format!("<div class=\"rq rf\">{body}</div>"),
         };
     }
@@ -508,7 +514,7 @@ mod tests {
     /// rendered block, a list item added is one added block (not every later item, nor
     /// a list's numbers), a renumbered list is no change, a heading's new level is a
     /// change without words marked and with a note (also read to a screen reader), an
-    /// alert's new kind is named, emphasis or a link's address changed
+    /// alert's new kind is named and its changed title marked, emphasis or a link's address changed
     /// is a change of the Markdown alone, a table's changed cell marks that row's cell, and
     /// a changed line of code is a changed line.
     /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
@@ -575,6 +581,17 @@ mod tests {
                 .iter()
                 .any(|r| r.note.as_deref() == Some("Changed from note to warning")),
             "{h:?}"
+        );
+        // An alert's title.
+        let h = rows("> [!tip] Old\n> Mind.\n", "> [!tip] New\n> Mind.\n");
+        let c = changed(&h);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            c[0].new.as_deref(),
+            Some(concat!(
+                "<div class=\"rq alert-tip\" title=\"tip\"><div class=\"alert-title\">",
+                "Tip: <ins class=\"w\">New</ins></div></div>"
+            ))
         );
         // The Markdown alone.
         for (a, b) in [

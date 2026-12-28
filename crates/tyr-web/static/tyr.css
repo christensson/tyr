@@ -19,6 +19,8 @@
   --warn-soft: #fff1d6;
   --ok: #166b2e;
   --ok-soft: #dcf5e3;
+  --violet: #6d28d9;
+  --violet-soft: #f1eaff;
   --ins: #dcf5e3;
   --del: #fde2e1;
   --mark-ins: #a8e6b8;
@@ -50,7 +52,7 @@
   :root[data-theme="auto"] {
     --bg: #0f1115; --panel: #161a20; --panel-2: #13161b; --hover: #1d222a; --border: #2a2f37; --control: #687180;
     --text: #e6e8eb; --muted: #9aa3ae; --accent: #7cacf8; --accent-soft: #1d2a40; --on-accent: #0f1115;
-    --err: #ff8a8a; --err-soft: #3a1d20; --warn: #f0b429; --warn-soft: #362a10; --ok: #3fb950; --ok-soft: #15301d;
+    --err: #ff8a8a; --err-soft: #3a1d20; --warn: #f0b429; --warn-soft: #362a10; --ok: #3fb950; --ok-soft: #15301d; --violet: #c9a2ff; --violet-soft: #2a1f40;
     --ins: #15301d; --del: #3a1d20; --mark-ins: #23683a; --mark-del: #7a2b2e;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .5); --scrim: rgba(0, 0, 0, .55);
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, .4);
@@ -60,7 +62,7 @@
 :root[data-theme="dark"] {
   --bg: #0f1115; --panel: #161a20; --panel-2: #13161b; --hover: #1d222a; --border: #2a2f37; --control: #687180;
   --text: #e6e8eb; --muted: #9aa3ae; --accent: #7cacf8; --accent-soft: #1d2a40; --on-accent: #0f1115;
-  --err: #ff8a8a; --err-soft: #3a1d20; --warn: #f0b429; --warn-soft: #362a10; --ok: #3fb950; --ok-soft: #15301d;
+  --err: #ff8a8a; --err-soft: #3a1d20; --warn: #f0b429; --warn-soft: #362a10; --ok: #3fb950; --ok-soft: #15301d; --violet: #c9a2ff; --violet-soft: #2a1f40;
   --ins: #15301d; --del: #3a1d20; --mark-ins: #23683a; --mark-del: #7a2b2e;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .5); --scrim: rgba(0, 0, 0, .55);
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, .4);
@@ -498,8 +500,15 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .md blockquote { border-left: 3px solid var(--border); margin: .5em 0; padding: 0 var(--s3); color: var(--muted); }
 .alert { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 6px var(--s3); border-radius: 0 var(--r) var(--r) 0; margin: .6em 0; }
 .alert-title { font-weight: 600; font-size: var(--t-sm); color: var(--accent); }
-.alert-warning, .alert-caution { border-color: var(--warn); background: var(--warn-soft); }
-.alert-warning .alert-title, .alert-caution .alert-title { color: var(--warn); }
+.alert-title svg.i { width: 14px; height: 14px; vertical-align: -2px; margin-right: 5px; }
+.alert-tip { border-color: var(--ok); background: var(--ok-soft); }
+.alert-tip .alert-title { color: var(--ok); }
+.alert-important { border-color: var(--violet); background: var(--violet-soft); }
+.alert-important .alert-title { color: var(--violet); }
+.alert-warning { border-color: var(--warn); background: var(--warn-soft); }
+.alert-warning .alert-title { color: var(--warn); }
+.alert-caution { border-color: var(--err); background: var(--err-soft); }
+.alert-caution .alert-title { color: var(--err); }
 .alert p { margin: .2em 0; }
 .table-wrap { overflow-x: auto; }
 .md table, table.coverage, table.diff-fields { border-collapse: collapse; margin: .5em 0; }
@@ -892,8 +901,13 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .rdiff .ri { position: relative; padding-left: 1.9em; }
 .rdiff .rm { position: absolute; left: 0; width: 1.5em; text-align: right; color: var(--muted); }
 .rdiff .rq { border-left: 3px solid var(--border); padding-left: var(--s3); color: var(--muted); }
-.rdiff .rq.alert-note, .rdiff .rq.alert-tip, .rdiff .rq.alert-important { border-color: var(--accent); color: var(--text); }
-.rdiff .rq.alert-warning, .rdiff .rq.alert-caution { border-color: var(--warn); color: var(--text); }
+/* An alert's bar only: a background would read as added or removed text. */
+.rdiff .rq[class*="alert-"] { color: var(--text); background: none; }
+.rdiff .rq.alert-note { border-color: var(--accent); }
+.rdiff .rq.alert-tip { border-color: var(--ok); }
+.rdiff .rq.alert-important { border-color: var(--violet); }
+.rdiff .rq.alert-warning { border-color: var(--warn); }
+.rdiff .rq.alert-caution { border-color: var(--err); }
 .rdiff .rq.rf { border-left: 1px dashed var(--control); color: var(--text); }
 .rdiff .dl:has(pre.code), .rdiff .dl:has(table.rrow) { padding-top: 0; padding-bottom: 0; }
 .md.rdiff pre.code { border: 0; border-radius: 0; padding: 0 var(--s2); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }

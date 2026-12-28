@@ -740,6 +740,9 @@ pre-release and builds from source.
 
 ### Changed
 
+- Alerts in the web UI have a colour and an icon for each kind, as the terminal UI has the colours:
+  Note blue, Tip green, Important violet, Warning yellow, Caution red. Before, Note, Tip and
+  Important were all blue, and Warning and Caution yellow. In a diff the bar has the colour.
 - Both UIs say `Linked` and `Not linked` of a rule's items in Check's coverage and in the Model, no
   longer `Covered` and `not covered`, and the terminal UI marks a rule met in full neither green nor
   with `✓`: a link is no test result. `tyr coverage`, its JSON and the view Coverage keep their names.
@@ -1001,6 +1004,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI shows an alert with a title (`> [!warning] Safety review`) as an alert, "Warning:
+  Safety review", as the terminal UI does. It was a plain quote with the brackets in its text.
 - The web UI's editors make one notice of a save with new references, lists or tables. It said to
   run `tyr check --fix`, which was just being done, and a second notice then covered what was left,
   such as a link that became suspect. **Fix what tyr can** says when there was nothing to fix.
