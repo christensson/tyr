@@ -508,7 +508,7 @@ fn finish(out: Output, writes: bool, files: bool) -> tyr_core::Result<(Value, St
     if size > MAX_RESULT && !writes {
         return Err(tyr_core::err!(
             InvalidInput,
-            "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check for summary, coverage for summary; show gives one item in full",
+            "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check, coverage or events for summary; show gives one item in full",
             size / 1000,
             MAX_RESULT / 1000
         ));

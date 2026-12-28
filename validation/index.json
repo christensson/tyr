@@ -2858,7 +2858,7 @@
         "events-change-reworded",
         "events-fields"
       ],
-      "hash": "a4b8e402782d12c6",
+      "hash": "a60b1d72cf51588e",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -2874,7 +2874,7 @@
         "events-runs-unlinked",
         "events-strict"
       ],
-      "hash": "e27d82242b02ac4f",
+      "hash": "cf198b61f71bc4cf",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -3034,7 +3034,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "1d58adb4e8e542ae",
+      "hash": "5475fb0c40f9a677",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -3761,7 +3761,7 @@
       "cases": [
         "*"
       ],
-      "hash": "215d0d47a6ef90c1",
+      "hash": "702d565ec8ef6999",
       "id": "cdc32f90-0cbd-441f-b1aa-9d216a04b619",
       "key": "SW-REP-7",
       "title": "Report output",
