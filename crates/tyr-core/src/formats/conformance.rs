@@ -939,6 +939,7 @@ fn many_changes_write_what_one_by_one_does() {
             let unlink = || Change::Unlink {
                 link_type: None,
                 target: reqs[0].clone(),
+                project: None,
             };
             let print = || Change::Reviewed(vec![(0, "v2:sha256:00112233445566".into())]);
             // Not in the order of the file, and several of one item.

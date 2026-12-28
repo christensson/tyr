@@ -21,10 +21,12 @@ pub enum Change {
     },
     /// Add a link ([`add_link_to`]).
     Link(NewLink),
-    /// Remove the links to `target`, of `link_type` only when given ([`remove_link`]).
+    /// Remove the links to `target`, of `link_type` only when given ([`remove_link`]), and
+    /// only those with this `project` attribute, or none, when that is given.
     Unlink {
         link_type: Option<String>,
         target: String,
+        project: Option<Option<String>>,
     },
     /// The new `reviewed` attribute of links, by their place among the item's links
     /// ([`set_links_reviewed`]).
@@ -132,6 +134,11 @@ pub fn plan_files(model: &Model, items: Vec<(PathBuf, ItemChanges)>) -> FilesPla
 }
 
 impl FilesPlan {
+    /// How many places its changes change: the links marked or removed.
+    pub fn changed(&self) -> usize {
+        self.done.iter().flatten().sum()
+    }
+
     /// Write the files: all or nothing, so that when one cannot be written, those before
     /// it are put back ([`together`]). With an item refused, its error and nothing written.
     pub fn write(mut self, model: &Model) -> Result<Written> {
@@ -484,8 +491,13 @@ fn edit_of(doc: &Doc, raw: &RawItem, change: &Change) -> Result<Option<ItemEdit>
     match change {
         Change::Field { name, value, node } => field_edit(doc, raw, name, value.as_deref(), *node),
         Change::Link(link) => Ok(Some(link_edit(doc, raw, link)?)),
-        Change::Unlink { link_type, target } => {
-            Ok(unlink_edit(doc, raw, link_type.as_deref(), target))
+        Change::Unlink {
+            link_type,
+            target,
+            project,
+        } => {
+            let project = project.as_ref().map(Option::as_deref);
+            Ok(unlink_edit(doc, raw, link_type.as_deref(), target, project))
         }
         Change::Reviewed(values) => reviewed_edit(doc, raw, values),
     }
@@ -598,6 +610,7 @@ mod tests {
             let unlink = Change::Unlink {
                 link_type: None,
                 target: id(9),
+                project: None,
             };
             let changes = vec![status(n, "a").changes.remove(0), unlink];
             let file = if n == 4 { "b.rs" } else { "a.rs" };

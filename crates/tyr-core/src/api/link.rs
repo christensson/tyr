@@ -99,10 +99,9 @@ pub fn from_positional(
     };
     // And a target that is gone, by the id a link is written with.
     let gone = |t: &str| {
-        let id = crate::scan::canonical_id(t);
         (from.first())
             .and_then(|f| ws.resolve(f).ok())
-            .is_some_and(|f| ws.item(f).links.iter().any(|l| l.target == id))
+            .is_some_and(|f| (ws.item(f).links.iter()).any(|l| removing::written_as(l, t)))
     };
     let (link_type, to) = match rest {
         [t, to @ ..] if !to.is_empty() && known(t) => (Some(t.clone()), to),
@@ -461,7 +460,7 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     let to_id = to.id.clone();
     let to_summary = match to.item {
         Some(r) => ws.summary_ref(r),
-        None => ItemSummary::missing(&to_id, links[0].project.clone()),
+        None => ItemSummary::missing(&links[0].target, links[0].project.clone()),
     };
     // The check before, for the source and a local target, to report only what changed.
     let mut ids = vec![from.id.as_str()];
@@ -475,12 +474,14 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     };
     let change = crate::edit::ItemChanges {
         id: from.id.clone(),
-        changes: removing::Target::changes(&links, link_type),
+        changes: removing::changes(&links),
     };
-    let removed = crate::edit::change_items(&ws.project().model, &from.path, &[change])?;
-    if removed.iter().flatten().all(|n| *n == 0) {
-        return Err(removing::gone_since(ws, f, &args.from, to));
+    let model = &ws.project().model;
+    let files = crate::edit::plan_files(model, vec![(from.path.clone(), change)]);
+    if files.refused.is_empty() {
+        removing::as_looked_at(&files, links.len())?;
     }
+    files.write(model)?;
     let fresh = ws.after_write();
     let findings = match &fresh {
         Some(now) if !args.quiet => {

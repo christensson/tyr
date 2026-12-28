@@ -276,10 +276,15 @@ pub(super) fn dangling_link(l: &crate::scan::Link, it: &Item, from: &str, there:
                  if another took its place, link that one instead;"
             .to_string(),
     };
+    // A key can be an item's here too: the command names the project then.
+    let to = match &l.project {
+        Some(p) if uuid::Uuid::parse_str(&l.target).is_err() => format!("{p}:{}", l.target),
+        _ => l.target.clone(),
+    };
     format!(
         "link '{}' points to {}, which {there} or remove the link, which ends this trace \
-         (`tyr unlink {from} {} {}`)",
-        l.link_type, l.target, l.link_type, l.target
+         (`tyr unlink {from} {} {to}`)",
+        l.link_type, l.target, l.link_type
     )
 }
 

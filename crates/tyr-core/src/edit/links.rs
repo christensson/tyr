@@ -182,22 +182,29 @@ pub fn remove_link(
     target: &str,
 ) -> Result<Vec<String>> {
     let doc = Doc::load(model, path)?;
-    let removed: Vec<String> = (links_to(doc.editable(from_id)?, link_type, target).into_iter())
-        .map(|(_, t)| t)
-        .collect();
+    let removed: Vec<String> = (links_to(doc.editable(from_id)?, link_type, target, None)
+        .into_iter())
+    .map(|(_, t)| t)
+    .collect();
     if !removed.is_empty() {
         let change = Change::Unlink {
             link_type: link_type.map(str::to_string),
             target: target.to_string(),
+            project: None,
         };
         change_item(model, path, from_id, change)?;
     }
     Ok(removed)
 }
 
-/// The links of `it` to `target`, of `link_type` when given: their spans and types, in
-/// file order.
-fn links_to(it: &RawItem, link_type: Option<&str>, target: &str) -> Vec<(Range<usize>, String)> {
+/// The links of `it` to `target`, of `link_type` and with the attribute `project` (or
+/// without one) when given: their spans and types, in file order.
+fn links_to(
+    it: &RawItem,
+    link_type: Option<&str>,
+    target: &str,
+    project: Option<Option<&str>>,
+) -> Vec<(Range<usize>, String)> {
     let target = canonical_id(target);
     let mut spans: Vec<(Range<usize>, String)> = it
         .links
@@ -205,6 +212,11 @@ fn links_to(it: &RawItem, link_type: Option<&str>, target: &str) -> Vec<(Range<u
         .filter(|l| {
             l.target.as_deref().map(canonical_id).as_deref() == Some(target.as_str())
                 && link_type.is_none_or(|t| l.link_type.as_deref() == Some(t))
+                && project.is_none_or(|p| {
+                    // As the scan reads it.
+                    let written = l.project.as_deref().map(str::trim);
+                    written.filter(|w| !w.is_empty()) == p
+                })
         })
         .map(|l| (l.span.clone(), l.link_type.clone().unwrap_or_default()))
         .collect();
@@ -218,8 +230,9 @@ pub(super) fn unlink_edit(
     it: &RawItem,
     link_type: Option<&str>,
     target: &str,
+    project: Option<Option<&str>>,
 ) -> Option<ItemEdit> {
-    let spans = links_to(it, link_type, target);
+    let spans = links_to(it, link_type, target, project);
     if spans.is_empty() {
         return None;
     }

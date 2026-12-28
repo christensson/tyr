@@ -685,8 +685,10 @@ pre-release and builds from source.
   tests' link to SW-1, removed one, said "1 pair without such a link" and ended with 0; now it
   gives the two commands that were meant. **A script that relied on exit code 0 when some of the links
   were gone already gets 2.** `unchanged` in the JSON of several links stays, and is 0 for `unlink`.
-  Its messages name items by key or as you typed them, no longer by an id you did not type, and it also
-  removes a link that is written with its target's key.
+  Its messages name items by key or as you typed them, no longer by an id you did not type. It also
+  removes a link that is written with its target's key, and one to an item that is gone or in a project
+  that is not available when named as `PROJECT:ID`, as the terminal UI does, which could not remove
+  it. For a link to a key that another project lacks, `tyr check` gives the command with the project.
 - In C and C++, `--line N` of `tyr create` and `tyr move` (MCP `line`) puts the item above the
   whole declaration or statement that line N belongs to, with its return type, template head,
   attributes and arguments, whichever of its lines is given; `code_below`, `place` and the

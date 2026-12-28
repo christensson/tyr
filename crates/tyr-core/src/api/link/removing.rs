@@ -2,9 +2,14 @@
 //! or nothing is written, and the refusal names the pairs without.
 
 use crate::api::{Workspace, command_word};
+use crate::edit::{Change, FilesPlan};
 use crate::graph::{ItemRef, World};
+use crate::linktext::{by_id, by_key};
 use crate::scan::{Item, Link, canonical_id};
 use crate::{Error, Result, err};
+
+/// The name of an item in a message, and the word for it in a command.
+type Word = (String, String);
 
 /// How many pairs and commands a refusal gives before it only counts the others.
 const NAMED: usize = 10;
@@ -20,33 +25,22 @@ pub(super) struct Target<'a> {
 }
 
 impl Target<'_> {
-    /// Whether `l`, a link written in this project, leads to it: by its id, or by its key,
-    /// which `check --fix` would turn into the id.
-    fn meant_by(&self, w: &World, l: &Link) -> bool {
-        l.target == self.id
-            || match self.item {
-                Some(r) => crate::linktext::by_key(w, 0, l) == Some(r),
-                None => canonical_id(&l.target) == self.id,
-            }
-    }
-
-    /// The links of `it` to it, of `link_type` only when given.
+    /// The links of `it`, written in this project, to it, of `link_type` only when given:
+    /// those that lead to it, by its id or by a key that `check --fix` would turn into the
+    /// id. Without one, those that lead nowhere and are written as the call names it, or with
+    /// its id.
     pub fn links<'i>(&self, w: &World, it: &'i Item, link_type: Option<&str>) -> Vec<&'i Link> {
-        (it.links.iter())
-            .filter(|l| link_type.is_none_or(|t| l.link_type == t) && self.meant_by(w, l))
-            .collect()
-    }
-
-    /// The changes that remove `links`, which lead to it.
-    pub fn changes(links: &[&Link], link_type: Option<&str>) -> Vec<crate::edit::Change> {
-        let mut written: Vec<String> = links.iter().map(|l| canonical_id(&l.target)).collect();
-        written.sort();
-        written.dedup();
-        (written.into_iter())
-            .map(|target| crate::edit::Change::Unlink {
-                link_type: link_type.map(str::to_string),
-                target,
-            })
+        let leads = |l: &Link| by_id(w, 0, l).or_else(|| by_key(w, 0, l));
+        let of_type = || (it.links.iter()).filter(|l| link_type.is_none_or(|t| l.link_type == t));
+        if let Some(r) = self.item {
+            let to: Vec<&Link> = of_type().filter(|l| leads(l) == Some(r)).collect();
+            if !to.is_empty() {
+                return to;
+            }
+        }
+        of_type()
+            .filter(|l| l.target == self.id || written_as(l, self.typed))
+            .filter(|l| self.item.is_none() || leads(l).is_none())
             .collect()
     }
 
@@ -57,6 +51,34 @@ impl Target<'_> {
             None => self.typed.to_string(),
         }
     }
+}
+
+/// Whether link `l` is written with `typed` as its target, or `PROJECT:TARGET` with the
+/// project it names (its id, or the last part of it).
+pub(super) fn written_as(l: &Link, typed: &str) -> bool {
+    let target = canonical_id(&l.target);
+    let project = l.project.as_deref();
+    target == canonical_id(typed)
+        || typed.trim().rsplit_once(':').is_some_and(|(p, rest)| {
+            target == canonical_id(rest)
+                && project.is_some_and(|q| q == p || q.rsplit('/').next() == Some(p))
+        })
+}
+
+/// The changes that remove `links` of one item, and no other link of it.
+pub(super) fn changes(links: &[&Link]) -> Vec<Change> {
+    let mut written: Vec<_> = (links.iter())
+        .map(|l| (&l.link_type, canonical_id(&l.target), &l.project))
+        .collect();
+    written.sort();
+    written.dedup();
+    (written.into_iter())
+        .map(|(link_type, target, project)| Change::Unlink {
+            link_type: Some(link_type.clone()),
+            target,
+            project: Some(project.clone()),
+        })
+        .collect()
 }
 
 /// The items `to` names, each once. One that is gone, or in a project that is not available,
@@ -77,7 +99,7 @@ pub(super) fn targets<'a>(
             },
             Err(e) => {
                 let id = canonical_id(typed);
-                let written = |l: &Link| canonical_id(&l.target) == id;
+                let written = |l: &Link| written_as(l, typed);
                 if !(ws.project().items.iter()).any(|it| it.links.iter().any(written)) {
                     return Err(match ws.project().model.has_link(typed) && k > 0 {
                         true => type_between(ws, from, to, k).unwrap_or(e),
@@ -106,12 +128,13 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
     let after = targets(ws, &[], rest).ok().filter(|t| !t.is_empty())?;
     let w = ws.snapshot().world();
     let words: Vec<String> = rest.iter().map(|t| command_word(t)).collect();
-    let commands: Vec<String> = (from.iter().chain(&to[..k]))
-        .filter(|word| {
+    let (has, without): (Vec<&String>, Vec<&String>) =
+        (from.iter().chain(&to[..k])).partition(|word| {
             ws.resolve(word).is_ok_and(|i| {
                 (after.iter()).all(|t| !t.links(&w, ws.item(i), Some(lt)).is_empty())
             })
-        })
+        });
+    let commands: Vec<String> = (has.iter())
         .map(|word| {
             let (word, lt) = (command_word(word), command_word(lt));
             format!("`tyr unlink {word} {lt} {}`", words.join(" "))
@@ -121,8 +144,15 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
         err!(
             InvalidInput,
             "nothing was changed: '{lt}' is a link type, and stands after the one item whose \
-             links are removed: {}",
-            some(commands)
+             links are removed: {}{}",
+            some(commands),
+            match without.is_empty() {
+                true => String::new(),
+                false => format!(
+                    "; without such a link: {}",
+                    some(without.into_iter().cloned().collect())
+                ),
+            }
         )
     })
 }
@@ -192,6 +222,7 @@ impl Named<'_> {
         let mut has: Vec<&str> = (t.links(w, ws.item(f), None).iter())
             .map(|l| l.link_type.as_str())
             .collect();
+        has.sort();
         has.dedup();
         match has.is_empty() {
             true => format!("{from} has no '{lt}' link to {to}"),
@@ -211,64 +242,83 @@ impl Named<'_> {
 
     /// `tyr unlink T-1 T-2 R-1` meant as both tests' link to R-1, and `tyr unlink R-1 T-1`
     /// as the link that T-1 has to R-1: the targets without a link that have one themselves,
-    /// to the last target or else to a source, and the commands that remove these.
+    /// to the other targets or else to a source, and the commands that remove these.
     fn meant(&self, ws: &Workspace, w: &World, missing: &[(usize, &Target)]) -> Option<String> {
         let lt = (self.link_type).map_or(String::new(), |t| format!("{} ", command_word(t)));
-        let unlink = |from: &str, to: &str| format!("`tyr unlink {} {lt}{to}`", command_word(from));
-        let last = self.to.last()?;
+        let has = |i: usize, t: &Target| !t.links(w, ws.item(i), self.link_type).is_empty();
+        let local = |t: &Target| t.item.filter(|r| r.is_local()).map(|r| r.item);
         // Those of this project, each once, that are not among the sources too.
         let mut others: Vec<(usize, &Target)> = Vec::new();
         for (_, t) in missing {
-            if let Some(r) = t.item.filter(|r| r.is_local())
-                && !self.from.contains(&r.item)
-                && !others.iter().any(|(i, _)| *i == r.item)
+            if let Some(i) = local(t)
+                && !self.from.contains(&i)
+                && !others.iter().any(|(o, _)| *o == i)
             {
-                others.push((r.item, t));
+                others.push((i, t));
             }
         }
-        let linked = |t: &Target| -> Vec<&Target> {
-            (others.iter())
-                .filter(|(i, _)| !t.links(w, ws.item(*i), self.link_type).is_empty())
-                .map(|(_, o)| *o)
+        // The targets that hold no such link to another one: what was meant to lose links.
+        let ends: Vec<&Target> = (self.to.iter())
+            .filter(|t| local(t).is_none_or(|i| !self.to.iter().any(|o| has(i, o))))
+            .collect();
+        let sources: Vec<Target> = (self.from.iter())
+            .map(|&f| Target {
+                typed: self.word(ws, f),
+                item: Some(ItemRef::local(f)),
+                id: ws.item(f).id.clone(),
+            })
+            .collect();
+        let linked = |i: usize, to: &[&Target]| -> Vec<Word> {
+            (to.iter().filter(|t| has(i, t)))
+                .map(|t| (t.name(ws), command_word(t.typed)))
                 .collect()
         };
+        let both = |to: &[&Target]| -> Vec<(String, Vec<Word>, String)> {
+            (others.iter())
+                .map(|(i, o)| (o.name(ws), linked(*i, to), command_word(o.typed)))
+                .filter(|(_, to, _)| !to.is_empty())
+                .collect()
+        };
+        let mut found = both(&ends);
         let mut commands: Vec<String> = Vec::new();
-        let to_last = linked(last);
-        let (sources, to) = if to_last.is_empty() {
-            (self.from.iter()).find_map(|&f| {
-                let word = self.word(ws, f);
-                let source = Target {
-                    typed: word,
-                    item: Some(ItemRef::local(f)),
-                    id: ws.item(f).id.clone(),
-                };
-                let found = linked(&source);
-                (!found.is_empty()).then_some((found, source))
-            })?
+        let mut unlink = |from: &str, to: &[Word]| {
+            let to: Vec<&str> = to.iter().map(|(_, word)| word.as_str()).collect();
+            commands.push(format!("`tyr unlink {from} {lt}{}`", to.join(" ")));
+        };
+        if found.is_empty() {
+            found = both(&sources.iter().collect::<Vec<_>>());
         } else {
             // The links that the sources named do have go with their own command.
-            for &f in self.from {
-                let has: Vec<String> = (self.to.iter())
-                    .filter(|t| !t.links(w, ws.item(f), self.link_type).is_empty())
-                    .map(|t| command_word(t.typed))
-                    .collect();
+            let all: Vec<&Target> = self.to.iter().collect();
+            for (&f, source) in self.from.iter().zip(&sources) {
+                let has = linked(f, &all);
                 if !has.is_empty() {
-                    commands.push(unlink(self.word(ws, f), &has.join(" ")));
+                    unlink(&command_word(source.typed), &has);
                 }
             }
-            let last = Target {
-                typed: last.typed,
-                item: last.item,
-                id: last.id.clone(),
-            };
-            (to_last, last)
-        };
-        commands.extend((sources.iter()).map(|t| unlink(t.typed, &command_word(to.typed))));
-        let links = if sources.len() == 1 { "links" } else { "link" };
+        }
+        let mut says: Vec<(Vec<String>, String)> = Vec::new();
+        for (name, to, word) in found {
+            unlink(&word, &to);
+            let to: Vec<String> = to.into_iter().map(|(name, _)| name).collect();
+            let to = some(to);
+            match says.iter_mut().find(|(_, t)| *t == to) {
+                Some((names, _)) => names.push(name),
+                None => says.push((vec![name], to)),
+            }
+        }
+        if says.is_empty() {
+            return None;
+        }
+        let says: Vec<String> = (says.into_iter())
+            .map(|(names, to)| {
+                let links = if names.len() == 1 { "links" } else { "link" };
+                format!("{} {links} to {to}", some(names))
+            })
+            .collect();
         Some(format!(
-            "; but {} {links} to {}: {}",
-            some(sources.iter().map(|t| t.name(ws)).collect()),
-            to.name(ws),
+            "; but {}. If that was meant: {}",
+            some(says),
             some(commands)
         ))
     }
@@ -284,14 +334,17 @@ fn some(mut all: Vec<String>) -> String {
     }
 }
 
-/// The refusal of a link that was there when the project was read and is not in its file now.
-pub(super) fn gone_since(ws: &Workspace, f: usize, typed: &str, t: &Target) -> Error {
-    err!(
-        Conflict,
-        "{} no longer has a link to {}: its file changed since it was read",
-        name(ws, ItemRef::local(f), typed),
-        t.name(ws)
-    )
+/// Refused when `files` do not take out just the `links` that were looked at: another
+/// program changed a file since the project was read.
+pub(super) fn as_looked_at(files: &FilesPlan, links: usize) -> Result<()> {
+    match files.changed() == links {
+        true => Ok(()),
+        false => Err(err!(
+            Conflict,
+            "nothing was changed: a file changed since it was read, and has other links now; \
+             try again"
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -363,7 +416,7 @@ mod tests {
         let e = unlink(&[3]).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Conflict);
         assert!(
-            e.message.starts_with("R-3 no longer has a link to R-1"),
+            e.message.contains("a file changed since it was read"),
             "{e}"
         );
         assert_eq!(read("a.md"), now);

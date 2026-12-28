@@ -3559,7 +3559,7 @@ fn unlink_takes_out_every_link_or_none() {
     let text = r["content"][0]["text"].as_str().unwrap();
     assert!(
         text.contains(
-            "but SW-BRK-2 links to SYS-BRK-1: `tyr_unlink (SW-BRK-1, SYS-BRK-1)`, \
+            "but SW-BRK-2 links to SYS-BRK-1. If that was meant: `tyr_unlink (SW-BRK-1, SYS-BRK-1)`, \
              `tyr_unlink (SW-BRK-2, SYS-BRK-1)`"
         ),
         "{text}"

@@ -22,6 +22,10 @@ fn link(ty: &str, target: &str) -> String {
     format!("<tyr-link type=\"{ty}\" target=\"{target}\"/>\n")
 }
 
+fn in_project(target: &str, project: &str) -> String {
+    link("verifies", target).replace("/>", &format!(" project=\"{project}\"/>"))
+}
+
 /// `app` with the requirements R-1 (1), R-2 (2, obsolete), one without a key (3) and R 4 (4),
 /// and `lib` with L-1 (257) and L-2 (258, obsolete); a third project, `away`, is not there.
 /// `tests` are the items of `app/t.md`.
@@ -74,19 +78,20 @@ fn unlink_removes_every_link_named_or_none() {
         item(17, "test", "T-2", &r1),
         item(18, "test", "", &r1),
         item(19, "test", "T 4", &link("verifies", &id(4))),
+        item(20, "test", "T-5", &(r1.clone() + &link("verifies", &id(4)))),
     ]);
     let p = &d.path().join("app");
     let was = read(p, "t.md");
     for (args, says) in [
         (
             &["T-1", "T-2", "R-1"][..],
-            "nothing was changed: T-1 has no link to T-2; but T-2 links to R-1: \
+            "nothing was changed: T-1 has no link to T-2; but T-2 links to R-1. If that was meant: \
              `tyr unlink T-1 R-1`, `tyr unlink T-2 R-1`",
         ),
         (
             &["T-1", "verifies", "T-2", "00000012", "R-1"],
             "nothing was changed: T-1 has no 'verifies' link to T-2; T-1 has no 'verifies' link \
-             to 00000012; but T-2, 00000012 link to R-1: `tyr unlink T-1 verifies R-1`, \
+             to 00000012; but T-2, 00000012 link to R-1. If that was meant: `tyr unlink T-1 verifies R-1`, \
              `tyr unlink T-2 verifies R-1`, `tyr unlink 00000012 verifies R-1`",
         ),
         (
@@ -105,12 +110,22 @@ fn unlink_removes_every_link_named_or_none() {
         (
             &["T-1", "T 4", "R 4"],
             "nothing was changed: T-1 has no link to T 4; T-1 has no link to R 4; but T 4 links \
-             to R 4: `tyr unlink \"T 4\" \"R 4\"`",
+             to R 4. If that was meant: `tyr unlink \"T 4\" \"R 4\"`",
         ),
         (
             &["R-1", "T-1", "T-2"],
             "nothing was changed: R-1 has no link to T-1; R-1 has no link to T-2; but T-1, T-2 \
-             link to R-1: `tyr unlink T-1 R-1`, `tyr unlink T-2 R-1`",
+             link to R-1. If that was meant: `tyr unlink T-1 R-1`, `tyr unlink T-2 R-1`",
+        ),
+        (
+            &["T-1", "T-5", "R-1", "R 4"],
+            "nothing was changed: T-1 has no link to T-5; T-1 has no link to R 4; but T-5 links \
+             to R-1, R 4. If that was meant: `tyr unlink T-1 R-1`, `tyr unlink T-5 R-1 \"R 4\"`",
+        ),
+        (
+            &["T-1", "T 4", "verifies", "R-1"],
+            "nothing was changed: 'verifies' is a link type, and stands after the one item whose \
+             links are removed: `tyr unlink T-1 verifies R-1`; without such a link: T 4",
         ),
         (&["T-1"], "expected FROM [LINKTYPE] TO…"),
         (&["T-1", "verifies"], "no item matches 'verifies'"),
@@ -125,7 +140,7 @@ fn unlink_removes_every_link_named_or_none() {
         let r = tyr(p, &["unlink", t, "R-1"]);
         assert_eq!(r.code, 0, "{t}: {}", r.stderr);
     }
-    assert_eq!(read(p, "t.md").matches(&id(1)).count(), 1);
+    assert_eq!(read(p, "t.md").matches(&id(1)).count(), 2);
 }
 
 /// <tyr-item id="f9da88be-2a7b-4785-9446-f5a9135af949" type="integrationtest">
@@ -183,18 +198,29 @@ fn a_link_not_there_is_named_as_the_user_did() {
 #[test]
 fn unlink_repairs_what_check_finds() {
     let r1 = link("verifies", &id(1));
-    let elsewhere = |n: usize, project: &str| {
-        link("verifies", &id(n)).replace("/>", &format!(" project=\"{project}\"/>"))
-    };
+    let elsewhere = |n: usize, project: &str| in_project(&id(n), project);
     let (gone, lost, away) = (id(99), id(300), id(400));
     // A broken link, and the TO that names it.
     let cases = [
         (link("verifies", &gone), gone.as_str()),
         (link("verifies", &id(2)), "R-2"),
         (elsewhere(257, "demo/lib"), "demo/lib:L-1"),
+        (elsewhere(257, " demo/lib "), "demo/lib:L-1"),
+        (elsewhere(4, ""), "R 4"),
+        (elsewhere(4, "demo/app"), "R 4"),
         (elsewhere(258, "demo/lib"), "demo/lib:L-2"),
         (elsewhere(300, "demo/lib"), lost.as_str()),
         (elsewhere(400, "demo/away"), away.as_str()),
+        (
+            elsewhere(400, "demo/away"),
+            "demo/away:00000190-0000-4000-8000-0000000000aa",
+        ),
+        (
+            elsewhere(300, "demo/lib"),
+            "lib:0000012c-0000-4000-8000-0000000000aa",
+        ),
+        (in_project("R 4", "demo/away"), "R 4"),
+        (in_project("R-2", "demo/lib"), "demo/lib:R-2"),
         (link("dropped", &id(4)), "R 4"),
         (link("verifies", "00000003"), "00000003"),
         (link("verifies", "NO-SUCH"), "NO-SUCH"),
@@ -227,5 +253,63 @@ fn unlink_repairs_what_check_finds() {
             followed += 1;
         }
     }
-    assert_eq!(followed, 5);
+    assert_eq!(followed, 7);
+}
+
+/// <tyr-item id="2b358487-c9ad-444a-802e-ed3372f94614" type="integrationtest">
+/// Of links written with the same key or id for items of two projects, `tyr unlink` removes
+/// the one named and no other, and counts each once; the command that `tyr check` gives for
+/// the one that leads nowhere leaves the one beside it that is right.
+/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn unlink_removes_no_link_but_the_one_named() {
+    // R-1 is in both projects, with two ids; id 2 in both, with two keys.
+    let (here, there) = (link("verifies", "R-1"), in_project("R-1", "demo/lib"));
+    let (id_here, id_there) = (link("verifies", &id(2)), in_project(&id(2), "demo/lib"));
+    let lost = in_project("R-2", "demo/lib");
+    for (links, args, left, says) in [
+        ([&here, &there], &["T-1", "R-1"][..], &there, "unlinked"),
+        ([&here, &there], &["T-1", "lib:R-1"], &here, "unlinked"),
+        (
+            [&id_here, &id_there],
+            &["T-1", "R-2"],
+            &id_there,
+            "unlinked",
+        ),
+        (
+            [&id_here, &id_there],
+            &["T-1", "lib:L-X"],
+            &id_here,
+            "unlinked",
+        ),
+        (
+            [&id_here, &id_there],
+            &["T-1", "R-2", "lib:L-X"],
+            &String::new(),
+            "removed 2 links in 1 item",
+        ),
+        (
+            [&id_here, &lost],
+            &["T-1", "verifies", "demo/lib:R-2"],
+            &id_here,
+            "unlinked",
+        ),
+    ] {
+        let d = project(&[item(16, "test", "T-1", &(links[0].clone() + links[1]))]);
+        let p = &d.path().join("app");
+        let lib = item(259, "req", "R-1", "") + &item(2, "req", "L-X", "");
+        write_file(d.path(), "lib/more.md", &lib);
+        if links[1] == &lost {
+            let check = tyr(p, &["check"]).stdout;
+            assert!(
+                check.contains("`tyr unlink T-1 verifies demo/lib:R-2`"),
+                "{check}"
+            );
+        }
+        let r = tyr(p, &[&["unlink"], args].concat());
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        assert!(r.stdout.starts_with(says), "{args:?}: {}", r.stdout);
+        assert_eq!(read(p, "t.md"), item(16, "test", "T-1", left), "{args:?}");
+    }
 }

@@ -267,17 +267,20 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     for &f in &chosen.items {
         let from = ws.item(f);
         let name = chosen::name(ws, f);
-        let mut changes = Vec::new();
+        // Each link once, also when two targets have the id it is written with.
+        let mut links: Vec<&crate::scan::Link> = Vec::new();
         for (t, to_name) in to.iter().zip(&names) {
-            let links = t.links(&w, from, args.link_type);
-            for l in &links {
-                plan.add(&l.link_type, to_name, &name);
+            for l in t.links(&w, from, args.link_type) {
+                if !links.iter().any(|o| std::ptr::eq(*o, l)) {
+                    plan.add(&l.link_type, to_name, &name);
+                    links.push(l);
+                }
             }
-            changes.extend(removing::Target::changes(&links, args.link_type));
         }
-        plan.out.push((f, changes));
+        plan.out.push((f, removing::changes(&links)));
     }
     let made = plan.made(ws, 0, 0, total)?;
+    removing::as_looked_at(&made.1, made.0.links)?;
     write(ws, made)
 }
 
