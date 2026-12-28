@@ -410,8 +410,12 @@ pre-release and builds from source.
   item with its failing tests and their results by run, place and note, and counts the rest: the
   sources too, with those that hold the fewest events. Files without an event are named, with
   and without `--summary`. `tyr report --events` starts with the same in a line for each item
-  (`The run in short`). Every verdict, exit status, last line and JSON value is as before. No
+  (`The run in short`), and counts a test's results that only pass, with their sources
+  (`7 pass: sources 1, 3 to 8`). Every verdict, exit status, last line and JSON value is as before. No
   case changed.
+- U5, U7: a result file outside the project is named as it was given (`../results/a.log`), in text
+  and in the `file` fields of JSON, where it had its whole path, which in an archived report was
+  that of the build machine. Two files that would share a name keep it. No case changed.
 
 ### Added
 

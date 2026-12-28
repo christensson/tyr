@@ -6,7 +6,7 @@ use super::events::qualified;
 use super::*;
 use tyr_core::api::coverage::may_be_in_line;
 use tyr_core::api::diff::FieldDiff;
-use tyr_core::api::events::Overall;
+use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, Mode, Named,
     OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
@@ -1172,6 +1172,67 @@ impl Text for ReportResult {
     }
 }
 
+/// The events of a target, a line for each: but two or more that pass and say nothing beside it
+/// are counted, with their sources, whose places the table of sources has.
+fn result_lines(
+    t: &tyr_core::api::events::TypeSection,
+    r: &tyr_core::api::events::TargetRow,
+) -> Vec<String> {
+    let by = t.outcome.as_ref().map(|o| o.field.as_str());
+    let plain = |e: &EventRow| {
+        e.outcome == Some(Verdict::Pass)
+            && e.source.is_some()
+            && e.fields.keys().all(|f| Some(f.as_str()) == by)
+    };
+    let passed: Vec<usize> = (r.events.iter())
+        .filter(|e| plain(e))
+        .filter_map(|e| e.source)
+        .collect();
+    let counted = passed.len() > 1;
+    let mut lines: Vec<String> = (r.events.iter())
+        .filter(|e| !(counted && plain(e)))
+        .map(|e| {
+            format!(
+                "{}{} ({}:{}{})",
+                e.outcome
+                    .map_or(String::new(), |v| format!("{}: ", v.word())),
+                cell(&fields_line(&e.fields)),
+                cell(&e.file),
+                e.line,
+                e.source.map_or(String::new(), |k| {
+                    let run = super::events::run_of(t, k)
+                        .map_or(String::new(), |r| format!(", {}", cell(r)));
+                    format!(", source {}{run}", k + 1)
+                })
+            )
+        })
+        .collect();
+    if counted {
+        lines.push(format!(
+            "{} pass: {}",
+            passed.len(),
+            source_numbers(&passed)
+        ));
+    }
+    lines
+}
+
+/// "sources 1, 3 to 8": the sources at the places `of`, as the table numbers them.
+fn source_numbers(of: &[usize]) -> String {
+    let mut of: Vec<usize> = of.iter().map(|k| k + 1).collect();
+    of.sort_unstable();
+    of.dedup();
+    let parts: Vec<String> = (of.chunk_by(|a, b| a + 1 == *b))
+        .map(|run| match run {
+            [one] => one.to_string(),
+            [a, b] => format!("{a}, {b}"),
+            _ => format!("{} to {}", run[0], run[run.len() - 1]),
+        })
+        .collect();
+    let word = if of.len() == 1 { "source" } else { "sources" };
+    format!("{word} {}", parts.join(", "))
+}
+
 /// A folded section per event type, under its label, then the problems of the events.
 fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
     for t in &e.types {
@@ -1241,23 +1302,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
         if !t.targets.is_empty() {
             b.push_str("| Target | Outcome | Events |\n|---|---|---|\n");
             for r in &t.targets {
-                let events: Vec<String> = (r.events.iter())
-                    .map(|e| {
-                        format!(
-                            "{}{} ({}:{}{})",
-                            e.outcome
-                                .map_or(String::new(), |v| format!("{}: ", v.word())),
-                            cell(&fields_line(&e.fields)),
-                            cell(&e.file),
-                            e.line,
-                            e.source.map_or(String::new(), |k| {
-                                let run = super::events::run_of(t, k)
-                                    .map_or(String::new(), |r| format!(", {}", cell(r)));
-                                format!(", source {}{run}", k + 1)
-                            })
-                        )
-                    })
-                    .collect();
+                let events = result_lines(t, r);
                 b.push_str(&format!(
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&r.item)),

@@ -1332,6 +1332,100 @@ fn the_report_says_in_short_what_is_open() {
     assert!(!good.contains("in short"), "{good}");
 }
 
+/// <tyr-item id="0c7e4d19-5ab8-4e63-8d21-b9f6a03c5e74" type="integrationtest">
+/// A result file outside the project is named as it was given, on its own, by a pattern and
+/// with `./`, an absolute one by its whole path, and one inside from the project's root; of two
+/// that would share a name the one outside has its whole path. In the report a test's results
+/// that only pass are counted with the numbers of their sources, one that fails or says more
+/// has a line of its own, and a single one too.
+/// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn result_files_as_given() {
+    let d = tempfile::tempdir().unwrap();
+    let top = &common::real_path(d.path());
+    let p = &top.join("project");
+    std::fs::create_dir_all(p.join("sub")).unwrap();
+    std::fs::create_dir_all(top.join("out")).unwrap();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        concat!(
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: test\n",
+            "event_sources:\n  - {name: run, default_event: result}\n",
+            "events:\n  - name: result\n    targets: test\n",
+            "    fields: [{name: status, type: string}, {name: note, type: string}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed]}\n",
+        ),
+    );
+    let id = |n: u8| format!("a000000{n}-0000-4000-8000-000000000000");
+    let items: String = (1..=2)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"test\">\nT{n}\n</tyr-item>\n\n",
+                id(n)
+            )
+        })
+        .collect();
+    write_file(p, "r.md", &items);
+    let run = |events: &[(u8, &str)]| -> String {
+        let events: String = (events.iter())
+            .map(|(n, says)| format!("<tyr-event target=\"{}\" status={says}/>\n", id(*n)))
+            .collect();
+        format!("<tyr-event-source type=\"run\"/>\n{events}")
+    };
+    let pass = "\"passed\"";
+    write_file(top, "out/a.log", &run(&[(1, pass), (2, pass)]));
+    write_file(top, "out/b.log", &run(&[(1, "\"failed\"")]));
+    write_file(
+        top,
+        "out/c.log",
+        &run(&[(1, pass), (1, "\"passed\" note=\"7.9 ms\"")]),
+    );
+    write_file(top, "out/d.log", &run(&[(1, pass)]));
+    write_file(p, "out.log", &run(&[(1, pass)]));
+
+    let names = |dir: &std::path::Path, args: &[&str]| -> Vec<String> {
+        let dir = dir.to_str().unwrap();
+        let args = [&["-C", dir, "events", "--format", "json"], args].concat();
+        let j = tyr(top, &args).json();
+        let files = j["files"].as_array().unwrap().clone();
+        (files.iter())
+            .map(|f| f["file"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let given = top.join("out/a.log");
+    let given = given.to_str().unwrap();
+    let whole = given.replace('\\', "/");
+    assert_eq!(names(p, &["out/a.log"]), ["out/a.log"]);
+    assert_eq!(names(p, &["./out/a.log"]), ["out/a.log"]);
+    assert_eq!(names(p, &[given]), [whole.as_str()]);
+    assert_eq!(
+        names(p, &["../out/[ab].log", "out.log"]),
+        ["../out/a.log", "../out/b.log", "out.log"]
+    );
+    // The first is found where the command was started, the second from the directory of `-C`.
+    std::fs::create_dir_all(p.join("out")).unwrap();
+    write_file(p, "out/a.log", &run(&[(1, pass)]));
+    let both = names(&p.join("sub"), &["out/a.log", "../out/a.log"]);
+    assert_eq!(both, [whole.as_str(), "out/a.log"]);
+
+    let r = tyr(p, &["report", "--events", "../out/*.log"]).stdout;
+    let row = concat!(
+        "| **a0000001** T1 | fail | ",
+        "fail: status=failed (../out/b.log:2, source 2)<br>",
+        "pass: note=7.9 ms status=passed (../out/c.log:3, source 3)<br>",
+        "3 pass: sources 1, 3, 4 |\n",
+    );
+    assert!(r.contains(row), "{r}");
+    let row = "| **a0000002** T2 | pass | pass: status=passed (../out/a.log:3, source 1) |\n";
+    assert!(r.contains(row), "{r}");
+    assert!(r.contains("| events | `../out/a.log` sha256 "), "{r}");
+    assert!(!r.contains(top.to_str().unwrap()), "{r}");
+}
+
 /// <tyr-item id="29ec5225-b95e-4444-95c8-0d98acf1b437" type="integrationtest">
 /// With `--summary` a rule that puts nothing out of scope and that no warning names is only
 /// counted; one that a warning names is shown, with its letter and reason; without the flag each is shown.

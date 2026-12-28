@@ -574,7 +574,6 @@ impl Judged<'_> {
         if passed.is_empty() {
             return out;
         }
-        let read: BTreeSet<&str> = self.files.iter().map(|f| f.file.as_str()).collect();
         let mut dirty: Vec<usize> = (self.heads.iter())
             .filter(|(_, h)| h.as_ref().is_ok_and(|h| h.dirty))
             .map(|(k, _)| *k)
@@ -586,7 +585,7 @@ impl Judged<'_> {
             let changed = h
                 .vcs
                 .changed(&h.commit, None)
-                .is_ok_and(|c| c.iter().any(|c| k != 0 || !read.contains(c.path.as_str())));
+                .is_ok_and(|c| c.iter().any(|c| k != 0 || !self.inside.contains(&c.path)));
             if changed {
                 out.push(format!(
                     "{} has uncommitted changes; whether the runs saw them is not known",

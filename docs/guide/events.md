@@ -155,7 +155,9 @@ the report.
 Per event type, under its label: the sources (`[n]`, which each event names), each target
 with its outcome and events, and through each `through` link each item's status, the
 worst first, then the counts. `--type` keeps some event types; `--format json` gives the
-same with each file's SHA-256.
+same with each file's SHA-256. A file is named from the project's root, and one outside the project
+as you gave it: in CI, give it relative (`../results/*.log`), and an archived report doesn't hold
+the machine's paths.
 
 **What each run said, and what is missing.** Each source shows how many events it holds, on
 how many targets: a run cut short, or of fewer tests, has fewer than the others. The counts

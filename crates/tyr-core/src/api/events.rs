@@ -184,7 +184,8 @@ pub fn rule_words(items: &str, sources: Option<&str>) -> String {
 /// A file read, with the SHA-256 of its bytes.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventFile {
-    /// Relative to the project's root when it is inside it, else as found.
+    /// Relative to the project's root when it is inside it, else as given (two files that
+    /// would share a name: the whole path).
     pub file: String,
     pub sha256: String,
     pub sources: usize,
@@ -745,9 +746,13 @@ pub(crate) fn judge_with(
         .transpose()?;
     view::check_group_by(ws, &args.types, &args.group_by)?;
     let paths = files(ws, &args.paths)?;
+    let labels = labels(ws, &paths);
     let mut judged = Judged::new(ws, &args.types);
-    for path in &paths {
-        judged.file(path)?;
+    for ((path, _), (label, inside)) in paths.iter().zip(labels) {
+        if inside {
+            judged.inside.insert(label.clone());
+        }
+        judged.file(path, label)?;
     }
     let mut result = judged.finish(versions);
     // A selection its rules read, out of date (ADR 0047).
@@ -782,8 +787,9 @@ pub(crate) fn judge_with(
 }
 
 /// The files `paths` name, in order, each once: a file under the first of the
-/// workspace's directories where it is, or every file a glob matches there, sorted.
-pub(crate) fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<PathBuf>> {
+/// workspace's directories where it is, or every file a glob matches there, sorted; with its
+/// name as given, below the directory a glob names.
+fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
     if paths.iter().all(|p| p.trim().is_empty()) {
         bail!(
             InvalidInput,
@@ -791,12 +797,12 @@ pub(crate) fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<PathBuf>> {
         );
     }
     let bases = ws.bases();
-    let mut out: Vec<PathBuf> = Vec::new();
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut add = |p: PathBuf, out: &mut Vec<PathBuf>| {
+    let mut add = |p: PathBuf, given: String, out: &mut Vec<(PathBuf, String)>| {
         let key = crate::store::canonical(&p).unwrap_or_else(|_| p.clone());
         if seen.insert(key) {
-            out.push(p);
+            out.push((p, as_given(&given)));
         }
     };
     for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
@@ -820,7 +826,9 @@ pub(crate) fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<PathBuf>> {
                 bail!(NotFound, "no file matches '{raw}'");
             }
             for f in found {
-                add(f, &mut out);
+                let below = f.strip_prefix(base.join(dir)).unwrap_or(&f);
+                let given = format!("{dir}{}", below.to_string_lossy());
+                add(f, given, &mut out);
             }
             continue;
         }
@@ -837,9 +845,50 @@ pub(crate) fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<PathBuf>> {
                 raw.trim_end_matches(['/', '\\'])
             );
         }
-        add(p, &mut out);
+        add(p, raw.to_string(), &mut out);
     }
     Ok(out)
+}
+
+/// A path as it was given, with `/` between its parts and no `./` before it.
+fn as_given(raw: &str) -> String {
+    let path = match cfg!(windows) {
+        true => raw.replace('\\', "/"),
+        false => raw.to_string(),
+    };
+    let mut rest = path.as_str();
+    while let Some(r) = rest.strip_prefix("./") {
+        rest = r.trim_start_matches('/');
+    }
+    rest.to_string()
+}
+
+/// The names of the files `paths` in results: relative to the project's root when inside it,
+/// else as given, since where a build machine keeps its files says nothing in an archived
+/// report. Two files never share a name: one outside the project whose name another has keeps
+/// its whole path. With whether each is inside.
+fn labels(ws: &Workspace, paths: &[(PathBuf, String)]) -> Vec<(String, bool)> {
+    let real = |p: &Path| crate::store::canonical(p).unwrap_or_else(|_| p.to_path_buf());
+    let root = real(&ws.project().model.root);
+    let named: Vec<(String, Option<String>)> = (paths.iter())
+        .map(|(path, given)| {
+            let path = real(path);
+            match path.strip_prefix(&root) {
+                Ok(rel) => (slashed(rel), None),
+                Err(_) => (given.clone(), Some(slashed(&path))),
+            }
+        })
+        .collect();
+    let mut taken: HashMap<&str, usize> = HashMap::new();
+    for (name, _) in &named {
+        *taken.entry(name).or_default() += 1;
+    }
+    (named.iter())
+        .map(|(name, whole)| match whole {
+            Some(whole) if taken[name.as_str()] > 1 => (whole.clone(), false),
+            whole => (name.clone(), whole.is_none()),
+        })
+        .collect()
 }
 
 /// `p` with `/` between its parts and `.` and `..` resolved lexically.
@@ -902,6 +951,8 @@ struct Judged<'a> {
     asked: &'a [String],
     world: World<'a>,
     files: Vec<EventFile>,
+    /// Those of them inside the project, relative to its root.
+    inside: BTreeSet<String>,
     /// The files that hold a source or an event, as the file system names them.
     results: BTreeSet<PathBuf>,
     /// What is worth saying of the versions, in words.
@@ -926,6 +977,7 @@ impl<'a> Judged<'a> {
             asked,
             world: ws.snapshot().world(),
             files: Vec::new(),
+            inside: BTreeSet::new(),
             results: BTreeSet::new(),
             versions_told: Vec::new(),
             sources: Vec::new(),
@@ -935,17 +987,6 @@ impl<'a> Judged<'a> {
             heads: HashMap::new(),
             others: Vec::new(),
             readings: Readings::default(),
-        }
-    }
-
-    /// The file's name in results: relative to the project's root when inside it.
-    fn label(&self, path: &Path) -> String {
-        let root = &self.ws.project().model.root;
-        let real = crate::store::canonical(path).unwrap_or_else(|_| path.to_path_buf());
-        let root = crate::store::canonical(root).unwrap_or_else(|_| root.clone());
-        match real.strip_prefix(&root) {
-            Ok(rel) => slashed(rel),
-            Err(_) => slashed(&real),
         }
     }
 
@@ -968,11 +1009,10 @@ impl<'a> Judged<'a> {
         });
     }
 
-    /// Read the file at `path`.
-    fn file(&mut self, path: &Path) -> Result<()> {
+    /// Read the file at `path`, `label` in results.
+    fn file(&mut self, path: &Path, label: String) -> Result<()> {
         let bytes = crate::store::read(path)
             .map_err(|e| err!(Io, "cannot read {}: {e}", path.display()))?;
-        let label = self.label(path);
         let sha256 = crate::model::sha256_hex(&bytes);
         let Ok(text) = std::str::from_utf8(&bytes) else {
             self.diagnostic(

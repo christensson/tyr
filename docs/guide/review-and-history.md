@@ -302,7 +302,8 @@ per event type headed by its label, and each file with its SHA-256 in the manife
 `--group-by` adds the table of `tyr events --group-by` to each. **The run in short** stands
 below the verdict: [what the run leaves open](events.md#what-a-run-leaves-open-first), a line for
 each item with the tests that keep it from passing, at most 50 of them and how many more, and
-what the model excuses. It is there with `--summary` too.
+what the model excuses. It is there with `--summary` too. In the sections, a test's results that
+only pass are counted (`7 pass: sources 1, 3 to 8`, by the numbers of the table of sources).
 
 ### A change
 
