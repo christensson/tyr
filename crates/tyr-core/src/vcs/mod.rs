@@ -69,6 +69,19 @@ impl<'a> Reads<'a> {
             || (crate::model::MODEL_NAMES.contains(&name) && !self.is_model(path))
     }
 
+    /// The directories among `paths` that are projects of their own, by their models.
+    pub(crate) fn nested<'p>(&self, paths: impl Iterator<Item = &'p str>) -> Nested<'p> {
+        Nested(
+            (paths.filter_map(|p| p.rsplit_once('/')))
+                .filter(|(dir, name)| {
+                    crate::model::MODEL_NAMES.contains(name)
+                        && !self.is_model(&format!("{dir}/{name}"))
+                })
+                .map(|(dir, _)| dir)
+                .collect(),
+        )
+    }
+
     fn is_model(&self, path: &str) -> bool {
         let model = self.model.rel_path(&self.model.model_path);
         model.strip_prefix(self.under) == Some(path)
@@ -78,6 +91,25 @@ impl<'a> Reads<'a> {
     fn found(&self) -> impl Iterator<Item = &'a str> {
         let under = self.under;
         self.files.iter().filter_map(move |f| f.strip_prefix(under))
+    }
+}
+
+/// Directories that are projects of their own ([`Reads::nested`]).
+pub(crate) struct Nested<'p>(std::collections::HashSet<&'p str>);
+
+impl Nested<'_> {
+    /// Whether `path` is in one of them.
+    pub(crate) fn holds(&self, path: &str) -> bool {
+        let mut rest = path;
+        while !self.0.is_empty()
+            && let Some((dir, _)) = rest.rsplit_once('/')
+        {
+            if self.0.contains(dir) {
+                return true;
+            }
+            rest = dir;
+        }
+        false
     }
 }
 

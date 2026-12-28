@@ -66,5 +66,6 @@ whether it holds and which later decision amends or replaces it.
 - [0058: The version of a project this one needs](0058-the-version-of-a-project-this-one-needs.md)
 - [0059: A run judged at a version](0059-a-run-judged-at-a-version.md)
 - [0060: Results in the UIs](0060-results-in-the-uis.md)
+- [0061: What git was told not to look at](0061-what-git-was-told-not-to-look-at.md)
 
 <!-- End of the generated list -->

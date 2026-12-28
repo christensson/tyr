@@ -4,7 +4,7 @@
 //! file (`.gitignore`, `.tyrignore`) could change which files are scanned: the version is
 //! then written out whole from version control and scanned there.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use self::named::{Judged, NamedVersion};
@@ -259,7 +259,7 @@ fn read_at(
     if beside {
         notes.extend(left_out(model, &changes, rev).map(|n| n + COMPARE_COMMIT));
     }
-    if let Some(what) = other_rules(model, &changes) {
+    if let Some(what) = other_rules(model, &changes, true) {
         notes.push(format!(
             "{what} differ at {rev}: it was read whole from version control"
         ));
@@ -272,6 +272,11 @@ fn read_at(
         };
         return written_out(model, at_model, vcs, rev, &mut without).map(Ok);
     }
+    let paths: Vec<String> = (changes.iter())
+        .filter(|c| c.status == FileStatus::LeftOut)
+        .map(|c| c.path.clone())
+        .collect();
+    let nested = reads.nested(paths.iter().map(String::as_str));
     let mut over: HashMap<String, Option<String>> = HashMap::new();
     let mut extra = Vec::new();
     for c in changes {
@@ -291,7 +296,7 @@ fn read_at(
                 over.insert(c.path, t);
             }
             // Not here to be read over, so it comes beside what is.
-            FileStatus::LeftOut if beside => {}
+            FileStatus::LeftOut if beside || nested.holds(&c.path) => {}
             FileStatus::Deleted | FileStatus::LeftOut => {
                 if super::history::in_project(&at_model, &c.path)
                     && let Some(t) = text()?
@@ -355,60 +360,92 @@ pub(super) fn changes(
         .cloned()
         .collect();
     let left_out = left_out(model, &all, base);
-    if other_rules(model, &all).is_some() {
-        let tagged = |rev: &str| -> Result<Option<Vec<String>>> {
-            let there = read_at(model, vcs, rev, head.is_none(), &mut Vec::new())?;
-            Ok(there.ok().map(|p| p.known_files))
-        };
+    let reads = Reads::new(model, &[]);
+    if other_rules(model, &all, head.is_none()).is_some() {
+        let held = vcs.files_at(base)?.unwrap_or_default();
+        // Beside the working tree, what it leaves out is in neither version.
+        let out: HashSet<&str> = (all.iter())
+            .filter(|c| c.status == FileStatus::LeftOut && reads.scans(&c.path))
+            .map(|c| c.path.as_str())
+            .collect();
+        let then = read_there(model, vcs, base, &held, &out)?;
         let now = match head {
-            Some(h) => tagged(h)?,
-            None => Some(project.known_files.clone()),
-        };
-        // A version whose model does not load has no files to compare.
-        if let (Some(then), Some(now)) = (tagged(base)?, now) {
-            let set = |f: &[String]| f.iter().cloned().collect::<BTreeSet<String>>();
-            let (then, now) = (set(&then), set(&now));
-            let mut held = None;
-            for path in then.symmetric_difference(&now) {
-                crate::stop::here();
-                let (status, other) = match then.contains(path) {
-                    true => (FileStatus::Deleted, head),
-                    false => (FileStatus::Added, Some(base)),
-                };
-                if all.iter().any(|c| c.path == *path) {
-                    // Without tags in the other version, whether it is read there or not:
-                    // changed as any other file.
-                    let tags = vcs
-                        .read_at(other, path)?
-                        .is_some_and(|t| t.contains("<tyr-"));
-                    if !tags && files.iter().any(|c| c.path == *path) {
-                        continue;
-                    }
-                } else if status == FileStatus::Added {
-                    // One of a submodule is not this version control's.
-                    if held.is_none() {
-                        held = vcs.files_at(base)?;
-                    }
-                    if !held.as_ref().is_some_and(|h| h.contains(path)) {
-                        continue;
-                    }
-                }
-                files.retain(|c| c.path != *path);
-                files.push(FileChange {
-                    path: path.clone(),
-                    status,
-                    hunks: Vec::new(),
-                    old: None,
-                    new: None,
-                });
+            Some(h) => {
+                let held = vcs.files_at(h)?.unwrap_or_default();
+                read_there(model, vcs, h, &held, &HashSet::new())?
             }
+            None => read_in(model),
+        };
+        let known: HashMap<&str, &FileChange> = all.iter().map(|c| (c.path.as_str(), c)).collect();
+        files.retain(|c| then.contains(&c.path) || now.contains(&c.path));
+        for path in then.symmetric_difference(&now) {
+            crate::stop::here();
+            let status = match then.contains(path) {
+                true => FileStatus::Deleted,
+                false => FileStatus::Added,
+            };
+            // One of a submodule is not this version control's.
+            if !held.contains(path) && !known.contains_key(path.as_str()) {
+                continue;
+            }
+            files.retain(|c| c.path != *path);
+            files.push(FileChange {
+                path: path.clone(),
+                status,
+                hunks: Vec::new(),
+                old: None,
+                new: None,
+            });
         }
+    } else if let Some(h) = head {
+        // The projects in directories as the version has them: the working tree may leave
+        // them out.
+        let held = vcs.files_at(h)?.unwrap_or_default();
+        let nested = reads.nested(held.iter().map(String::as_str));
+        files.retain(|c| !nested.holds(&c.path));
     }
     Ok(Changes {
         all,
         files,
         left_out,
     })
+}
+
+/// The files that a scan of `model` reads in its directory, by their paths.
+fn read_in(model: &Model) -> BTreeSet<String> {
+    (crate::store::walker(model).build().flatten())
+        .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+        .map(|e| model.rel_path(e.path()))
+        .filter(|f| model.file_type_for(std::path::Path::new(f)).is_some())
+        .collect()
+}
+
+/// [`read_in`] for the revision `rev`, whose files are `held`, without those in `out`: by the
+/// same walk, over empty files of the same names beside the ignore files as they were.
+fn read_there(
+    model: &Model,
+    vcs: &dyn Vcs,
+    rev: &str,
+    held: &HashSet<String>,
+    out: &HashSet<&str>,
+) -> Result<BTreeSet<String>> {
+    let reads = Reads::new(model, &[]);
+    let dir = crate::store::Scratch::new("tyr-names")?;
+    let mut made = HashSet::new();
+    for path in held {
+        crate::stop::here();
+        if out.contains(path.as_str()) || !(reads.rule(path) || reads.scans(path)) {
+            continue;
+        }
+        let text = match crate::vcs::IGNORE_FILES.iter().any(|n| path.ends_with(n)) {
+            true => vcs.read_at(Some(rev), path)?.unwrap_or_default(),
+            false => String::new(),
+        };
+        dir.put(path, &text, &mut made)?;
+    }
+    let mut there = model.clone();
+    there.root = dir.path().to_path_buf();
+    Ok(read_in(&there))
 }
 
 /// The same for the files `files` that a commit changed.
@@ -424,16 +461,32 @@ pub(super) fn commit_changes(project: &Project, files: Vec<FileChange>) -> Chang
 }
 
 /// Whether the files that `changes` names say otherwise what a scan of `model` finds, and
-/// which: ignore files, or the models of directories in it, each a project of its own.
-fn other_rules(model: &Model, changes: &[FileChange]) -> Option<&'static str> {
+/// which: ignore files, or the models of directories in it, each a project of its own (one
+/// that came or went). With `beside`, one of the versions is the working tree.
+fn other_rules(model: &Model, changes: &[FileChange], beside: bool) -> Option<&'static str> {
     let reads = Reads::new(model, &[]);
+    let ignores = |c: &FileChange| crate::vcs::IGNORE_FILES.iter().any(|n| c.path.ends_with(n));
+    // Of a project in a directory that is one still: a model above it that came is found by
+    // itself.
+    let of_nested = |dir: &str| {
+        let mut at = model.root.clone();
+        beside
+            && !dir.is_empty()
+            && dir.split('/').any(|p| {
+                at.push(p);
+                (crate::model::MODEL_NAMES.iter()).any(|n| crate::store::is_file(&at.join(n)))
+            })
+    };
     let mut rules = (changes.iter()).filter(|c| {
         // One left out with its whole directory leaves out nothing here.
         let dir = c.path.rsplit_once('/').map_or("", |(d, _)| d);
         reads.rule(&c.path)
-            && (c.status != FileStatus::LeftOut || crate::store::is_dir(&model.root.join(dir)))
+            && match c.status {
+                FileStatus::LeftOut => crate::store::is_dir(&model.root.join(dir)),
+                FileStatus::Modified => ignores(c) && !of_nested(dir),
+                _ => !(ignores(c) && of_nested(dir)),
+            }
     });
-    let ignores = |c: &FileChange| crate::vcs::IGNORE_FILES.iter().any(|n| c.path.ends_with(n));
     let first = rules.next()?;
     Some(match ignores(first) || rules.any(ignores) {
         true => "the ignore files",
@@ -447,8 +500,11 @@ const LEFT_OUT: &str = "left out of this sparse checkout";
 /// A note of the files of `model` in `changes` that are left out of the work tree and differ
 /// from `base`: a few by name.
 fn left_out(model: &Model, changes: &[FileChange], base: &str) -> Option<String> {
+    let out = (changes.iter()).filter(|c| c.status == FileStatus::LeftOut);
+    let nested = Reads::new(model, &[]).nested(out.map(|c| c.path.as_str()));
     let files: Vec<&str> = (changes.iter())
         .filter(|c| c.left_out() && super::history::in_project(model, &c.path))
+        .filter(|c| !nested.holds(&c.path))
         .map(|c| c.path.as_str())
         .collect();
     let (n, some) = (files.len(), files.get(..3).unwrap_or(&files).join(", "));

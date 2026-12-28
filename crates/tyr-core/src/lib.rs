@@ -268,6 +268,11 @@ pub(crate) mod tests {
             "a walk entry's file type",
         ),
         (
+            "api/version.rs",
+            ".filter(|e| e.file_type().is_some_and(|t| t.is_file()))",
+            "a walk entry's file type",
+        ),
+        (
             "api/mod.rs",
             "for e in now.entries().iter().filter(|e| e.is_file()) {",
             "a disk::Entry's kind",

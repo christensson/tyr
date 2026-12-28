@@ -157,8 +157,8 @@ fn model_stamp(model: &Model) -> ModelStamp {
     }
 }
 
-/// The revision of the project of `model`, which found tags in `files`, seen from a project that uses `own`; `None`
-/// without version control (ADR 0007).
+/// The revision of the project of `model`, which found tags in `files`, seen from a project
+/// that uses `own`; `None` without version control (ADR 0007).
 pub(super) fn revision(
     own: Option<VcsKind>,
     model: &Model,

@@ -198,8 +198,11 @@ pub(super) fn merging(root: &Path) -> bool {
 /// Settings by which git would take a changed file for unchanged: a file monitor's word
 /// (which is also a program to start), and a look at less than all it knows of a file. A file
 /// whose times are not as git remembers is compared by its content, which costs time only.
-/// The last one drops such a file from `git diff` when its content is the same.
-const LOOK_AT_ALL: [&str; 8] = [
+/// `autoRefreshIndex` drops such a file from `git diff` when its content is the same. An index
+/// of tyr's own is one file: a split one leaves its other part in the user's repository.
+const LOOK_AT_ALL: [&str; 10] = [
+    "-c",
+    "core.splitIndex=false",
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -222,9 +225,10 @@ const DIFF: [&str; 6] = [
 ];
 
 /// With the changed lines too, for the files git shows them of.
-const LINES: [&str; 5] = [
+const LINES: [&str; 6] = [
     "--patch",
     "-U0",
+    "--inter-hunk-context=0",
     "--no-textconv",
     "--src-prefix=a/",
     "--dst-prefix=b/",
@@ -1083,9 +1087,12 @@ impl Vcs for Git {
                 || !look.gone.is_empty()
                 || !look.ignored.is_empty()
                 || !self.unwatched(&look, false)?.is_empty(),
-            left_out: (look.left_out.iter())
-                .filter(|(p, _)| reads.scans(p))
-                .count(),
+            left_out: {
+                let nested = reads.nested(look.left_out.iter().map(|(p, _)| p.as_str()));
+                (look.left_out.iter())
+                    .filter(|(p, _)| reads.scans(p) && !nested.holds(p))
+                    .count()
+            },
         })
     }
 
@@ -1109,6 +1116,15 @@ impl Vcs for Git {
         let (mut changes, look) = self.compared(base, head, reads, head.is_none())?;
         // Files git does not track yet are new in the working tree.
         for path in look.untracked.into_iter().chain(look.ignored) {
+            // Taken out of the index but there still: a change of the file, not a new one.
+            if head.is_none()
+                && let Some(c) =
+                    (changes.iter_mut()).find(|c| c.status == FileStatus::Deleted && c.path == path)
+            {
+                c.status = FileStatus::Modified;
+                c.hunks.clear();
+                continue;
+            }
             changes.push(FileChange {
                 path,
                 status: FileStatus::Added,
@@ -1472,10 +1488,16 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
     let mut out: Vec<FileChange> = Vec::new();
     let mut old_path: Option<String> = None;
     // The lines of a hunk still to come, which may read as anything.
-    let mut left = 0;
+    let (mut old_left, mut new_left) = (0usize, 0usize);
     for line in text.lines() {
-        if left > 0 && !line.starts_with('\\') {
-            left -= 1;
+        if (old_left > 0 || new_left > 0) && !line.starts_with('\\') {
+            // A line of context, which a setting can ask for, is of both sides.
+            if !line.starts_with('+') {
+                old_left = old_left.saturating_sub(1);
+            }
+            if !line.starts_with('-') {
+                new_left = new_left.saturating_sub(1);
+            }
             continue;
         }
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -1501,7 +1523,7 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
             && let Some(f) = out.last_mut()
             && let Some(hunk) = parse_hunk(h)
         {
-            left = hunk.old_len + hunk.new_len;
+            (old_left, new_left) = (hunk.old_len, hunk.new_len);
             f.hunks.push(hunk);
         }
     }
@@ -1681,6 +1703,14 @@ mod tests {
         assert_eq!(now[..1], ["D d.md"], "{now:?}");
         assert!(!now.iter().any(|c| c.ends_with("new.md")), "{now:?}");
         assert_eq!(std::fs::read(p.join("../.git/index")).unwrap(), index);
+        // Nor does an index of tyr's own leave a part of itself there.
+        git(&p, &["config", "core.splitIndex", "true"]);
+        put(&p, "a.md", "one\n2\n");
+        assert_eq!(differs(&g, "HEAD", &model, &[])[0], "M a.md");
+        let kept = std::fs::read_dir(p.join("../.git")).unwrap().flatten();
+        let shared = kept.filter(|e| e.file_name().to_string_lossy().starts_with("sharedindex"));
+        assert_eq!(shared.count(), 0);
+        git(&p, &["config", "core.splitIndex", "false"]);
 
         // An index of its own again, without a mark.
         std::fs::remove_file(p.join("../.git/index")).unwrap();
@@ -1859,6 +1889,10 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
             ("old.md", FileStatus::Deleted)
         );
         assert_eq!(c[3].path, "späce \"q\".md");
+        // With lines around the change, which are of both sides.
+        let context =
+            "--- a/r.md\n+++ b/r.md\n@@ -1,4 +1,2 @@\n-a\n b\n-c\n-d\n+e\n@@ -9 +8 @@\n-x\n+y\n";
+        assert_eq!(parse_diff(context)[0].hunks.len(), 2);
     }
 
     /// <tyr-item id="8abdfd02-2dc6-4d2e-849f-26a0c1320c0c" type="unittest">

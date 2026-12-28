@@ -645,13 +645,13 @@ impl Judged<'_> {
             .collect();
         left.sort_unstable();
         for (k, n) in left {
-            let (s, are, their) = match n {
-                1 => ("", "is", "its"),
-                _ => ("s", "are", "their"),
+            let (s, are, them) = match n {
+                1 => ("", "is", "it"),
+                _ => ("s", "are", "them"),
             };
             out.push(format!(
-                "{n} file{s} of {} {are} left out of this sparse checkout: {their} items are \
-                 not judged",
+                "{n} file{s} of {} {are} left out of this sparse checkout: items in \
+                 {them} are not judged",
                 project(k)
             ));
         }

@@ -38,8 +38,9 @@ said `clean`.
   those that `check` and `coverage` count. A stamp counts the files, so that evidence made
   there does not pass for that of the whole commit.
 - **The project's own rules are part of a version.** When an ignore file or a nested model differs
-  between two versions, each version is scanned by its own, and an item that only one of them
-  reads is added or removed. This was so for a report on a change with an ignore file that git
+  between two versions, each version is read by its own, and an item that only one of them
+  reads is added or removed. `diff`, `impact` and `log` walk empty files of the version's names for
+  that; the reports on a change, which check the base whole, write it out. This was so for a report on a change with an ignore file that git
   named; now also for a nested model, for an ignore file that ignores itself, and for `diff`,
   `impact` and the uncommitted changes of `log`.
 
@@ -53,4 +54,5 @@ said `clean`.
 - `core.fileMode`: tyr does not look at modes; a changed one is an uncommitted change in a stamp, as
   in `git status`. `core.untrackedCache`: git does not use it for what tyr asks.
 - The commits of `tyr log`: a commit that only changes an ignore file or adds a model does not list
-  the items that left by it; `tyr diff --base REV^ --head REV` does.
+  the items that left by it; `tyr diff --base REV^ --head REV` does. In a
+  sparse checkout it can list items of a project in a directory that is left out.

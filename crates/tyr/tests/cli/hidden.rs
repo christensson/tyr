@@ -88,7 +88,8 @@ fn a_change_git_was_told_not_to_look_at() {
 /// --base` name the files that differ from the base in one line and compare them with
 /// `--head`, `events` says that their items are not judged, and the stamp counts them; a
 /// comparison in which they are the same says nothing of them. Written there by hand, such a
-/// file is compared.
+/// file is compared. The files of a project of its own in a directory left out with its model
+/// are none of this one's, also with `--head`.
 /// <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"></tyr-link>
 /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
 /// </tyr-item>
@@ -103,6 +104,15 @@ fn a_sparse_checkout_removes_nothing() {
     write_file(p, "sub/s.md", &read(p, "sub/s.md").replace("Horn", "Bell"));
     write_file(p, ".tyrignore", "drafts/\n");
     commit(p);
+    write_file(p, "own/tyr-model.yaml", "items:\n  - name: req\n");
+    let own = read(p, "r.md").replace("aaaaaaaa", "bbbbbbbb");
+    write_file(p, "own/o.md", &own.replace("\"R-", "\"O-"));
+    git(p, &["add", "-A"]);
+    git(p, &["commit", "-q", "--amend", "-m", "c"]);
+    for f in ["own/tyr-model.yaml", "own/o.md"] {
+        assert!(git(p, &["update-index", "--skip-worktree", f]));
+    }
+    std::fs::remove_dir_all(p.join("own")).unwrap();
     // As `git sparse-checkout` does it, whatever its version.
     assert!(git(p, &["update-index", "--skip-worktree", "sub/s.md"]));
     std::fs::remove_dir_all(p.join("sub")).unwrap();
@@ -124,13 +134,14 @@ fn a_sparse_checkout_removes_nothing() {
         assert!(whole.contains("R-3"), "{args:?}\n{whole}");
         assert!(!whole.contains("removed "), "{args:?}\n{whole}");
         assert!(!whole.contains("left out of"), "{args:?}\n{whole}");
+        assert!(!whole.contains("O-1"), "{args:?}\n{whole}");
     }
     let stamp = tyr(p, &["check", "--stamp"]).stdout;
     assert!(stamp.contains(" (clean, 1 file left out)"), "{stamp}");
     let v = tyr(p, &["check", "--stamp", "--format", "json"]).json();
     assert_eq!(v["stamp"]["vcs"]["left_out"], 1);
     let out = tyr(p, &["events", "run.log"]).stdout;
-    let note = "note: 1 file of the project is left out of this sparse checkout: its items are not judged\n";
+    let note = "note: 1 file of the project is left out of this sparse checkout: items in it are not judged\n";
     assert!(out.contains(note), "{out}");
 
     write_file(
@@ -147,8 +158,9 @@ fn a_sparse_checkout_removes_nothing() {
 /// Items that leave the project without a change of their file are removed in `diff`,
 /// `impact`, `log` and `report --base`: by a model added in their directory, and by an ignore
 /// file there that git does not name, since it ignores itself; and between two commits. An
-/// item in a file that only the user's own ignore rules hide is added. Without version control
-/// nothing is asked.
+/// item in a file that only the user's own ignore rules hide is added. So also where the base's
+/// model does not load, and an edit of a model in a directory moves nothing. A file taken out of
+/// the index and edited is changed in the log of its item.
 /// <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"></tyr-link>
 /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
 /// </tyr-item>
@@ -173,6 +185,13 @@ fn items_that_leave_the_project() {
     std::fs::remove_file(p.join("sub/tyr-model.yaml")).unwrap();
     write_file(p, "sub/.gitignore", "*\n");
     one("removed");
+    let model = read(p, "tyr-model.yaml");
+    write_file(p, "tyr-model.yaml", "vcs: [\n");
+    commit(p);
+    write_file(p, "tyr-model.yaml", &model);
+    let out = tyr(p, &["impact"]).stdout;
+    assert!(out.contains("removed") && out.contains("R-3"), "{out}");
+    commit(p);
     std::fs::remove_file(p.join("sub/.gitignore")).unwrap();
     write_file(p, ".tyrignore", "sub/\n");
     commit(p);
@@ -193,4 +212,14 @@ fn items_that_leave_the_project() {
         assert!(out.contains("added") && out.contains("R-4"), "{out}");
         assert!(!out.contains("R-3 "), "{out}");
     }
+    write_file(p, "own/tyr-model.yaml", "items:\n  - name: req\n");
+    commit(p);
+    write_file(p, "own/tyr-model.yaml", "items:\n  - name: test\n");
+    let report = tyr(p, &["report", "--base", "HEAD"]).stdout;
+    assert!(!report.contains("models of its directories"), "{report}");
+    assert!(git(p, &["rm", "-q", "--cached", "r.md"]));
+    let text = read(p, "r.md").replace("Within 9 s.", "Within 5 s.");
+    write_file(p, "r.md", &text);
+    let log = tyr(p, &["log", "R-1"]).stdout;
+    assert!(log.contains("uncommitted changes"), "{log}");
 }

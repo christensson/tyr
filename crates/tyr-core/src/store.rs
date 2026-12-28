@@ -226,6 +226,23 @@ impl Scratch {
         std::fs::create_dir_all(dir)
     }
 
+    /// Write `text` to the file at `rel` in it (`/` between its parts), whose directory `made`
+    /// remembers as there.
+    pub(crate) fn put<'a>(
+        &self,
+        rel: &'a str,
+        text: &str,
+        made: &mut std::collections::HashSet<&'a str>,
+    ) -> Result<()> {
+        let file = self.0.join(rel);
+        let fail = |e| crate::err!(Io, "cannot write {}: {e}", file.display());
+        let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
+        if made.insert(dir) {
+            std::fs::create_dir_all(self.0.join(dir)).map_err(fail)?;
+        }
+        std::fs::write(&file, text).map_err(fail)
+    }
+
     /// Remove the file `file`, one in a scratch directory, if it is there.
     pub(crate) fn remove(file: &Path) -> Result<()> {
         match std::fs::remove_file(file) {

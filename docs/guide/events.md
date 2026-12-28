@@ -247,8 +247,8 @@ and `changed` (the names) mark it at the item.
 
 - A run on the last commit is compared with nothing. If the project has uncommitted changes, a
   `note:` says that whether the run saw them is not known.
-- In a sparse checkout, a `note:` says how many files of the project are left out: their items
-  are not judged. `--head HEAD` judges all of them.
+- In a sparse checkout, a `note:` says how many files of the project are left out: items in
+  them are not judged. `--head HEAD` judges all of them.
 - Without `vcs: git`, or when no source names its commit, a `note:` gives the reason once.
 - A commit that is not in the repository, as in a shallow clone, or that cannot be read, is
   said in its `events-other-commit` warning. In CI, fetch the history for such a comparison

@@ -417,7 +417,7 @@ fn hidden_changes(env: &Env, dir: &Path) -> Result<PathBuf, String> {
     std::fs::remove_file(dir.join("c.md")).map_err(|e| format!("cannot remove c.md: {e}"))?;
 
     let left_out =
-        "1 file of the project is left out of this sparse checkout: its items are not judged";
+        "1 file of the project is left out of this sparse checkout: items in it are not judged";
     for (status, changed) in [("pass", json!([])), ("outdated_pass", json!(["modified"]))] {
         if status != "pass" {
             write(&dir.join("a.md"), &item(1).replace("Text.", "Another."))?;
