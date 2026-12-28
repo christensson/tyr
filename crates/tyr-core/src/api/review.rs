@@ -96,7 +96,7 @@ pub const NO_VCS: &str = "no version control: what changed cannot be shown";
 /// target's history, as far as tyr can tell.
 pub const NOT_IN_HISTORY: &str = "the reviewed version was not found among the target's \
      commits (it may have been reviewed before it was committed, the history rewritten, or \
-     the model of that time not readable)";
+     the model of that time not found)";
 /// Why a listed link's target is shown as it is now: the link was never reviewed.
 pub const NEVER: &str = "unreviewed: the link records no version of its target";
 
@@ -1616,6 +1616,55 @@ mod tests {
         assert_eq!(t.found().0, ["First"; 4]);
     }
 
+    /// <tyr-item id="eb6a4210-8457-41d7-8c26-9361491e2950" type="unittest">
+    /// The version is found by a model that neither the target's commit nor the last one
+    /// has, also when the links moved to another file since, so that the commit of their
+    /// review is not known; and by the model of a commit where its file had the other name.
+    /// Each model is parsed once.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reviewed_version_by_a_model_in_between() {
+        use crate::vcs::testing::git;
+        if !crate::vcs::testing::has_git() {
+            return;
+        }
+        let on = |values: &str| {
+            let on = format!(
+                "      - {{name: on, type: {{type: enum, values: [{values}]}}, multiple: true}}\n"
+            );
+            model_of("req", &on)
+        };
+        let one = model_of("req", "      - {name: on, type: string}\n");
+        let (then, now) = (on("high, low"), on("essential, low"));
+        let (was, is) = (
+            r#"type="req" on="high, low""#,
+            r#"type="req" on="essential, low""#,
+        );
+        let t = Then::new("", &[("tyr-model.yaml", &one)], was, was);
+        t.commit("Several", &[("tyr-model.yaml", &then)], None);
+        let mut ws = Workspace::open(t.dir(), Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        assert_eq!(run(&mut ws, &all).unwrap().links.len(), 4);
+        git(t.dir(), &["commit", "-qam", "Again"]);
+        t.commit("Renamed", &[("tyr-model.yaml", &now)], Some(is));
+        git(t.dir(), &["mv", "s.md", "s2.md"]);
+        git(t.dir(), &["commit", "-qm", "Moved"]);
+        let (found, models) = t.found();
+        assert_eq!(found, ["First"; 4]);
+        assert_eq!(models, ["First", "Several"]);
+
+        // The model's file renamed with the value.
+        let t = Then::new("", &[(".tyr-model.yaml", &then)], was, was);
+        git(t.dir(), &["mv", ".tyr-model.yaml", "tyr-model.yaml"]);
+        git(t.dir(), &["commit", "-qm", "Moved"]);
+        t.commit("Renamed", &[("tyr-model.yaml", &now)], Some(is));
+        assert_eq!(t.found().0, ["First"; 4]);
+    }
+
     /// <tyr-item id="e010fe81-faa0-4ea2-8b95-677fbd8800dd" type="unittest">
     /// Where the model of a commit does not load, the versions before it are still found,
     /// and a link reviewed with that model says that its version was not found and that the
@@ -1658,13 +1707,14 @@ mod tests {
         git(t.dir(), &["commit", "-qam", "Renamed"]);
         let (found, _) = t.found();
         assert_eq!(found, vec![format!("- {NOT_IN_HISTORY}"); 4]);
-        assert!(NOT_IN_HISTORY.contains("the model of that time not readable"));
+        assert!(NOT_IN_HISTORY.contains("the model of that time not found"));
     }
 
     /// <tyr-item id="090048f3-e6f1-4ab6-ba3b-222b0ae147f9" type="unittest">
     /// A value renamed in a definition that another project gives, in the same repository,
     /// is read as that project had it at the commit, though the project's own model file
-    /// never changed: the reviewed version is found.
+    /// never changed: the reviewed version is found, and the model is parsed once for each
+    /// state of what it takes, not once for each commit.
     /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1688,7 +1738,18 @@ mod tests {
         let t = Then::new("home/", &models, was, was);
         let now = lib("essential, low");
         let is = was.replace("high", "essential");
+        for n in 0..4 {
+            let other = was.replace("low", ["low, low", "low"][n % 2]);
+            t.commit(&format!("Then {n}"), &[], Some(&other));
+        }
         t.commit("Renamed", &[("lib/tyr-model.yaml", &now)], Some(&is));
+        // In a file no commit has, so that the walk begins at the last commit.
+        let s = t.dir().join("home/s.md");
+        std::fs::rename(&s, t.dir().join("home/s2.md")).unwrap();
+        let (found, models) = t.found();
+        assert_eq!(found, ["Then 3"; 4]);
+        assert_eq!(models, ["Renamed", "Then 3"]);
+        std::fs::rename(t.dir().join("home/s2.md"), &s).unwrap();
         assert_eq!(t.found().0, ["First"; 4]);
     }
 

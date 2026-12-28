@@ -72,7 +72,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
   their sides hold), `alloc_count.rs` (tests count a scan's allocations),
-  `growth.rs` (tests compare the steps, else the time, of a small and a large run), `disk.rs` (what a
+  `growth.rs` (tests compare the steps and allocations of a small and a large run, never the time), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030),
   `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`

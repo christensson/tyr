@@ -56,7 +56,9 @@ impl std::fmt::Display for Growth {
 }
 
 /// The work of `small`, which handles `n` things, and of `large`. Each of the `n` must count
-/// a step at least: code written anew without its count fails here, not unseen.
+/// a step at least, so that a run whose only counted loop was written anew without its count
+/// fails. Where several loops count, one that stopped counting is not noticed: such a loop
+/// needs a test of its own.
 pub(crate) fn growth(n: u64, small: impl FnOnce(), large: impl FnOnce()) -> Growth {
     fn work(f: impl FnOnce()) -> (u64, u64) {
         let (((), allocations), steps) = steps(|| crate::alloc_count::allocations(f));

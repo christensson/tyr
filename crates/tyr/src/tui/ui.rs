@@ -3956,9 +3956,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  t             hide or show the list (as the tree: hidden under 120 columns)\n",
             "  esc           back to the perspective you came from\n",
             "\n",
-            "  Without the reviewed version (no vcs, reviewed before it was committed, a\n",
-            "  target in another project, or an unreviewed link) the target is shown as it\n",
-            "  is now, with a note saying why.",
+            "  Without the reviewed version (no vcs, not found in the history, or an\n",
+            "  unreviewed link) the target is shown as it is now, with a note saying why.",
         ),
     ),
     (

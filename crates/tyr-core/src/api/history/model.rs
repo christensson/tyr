@@ -1,14 +1,15 @@
 //! What changed in the model between two versions, for `diff` and `log`: its file, and the
 //! definitions it takes from other projects (ADR 0048).
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::At;
 use crate::Result;
-use crate::model::Model;
-use crate::model::shared::Repositories;
+use crate::model::shared::{AtRevision, Repositories, SourceText, Sources, Why};
+use crate::model::{ExternalDecl, MODEL_NAMES, Model};
 use crate::vcs::{FileChange, FileStatus, Vcs};
 
 /// The two versions a model is compared between.
@@ -94,16 +95,62 @@ pub(super) fn of_every_side(
     Ok(out)
 }
 
-/// A project's models as its commits have them, each read once.
+/// A project's models as its commits have them, each parsed once.
 pub(super) struct PastModels<'a> {
     vcs: &'a dyn Vcs,
     /// Opened with the first model that is read.
     repositories: OnceCell<Repositories<'a>>,
     /// By commit; `None`: as it is now, or it does not load there.
     at: HashMap<String, Option<Rc<Model>>>,
-    /// By the text's hash, those that take nothing from other projects: the text alone
-    /// makes them.
-    by_text: HashMap<String, Option<Rc<Model>>>,
+    /// By the text's hash: the models it made, one for each state of the projects it takes
+    /// definitions from.
+    by_text: HashMap<String, Vec<Parsed>>,
+    /// A commit for each other model that a commit wrote, newest first.
+    others: OnceCell<Vec<String>>,
+}
+
+/// A model parsed, with what it read of other projects: the same reads give it again.
+struct Parsed {
+    reads: Vec<Taking>,
+    model: Option<Rc<Model>>,
+}
+
+/// A project's model read for the definitions taken from it: by whom, and the hash of what
+/// was read (`None`: it could not be).
+struct Taking {
+    root: PathBuf,
+    decl: ExternalDecl,
+    hash: Option<String>,
+}
+
+/// The projects at a revision, keeping what is read of them.
+struct Recording<'a> {
+    at: AtRevision<'a>,
+    reads: RefCell<Vec<Taking>>,
+}
+
+impl Recording<'_> {
+    fn hash(read: &std::result::Result<SourceText, Why>) -> Option<String> {
+        let s = read.as_ref().ok()?;
+        let all = format!("{}\0{}\0{}", s.dir.display(), s.file, s.text);
+        Some(crate::model::sha256_hex(all.as_bytes()))
+    }
+}
+
+impl Sources for Recording<'_> {
+    fn read(&self, root: &Path, decl: &ExternalDecl) -> std::result::Result<SourceText, Why> {
+        let read = self.at.read(root, decl);
+        self.reads.borrow_mut().push(Taking {
+            root: root.to_path_buf(),
+            decl: decl.clone(),
+            hash: Recording::hash(&read),
+        });
+        read
+    }
+
+    fn found_through(&self, root: &Path, decl: &ExternalDecl) -> Option<crate::resolver::Source> {
+        self.at.found_through(root, decl)
+    }
 }
 
 #[cfg(test)]
@@ -125,48 +172,92 @@ impl<'a> PastModels<'a> {
             repositories: OnceCell::new(),
             at: HashMap::new(),
             by_text: HashMap::new(),
+            others: OnceCell::new(),
         }
     }
 
     /// The model of the project of `now`, its model as it is now, at `commit`; `None` when it
     /// is the same, and when the commit has none that loads.
-    pub(super) fn at(&mut self, now: &Model, commit: &str) -> Option<Rc<Model>> {
+    pub(super) fn at(&mut self, now: &Model, commit: &str) -> Result<Option<Rc<Model>>> {
         if let Some(m) = self.at.get(commit) {
-            return m.clone();
+            return Ok(m.clone());
         }
         crate::stop::here();
-        let m = self.read(now, commit);
+        let m = self.read(now, commit)?;
         self.at.insert(commit.to_string(), m.clone());
-        m
+        Ok(m)
     }
 
-    fn read(&mut self, now: &Model, commit: &str) -> Option<Rc<Model>> {
-        let rel = now.rel_path(&now.model_path);
-        let text = self.vcs.read_at(Some(commit), &rel).ok().flatten()?;
+    /// A commit for each model but today's that the project's history holds, newest first.
+    pub(super) fn others(&mut self, now: &Model) -> Result<Vec<String>> {
+        if let Some(found) = self.others.get() {
+            return Ok(found.clone());
+        }
+        let (commits, _) = self.vcs.touching(&model_paths(now), None, None)?;
+        let mut found: Vec<(String, Rc<Model>)> = Vec::new();
+        for c in commits {
+            let id = c?.commit.id;
+            if let Some(m) = self.at(now, &id)?
+                && !found.iter().any(|(_, f)| Rc::ptr_eq(f, &m))
+            {
+                found.push((id, m));
+            }
+        }
+        let found: Vec<String> = found.into_iter().map(|(id, _)| id).collect();
+        Ok(self.others.get_or_init(|| found).clone())
+    }
+
+    fn read(&mut self, now: &Model, commit: &str) -> Result<Option<Rc<Model>>> {
+        let mut text = None;
+        for path in model_paths(now) {
+            text = self.vcs.read_at(Some(commit), &path)?;
+            if text.is_some() {
+                break;
+            }
+        }
+        let Some(text) = text else { return Ok(None) };
         let hash = crate::model::sha256_hex(text.as_bytes());
         if hash == now.sha256 && now.taken.is_empty() {
-            return None;
+            return Ok(None);
         }
-        if let Some(m) = self.by_text.get(&hash) {
-            return m.clone();
+        let repositories = (self.repositories).get_or_init(|| Repositories::new(self.vcs));
+        let at = AtRevision::new(repositories, commit);
+        let same = |p: &&Parsed| {
+            (p.reads.iter()).all(|r| Recording::hash(&at.read(&r.root, &r.decl)) == r.hash)
+        };
+        let parsed = self.by_text.entry(hash).or_default();
+        if let Some(p) = parsed.iter().find(same) {
+            return Ok(p.model.clone());
         }
         #[cfg(test)]
         MODELS.with(|m| m.borrow_mut().push(commit.to_string()));
-        let repositories = (self.repositories).get_or_init(|| Repositories::new(self.vcs));
-        let read = Model::from_str_in(&text, &now.root, &now.model_path, repositories, commit);
-        // One that does not load may at another commit, by what it takes there.
-        let own = match &read {
-            Ok(m) => m.taken.is_empty(),
-            Err(_) => crate::model::shared::takes(&text) == Some(false),
+        let sources = Recording {
+            at,
+            reads: RefCell::default(),
         };
-        let m = (read.ok())
+        let model = Model::from_str_with(&text, &now.root, &now.model_path, &sources).ok();
+        let model = model
             .filter(|m| m.sha256 != now.sha256 || m.taken != now.taken)
             .map(Rc::new);
-        if own {
-            self.by_text.insert(hash, m.clone());
-        }
-        m
+        parsed.push(Parsed {
+            reads: sources.reads.into_inner(),
+            model: model.clone(),
+        });
+        Ok(model)
     }
+}
+
+/// Where the project's model file is or was, from the project's directory: under the name
+/// it has now, then under the other names tyr reads.
+fn model_paths(now: &Model) -> Vec<String> {
+    let mut paths = vec![now.rel_path(&now.model_path)];
+    for name in MODEL_NAMES {
+        let path = now.rel_path(&now.model_path.with_file_name(name));
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
 }
 
 /// The change of the model's file among `changes`.

@@ -338,7 +338,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
   since the review is replaced by the target as it is now under a note; with changes, the
   target as it is now is folded under the diff. When no change can be shown (never
-  reviewed, no version control, the version reviewed not in the history: the core's
+  reviewed, no version control, the version reviewed not found in the history: the core's
   `no_diff_reason`, `no_diff_why`, from the link's `history` in `review --list`), no diff
   is read: the TUI's reason, as a sentence in
   `--warn`, stands over "The target as it is now:" and the target (another project's read

@@ -103,9 +103,9 @@ impl Graph {
     /// where several have it. A key or a short id is found without a look at every item: a
     /// report asks it for each of its findings.
     pub fn first_with_id(&self, items: &[Item], id: &str) -> Option<usize> {
-        #[cfg(test)]
-        crate::growth::step();
         if let Some(&i) = self.by_id.get(id) {
+            #[cfg(test)]
+            crate::growth::step();
             return Some(i);
         }
         if id.len() >= 8 {
@@ -260,6 +260,8 @@ impl Graph {
             return one(i);
         }
         if let Some(v) = self.unique_values.get(r) {
+            #[cfg(test)]
+            crate::growth::step();
             if v.len() == 1 {
                 return Ok(v[0]);
             }

@@ -86,7 +86,9 @@ links as *suspect* until someone confirms them.
   and which fields count. After a value was renamed the model of today does not give an old
   version the fingerprint it had. The models are those of the commit that changed the target,
   of the one that wrote the fingerprint (the model may have changed where the target did not)
-  and of the last commit. Reading by more than one model names no wrong version: equal
+  and of the last commit; when none of these gives it, every other model the history holds
+  (the link was moved to another file since its review, so that the commit of the review is
+  not known). Reading by more than one model names no wrong version: equal
   fingerprints mean equal content. One that does not load is passed over, and then the reason
   given for a version not found says what may have happened, not what did.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the

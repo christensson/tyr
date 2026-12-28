@@ -52,7 +52,7 @@ whether the target's history can be read at all). It finds that version also whe
 field or an item type was renamed in the model since: each version is read by the model of
 its time. When it finds none, it names no commit, and both UIs say why that can be: the
 target was reviewed before it was committed, the history was rewritten, or the model of that
-time cannot be read.
+time is not found.
 
 A review counts for the wording that was read. When someone changes the target while you look
 at it, both UIs mark nothing, say `K-1 changed while you read it: look again, then R` and show

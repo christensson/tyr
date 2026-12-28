@@ -2014,6 +2014,29 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="45412964-b462-4dfc-9348-2fc3c8795df2" type="unittest">
+    /// Finding the lines of 16 times as many offsets in a text 16 times as long takes less
+    /// than 64 times the counted steps (quadratic: 256 times), asked in order or in reverse:
+    /// it does not go through all the lines for each.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lines_are_found_in_linear_time() {
+        let text = "a line\n".repeat(16_000);
+        let look = |lines: usize, back: bool| {
+            let text = &text[..lines * 7];
+            let idx = LineIndex::new(text);
+            for n in 0..lines {
+                let line = if back { lines - 1 - n } else { n };
+                assert_eq!(idx.pos(text, line * 7 + 1), (line + 1, 2));
+            }
+        };
+        for back in [false, true] {
+            let g = crate::growth::growth(1000, || look(1000, back), || look(16_000, back));
+            assert!(g.ratio() < crate::growth::LIMIT, "back {back}: {g}");
+        }
+    }
+
     /// <tyr-item id="20e8b74f-0a7d-4773-9acb-da378aad6b5b" type="unittest">
     /// Scanning one file of 4,000 items takes less than 64 times the allocations and
     /// counted steps of one of 250 (16 times as many; quadratic: 256 times): finding the

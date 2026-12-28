@@ -257,7 +257,7 @@ then `R`.
 
 A linked item with no change since the review is shown as it is now, saying so; with
 changes, as it is now under the diff. When what changed cannot be shown (never reviewed, no
-version control, the version reviewed not in the history), it is shown as it is now under
+version control, the version reviewed not found in the history), it is shown as it is now under
 the reason, as in the terminal UI; a linked item of another project that is in no repository
 has no version control (`history` false in `tyr review --list --format json`).
 

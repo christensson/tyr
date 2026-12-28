@@ -778,7 +778,7 @@ pub(super) fn reviewed_version(
             let then: Vec<&str> = (std::iter::once(c.commit.id.as_str()))
                 .chain(then.iter().copied())
                 .collect();
-            if let Some(found) = as_recorded(model, models, recorded, now, &then) {
+            if let Some(found) = as_recorded(model, models, recorded, now, &then)? {
                 return Ok(Some((c.commit, found)));
             }
         }
@@ -787,7 +787,7 @@ pub(super) fn reviewed_version(
     if let Some(c) = written
         && let Some(v) = reads.at_commit(history, at, c, &it.file)?
         && let Some(there) = v.items.iter().find(|v| v.id == it.id)
-        && as_recorded(model, models, recorded, there.clone(), &[c]).is_some()
+        && as_recorded(model, models, recorded, there.clone(), &[c])?.is_some()
         && let Some(found) =
             first_with(reads, models, reviewed_from(c), vec![it.file.clone()], &[c])?
     {
@@ -803,6 +803,16 @@ pub(super) fn reviewed_version(
         }
     };
     let then: Vec<&str> = written.into_iter().chain([vcs.head()]).collect();
+    if let Some(found) = first_with(reads, models, None, paths.clone(), &then)? {
+        return Ok(Some(found));
+    }
+    // Reviewed by a model between those, and the commit that wrote the fingerprint not
+    // known: the link moved to another file since, say.
+    let others = models.others(model)?;
+    if others.is_empty() {
+        return Ok(None);
+    }
+    let then: Vec<&str> = others.iter().map(String::as_str).collect();
     first_with(reads, models, None, paths, &then)
 }
 
@@ -816,13 +826,13 @@ fn as_recorded(
     recorded: &str,
     mut it: Item,
     then: &[&str],
-) -> Option<Item> {
+) -> Result<Option<Item>> {
     if crate::review::matches(model, recorded, &it) {
-        return Some(it);
+        return Ok(Some(it));
     }
     let mut tried: Vec<Rc<Model>> = Vec::new();
     for commit in then {
-        let Some(m) = models.at(model, commit) else {
+        let Some(m) = models.at(model, commit)? else {
             continue;
         };
         if tried.iter().any(|t| Rc::ptr_eq(t, &m)) {
@@ -830,11 +840,11 @@ fn as_recorded(
         }
         it.fields = typed_fields(m.item_type(&it.item_type), &it.raw_fields);
         if crate::review::matches(&m, recorded, &it) {
-            return Some(it);
+            return Ok(Some(it));
         }
         tried.push(m);
     }
-    None
+    Ok(None)
 }
 
 /// Where the walk for the reviewed version starts once the item is known to have the
