@@ -1191,7 +1191,7 @@ fn body() -> AnyView {
                 }
                 // Switched between Rich text and Markdown: on in the text.
                 if crate::shell::around(&ev, ".seg.mode button").is_some() {
-                    set_timeout(|| { focus_text(); }, std::time::Duration::ZERO);
+                    crate::keyboard::drawn(focus_text);
                 }
                 // Before it opens or closes.
                 if target_with(&ev, "data-more").is_some() {
@@ -1745,9 +1745,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
         }
         state.title.set(title);
         text.set(rest);
-        request_animation_frame(|| {
-            focus_text();
-        });
+        crate::keyboard::drawn(focus_text);
     };
     let changed = Callback::new(move |md: String| typed(md, true));
     let area = label.clone();
@@ -1849,53 +1847,54 @@ fn place_row(offered: &[(new_item::Spot, String)], gone: Option<String>) -> Stri
 /// left; `opened` for the first time: in its first control (a new item's title; else what
 /// still needs a choice first).
 pub(super) fn show_form(opened: bool) {
-    // The document or page it stands on may have to be drawn first.
-    show_in(opened, 30);
+    crate::keyboard::drawn(move || {
+        show_in(opened, 30);
+        true
+    });
 }
 
+/// The document or page it stands on may have to be drawn first: looked for with each frame.
 fn show_in(opened: bool, tries: u32) {
-    request_animation_frame(move || {
-        let Some(f) = doc().and_then(|d| d.query_selector(".make-items").ok().flatten()) else {
-            if tries > 0 && opened_now() {
-                show_in(opened, tries - 1);
-            }
-            return;
-        };
-        let opts = web_sys::ScrollIntoViewOptions::new();
-        // Taller than the window: from its top.
-        let tall = web_sys::window()
-            .and_then(|w| w.inner_height().ok()?.as_f64())
-            .is_some_and(|h| f.get_bounding_client_rect().height() > h - 120.0);
-        opts.set_block(match tall {
-            true => web_sys::ScrollLogicalPosition::Start,
-            false => web_sys::ScrollLogicalPosition::Nearest,
-        });
-        // The first the selectors find, in their order.
-        let find = |sel: &str| f.query_selector(sel).ok().flatten();
-        // What a document is asked first, while it is empty; else the item's title.
-        let empty = |sel: &str| {
-            let e = find(sel)?;
-            (e.dyn_ref::<web_sys::HtmlInputElement>()?.value().is_empty()).then_some(e)
-        };
-        let form = left_as();
-        let left = LEFT_AT.with_borrow(|l| l.clone().filter(|(f, _)| *f == form));
-        if left.is_some_and(|(_, at)| at.give(FORM, true)) {
-            f.scroll_into_view_with_scroll_into_view_options(&opts);
-            return;
+    let Some(f) = doc().and_then(|d| d.query_selector(".make-items").ok().flatten()) else {
+        if tries > 0 && opened_now() {
+            request_animation_frame(move || show_in(opened, tries - 1));
         }
-        let first = empty("[data-file]").or_else(|| empty("[data-doc-title]"));
-        let first = first
-            .or_else(|| find("[data-title]"))
-            .or_else(|| match opened {
-                true => find("select.unchosen, .seg button.active, select, input"),
-                false => find("select, input"),
-            });
-        if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-            crate::keyboard::give(&e);
-        }
-        // After the focus, which scrolls too.
-        f.scroll_into_view_with_scroll_into_view_options(&opts);
+        return;
+    };
+    let opts = web_sys::ScrollIntoViewOptions::new();
+    // Taller than the window: from its top.
+    let tall = web_sys::window()
+        .and_then(|w| w.inner_height().ok()?.as_f64())
+        .is_some_and(|h| f.get_bounding_client_rect().height() > h - 120.0);
+    opts.set_block(match tall {
+        true => web_sys::ScrollLogicalPosition::Start,
+        false => web_sys::ScrollLogicalPosition::Nearest,
     });
+    // The first the selectors find, in their order.
+    let find = |sel: &str| f.query_selector(sel).ok().flatten();
+    // What a document is asked first, while it is empty; else the item's title.
+    let empty = |sel: &str| {
+        let e = find(sel)?;
+        (e.dyn_ref::<web_sys::HtmlInputElement>()?.value().is_empty()).then_some(e)
+    };
+    let form = left_as();
+    let left = LEFT_AT.with_borrow(|l| l.clone().filter(|(f, _)| *f == form));
+    if left.is_some_and(|(_, at)| at.give(FORM, true)) {
+        f.scroll_into_view_with_scroll_into_view_options(&opts);
+        return;
+    }
+    let first = empty("[data-file]").or_else(|| empty("[data-doc-title]"));
+    let first = first
+        .or_else(|| find("[data-title]"))
+        .or_else(|| match opened {
+            true => find("select.unchosen, .seg button.active, select, input"),
+            false => find("select, input"),
+        });
+    if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+        crate::keyboard::give(&e);
+    }
+    // After the focus, which scrolls too.
+    f.scroll_into_view_with_scroll_into_view_options(&opts);
 }
 
 /// The form's element `sel` in view, once drawn: a form may be taller than the window.
@@ -1917,13 +1916,13 @@ pub(super) fn into_view(sel: &'static str) {
 /// The keyboard to the form's control `sel`, once drawn. Without one it stays where it is,
 /// or goes back to the button pressed, which lost it while it waited.
 fn show_answer(sel: String) {
-    request_animation_frame(move || {
+    crate::keyboard::drawn(move || {
         let find = |sel: &str| {
             let sel = format!(".make-items :is({sel})");
             doc().and_then(|d| d.query_selector(&sel).ok().flatten())
         };
-        let e = (Some(sel).filter(|s| !s.is_empty()))
-            .and_then(|s| find(&s))
+        let e = (Some(&sel).filter(|s| !s.is_empty()))
+            .and_then(|s| find(s))
             .or_else(|| {
                 let lost = doc()
                     .and_then(|d| d.active_element())
@@ -1937,6 +1936,7 @@ fn show_answer(sel: String) {
             }
             crate::keyboard::give(&e);
         }
+        true
     });
 }
 

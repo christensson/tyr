@@ -271,7 +271,7 @@ impl Card {
         }
         self.asked.set(Some(asked));
         // The question itself, no button of it: Enter answers nothing yet.
-        crate::keyboard::at_once(&[BOX]);
+        crate::keyboard::to(&[BOX]);
     }
 
     /// The links of the group `id` are marked, the one that was asked about.

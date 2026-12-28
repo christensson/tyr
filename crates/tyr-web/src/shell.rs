@@ -1139,7 +1139,7 @@ mod tests {
         for f in [edit, include_str!("views/document.rs")] {
             assert_eq!(f.matches("build::toggle_refer(referring, ").count(), 1);
         }
-        assert!(include_str!("wysiwyg.rs").contains("query_selector(crate::build::REFER_FIRST)"));
+        assert!(include_str!("wysiwyg.rs").contains("within(form, crate::build::REFER_FIRST)"));
         let model = include_str!("model.rs");
         assert!(model.matches("typing();").count() >= 6);
     }

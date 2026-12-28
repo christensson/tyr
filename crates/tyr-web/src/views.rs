@@ -708,7 +708,8 @@ mod tests {
         assert!(mark.find("waits(").unwrap() < mark.find("write_boxed(").unwrap());
         // The question has the keyboard, no button of it.
         assert!(
-            code.contains("at_once(&[BOX])") && code.contains("class=\"no-menu\" tabindex=\"-1\"")
+            code.contains("keyboard::to(&[BOX])")
+                && code.contains("class=\"no-menu\" tabindex=\"-1\"")
         );
         assert!(body("fn ask(self").contains("self.list.another(key)"));
         assert!(include_str!("views/review/no.rs").contains("self.list.another(\"x\")"));

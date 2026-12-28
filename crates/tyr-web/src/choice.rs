@@ -174,7 +174,6 @@ pub fn combobox(b: Combo) -> AnyView {
     // Enter came before the choices of what is typed did: it picks once they are there.
     let entered = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
-    let input = NodeRef::<leptos::html::Input>::new();
     let wrap = NodeRef::<leptos::html::Span>::new();
     let close = move |focus: bool| {
         // After the view is gone (a panel drawn again, a form closed), there is nothing
@@ -189,6 +188,11 @@ pub fn combobox(b: Combo) -> AnyView {
         }
     };
     let start = move |typed: String| {
+        // Open already: what is typed goes on, it does not begin again.
+        if open.get_untracked() {
+            needle.update(|n| n.push_str(&typed));
+            return crate::keyboard::within(wrap.get_untracked().map(Into::into), ".choice-filter");
+        }
         // The current choice active, unless a letter starts a filter.
         let at = match typed.is_empty() {
             true => current.with_untracked(|v| {
@@ -202,15 +206,12 @@ pub fn combobox(b: Combo) -> AnyView {
         });
         needle.set(typed);
         active.set(at);
-        pos.set("visibility: hidden".into());
+        // Not seen until it is placed, but able to take the next letter (what is hidden isn't).
+        pos.set("opacity: 0".into());
         open.set(true);
+        crate::keyboard::within(wrap.get_untracked().map(Into::into), ".choice-filter");
         place(button, wrap, pos, open);
-        request_animation_frame(move || {
-            if let Some(Some(i)) = input.try_get_untracked() {
-                crate::keyboard::give(&i);
-            }
-            scroll_active(wrap);
-        });
+        scroll_active(wrap);
     };
     let pick = move |i: usize| {
         let c = rows.with_untracked(|c| c.get(i).cloned());
@@ -292,7 +293,7 @@ pub fn combobox(b: Combo) -> AnyView {
                 let list_id = list_id2.clone();
                 view! {
                     <div class="choice-pop" style=move || pos.get()>
-                        <input type="text" class="choice-filter" node_ref=input role="combobox"
+                        <input type="text" class="choice-filter" role="combobox"
                             aria-label=label2.get_value() aria-autocomplete="list" aria-expanded="true"
                             aria-controls=list_id.clone() autocomplete="off" spellcheck="false"
                             placeholder=placeholder

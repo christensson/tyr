@@ -279,23 +279,20 @@ pub fn open() -> bool {
     s.find.open.set(true);
     watch();
     // The bar is drawn after this: focus its input then.
-    let focus = wasm_bindgen::closure::Closure::once_into_js(move || {
+    let mut was = opens;
+    crate::keyboard::drawn(move || {
         // By now Go to, whose command opened it, gave the keyboard back.
-        if opens {
+        if std::mem::take(&mut was) {
             WAS.set(Some(crate::keyboard::was()));
         }
-        if let Some(i) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("find-input"))
-            .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
-        {
+        let i = crate::keyboard::drawn_one("#find-input");
+        let i = i.and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+        i.is_some_and(|i| {
             crate::keyboard::give(&i);
             i.select();
-        }
+            true
+        })
     });
-    if let Some(w) = web_sys::window() {
-        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(focus.unchecked_ref(), 0);
-    }
     refresh(None);
     true
 }

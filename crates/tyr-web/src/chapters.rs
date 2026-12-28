@@ -303,29 +303,35 @@ fn to_document(project: &str, file: &str) {
 
 /// The form scrolled into view, the keyboard in what needs an answer, once it is drawn.
 fn show(tries: u32) {
-    request_animation_frame(move || {
-        let first = ASKED
-            .get()
-            .unwrap_or(".move-chapter :is([data-heading], .rich, textarea)");
-        let Some(form) = find(".move-chapter") else {
-            if tries > 0 {
-                show(tries - 1);
-            }
-            return;
-        };
-        ASKED.set(None);
-        if let Some(e) = find(first)
-            .or_else(|| find(".move-chapter [data-place]"))
-            .or_else(|| find(".move-chapter :is(select, input, button)"))
-        {
-            crate::keyboard::give(&e);
-            // A name to type over.
-            if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
-                i.select();
-            }
-        }
-        whole(&form);
+    crate::keyboard::drawn(move || {
+        look(tries);
+        true
     });
+}
+
+/// The document it stands in may have to be read and drawn first: looked for with each frame.
+fn look(tries: u32) {
+    let first = ASKED
+        .get()
+        .unwrap_or(".move-chapter :is([data-heading], .rich, textarea)");
+    let Some(form) = find(".move-chapter") else {
+        if tries > 0 {
+            request_animation_frame(move || look(tries - 1));
+        }
+        return;
+    };
+    ASKED.set(None);
+    if let Some(e) = find(first)
+        .or_else(|| find(".move-chapter [data-place]"))
+        .or_else(|| find(".move-chapter :is(select, input, button)"))
+    {
+        crate::keyboard::give(&e);
+        // A name to type over.
+        if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
+            i.select();
+        }
+    }
+    whole(&form);
 }
 
 fn whole(form: &web_sys::HtmlElement) {

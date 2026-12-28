@@ -732,11 +732,10 @@ pub fn takes_keys(rich: RwSignal<bool>, wrap: NodeRef<leptos::html::Div>) {
         let focus = move || {
             let e = wrap.try_get_untracked().flatten();
             let e = e.and_then(|w| w.query_selector(".rich, textarea").ok().flatten());
-            if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-                crate::keyboard::give(&e);
-            }
+            let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+            e.inspect(crate::keyboard::give).is_some()
         };
-        set_timeout(focus, std::time::Duration::from_millis(0));
+        crate::keyboard::drawn(focus);
     });
 }
 
@@ -888,16 +887,7 @@ pub fn rich_editor(
                 Some(())
             };
             // At once, before the next key, if it is there already.
-            crate::prelude::queue_microtask(move || {
-                if area().is_none() {
-                    set_timeout(
-                        move || {
-                            area();
-                        },
-                        std::time::Duration::from_millis(0),
-                    );
-                }
-            });
+            crate::keyboard::drawn(move || area().is_some());
         }
     };
     // A change made while a character was composed is looked at once it is there.
@@ -1030,19 +1020,7 @@ pub fn rich_editor(
         entered.set(false);
         popup.set(Some((p, x.max(0.0), y.max(0.0))));
         // Typing goes to the popup's field.
-        set_timeout(
-            move || {
-                if let Some(q) = wrap
-                    .try_get_untracked()
-                    .flatten()
-                    .and_then(|w| w.query_selector(".popup-q").ok().flatten())
-                    .and_then(|q| q.dyn_into::<HtmlElement>().ok())
-                {
-                    crate::keyboard::give(&q);
-                }
-            },
-            std::time::Duration::from_millis(0),
-        );
+        crate::keyboard::within(wrap.get_untracked().map(Into::into), ".popup-q");
     };
     let close_popup = move |typed: Option<&str>| {
         let p = popup.get_untracked();
@@ -1150,21 +1128,8 @@ pub fn rich_editor(
                 range.set_value(saved_range().map(|x| x.clone_range()));
                 inserting.set(Some(kind));
                 // The keys go to the form (its first field), so that Escape closes it.
-                set_timeout(
-                    move || {
-                        if let Some(i) = wrap
-                            .try_get_untracked()
-                            .flatten()
-                            .and_then(|w| {
-                                w.query_selector(crate::build::REFER_FIRST).ok().flatten()
-                            })
-                            .and_then(|e| e.dyn_into::<HtmlElement>().ok())
-                        {
-                            crate::keyboard::give(&i);
-                        }
-                    },
-                    std::time::Duration::from_millis(0),
-                );
+                let form = wrap.get_untracked().map(Into::into);
+                crate::keyboard::within(form, crate::build::REFER_FIRST);
                 return;
             }
             _ => {}

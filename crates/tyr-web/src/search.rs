@@ -964,6 +964,8 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
             true
         }
         "b" => {
+            // Its first field has the keyboard at once: the letter is not for it.
+            e.prevent_default();
             st.help.set(false);
             st.builder.update(|b| *b = !*b);
             true
@@ -1129,7 +1131,7 @@ pub fn search() -> AnyView {
     fill_laid();
     let asked = s.route.with_untracked(|r| r.q.clone());
     if starts_in_box(&st.text.get_untracked(), asked.as_deref()) {
-        crate::keyboard::at_once(&["#search-input"]);
+        crate::keyboard::to(&["#search-input"]);
     }
     // The builder and the help close by a key, a button or the query applied: the keyboard to
     // the button that opens them.

@@ -80,8 +80,32 @@ pub fn in_it(around: &Element, sel: &str) -> Vec<HtmlElement> {
     all(Some(around), sel)
 }
 
-/// Runs `f` once what was just changed is drawn.
-fn drawn(f: impl FnOnce() + 'static) {
+/// How many microtasks a change takes to be drawn at most: an effect that draws a form, one
+/// in that form that fills it, one that follows what that set.
+const DRAWN: u32 = 8;
+
+/// Runs `f` once what was just changed is drawn and before the next key is heard: a timer or
+/// the next frame may come after it, and the letter would go to the page or be lost. `f`
+/// says whether it found what it is for; else it is run once more, a timer later.
+pub fn drawn(f: impl FnMut() -> bool + 'static) {
+    hop(DRAWN, Box::new(f));
+}
+
+fn hop(left: u32, mut f: Box<dyn FnMut() -> bool>) {
+    queue_microtask(move || match left {
+        0 => {
+            if !f() {
+                later(move || {
+                    f();
+                });
+            }
+        }
+        _ => hop(left - 1, f),
+    });
+}
+
+/// Runs `f` once what closes is gone.
+fn later(f: impl FnOnce() + 'static) {
     set_timeout(f, std::time::Duration::from_millis(0));
 }
 
@@ -99,32 +123,18 @@ fn first<'a>(around: Option<&Element>, mut sels: impl Iterator<Item = &'a str>) 
 pub fn to(sels: &[&str]) {
     over();
     let sels: Vec<String> = sels.iter().map(|s| s.to_string()).collect();
-    drawn(move || {
-        first(None, sels.iter().map(String::as_str));
-    });
+    drawn(move || first(None, sels.iter().map(String::as_str)));
 }
 
 /// [`to`], in `around` where there is one.
 pub fn within(around: Option<Element>, sel: &'static str) {
-    drawn(move || {
-        first(around.as_ref(), std::iter::once(sel));
-    });
-}
-
-/// [`to`], as soon as it is drawn: the next key, typed at once, is for it.
-pub fn at_once(sels: &'static [&'static str]) {
-    over();
-    queue_microtask(move || {
-        if !now(sels) {
-            to(sels);
-        }
-    });
+    drawn(move || first(around.as_ref(), std::iter::once(sel)));
 }
 
 /// [`to`], unless the keyboard is somewhere by then.
 pub fn if_nowhere(sels: &[&str]) {
     let sels: Vec<String> = sels.iter().map(|s| s.to_string()).collect();
-    drawn(move || {
+    later(move || {
         if at().is_none() {
             first(None, sels.iter().map(String::as_str));
         }
@@ -202,7 +212,7 @@ pub fn after(sels: &[&str]) {
     let until = js_sys::Date::now() + REDRAWN;
     let from = at();
     WAIT.set(Some(Wait { sels, from, until }));
-    drawn(land);
+    later(land);
 }
 
 fn land() {
@@ -412,5 +422,49 @@ mod tests {
         let mut found = Vec::new();
         walk(&src, &mut found);
         assert!(found.is_empty(), "use crate::keyboard: {found:#?}");
+    }
+
+    /// <tyr-item id="568bd5e1-751d-45f0-9df6-1c3c5393fac2" type="unittest">
+    /// A form gets the keyboard in microtasks, which run before the next key is heard: no timer or
+    /// frame of the app gives it, and the list of choices can take it before it is placed.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_form_waits_for_the_keyboard() {
+        let code = include_str!("keyboard.rs");
+        let part = |from: &str| {
+            let at = code.find(from).expect(from);
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        for f in ["pub fn to(", "pub fn within("] {
+            assert!(part(f).contains("    drawn(move ||"), "{f}");
+        }
+        assert!(part("pub fn drawn(").contains("hop(DRAWN,"));
+        assert!(part("fn hop(").contains("queue_microtask(move ||"));
+        for (name, code) in [
+            ("builder", include_str!("builder.rs")),
+            ("chapters", include_str!("chapters.rs")),
+            ("choice", include_str!("choice.rs")),
+            ("edit", include_str!("edit.rs")),
+            ("find", include_str!("find.rs")),
+            ("form", include_str!("itemize/form.rs")),
+            ("groups", include_str!("views/review/groups.rs")),
+            ("model", include_str!("model.rs")),
+            ("wysiwyg", include_str!("wysiwyg.rs")),
+        ] {
+            for wait in ["set_timeout(", "request_animation_frame("] {
+                for (at, _) in code.match_indices(wait) {
+                    let mut depth = 0;
+                    let end = code[at..].find(|c| {
+                        depth += i32::from(c == '(') - i32::from(c == ')');
+                        c == ')' && depth == 0
+                    });
+                    let run = &code[at..at + end.unwrap()];
+                    let gives = run.contains("keyboard::") || run.contains("focus_text");
+                    assert!(!gives, "{name}: {run}");
+                }
+            }
+        }
+        assert!(!include_str!("choice.rs").contains("visibility: hidden"));
     }
 }

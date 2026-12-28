@@ -520,17 +520,15 @@ const WRITING: &str = ".rich, textarea.plain";
 
 /// The keyboard into the editor in `at`, at the start of the text (below its title).
 fn write_in(at: NodeRef<leptos::html::Div>) {
-    crate::keyboard::within(at.get_untracked().map(Into::into), WRITING);
-    set_timeout(
-        move || {
-            if let Some(Some(e)) = at.try_get_untracked()
-                && let Ok(Some(e)) = e.query_selector(WRITING)
-            {
-                crate::wysiwyg::caret_below_title(&e);
-            }
-        },
-        std::time::Duration::from_millis(0),
-    );
+    crate::keyboard::drawn(move || {
+        let e = at.try_get_untracked().flatten();
+        let e = e.and_then(|e| crate::keyboard::in_it(&e, WRITING).into_iter().next());
+        e.is_some_and(|e| {
+            crate::keyboard::give(&e);
+            crate::wysiwyg::caret_below_title(&e);
+            true
+        })
+    });
 }
 
 /// Whether text typed for item `id` (of this project) is kept unsaved while no editor is
@@ -1603,10 +1601,9 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     // The target chosen, the next Enter links.
     let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
         target.set(crate::finder::value(&i));
-        request_animation_frame(move || {
-            if let Some(Some(b)) = submit.try_get_untracked() {
-                crate::keyboard::give(&b);
-            }
+        crate::keyboard::drawn(move || {
+            let b = submit.try_get_untracked().flatten();
+            b.inspect(|b| crate::keyboard::give(b)).is_some()
         });
     });
     view! {
