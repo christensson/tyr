@@ -12,7 +12,7 @@ mod lines;
 pub use kept::{CARET, HELD, caret_in, differs_at, lost, unsafe_at};
 
 use crate::md::{self, Marker, MarkerKind};
-use lines::{Like, laid_as, soft};
+use lines::{Like, Whole, laid_as, soft};
 use tyr_core::markdown::{math_at, math_block, setext_underline};
 
 /// What a block is.
@@ -262,9 +262,11 @@ fn is_rule(l: &str) -> bool {
             || t.chars().all(|c| c == '_'))
 }
 
-/// Whether a line starts a block of HTML: a reference is text, also first in a line.
+/// Whether a line starts a block of HTML: a reference is text, also first in a line, and so
+/// is a `<` before anything that is no tag (`< 5 ms`).
 fn is_html(t: &str) -> bool {
-    t.starts_with('<') && !t.starts_with("<tyr-ref")
+    let tag = |t: &str| t.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c));
+    t.strip_prefix('<').is_some_and(tag) && !t.starts_with("<tyr-ref")
 }
 
 /// Whether a line starts a block of its own (and so ends a paragraph).
@@ -1043,11 +1045,15 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
         }
     }
     match e {
-        Edited::Paragraph(r) => laid_as(&write_inline(r), &as_was(like, width)),
+        Edited::Paragraph(r) => {
+            let (whole, r) = Whole::of(r);
+            laid_as(&write_inline(&r), &as_was(like, width), &whole)
+        }
         Edited::Heading(n, r) => {
-            let t = written(r, false).replace("\\\n", " ").replace('\n', " ");
+            let (whole, r) = Whole::of(r);
+            let t = written(&r, false).replace("\\\n", " ").replace('\n', " ");
             let own = like.map(|l| l.trim_start().trim_start_matches('#'));
-            let mut t = laid_as(&t, &as_was(own, None));
+            let mut t = laid_as(&t, &as_was(own, None), &whole.on_one_line());
             // `#`s at its end, after a space, would close it.
             let open = t.trim_end_matches('#').len();
             if open < t.len() && (open == 0 || t[..open].ends_with(' ')) {
@@ -1131,7 +1137,8 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                     rest: &rest,
                     in_place: depths,
                 };
-                out.push_str(&laid_as(&write_inline(&it.runs), &as_was));
+                let (whole, runs) = Whole::of(&it.runs);
+                out.push_str(&laid_as(&write_inline(&runs), &as_was, &whole));
             }
             out
         }
@@ -1141,7 +1148,7 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
 
 /// For each of a list's items the texts of the items `was` that it came from: the one in its
 /// place, counted from the list's start, or from its end, while they read the same; between
-/// these, one that reads the same, else all of them.
+/// these, one that reads the same, else all of them, of many the ones around its place.
 fn own_texts<'a>(was: &'a [String], items: &[Item]) -> Vec<Vec<&'a str>> {
     let read: Vec<Option<Vec<Inline>>> = was
         .iter()
@@ -1161,7 +1168,12 @@ fn own_texts<'a>(was: &'a [String], items: &[Item]) -> Vec<Vec<&'a str>> {
             k if k >= m - tail => vec![was[k + n - m].as_str()],
             k => match between.clone().find(|j| read[*j] == now[k]) {
                 Some(j) => vec![was[j].as_str()],
-                None => was[between.clone()].iter().map(String::as_str).collect(),
+                None => {
+                    let far = 50 + n.abs_diff(m);
+                    let from = between.start.max(k.saturating_sub(far)).min(between.end);
+                    let to = between.end.min(k + far).max(from);
+                    was[from..to].iter().map(String::as_str).collect()
+                }
             },
         })
         .collect()
@@ -2452,6 +2464,10 @@ pub(crate) mod tests {
             "> a word $\\{1\\}$\n> and \\$5\n>\n> $\\,x$",
             "word:\n$$\n- \\{a\n# b\n= c\\}\n$$\nword",
             "word\n\n$$ \\{x\\} $$\n",
+            "- a word $5\n- up to 10$ more\n- < 5 ms word",
+            "> a word $5\n>\n> up to 10$ more",
+            "A word $x or `$`, $5 in `a$`.",
+            "< 5 ms word",
             "A word for $5 or $10, US\\$5, $HOME/bin:$PATH and $x$y.",
         ] {
             let changed = word_changed(src);
@@ -2515,6 +2531,27 @@ pub(crate) mod tests {
         let src = r"See e$S = \{1, 2\}$ here.";
         let e = Edited::Paragraph(vec![t(r"See $S = {1, 2}$ here.")]);
         assert_eq!(write_block(&e, Some(src)), src.replace("e$", "$"));
+        // The same with text right beside it in a line that is wrapped, or another formula.
+        let long = format!("{}\nword", "word ".repeat(13).trim());
+        for n in 8..14 {
+            for beside in [t("s "), Inline::AsWritten("$`q r`$".into())] {
+                let set = Inline::AsWritten(r"$S \= \{1, 2\}$".into());
+                let runs = vec![t(&"word ".repeat(n)), beside.clone(), set, beside, t(" x")];
+                let w = write_block(&Edited::Paragraph(runs), Some(&long));
+                assert!(w.contains(r"$S \= \{1, 2\}$"), "{w}");
+            }
+        }
+        // Typed in the place of a word: no backslash of that word.
+        let e = Edited::Paragraph(vec![t("The $x_1$ is y_.")]);
+        assert_eq!(
+            write_block(&e, Some(r"The x\_1 is y\_.")),
+            r"The $x_1$ is y\_."
+        );
+        // A tag of tyr's is escaped between dollars too.
+        assert_eq!(
+            write_inline(&[t("$<tyr-item id=\"a\">$")]),
+            "$&lt;tyr-item id=\"a\">$"
+        );
         let lines = Inline::AsWritten("$a\n3. b$".into());
         let list = |runs| Edited::List {
             ordered: false,

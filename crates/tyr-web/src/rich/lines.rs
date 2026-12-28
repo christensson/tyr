@@ -2,8 +2,8 @@
 //! escapes the user wrote, and what is never split or changed (code, links, references,
 //! formulas).
 
-use super::{interrupts, starts_block};
-use tyr_core::markdown::math_at;
+use super::{Inline, interrupts, marked, starts_block};
+use tyr_core::markdown::{code_len, math_at};
 
 /// What stands at one place of a line.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,20 +25,15 @@ pub(super) fn piece(s: &str, i: usize) -> (Piece, usize) {
     };
     match ch {
         '\\' => (Piece::Escape, 1 + c.next().map_or(0, char::len_utf8)),
-        '`' => {
-            let run = |at: usize| s[at..].bytes().take_while(|b| *b == b'`').count();
-            let n = run(i);
-            let mut j = i + n;
-            while let Some(k) = s[j..].find('`') {
-                let m = run(j + k);
-                if m == n {
-                    return (Piece::Code, j + k + m - i);
-                }
-                j += k + m;
-            }
-            (Piece::Char, n)
-        }
-        '$' => match math_at(s, i) {
+        '`' => match code_len(s, i) {
+            Some(n) => (Piece::Code, n),
+            None => (
+                Piece::Char,
+                s[i..].bytes().take_while(|b| *b == b'`').count(),
+            ),
+        },
+        // Around one of [`Whole`] it is none: that one's dollars would end it.
+        '$' => match math_at(s, i).filter(|m| !m.src.contains(|c| c as u32 >= PLANE)) {
             Some(m) => (Piece::Formula, m.len),
             None => (Piece::Char, 1),
         },
@@ -69,12 +64,68 @@ pub(super) fn soft(lines: &str) -> String {
     out
 }
 
-/// The formulas of a text, their white space as one space.
-pub(super) fn formulas(s: &str) -> Vec<String> {
-    let formula = |(p, t): (Piece, &str)| {
-        (p == Piece::Formula).then(|| t.split_whitespace().collect::<Vec<_>>().join(" "))
-    };
-    pieces(s).filter_map(formula).collect()
+/// Formulas while the text around them is laid out: each one character of a private plane,
+/// so that nothing beside it makes it text. `base`: the first of them.
+#[derive(Default)]
+pub(super) struct Whole {
+    base: u32,
+    of: Vec<String>,
+}
+
+/// The private plane the characters of [`Whole`] are from.
+const PLANE: u32 = 0xF_0000;
+
+impl Whole {
+    /// `runs` with such a character for each formula, none that the text itself has.
+    pub(super) fn of(runs: &[Inline]) -> (Whole, Vec<Inline>) {
+        let used = runs.iter().filter_map(|r| match r.parts().0 {
+            Inline::Text { text, .. } | Inline::Link { text, .. } | Inline::Code(text) => {
+                text.chars().max()
+            }
+            _ => None,
+        });
+        let base = used.max().map_or(PLANE, |c| PLANE.max(c as u32 + 1));
+        let mut whole = Whole {
+            base,
+            of: Vec::new(),
+        };
+        let runs = runs.iter().map(|r| match r.parts() {
+            // A `\$` is an escape as any other.
+            (Inline::AsWritten(src), bold, italic) if src != r"\$" => {
+                let Some(c) = char::from_u32(base + whole.of.len() as u32) else {
+                    return r.clone();
+                };
+                whole.of.push(src.clone());
+                marked(Inline::AsWritten(c.to_string()), bold, italic)
+            }
+            _ => r.clone(),
+        });
+        let runs = runs.collect();
+        (whole, runs)
+    }
+
+    /// Each formula on one line: a heading has no other.
+    pub(super) fn on_one_line(mut self) -> Whole {
+        self.of.iter_mut().for_each(|f| *f = f.replace('\n', " "));
+        self
+    }
+
+    fn get(&self, c: char) -> Option<&str> {
+        let k = (c as u32).checked_sub(self.base)?;
+        self.of.get(k as usize).map(String::as_str)
+    }
+
+    /// `s` with the formulas themselves.
+    pub(super) fn back(&self, s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            match self.get(c) {
+                Some(src) => out.push_str(src),
+                None => out.push(c),
+            }
+        }
+        out
+    }
 }
 
 /// A word, and what the line it starts is indented by; `None` where it starts none.
@@ -124,7 +175,8 @@ pub(super) fn words(s: &str) -> Vec<Word> {
 }
 
 /// A character of a word, whether a backslash stands before it that is no character of its
-/// own, and whether it is text, or in a formula: neither in code, a link or a reference.
+/// own, and whether it is text, or in a formula typed as text: neither in code, a link, a
+/// reference or a formula of `whole`.
 struct Unit {
     ch: char,
     escaped: bool,
@@ -132,7 +184,7 @@ struct Unit {
     formula: bool,
 }
 
-fn units(word: &str) -> Vec<Unit> {
+fn units(word: &str, whole: &Whole) -> Vec<Unit> {
     let mut out: Vec<Unit> = Vec::new();
     let mut link = false;
     // A reference is a word's own: its text holds no escapes of the user's.
@@ -146,6 +198,14 @@ fn units(word: &str) -> Vec<Unit> {
                     ch,
                     escaped: true,
                     text,
+                    formula: false,
+                }));
+            }
+            Piece::Char if t.chars().any(|c| whole.get(c).is_some()) => {
+                out.extend(whole.back(t).chars().map(|ch| Unit {
+                    ch,
+                    escaped: false,
+                    text: false,
                     formula: false,
                 }));
             }
@@ -172,7 +232,7 @@ fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
     let (h, w) = (a.len() - lead - tail, b.len() - lead - tail);
     let mut pairs: Vec<(usize, usize)> = (0..lead).map(|k| (k, k)).collect();
     // Too long to compare one by one: what is between is new.
-    if h * w <= 250_000 {
+    if h * w <= 4_000_000 {
         let (a, b) = (&a[lead..], &b[lead..]);
         let mut len = vec![vec![0u32; w + 1]; h + 1];
         for i in (0..h).rev() {
@@ -202,26 +262,37 @@ fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
 
 /// The words `new`, in the place of `old`, with the backslashes the user wrote before the
 /// characters that stayed. Never before a character that is always escaped as text: there
-/// without one, it is markup. In a formula before any that has none: with a letter right
-/// before its `$` it was text, shown without them.
-fn as_escaped(new: &mut [String], old: &[Word]) {
+/// without one, it is markup. In a formula before any that has none, if both its dollars
+/// stayed: with a letter right before it, it was text, shown without them.
+fn as_escaped(new: &mut [String], old: &[Word], whole: &Whole) {
     if !old.iter().any(|(w, _)| w.contains('\\')) {
         return;
     }
-    let was: Vec<Unit> = old.iter().flat_map(|(w, _)| units(w)).collect();
-    let mut now: Vec<Vec<Unit>> = new.iter().map(|w| units(w)).collect();
+    let was: Vec<Unit> = old.iter().flat_map(|(w, _)| units(w, whole)).collect();
+    let mut now: Vec<Vec<Unit>> = new.iter().map(|w| units(w, whole)).collect();
     let mut flat: Vec<&mut Unit> = now.iter_mut().flatten().collect();
     let chars = |u: &mut dyn Iterator<Item = &Unit>| u.map(|u| u.ch).collect::<Vec<_>>();
     let pairs = common(
         &chars(&mut was.iter()),
         &chars(&mut flat.iter().map(|u| &**u)),
     );
+    // The formulas typed as text whose first and last characters both stayed.
+    let stayed: std::collections::HashSet<usize> = pairs.iter().map(|p| p.1).collect();
+    let mut known = vec![false; flat.len()];
+    let mut j = 0;
+    while j < flat.len() {
+        let n = flat[j..].iter().take_while(|u| u.formula).count();
+        if n > 0 && stayed.contains(&j) && stayed.contains(&(j + n - 1)) {
+            known[j..j + n].fill(true);
+        }
+        j += n.max(1);
+    }
     for &(i, j) in &pairs {
         let is_slash = |k: usize| flat.get(k).is_some_and(|u| u.formula && u.ch == '\\');
         let slash = j > 0 && is_slash(j - 1) || is_slash(j) && is_slash(j + 1);
         let (w, n) = (&was[i], &mut flat[j]);
         let markup = matches!(n.ch, '\\' | '*' | '`' | '[' | ']' | '$');
-        let fits = n.text && !markup || n.formula && !slash && n.ch != '$';
+        let fits = n.text && !markup || known[j] && !slash && n.ch != '$';
         n.escaped |= w.escaped && w.text && fits;
     }
     // Two characters that are markup together, the user escaped the second alone.
@@ -279,8 +350,8 @@ pub(super) struct Like<'a> {
 /// Markdown text (`s`) written as the text it came from: a line break before a word that kept
 /// its place stays (the words matched as their longest common sequence), and so do the
 /// escapes in it; only a line grown past the width is wrapped. A text with lines of a
-/// sentence each keeps them so.
-pub(super) fn laid_as(s: &str, like: &Like) -> String {
+/// sentence each keeps them so. The formulas of `whole` are put back.
+pub(super) fn laid_as(s: &str, like: &Like, whole: &Whole) -> String {
     let mut new: Vec<String> = words(s).into_iter().map(|w| w.0).collect();
     let mut old: Vec<Word> = Vec::new();
     for l in &like.texts {
@@ -288,7 +359,9 @@ pub(super) fn laid_as(s: &str, like: &Like) -> String {
         // Where a text starts is no break of another one.
         old.extend(words(lines.join("\n").trim_start()));
     }
-    let now: Vec<String> = new.iter().map(|w| key(w)).collect();
+    let now: Vec<String> = (new.iter())
+        .map(|w| one_line(&whole.back(&key(w))))
+        .collect();
     let was: Vec<String> = old.iter().map(|w| key(&w.0)).collect();
     let mut breaks: Vec<Option<String>> = vec![None; new.len()];
     // The words that stayed, then the end of both.
@@ -300,23 +373,26 @@ pub(super) fn laid_as(s: &str, like: &Like) -> String {
     for (a, b) in pairs {
         let (was, now) = (a - i, b - j);
         for k in 0..if was == now { was } else { was.min(now).min(1) } {
-            if !opens_alone(&new[j + k]) {
+            if !opens_alone(&whole.back(&new[j + k])) {
                 breaks[j + k] = old[i + k].1.clone();
             }
         }
-        as_escaped(&mut new[j..b], &old[i..a]);
+        as_escaped(&mut new[j..b], &old[i..a], whole);
         if let Some((w, starts)) = old.get(a)
             && b < new.len()
         {
             breaks[b] = starts.clone();
             // Code, a link or a formula over a line's end.
-            if w.trim_end().contains('\n') && one_line(w) == one_line(&new[b]) {
+            if w.trim_end().contains('\n') && one_line(w) == one_line(&whole.back(&new[b])) {
                 new[b] = w.clone();
             } else {
-                as_escaped(&mut new[b..=b], &old[a..=a]);
+                as_escaped(&mut new[b..=b], &old[a..=a], whole);
             }
         }
         (i, j) = (a + 1, b + 1);
+    }
+    for w in &mut new {
+        *w = whole.back(w);
     }
     lay(&new, &breaks, like)
 }
@@ -405,11 +481,8 @@ fn lay(words: &[String], breaks: &[Option<String>], like: &Like) -> String {
 /// (behind `rest`) any marker does, in a paragraph only what ends one.
 pub(super) fn opens_block(line: &str, rest: &str) -> bool {
     // Code, a reference or another tag is no text to escape.
-    if line.starts_with('`') {
+    if line.starts_with(['`', '<']) {
         return false;
-    }
-    if let Some(tag) = line.strip_prefix('<') {
-        return !tag.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c));
     }
     let under = tyr_core::markdown::setext_underline(line).is_some() || line == "-";
     under

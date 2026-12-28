@@ -98,6 +98,10 @@ pub(super) fn join(root: &Element, back: bool) -> bool {
         put_caret(&Some((b.into(), 0)));
         return true;
     }
+    // The break that only held its last line open.
+    if let Some(br) = a.last_child().filter(|n| n.node_name() == "BR") {
+        let _ = a.remove_child(&br);
+    }
     let at = a.child_nodes().length();
     while let Some(n) = b.first_child() {
         let _ = a.append_child(&n);

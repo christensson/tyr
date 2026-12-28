@@ -2,8 +2,8 @@
 //! each change it makes. What it does not keep is edited as Markdown.
 
 use super::{
-    Block, Edited, Inline, Kind, ReadBack, blocks, content, editable, lines, list_items, quoted,
-    same_as, write_block,
+    Block, Edited, Inline, Kind, ReadBack, blocks, content, editable, list_items, quoted, same_as,
+    write_block,
 };
 
 /// The word added to each paragraph and item to see what an edit would do.
@@ -39,6 +39,60 @@ fn with_a_word(e: &mut Edited) {
     }
 }
 
+/// The formulas and `\$` of each paragraph and item of a text, their white space as one space.
+fn formulas(src: &str) -> Vec<Vec<String>> {
+    let one = |r: &Inline| match r.parts().0 {
+        Inline::AsWritten(s) => Some(s.split_whitespace().collect::<Vec<_>>().join(" ")),
+        _ => None,
+    };
+    let texts = blocks(src).0;
+    let texts = texts.iter().filter_map(content).flatten();
+    texts.map(|r| r.iter().filter_map(one).collect()).collect()
+}
+
+/// The first formula or `\$` of `e` that is not as it was in `src`, which `e` is written as.
+fn changed(e: &Edited, src: &str) -> Option<String> {
+    fn all<'a>(e: &'a Edited, out: &mut Vec<&'a str>) {
+        let mut add = |runs: &'a [Inline]| {
+            out.extend(runs.iter().filter_map(|r| match r.parts().0 {
+                Inline::AsWritten(s) => Some(s.as_str()),
+                _ => None,
+            }));
+        };
+        match e {
+            Edited::Paragraph(r) | Edited::Heading(_, r) => add(r),
+            Edited::List { items, .. } => items.iter().for_each(|i| add(&i.runs)),
+            Edited::Quote(parts) => parts.iter().for_each(|p| all(p, out)),
+            Edited::Source(_) => {}
+        }
+    }
+    let mut own = Vec::new();
+    all(e, &mut own);
+    if own.is_empty() {
+        return None;
+    }
+    let src = match e {
+        Edited::Quote(_) => quoted(src).unwrap_or_default(),
+        _ => src.to_string(),
+    };
+    // What a line of it is indented by is the block's.
+    let lines = |s: &str| s.split('\n').map(str::trim).collect::<Vec<_>>().join("\n");
+    let src = lines(&src);
+    let mut at = 0;
+    for f in own {
+        // On one line where its lines would start a block, as in a heading.
+        let forms = [lines(f), f.replace('\n', " ")];
+        let found = forms
+            .iter()
+            .filter_map(|f| Some((src[at..].find(f.as_str())?, f.len())));
+        match found.min() {
+            Some((k, n)) => at += k + n,
+            None => return Some(f.to_string()),
+        }
+    }
+    None
+}
+
 /// The line (from 1) of the first block that rich text would damage: a word added to it,
 /// the text around it would no longer read as it did, or a formula would not be the same.
 /// Each block is written with that word
@@ -71,10 +125,6 @@ pub fn unsafe_at(text: &str) -> Option<usize> {
         {
             with_a_word(&mut e);
             let written = write_block(&e, Some(&b.src));
-            let formulas = |src: &str| match b.kind {
-                Kind::Quote => quoted(src).map(|t| lines::formulas(&t)),
-                _ => Some(lines::formulas(src)),
-            };
             if formulas(&b.src) != formulas(&written) {
                 return Some(line);
             }
@@ -227,7 +277,13 @@ pub fn lost(read: &[ReadBack], shown: &str) -> Option<String> {
         words_read(&r.edited, &mut got);
         match r.src.as_deref().is_some_and(|s| same_as(s, &r.edited)) {
             true => words_read(&r.edited, &mut kept),
-            false => words_written(&r.edited, r.src.as_deref(), &mut kept),
+            false => {
+                let src = r.src.as_deref();
+                if let Some(f) = changed(&r.edited, &write_block(&r.edited, src)) {
+                    return Some(f);
+                }
+                words_written(&r.edited, src, &mut kept);
+            }
         }
     }
     let plain = |s: &str| s.replace(['\u{200b}', '\u{feff}'], "");
@@ -308,6 +364,29 @@ mod tests {
         );
         assert_eq!(differs_at("a\nb\nc", "a\nb\nd"), Some(3));
         assert_eq!(differs_at("a", "a"), None);
+    }
+
+    /// <tyr-item id="d309d89e-b013-475e-b536-07ea2a4f5898" type="unittest">
+    /// A formula or `\$` that would be written otherwise than it was is found, also one that
+    /// only got a line break or a backslash inside; dollars of two items or paragraphs are no
+    /// formula together.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_changed_formula_is_found() {
+        let f = r"$S = \{1, 2\}$";
+        assert_ne!(formulas(f), formulas("$S = {1, 2}$"));
+        assert_ne!(formulas(r"\$5"), formulas("$5"));
+        assert_eq!(formulas("- $5\n- 10$ x"), [[""; 0], [""; 0]]);
+        let e = Edited::Paragraph(vec![text("a"), Inline::AsWritten(f.into()), text("b")]);
+        assert_eq!(changed(&e, &format!("a{f}b")), None);
+        for bad in [
+            "a$S = {1, 2}$b",
+            "a$S = \\{1,\n2\\}$b",
+            r"a$S \= \{1, 2\}$b",
+        ] {
+            assert_eq!(changed(&e, bad).as_deref(), Some(f), "{bad}");
+        }
     }
 
     /// <tyr-item id="e0516a72-b90a-4170-857e-ea84738b5d12" type="unittest">

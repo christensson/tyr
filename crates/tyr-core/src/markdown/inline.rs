@@ -11,7 +11,8 @@ pub struct Math<'a> {
 /// The formula that starts at byte `i` of `text`, at a `$`. It opens where no letter, digit,
 /// `$` or `\` stands before, and closes at the next `$` without a backslash, if no letter,
 /// digit or `$` follows. A single `$` has no space on its inner side. `` $`…`$ `` (GitLab's)
-/// ends at its own end, whatever is between; `$$…$$` in a line is a formula too.
+/// ends at its own end, whatever is between; `$$…$$` in a line is a formula too. None closes
+/// at a dollar in code, and none holds a tag of tyr's, which is read as one everywhere.
 pub fn math_at(text: &str, i: usize) -> Option<Math<'_>> {
     let rest = text.get(i..)?;
     if !rest.starts_with('$') {
@@ -22,10 +23,10 @@ pub fn math_at(text: &str, i: usize) -> Option<Math<'_>> {
         return None;
     }
     if let Some(r) = rest.strip_prefix("$`") {
-        let end = r.find("`$").filter(|e| *e > 0)?;
-        return Some(Math {
-            src: &r[..end],
-            len: end + 4,
+        let src = &r[..r.find("`$").filter(|e| *e > 0)?];
+        return (!holds_a_tag(src)).then_some(Math {
+            src,
+            len: src.len() + 4,
         });
     }
     let n = if rest.starts_with("$$") { 2 } else { 1 };
@@ -33,26 +34,56 @@ pub fn math_at(text: &str, i: usize) -> Option<Math<'_>> {
     if inner.starts_with('$') || n == 1 && inner.starts_with(char::is_whitespace) {
         return None;
     }
-    let end = closing(inner, &rest[..n])?;
+    let end = closing(inner, &rest[..n], true)?;
     let src = &inner[..end];
     let after = inner[end + n..].chars().next();
-    let closes = !(n == 1 && src.ends_with(char::is_whitespace))
-        && !src.trim().is_empty()
-        && !after.is_some_and(|c| c.is_alphanumeric() || c == '$');
-    closes.then_some(Math {
+    let open = src.trim().is_empty()
+        || holds_a_tag(src)
+        || n == 1 && src.ends_with(char::is_whitespace)
+        || after.is_some_and(|c| c.is_alphanumeric() || c == '$');
+    (!open).then_some(Math {
         src,
         len: end + 2 * n,
     })
 }
 
-/// Where `mark` first stands in `s` without a backslash before it.
-fn closing(s: &str, mark: &str) -> Option<usize> {
-    let mut escaped = false;
-    s.char_indices().find_map(|(k, c)| {
-        let was = std::mem::take(&mut escaped);
-        escaped = c == '\\' && !was;
-        (!was && s[k..].starts_with(mark)).then_some(k)
-    })
+fn holds_a_tag(src: &str) -> bool {
+    src.contains("<tyr-") || src.contains("</tyr-")
+}
+
+/// The length of the code that starts with the backticks at byte `i` of `s`, to the end of
+/// the next run of as many; `None` where there is none.
+pub fn code_len(s: &str, i: usize) -> Option<usize> {
+    let run = |at: usize| s[at..].bytes().take_while(|b| *b == b'`').count();
+    let n = run(i);
+    let mut j = i + n;
+    while let Some(k) = s[j..].find('`') {
+        let m = run(j + k);
+        j += k + m;
+        if m == n {
+            return Some(j - i);
+        }
+    }
+    None
+}
+
+/// Where `mark` first stands in `s` without a backslash before it, and not in `code`.
+fn closing(s: &str, mark: &str, code: bool) -> Option<usize> {
+    let mut i = 0;
+    while let Some(c) = s[i..].chars().next() {
+        if s[i..].starts_with(mark) {
+            return Some(i);
+        }
+        i += match c {
+            '\\' => 1 + s[i + 1..].chars().next().map_or(0, char::len_utf8),
+            '`' if code => {
+                let run = s[i..].bytes().take_while(|b| *b == b'`').count();
+                code_len(s, i).unwrap_or(run)
+            }
+            c => c.len_utf8(),
+        };
+    }
+    None
 }
 
 /// The `$$` block that starts on line `i`: its source, and the line after it. It goes from a
@@ -67,7 +98,7 @@ pub fn math_block(lines: &[&str], i: usize) -> Option<(String, usize)> {
     let mut line = open.strip_prefix("$$")?;
     let mut src = Vec::new();
     for (k, next) in (i + 1..).zip(lines[i + 1..].iter().map(Some).chain([None])) {
-        if let Some(end) = closing(line, "$$") {
+        if let Some(end) = closing(line, "$$", false) {
             src.push(&line[..end]);
             let src = src.join("\n").trim().to_string();
             return (line[end + 2..].trim().is_empty() && !src.is_empty()).then_some((src, k));
@@ -93,6 +124,11 @@ pub const MATH_CASES: &[(&str, &[&str])] = &[
     // By the rule a formula, though it was meant as money.
     ("$5 now, later 10$", &["$5 now, later 10$"]),
     ("$5 or $10", &[]),
+    ("Write $x or `$`.", &[]),
+    ("cost $5 in `a$` x", &[]),
+    ("$a `$` b$ and $c$", &["$a `$` b$", "$c$"]),
+    ("from $5, see <tyr-ref target=\"a\"/> to 10$", &[]),
+    ("$<tyr-item id=\"a\">$ and $`</tyr-item>`$", &[]),
     ("US$5 to US$6", &[]),
     ("$HOME/bin:$PATH", &[]),
     ("$x$y", &[]),
