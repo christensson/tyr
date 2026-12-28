@@ -412,7 +412,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   `ops/chapter` with what `edit_doc` would do to a chapter, nothing written
   (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)),
   `ops/downstream` with what a new item downstream of one may be, the likeliest first
-  (`api::downstream`), and
+  (`api::downstream`),
+  `ops/shown` with what Check shows: what the check finds, apart from it what only the strict
+  one does, and what a write cut off left (`api::check::shown`), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects
@@ -423,9 +425,11 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   changed and removed, check counts), `vcs`, `projects` (the served projects again, when
   a model can't be read any more, or can again: `broken`), `point` (a request to point the user at
   places, sent again whenever its answer or marks change;
-  [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
+  [ADR 0023](adr/0023-point-requests.md)), `waiting`, `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
-  window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)). Every response and
+  window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)),
+  and `check` (the 2 s look found that what a write cut off left is told now, is another or is
+  told no more: [ADR 0022](adr/0022-concurrent-writes.md)). Every response and
   `changed` carry the revision, which starts at the server's start time in milliseconds.
 - **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
   gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):

@@ -63,6 +63,8 @@ pub struct Project {
     /// files: the opened project's, whose list every served project shows; `None` for an
     /// external, and until the project is loaded.
     pins: Mutex<Option<tyr_core::pins::Watch>>,
+    /// What the last write left when it was cut off, as last looked at with the files.
+    cut_off: Mutex<Option<String>>,
 }
 
 struct State {
@@ -90,6 +92,19 @@ impl Project {
                 s.unavailable.as_deref().unwrap_or("not loaded")
             )),
         }
+    }
+
+    /// What the last write to the project left when it was cut off, as it is now; while
+    /// another write is under way, as last looked at.
+    pub(crate) fn cut_off(&self) -> Option<String> {
+        let kept = self.cut_off.lock().unwrap_or_else(|e| e.into_inner());
+        self.look_at_cut_off().unwrap_or_else(|| kept.clone())
+    }
+
+    /// [`tyr_core::lock::cut_off::look`]; `None` while a write is under way.
+    fn look_at_cut_off(&self) -> Option<Option<String>> {
+        let (ws, _) = self.workspace().ok()?;
+        tyr_core::lock::cut_off::look(&ws.project().model.root).ok()
     }
 
     pub fn revision(&self) -> u64 {
@@ -976,6 +991,7 @@ impl Hub {
             hub.rounds.lock().unwrap().push(round.counts());
             drop(round);
             hub.look_at_pins();
+            hub.look_at_cut_offs();
         })
         .await;
     }
@@ -989,6 +1005,25 @@ impl Hub {
         let Some(watch) = w.as_mut() else { return };
         if watch.changed() {
             self.send_pins(&w, &|| {});
+        }
+    }
+
+    /// Send `check` for each project where what a write cut off left is another than at the
+    /// last look: a process was killed since its last file was read, or the files are whole
+    /// again. For each, whether one small file is there.
+    fn look_at_cut_offs(&self) {
+        for p in &self.projects() {
+            let Some(now) = p.look_at_cut_off() else {
+                continue;
+            };
+            let mut kept = p.cut_off.lock().unwrap_or_else(|e| e.into_inner());
+            if *kept != now {
+                *kept = now;
+                drop(kept);
+                self.emit(Event::Check {
+                    project: p.id.clone(),
+                });
+            }
         }
     }
 
@@ -1251,6 +1286,7 @@ impl Project {
             access,
             readonly_here: false,
             pins: Mutex::new(pins),
+            cut_off: Mutex::default(),
             state: Mutex::new(State {
                 ws,
                 unavailable,

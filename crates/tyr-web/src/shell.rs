@@ -330,9 +330,15 @@ pub fn check_note(w: &Wait) -> Option<Note> {
     }
 }
 
-/// The check chip's name: the counts once the check is read, else what it waits for.
-pub fn check_chip_title(w: &Wait, counts: CheckCounts) -> String {
+/// The check chip's name: the counts once the check is read, and how many findings only the
+/// strict one has, else what it waits for.
+pub fn check_chip_title(w: &Wait, counts: CheckCounts, only_strict: usize) -> String {
     match w {
+        Wait::Done if only_strict > 0 => format!(
+            "{}; {}",
+            check_title(counts),
+            tyr_core::api::check::shown::counted(only_strict)
+        ),
         Wait::Done => check_title(counts),
         Wait::Reading => "The check: checking…".into(),
         Wait::Failed(e) => e.clone(),
@@ -1012,7 +1018,9 @@ mod tests {
         let chip = &shell[shell.find("class=\"chip-btn check-chip\"").unwrap()..];
         assert!(chip.find("Check is old").unwrap() < chip.find("\"Checked\"").unwrap());
         let check = crate::views::SOURCE;
-        assert!(check.contains("if d.is_empty() && broken.get()"));
+        assert!(
+            check.contains("None if broken.get() => (Icon::Warning, \"Not checked as it is now\"")
+        );
         let model = include_str!("model.rs");
         assert!(model.contains("let _ = (s.rev.get(), broken.get(), again.get());"));
         assert!(model.contains("let _ = (s.rev.get(), broken.get());"));
@@ -1814,11 +1822,11 @@ mod tests {
         assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
         assert_eq!(check_note(&Wait::Done), None);
         assert_eq!(
-            check_chip_title(&Wait::Reading, CheckCounts::default()),
+            check_chip_title(&Wait::Reading, CheckCounts::default(), 2),
             "The check: checking…"
         );
         assert_eq!(
-            check_chip_title(&failed, CheckCounts::default()),
+            check_chip_title(&failed, CheckCounts::default(), 2),
             "The items could not be read: gone"
         );
         assert_eq!(
@@ -1828,9 +1836,14 @@ mod tests {
                     errors: 1,
                     gaps: 1,
                     warnings: 2
-                }
+                },
+                0
             ),
             "The check: 1 error, 1 gap, 2 warnings"
+        );
+        assert_eq!(
+            check_chip_title(&Wait::Done, CheckCounts::default(), 2),
+            "The check: 0 errors, 0 gaps, 0 warnings; 2 only with --strict"
         );
         // Check and the chip ask before they count; the tree asks before it says none.
         let views = crate::views::SOURCE;

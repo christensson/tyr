@@ -261,6 +261,9 @@ read-only …`), and the other files are repaired.
   word (the required paragraphs, and a list right after one ending in `:`, left out). Code
   and text inside alerts such as `> [!NOTE]` do not count.
 
+Check in the [terminal UI](terminal-ui.md#check) and the [web UI](web-ui.md#check) lists what
+`--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**.
+
 The other options:
 
 - `--summary` counts the diagnostics per code instead, with the first three of each and the

@@ -237,6 +237,7 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
                 .route("/api/v1/projects/{project}/ops/groups", post(groups))
                 .route("/api/v1/projects/{project}/ops/narrow", post(narrow))
+                .route("/api/v1/projects/{project}/ops/shown", post(shown))
                 .route(
                     "/api/v1/projects/{project}/ops/downstream",
                     post(downstream),
@@ -611,6 +612,19 @@ async fn narrowed(
         let a = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "links to review: {e}"))?;
         read(ws, a)
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/shown`: what the web UI's Check shows, of one state of the project
+/// ([`Shown`](tyr_core::api::check::shown::Shown)). It takes no arguments.
+async fn shown(State(app): State<App>, UrlPath(project): UrlPath<String>) -> Response {
+    let hub = app.hub.clone();
+    let id = project.clone();
+    let read = move |ws: &tyr_core::api::Workspace| {
+        let v = tyr_core::api::check::shown::shown(ws, hub.project(&id)?.cut_off())?;
+        serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

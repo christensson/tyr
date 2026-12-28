@@ -781,6 +781,45 @@ mod tests {
         assert!(rule.contains("contain-intrinsic-size: auto 34px"));
     }
 
+    /// <tyr-item id="a4d1c7e8-5b36-4f92-8e0d-1c9f6b2a7d53" type="unittest">
+    /// What only the strict check finds is Check's last group and the item pane's, in the
+    /// core's words, with neither an icon nor a severity's colour, and only the problems are
+    /// counted and marked. Of thousands the first are drawn, the count is of all, and a button
+    /// shows the rest. What a write cut off left stands above both of Check's views.
+    /// <tyr-link type="verifies" target="3837a6f4-ddca-4f4a-b541-f1c8c771fb90"></tyr-link>
+    /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn strict_findings_are_a_muted_last_group() {
+        let at = |src: &str, s: &str| src.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let check = include_str!("views/check.rs");
+        at(
+            check,
+            "{none}{groups}{section(shown::HEADING, n, only_strict, about)}{more}",
+        );
+        at(
+            check,
+            "let severity = if only_strict { \"\" } else { x.severity.as_str() };",
+        );
+        at(check, "{(!only_strict).then(|| icon(");
+        at(check, "only_strict.truncate(STRICT_DRAWN)");
+        assert!(at(check, "s.cut_off.get()") < at(check, "if tab.get()"));
+        let pane = include_str!("shell/inspector.rs");
+        at(
+            pane,
+            "[(s.diags, \"Problems\"), (s.only_strict, shown::HEADING)]",
+        );
+        at(pane, "{(!muted).then(|| icon(");
+        let state = include_str!("state.rs");
+        let read = &state[at(state, "\"shown\", json!({})")..at(state, "s.only_strict.set(")];
+        assert!(
+            !read.contains("c.only_strict"),
+            "counted among the problems"
+        );
+        let css = include_str!("../static/tyr.css");
+        at(css, ".only-strict .msg { color: var(--muted); }");
+    }
+
     /// <tyr-item id="f003e9be-3145-453e-b0ea-8f4aed1c6505" type="unittest">
     /// ↑ ↓ (j k) step their own list in Log, Impact and Review, not the tree's items: the
     /// next row or the one before, staying at either end, the first when none is chosen,

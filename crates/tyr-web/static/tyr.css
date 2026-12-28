@@ -671,6 +671,11 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .diag .to-review { gap: 4px; }
 .diag .to-review svg.i { width: 13px; height: 13px; }
 @media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }
+/* What only the strict check finds: no problems, so without their colours and icons. */
+.only-strict .msg { color: var(--muted); }
+.check-view .only-strict h2 { color: var(--muted); }
+.check-view .only-strict > p { margin: 0 0 var(--s2); }
+.cut-off { overflow-wrap: anywhere; }
 .coverage td.num { font-family: var(--mono); text-align: right; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; background: var(--warn); }
@@ -942,7 +947,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
    labels, then the tabs theirs. Panes close on their own too (panes.rs). Under 760 px the
    bar then wraps onto further lines, the tabs among themselves and the status and
    settings together at their line's right end. */
-.top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
+.top.compact-notes .chip-note, .top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
 .top.compact-chips .search { min-width: 0; }
 .top.compact-tabs .tab-label, .top.compact-tabs .search kbd { display: none; }
 .top.compact-tabs .search { width: var(--h); padding: 0; justify-content: center; }

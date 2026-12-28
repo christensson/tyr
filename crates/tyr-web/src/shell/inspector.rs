@@ -1,5 +1,6 @@
 use super::*;
 use crate::drafts::Of;
+use tyr_core::api::check::shown;
 
 /// The item inspector: what `tyr show` gives, read as the TUI reads it.
 #[component]
@@ -368,13 +369,12 @@ fn insp_head(v: Value) -> AnyView {
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
     let id_d = id.clone();
-    let diags = move || -> Vec<crate::state::Diag> {
+    let about = move |of: RwSignal<Vec<crate::state::Diag>>| -> Vec<crate::state::Diag> {
         // Named by key or short id: matched against the item's row.
         let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
             return Vec::new();
         };
-        s.diags
-            .with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
+        of.with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
     };
     let (n1, id1) = (name.clone(), id.clone());
     // Where it is now: the pane is not read again when lines are written above the item, or
@@ -457,17 +457,21 @@ fn insp_head(v: Value) -> AnyView {
                     })
                 }
             </div>
-            {move || { let diags = diags(); (!diags.is_empty()).then(|| view! {
-                <section><h3>"Problems"</h3><ul class="diags">
-                    {diags.into_iter().map(|d| view! {
-                        <li class=format!("diag {}", d.severity)>
-                            <span class="sev">{icon(if d.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
-                            <span class="msg">{said(&d.message)}</span>
-                            <span class="code">{d.code}</span>
-                        </li>
-                    }).collect_view()}
-                </ul></section>
-            })}}
+            // What only the strict check finds comes last, muted: no problems of the item.
+            {move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
+                let (diags, muted) = (about(of), of == s.only_strict);
+                (!diags.is_empty()).then(|| view! {
+                    <section class:only-strict=muted><h3>{heading}</h3><ul class="diags">
+                        {diags.into_iter().map(|d| view! {
+                            <li class=format!("diag {}", if muted { "" } else { d.severity.as_str() })>
+                                <span class="sev">{(!muted).then(|| icon(if d.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
+                                <span class="msg">{said(&d.message)}</span>
+                                <span class="code">{d.code}</span>
+                            </li>
+                        }).collect_view()}
+                    </ul></section>
+                })
+            }).into_iter().collect_view()}
     }
     .into_any()
 }

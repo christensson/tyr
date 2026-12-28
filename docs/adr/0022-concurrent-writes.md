@@ -103,7 +103,9 @@ in both files.
   on standard error: its report and exit status are made of the project's files alone, so that
   the same files give the same report on every computer, and so that evidence does not depend on
   a file outside the project. Over MCP, where nobody reads standard error, it is beside the
-  report, as `note`.
+  report, as `note`. The UIs' Check says it above its rows and counts it as no problem. They look
+  for it with the files, every 2 s, since a process may be killed after its last file was read;
+  while a write is under way they keep what they found (`cut_off::look`).
 - **Only the dead process's temporary files are removed**, by the next writer, beside the files
   noted: their names hold its pid.
 - **Without it** (a state directory that cannot be written) writes go on as before.

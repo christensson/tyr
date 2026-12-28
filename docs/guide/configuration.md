@@ -131,7 +131,8 @@ too, unless the item has it already (then `tyr check --fix` rewrites the referen
 move has written the text where it goes and not yet taken it away, so it is in both files: remove
 it from one (`tyr check` names items that are there twice, but not prose), and do not run the
 move again. With version control, putting the files back undoes it. `tyr check` says it on
-standard error, its report and exit status are as without it; the next write that changes
+standard error, its report and exit status are as without it; Check in the terminal UI and the web
+UI says it above its rows, also when it happens while they are open; the next write that changes
 something says it the last time. For this tyr keeps a small file in your
 [state directory](#environment) while it writes: the command (its first 100 characters), the
 paths and hashes. Where it cannot, it writes all the same.

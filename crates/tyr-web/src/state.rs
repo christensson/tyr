@@ -61,6 +61,10 @@ pub struct Store {
     /// Bumped when names of other projects come: reading views draw again with them.
     pub others_rev: RwSignal<u64>,
     pub diags: RwSignal<Vec<Diag>>,
+    /// What only `tyr check --strict` finds: no problems, so nothing counts or marks them.
+    pub only_strict: RwSignal<Vec<Diag>>,
+    /// What the last write to the project left when it was cut off, in words.
+    pub cut_off: RwSignal<Option<String>>,
     /// The items `diags` names, by id, and whether each has an error ([`problem_map`]):
     /// built once per check or index, read by every row's marks.
     pub problems: Memo<HashMap<String, bool>>,
@@ -282,11 +286,13 @@ pub fn concerns(v: &Value, file: &str, files: &[String], items: bool, elsewhere:
             }))
 }
 
-/// `check` as the store keeps it.
-#[derive(Debug, Default, Deserialize)]
+/// What Check shows (the core's `api::check::shown::Shown`) as the store keeps it.
+#[derive(Debug, Deserialize)]
 struct Checked {
-    #[serde(default)]
     diagnostics: Vec<Diag>,
+    only_strict: Vec<Diag>,
+    #[serde(default)]
+    cut_off: Option<String>,
 }
 
 impl Store {
@@ -326,6 +332,8 @@ impl Store {
             others_reading: StoredValue::new(HashMap::new()),
             others_rev: RwSignal::new(0),
             diags,
+            only_strict: RwSignal::new(Vec::new()),
+            cut_off: RwSignal::new(None),
             problems,
             failing,
             counts: RwSignal::new(CheckCounts::default()),
@@ -1252,7 +1260,7 @@ impl Store {
         s.check_asked.set_value(n);
         let p = project.to_string();
         spawn_local(async move {
-            let answer = api::op_as::<Checked>(&p, "check", json!({})).await;
+            let answer = api::op_as::<Checked>(&p, "shown", json!({})).await;
             if s.project() != p || s.check_asked.get_value() != n {
                 return;
             }
@@ -1268,6 +1276,8 @@ impl Store {
                 (c.diagnostics.iter()).map(|x| (x.code.as_str(), x.severity == "error")),
             ));
             s.diags.set(c.diagnostics);
+            s.only_strict.set(c.only_strict);
+            s.cut_off.set(c.cut_off);
             s.checked.set((p, Wait::Done));
         });
         if s.served().is_some_and(|p| p.review) {
@@ -1427,6 +1437,12 @@ impl Store {
             // Another project's history may be in this one's log (an external project of
             // this one, in its own repository): any history read again.
             Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
+            // A write was cut off, or what it left is whole again: no file need have changed.
+            Event::Check { project } => {
+                if project == self.project() {
+                    self.read_check(&project);
+                }
+            }
             // A write of this server waits for another writer: a notice, in every window of
             // the project, that goes when a change by this server comes or this window's
             // write is answered.
@@ -1801,6 +1817,38 @@ mod tests {
         // The same model draws no open form again.
         let model = part("async fn model_for", "\n    }\n");
         assert!(model.contains("if self.model.with_untracked(|old| *old != m)"));
+    }
+
+    /// <tyr-item id="e0a4c9d2-3f7b-4c1e-9a65-2b8d7f10c364" type="unittest">
+    /// What the server answers for Check is read whole: what check finds, what only the strict
+    /// check does and what a write cut off left, each in its place, so that nothing of the last
+    /// two is taken for a problem; without a write cut off there is no such line. An event that
+    /// says so reads the check of the project shown again.
+    /// <tyr-link type="verifies" target="3837a6f4-ddca-4f4a-b541-f1c8c771fb90"></tyr-link>
+    /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_check_shows_is_read() {
+        use tyr_core::api::{Access, Workspace, check::shown};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let case = root.join("../../validation/cases/wording");
+        let ws = Workspace::open(&case, Access::ReadOnly).unwrap();
+        let read = |left: Option<&str>| -> Checked {
+            let v = shown::shown(&ws, left.map(str::to_string)).unwrap();
+            serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap()
+        };
+        let c = read(Some("warning: the last write was cut off"));
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        assert!(c.only_strict.iter().any(|d| d.code == "forbidden-word"));
+        assert!(c.only_strict.iter().all(|d| d.item_name().is_some()));
+        assert_eq!(
+            c.cut_off.as_deref(),
+            Some("warning: the last write was cut off")
+        );
+        assert_eq!(read(None).cut_off, None);
+        let state = include_str!("state.rs");
+        let event = &state[state.find("Event::Check { project } =>").unwrap()..];
+        assert!(event[..200].contains("self.read_check(&project)"));
     }
 
     /// <tyr-item id="37861156-42c8-4098-a703-1c6ac87438c2" type="unittest">

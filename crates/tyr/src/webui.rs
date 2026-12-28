@@ -858,6 +858,8 @@ pub fn tui_server(
                         Ok(Event::Projects { .. }) => Incoming::Changed(None),
                         // The terminal UI looks at the pins file itself.
                         Ok(Event::Pins { .. }) => continue,
+                        // Looked at by the terminal UI too.
+                        Ok(Event::Check { .. }) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed(None)
                         }

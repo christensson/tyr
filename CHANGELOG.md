@@ -616,6 +616,10 @@ pre-release and builds from source.
   or a version, and names the commit a date became.
 - Both UIs offer to make items of a document's list **one per list entry**, first where two or
   more entries hold the type's required words; `tyr create --prose` takes a list entry.
+- Check in both UIs lists what `tyr check --strict` reports beyond `tyr check` (an item without a
+  title, a text that breaks its type's wording rules) in a last, muted group **Only with
+  --strict**, and the header says how many there are. A project could be all green there and red in
+  a CI that runs `--strict`. They count as no problem and mark no item.
 
 ### Changed
 
@@ -816,7 +820,7 @@ pre-release and builds from source.
 - A write of several files that is cut off in the middle (tyr killed, the computer off) no longer
   goes without a word: `tyr check`, a check over MCP, the UIs and servers when they start and the
   next write say what was being written, which files are written and which are not, by what they
-  hold now, and what to do. Nothing is repaired; the killed process's temporary files are removed
+  hold now, and what to do; Check in both UIs says it for as long as it is so. Nothing is repaired; the killed process's temporary files are removed
   by the next write. The report and the exit status of `check` are the same.
 - A linked project that was missing when it was needed, its directory gone or its model invalid,
   is joined in the web UI and in MCP over HTTP within a few seconds once it is there. The projects using it

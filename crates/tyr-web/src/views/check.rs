@@ -1,10 +1,12 @@
 use super::*;
+use tyr_core::api::check::shown;
 
 pub(super) fn check() -> AnyView {
     let s = store();
     // Not the route: a row chosen does not draw the list again.
     let wait = crate::effects::memo(move || s.check_wait());
     let tab = RwSignal::new(false);
+    let all_strict = RwSignal::new(false);
     let broken = crate::effects::memo(move || s.broken().is_some());
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
     let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
@@ -45,6 +47,7 @@ pub(super) fn check() -> AnyView {
                     }
                 })}
             </div>
+            {move || s.cut_off.get().map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> })}
             {move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
                 <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
@@ -60,70 +63,111 @@ pub(super) fn check() -> AnyView {
                 if let Some(n) = crate::shell::check_note(&wait.get()) {
                     return view! { <p class="muted">{crate::shell::note_view(n)}</p> }.into_any();
                 }
-                let mut d = s.diags.get();
-                if let Some((item, file, label)) = only.get() {
-                    d.retain(|x| match (&item, &file) {
+                let (mut d, mut only_strict) = (s.diags.get(), s.only_strict.get());
+                let at = only.get();
+                if let Some((item, file, _)) = &at {
+                    let there = |x: &crate::state::Diag| match (item, file) {
                         // By id, or by key for a project whose index is not at hand.
                         (Some(i), _) => x.item_name().as_deref() == Some(i.as_str()) || x.item.as_ref().is_some_and(|o| o["key"] == i.as_str()),
                         (None, Some(f)) => x.file == *f,
                         (None, None) => true,
-                    });
-                    if d.is_empty() {
-                        return empty_state(Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")).into_any();
+                    };
+                    d.retain(there);
+                    only_strict.retain(there);
+                }
+                let none = d.is_empty().then(|| {
+                    let (i, what, hint) = match at {
+                        Some((_, _, label)) => (Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")),
+                        None if broken.get() => (Icon::Warning, "Not checked as it is now", "No problems were found before the model could not be read any more.".into()),
+                        None => (Icon::Ok, "No problems", "The check finds nothing to fix.".into()),
+                    };
+                    empty_state(i, what, hint)
+                });
+                // Said of a project without a problem, else what the group is.
+                let about = match (none.is_some(), only_strict.len()) {
+                    (_, 0) => None,
+                    (true, n) => Some(format!("{}.", shown::no_problems_but(n))),
+                    (false, _) => Some(shown::ABOUT.to_string()),
+                };
+                let mut groups: Vec<(&'static str, Vec<crate::state::Diag>)> = ["Errors", "Gaps", "Warnings"]
+                    .map(|label| (label, Vec::new())).into();
+                for x in d {
+                    let label = group(&x);
+                    if let Some((_, of)) = groups.iter_mut().find(|(l, _)| *l == label) {
+                        of.push(x);
                     }
                 }
-                if d.is_empty() && broken.get() {
-                    return empty_state(Icon::Warning, "Not checked as it is now", "No problems were found before the model could not be read any more.").into_any();
+                let groups = groups.into_iter().map(|(label, list)| section(label, list.len(), list, None)).collect_view();
+                // An old project given wording rules has thousands: drawn when asked for.
+                let n = only_strict.len();
+                if !all_strict.get() {
+                    only_strict.truncate(STRICT_DRAWN);
                 }
-                if d.is_empty() {
-                    return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();
-                }
-                ["Errors", "Gaps", "Warnings"].into_iter().map(|label| {
-                    let list: Vec<_> = d.iter().filter(|x| group(x) == label).cloned().collect();
-                    (!list.is_empty()).then(|| view! {
-                        <section>
-                            <h2>{label}<span class="count">{list.len()}</span></h2>
-                            <ul class="diags">{list.into_iter().map(|x| {
-                                let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
-                                let target = item.as_ref().map(|r| r.name());
-                                let file = x.file.clone();
-                                let at = format!("{}:{}", x.file, x.line);
-                                // A link to review: Review at its item, the link's source.
-                                // By id while the item is not in the index yet (just created).
-                                let shown = target.clone().or_else(|| x.item.as_ref().and_then(|o| o["key"].as_str()).map(str::to_string));
-                                let review = target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code)).map(|n| {
-                                    let title = format!("Open {} in Review (5)", shown.unwrap_or_else(|| n.clone()));
-                                    view! {
-                                        <button class="mini to-review" title=title on:click=move |ev| {
-                                            ev.stop_propagation();
-                                            s.go(review_at(&s.project(), n.clone()));
-                                        }>{icon(Icon::Review)}"Review"</button>
-                                    }
-                                });
-                                let class = format!("diag {}{}", x.severity, if review.is_some() { " reviews" } else { "" });
-                                // The row goes to its item, else to its file.
-                                view! {
-                                    <li class=class on:click=move |_| {
-                                        if !selecting() { return; }
-                                        match &target {
-                                            Some(n) => s.focus_row(n),
-                                            None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
-                                        }
-                                    }>
-                                        <span class="sev">{icon(if x.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
-                                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{crate::shell::said(&x.message)}</span>
-                                        {review}
-                                        <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
-                                    </li>
-                                }
-                            }).collect_view()}</ul>
-                        </section>
-                    })
-                }).collect_view().into_any()
+                let more = (n > only_strict.len()).then(|| view! {
+                    <button class="mini" on:click=move |_| all_strict.set(true)>{format!("Show all {n}")}</button>
+                });
+                view! { {none}{groups}{section(shown::HEADING, n, only_strict, about)}{more} }.into_any()
             }}
         </div>
     }
     .into_any()
+}
+
+/// How many findings of the strict check are drawn before the rest is asked for: Check opens as
+/// fast with thousands.
+const STRICT_DRAWN: usize = 200;
+
+/// The problems `list`, of `n`, under their heading, with nothing where there are none. `about`: they
+/// are what only the strict check finds, no problems, and it says so.
+fn section(
+    label: &'static str,
+    n: usize,
+    list: Vec<crate::state::Diag>,
+    about: Option<String>,
+) -> AnyView {
+    let s = store();
+    let only_strict = about.is_some();
+    (!list.is_empty()).then(|| view! {
+        <section class:only-strict=only_strict>
+            <h2>{label}<span class="count">{n}</span></h2>
+            {about.map(|t| view! { <p class="muted">{crate::shell::said(&t)}</p> })}
+            <ul class="diags">{list.into_iter().map(|x| {
+                let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+                let target = item.as_ref().map(|r| r.name());
+                let file = x.file.clone();
+                let at = format!("{}:{}", x.file, x.line);
+                // A link to review: Review at its item, the link's source.
+                // By id while the item is not in the index yet (just created).
+                let shown = target.clone().or_else(|| x.item.as_ref().and_then(|o| o["key"].as_str()).map(str::to_string));
+                let review = target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code)).map(|n| {
+                    let title = format!("Open {} in Review (5)", shown.unwrap_or_else(|| n.clone()));
+                    view! {
+                        <button class="mini to-review" title=title on:click=move |ev| {
+                            ev.stop_propagation();
+                            s.go(review_at(&s.project(), n.clone()));
+                        }>{icon(Icon::Review)}"Review"</button>
+                    }
+                });
+                let severity = if only_strict { "" } else { x.severity.as_str() };
+                let class = format!("diag {severity}{}", if review.is_some() { " reviews" } else { "" });
+                // The row goes to its item, else to its file.
+                view! {
+                    <li class=class on:click=move |_| {
+                        if !selecting() { return; }
+                        match &target {
+                            Some(n) => s.focus_row(n),
+                            None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
+                        }
+                    }>
+                        <span class="sev">{(!only_strict).then(|| icon(if x.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
+                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{crate::shell::said(&x.message)}</span>
+                        {review}
+                        <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
+                    </li>
+                }
+            }).collect_view()}</ul>
+        </section>
+    }).into_any()
 }
 
 /// The heading a problem is listed under, as in the terminal UI: a missing link is a gap

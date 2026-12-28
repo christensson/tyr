@@ -239,6 +239,16 @@ on a problem focuses its item, and a `suspect-link` or `unreviewed-link` warning
 **Review** button that opens Review at its item. **Fix what tyr can** writes the text tyr
 keeps up to date (`tyr check --fix`).
 
+Last, muted, comes **Only with --strict**: what the gate `tyr check --strict` reports beyond that,
+items without a title and texts that break their type's [wording
+rules](commands.md#tyr-check). They are no problems, so they mark no item and are not counted
+among them; the top bar says beside its counts how many there are (`2 only with --strict`, in the
+tooltip where room is short). `--strict` also fails on every warning. Without such findings the
+group is not there.
+
+After a write that was cut off (tyr killed between two files), Check says [what it
+left](configuration.md#editing-behaviour) above both views, until the files are whole again.
+
 **Coverage** shows each rule as a sentence with how many items have the link, and the items
 without it, as `tyr coverage` does.
 

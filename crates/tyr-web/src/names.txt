@@ -576,6 +576,9 @@ ShowResult.short_id
 ShowResult.title
 ShowResult.title_source
 ShowResult.type
+Shown.cut_off
+Shown.diagnostics
+Shown.only_strict
 SmallChange.kind
 SmallChange.name
 SmallChange.new

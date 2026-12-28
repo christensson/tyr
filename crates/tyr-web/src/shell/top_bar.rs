@@ -216,12 +216,13 @@ pub(super) fn TopBar() -> impl IntoView {
     // Not the route: focusing an item does not draw the chip again.
     let wait = crate::effects::memo(move || s.check_wait());
     let broken = crate::effects::memo(move || s.broken());
+    let only_strict = crate::effects::memo(move || s.only_strict.with(Vec::len));
     let chip_title = move || match broken.get() {
         Some(b) => format!(
             "The check is from before {}: the model can't be read",
             since(&b)
         ),
-        None => check_chip_title(&wait.get(), s.counts.get()),
+        None => check_chip_title(&wait.get(), s.counts.get(), only_strict.get()),
     };
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
@@ -332,13 +333,17 @@ pub(super) fn TopBar() -> impl IntoView {
                         Wait::Done => {}
                     }
                     let c = s.counts.get();
+                    // Words, not a mark: no problems. The first to go where room is short.
+                    let n = only_strict.get();
+                    let strict = (n > 0).then(|| view! { <span class="muted chip-note">{tyr_core::api::check::shown::counted(n)}</span> });
                     if c.total() == 0 {
-                        view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span> }.into_any()
+                        view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span>{strict} }.into_any()
                     } else {
                         view! {
                             {(c.errors > 0).then(|| view! { <span class="err">{icon(Icon::Error)}{c.errors}</span> })}
                             {(c.gaps > 0).then(|| view! { <span class="warn">{icon(Icon::Trace)}{c.gaps}</span> })}
                             {(c.warnings > 0).then(|| view! { <span class="warn">{icon(Icon::Warning)}{c.warnings}</span> })}
+                            {strict}
                         }.into_any()
                     }
                 }}

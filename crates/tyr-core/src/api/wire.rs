@@ -309,6 +309,12 @@ pub enum Event {
     Vcs {
         project: String,
     },
+    /// What the last write to the project left when it was cut off is told, is another now or
+    /// is told no more, though no file it reads need have changed: what Check shows
+    /// ([`Shown`](super::check::shown::Shown)) is out of date.
+    Check {
+        project: String,
+    },
     /// A request to point the user at places (`tyr point`), new or changed: answered,
     /// a place seen, or marked by a change. A window shows it by its id.
     Point(PointRequest),

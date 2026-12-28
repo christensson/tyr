@@ -1,6 +1,7 @@
 //! The top bar gives way as the window narrows, by measuring what it needs instead of at
-//! fixed widths: first the search and the chips lose their labels, then the tabs show
-//! only their icons. Nothing is cut: a label goes before it would be clipped, and comes
+//! fixed widths: first go the words beside the check's counts (what only the strict check
+//! finds), then the search and the chips lose their labels, then the tabs show only their
+//! icons. Nothing is cut: a label goes before it would be clipped, and comes
 //! back once it fits again with a margin, so that it does not flicker at the edge. Under
 //! 760 px the same steps come first, then the bar wraps onto further lines (`tyr.css`), so
 //! that nothing reaches past the window's edge.
@@ -12,13 +13,13 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 /// The classes of each step, from the full bar to the most compact.
-const STEPS: [&str; 2] = ["compact-chips", "compact-tabs"];
+const STEPS: [&str; 3] = ["compact-notes", "compact-chips", "compact-tabs"];
 
 /// The room a label needs beyond its width to come back.
 const MARGIN: i32 = 24;
 
-/// The step after `level` (0: full; 1: chips without labels; 2: tabs too), given the
-/// width the bar needs at `level`, what it needed one step fuller when last seen there,
+/// The step after `level` (0: full; 1: without the words beside the check's counts; 2: chips
+/// without labels too; 3: tabs too), given the width the bar needs at `level`, what it needed one step fuller when last seen there,
 /// and the width it has; `None` keeps `level`.
 pub fn next_level(level: usize, need: i32, fuller: Option<i32>, avail: i32) -> Option<usize> {
     if need > avail && level < STEPS.len() {
@@ -33,7 +34,7 @@ pub fn next_level(level: usize, need: i32, fuller: Option<i32>, avail: i32) -> O
 thread_local! {
     static LEVEL: Cell<usize> = const { Cell::new(0) };
     /// What the bar needed at each step when it was last laid out so.
-    static NEEDS: Cell<[Option<i32>; 3]> = const { Cell::new([None; 3]) };
+    static NEEDS: Cell<[Option<i32>; 4]> = const { Cell::new([None; 4]) };
 }
 
 /// The width the bar's contents need: each item as wide as it wants (the tabs all of
@@ -90,7 +91,7 @@ fn fit(top: &web_sys::HtmlElement) {
     let cl = top.class_list();
     let mut level = LEVEL.with(Cell::get);
     // Each move measures the bar anew; a few at most settle it.
-    for _ in 0..4 {
+    for _ in 0..5 {
         for (k, c) in STEPS.iter().enumerate() {
             let _ = if k < level {
                 cl.add_1(c)
@@ -161,8 +162,8 @@ mod tests {
     use super::*;
 
     /// <tyr-item id="64b6f403-e4f5-4553-9430-597f3e00826c" type="unittest">
-    /// The top bar gives way a step at a time when what it needs exceeds its width (the
-    /// chips' labels, then the tabs'), and takes a step back only when the fuller bar fits
+    /// The top bar gives way a step at a time when what it needs exceeds its width (the words
+    /// on what only the strict check finds, the chips' labels, then the tabs'), and takes a step back only when the fuller bar fits
     /// with a margin, so that it does not flicker at the edge.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
     /// </tyr-item>
@@ -170,10 +171,20 @@ mod tests {
     fn top_bar_gives_way_by_measure() {
         // Fits: stays full.
         assert_eq!(next_level(0, 1000, None, 1200), None);
-        // Short: the chips go, then the tabs; no further.
+        // Short: the strict check's words go, the chips' labels, then the tabs'; no further.
         assert_eq!(next_level(0, 1300, None, 1200), Some(1));
         assert_eq!(next_level(1, 1250, Some(1300), 1200), Some(2));
-        assert_eq!(next_level(2, 1250, Some(1250), 1200), None);
+        assert_eq!(next_level(2, 1250, Some(1250), 1200), Some(3));
+        assert_eq!(next_level(3, 1250, Some(1250), 1200), None);
+        let css = include_str!("../static/tyr.css");
+        for rule in [
+            ".top.compact-notes .chip-note",
+            ".top.compact-chips .chip-label",
+            ".top.compact-tabs .tab-label",
+        ] {
+            assert!(css.contains(rule), "{rule}");
+        }
+        assert!(include_str!("shell/top_bar.rs").contains("class=\"muted chip-note\""));
         // Wider again: back only with the margin.
         assert_eq!(next_level(1, 1100, Some(1300), 1310), None);
         assert_eq!(next_level(1, 1100, Some(1300), 1324), Some(0));

@@ -3512,3 +3512,93 @@ async fn a_write_cut_off_is_said_by_the_next_through_a_server() {
     }
     assert!(!note.exists());
 }
+
+/// <tyr-item id="2f6d9b1e-58c4-4a07-9d3e-7c1b0e4f5a66" type="unittest">
+/// What the web UI's Check shows, read at once: `tyr check`'s diagnostics, what only `--strict`
+/// adds, and what a write cut off left. Cut off while the server runs, the look at the files
+/// finds it though no file changed, and says so once in an event; it is kept while another
+/// write is under way, and another event says when it is gone. It is in no registry.
+/// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+/// <tyr-link type="verifies" target="3837a6f4-ddca-4f4a-b541-f1c8c771fb90"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn check_shows_strict_findings_and_a_write_cut_off() {
+    let (_d, root) = example();
+    let model = root.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let rule = "  - name: sw_req\n    forbidden_words: [actuator]\n";
+    std::fs::write(&model, text.replace("  - name: sw_req\n", rule)).unwrap();
+    let (port, token, _, hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |op: &'static str| {
+        let b = bearer.clone();
+        async move {
+            let path = format!("/api/v1/projects/_/ops/{op}");
+            let r = blocking(move || {
+                let headers = [
+                    ("Authorization", b.as_str()),
+                    ("Content-Type", "application/json"),
+                ];
+                http(port, "POST", &path, &headers, "{}")
+            })
+            .await;
+            assert_eq!(r.status, 200, "{}", r.body);
+            serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["result"].clone()
+        }
+    };
+    let (plain, v) = (ask("check").await, ask("shown").await);
+    assert_eq!(v["diagnostics"], plain["diagnostics"]);
+    let only = v["only_strict"].as_array().unwrap();
+    assert!(!only.is_empty());
+    assert!(only.iter().all(|d| d["code"] == "forbidden-word"), "{v}");
+    assert!(v.get("cut_off").is_none(), "{v}");
+    assert!(tyr_core::api::ops::find("shown").is_err());
+
+    let mut events = hub.subscribe(&Principal::local());
+    let look = || hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()));
+    let home = hub.home().id.clone();
+    let mut told = move || {
+        let mut n = 0;
+        while let Ok(e) = events.try_recv() {
+            assert!(matches!(&e, Event::Check { project } if *project == home));
+            n += 1;
+        }
+        n
+    };
+    look().await;
+    assert_eq!(told(), 0);
+    let root = root.canonicalize().unwrap();
+    let note = tyr_core::lock::cut_off::note_of(&root).unwrap();
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    let left = concat!(
+        "{\"write\":1,\"pid\":1,\"what\":\"tyr move A-1 --to b.md\"}\n",
+        "{\"path\":\"requirements/new.md\",\"was\":null,\"now\":\"00\"}\n",
+        "{\"path\":\"src/gone.rs\",\"was\":\"00\",\"now\":null}\n",
+    );
+    std::fs::write(&note, left).unwrap();
+    look().await;
+    look().await;
+    assert_eq!(told(), 1);
+    let says = |v: &serde_json::Value| {
+        let said = v["cut_off"].as_str().unwrap_or_default();
+        said.contains("(tyr move A-1 --to b.md) was cut off: src/gone.rs is written")
+    };
+    assert!(says(&ask("shown").await));
+    let wait = std::time::Duration::from_secs(5);
+    let held = tyr_core::lock::WriteLock::wait(&root, wait, &|_| {}).unwrap();
+    look().await;
+    assert!(says(&ask("shown").await));
+    drop(held);
+    assert_eq!(told(), 0);
+    // As before that write: nothing of it is left.
+    std::fs::write(&note, left.replace("\"was\":\"00\"", "\"was\":null")).unwrap();
+    // A process another test starts holds the lock's file for a moment more.
+    let start = std::time::Instant::now();
+    let mut n = 0;
+    while n == 0 && start.elapsed().as_secs() < 30 {
+        look().await;
+        n = told();
+    }
+    assert_eq!(n, 1);
+    assert!(ask("shown").await.get("cut_off").is_none());
+}

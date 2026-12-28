@@ -472,8 +472,8 @@ fn core(app: &Source) -> Results {
     for m in models.iter().filter_map(|m| Model::load(m).ok()) {
         core.sample(&m.to_json(), "model", "`model`");
     }
-    // The server's own: the envelope of every answer, a look at a chapter, and the groups and
-    // choices of Review.
+    // The server's own: the envelope of every answer, a look at a chapter, the groups and
+    // choices of Review, and what Check shows.
     let answer = OpAnswer {
         result: Some(Value::Null),
         error: Some(ErrorBody {
@@ -552,6 +552,14 @@ fn core(app: &Source) -> Results {
     };
     let narrowed = serde_json::to_value(narrowed).unwrap();
     core.sample(&narrowed, "Narrowed", "`narrow`");
+    // Its diagnostics are `check`'s, which are there already.
+    let shown = tyr_core::api::check::shown::Shown {
+        diagnostics: Vec::new(),
+        only_strict: Vec::new(),
+        cut_off: Some(String::new()),
+    };
+    let shown = serde_json::to_value(shown).unwrap();
+    core.sample(&shown, "Shown", "`shown`");
     core
 }
 
