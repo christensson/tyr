@@ -5,7 +5,10 @@
 //! a memo); likewise a resource. They run as `Effect::new`, `Memo::new` and
 //! `LocalResource::new` do.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use leptos::prelude::*;
 
@@ -69,12 +72,118 @@ fn resource_rc<T: 'static>(f: std::rc::Rc<dyn Fn() -> Fetch<T>>) -> LocalResourc
     read
 }
 
+/// [`resource`] of what `about` names (an item, a version): a read of something else that
+/// is chosen meanwhile, or whose view goes, is dropped, so that its request ends and the
+/// new one starts at once. One of the same thing, changed meanwhile, is answered first:
+/// ending that too would leave a slow view without any answer while an agent writes.
+pub fn resource_for<T: 'static, Fut: std::future::Future<Output = T> + 'static>(
+    about: impl Fn() -> String + 'static,
+    f: impl Fn() -> Fut + 'static,
+) -> LocalResource<T> {
+    let f = move || (about(), Box::pin(f()) as Fetch<T>);
+    resource_for_boxed(Box::new(f))
+}
+
+type Asks<T> = Box<dyn Fn() -> (String, Fetch<T>)>;
+
+fn resource_for_boxed<T: 'static>(f: Asks<T>) -> LocalResource<T> {
+    let reads = Rc::new(Reads::<T>::default());
+    // Asked here, where a change is heard of also while a read is on its way.
+    let turn = RwSignal::new(0u32);
+    let asks = Gone(reads.clone());
+    effect(move || {
+        if !asks.0.ask(f()) {
+            turn.update(|t| *t += 1);
+        }
+    });
+    LocalResource::new(move || {
+        turn.track();
+        let (reads, mut on_its_way) = (reads.clone(), None);
+        std::future::poll_fn(move |cx| reads.poll(&mut on_its_way, cx))
+    })
+}
+
+/// The reads of one [`resource_for`].
+struct Reads<T> {
+    /// The question asked last, not sent yet, and what it is about.
+    next: RefCell<Option<(String, Fetch<T>)>>,
+    /// What the read on its way is about.
+    now: RefCell<Option<String>>,
+    /// Wakes the future that reads or waits for the first question.
+    waiting: RefCell<Option<Waker>>,
+    gone: std::cell::Cell<bool>,
+}
+
+impl<T> Default for Reads<T> {
+    fn default() -> Reads<T> {
+        Reads {
+            next: RefCell::default(),
+            now: RefCell::default(),
+            waiting: RefCell::default(),
+            gone: Default::default(),
+        }
+    }
+}
+
+impl<T> Reads<T> {
+    /// Whether the future on its way takes this question; else the resource is to run again.
+    fn ask(&self, question: (String, Fetch<T>)) -> bool {
+        let same = self.now.borrow().as_ref() == Some(&question.0);
+        *self.next.borrow_mut() = Some(question);
+        if same {
+            return false;
+        }
+        let waiting = self.waiting.take();
+        let taken = waiting.is_some();
+        if let Some(w) = waiting {
+            w.wake();
+        }
+        taken
+    }
+
+    fn poll(&self, on_its_way: &mut Option<Fetch<T>>, cx: &mut Context<'_>) -> Poll<T> {
+        if self.gone.get() {
+            *on_its_way = None;
+            return Poll::Pending;
+        }
+        let another = match &*self.next.borrow() {
+            Some((about, _)) => on_its_way.is_none() || self.now.borrow().as_ref() != Some(about),
+            None => false,
+        };
+        if another && let Some((about, read)) = self.next.take() {
+            *self.now.borrow_mut() = Some(about);
+            *on_its_way = Some(read);
+        }
+        let answer = match on_its_way {
+            Some(read) => read.as_mut().poll(cx),
+            None => Poll::Pending,
+        };
+        *self.waiting.borrow_mut() = match answer {
+            Poll::Ready(_) => {
+                *self.now.borrow_mut() = None;
+                None
+            }
+            Poll::Pending => Some(cx.waker().clone()),
+        };
+        answer
+    }
+}
+
+/// Held by the effect that asks, which goes with its view: what is on its way ends.
+struct Gone<T>(Rc<Reads<T>>);
+
+impl<T> Drop for Gone<T> {
+    fn drop(&mut self) {
+        self.0.gone.set(true);
+        self.0.next.take();
+        if let Some(w) = self.0.waiting.take() {
+            w.wake();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use std::task::{Context, Waker};
-
     use any_spawner::{CustomExecutor, Executor, PinnedFuture, PinnedLocalFuture};
 
     use super::*;
@@ -136,5 +245,98 @@ mod tests {
             assert_eq!(r.get_untracked(), Some(Some(8)));
             assert_eq!(*sent.borrow(), [Some(7), Some(8)]);
         });
+    }
+
+    /// A read that is answered by hand, and says when it is sent and dropped.
+    #[derive(Clone, Default)]
+    struct Reading(
+        Rc<RefCell<Vec<(&'static str, String)>>>,
+        Rc<RefCell<String>>,
+    );
+
+    impl Reading {
+        fn read(&self, what: String) -> impl Future<Output = String> + use<> {
+            struct Dropped(Reading, String);
+            impl Drop for Dropped {
+                fn drop(&mut self) {
+                    self.0.log("ended", &self.1);
+                }
+            }
+            let me = self.clone();
+            async move {
+                me.log("sent", &what);
+                let ends = Dropped(me.clone(), what);
+                std::future::poll_fn(|_| match *me.1.borrow() == ends.1 {
+                    true => Poll::Ready(()),
+                    false => Poll::Pending,
+                })
+                .await;
+                let answer = ends.1.clone();
+                std::mem::forget(ends);
+                answer
+            }
+        }
+
+        fn log(&self, how: &'static str, what: &str) {
+            self.0.borrow_mut().push((how, what.to_string()));
+        }
+
+        /// Answer `what`, and what went on since the last look.
+        fn answer(&self, what: &str) -> Vec<String> {
+            *self.1.borrow_mut() = what.to_string();
+            Executor::poll_local();
+            let log = self.0.take();
+            log.iter().map(|(how, w)| format!("{how} {w}")).collect()
+        }
+    }
+
+    /// <tyr-item id="53909876-e067-4c2b-9378-a6606d671025" type="unittest">
+    /// A view that reads another item ends the read of the one before and asks for the new one
+    /// at once; the same item changed is read again after its answer, so that a slow view is
+    /// answered while changes go on; a view closed ends its read. What the view shows stays
+    /// until the answer.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_choice_ends_the_read_before() {
+        let _ = Executor::init_custom_executor(ByHand);
+        let reading = Reading::default();
+        let owner = Owner::new();
+        let (item, rev, r) = owner.with(|| {
+            let (item, rev) = (RwSignal::new("A"), RwSignal::new(1));
+            let log = reading.clone();
+            let read = move || log.read(format!("{}{}", item.get(), rev.get()));
+            (
+                item,
+                rev,
+                resource_for(move || item.get().to_string(), read),
+            )
+        });
+        assert_eq!(reading.answer(""), ["sent A1"]);
+        assert_eq!(reading.answer("A1"), Vec::<String>::new());
+        assert_eq!(r.get_untracked().as_deref(), Some("A1"));
+
+        item.set("B");
+        assert_eq!(reading.answer(""), ["sent B1"]);
+        item.set("C");
+        assert_eq!(reading.answer(""), ["ended B1", "sent C1"]);
+        assert_eq!(r.get_untracked().as_deref(), Some("A1"));
+        assert_eq!(reading.answer("C1"), Vec::<String>::new());
+        assert_eq!(r.get_untracked().as_deref(), Some("C1"));
+
+        rev.set(2);
+        assert_eq!(reading.answer(""), ["sent C2"]);
+        rev.set(3);
+        rev.set(4);
+        assert_eq!(reading.answer(""), Vec::<String>::new());
+        assert_eq!(reading.answer("C2"), ["sent C4"]);
+        assert_eq!(r.get_untracked().as_deref(), Some("C2"));
+        assert_eq!(reading.answer("C4"), Vec::<String>::new());
+        assert_eq!(r.get_untracked().as_deref(), Some("C4"));
+
+        item.set("D");
+        assert_eq!(reading.answer(""), ["sent D4"]);
+        owner.cleanup();
+        assert_eq!(reading.answer(""), ["ended D4"]);
     }
 }

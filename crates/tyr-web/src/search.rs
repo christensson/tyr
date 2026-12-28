@@ -18,6 +18,7 @@ use wasm_bindgen::JsCast;
 
 use crate::api;
 use crate::icons::{Icon, icon};
+use crate::latest::Latest;
 
 mod columns;
 use crate::shell::{empty_state, follow_refs, marks, selecting};
@@ -164,16 +165,18 @@ pub struct SearchState {
     pub columns_menu: RwSignal<bool>,
     /// The rows in view: the first and the last but one.
     pub view: RwSignal<(usize, usize)>,
-    /// Each search is numbered: an answer to an older one is dropped.
-    seq: StoredValue<u64>,
+    /// The search on its way: its matches, or the next page of them.
+    asks: StoredValue<Latest>,
+    /// Whether the chosen items still match a query not read whole.
+    keeps: StoredValue<Latest>,
+    /// Every match of a query not read whole, to choose them.
+    every: StoredValue<Latest>,
     /// The index revision the matches were found at.
     ran_at: StoredValue<u64>,
     /// What is being read (`v:` values, `l:` placed values, by id).
     asking: StoredValue<HashSet<String>>,
     /// Pruning the chosen items waits for typing to rest.
     pruning: StoredValue<u64>,
-    /// The words' request for the items whose text holds them, debounced.
-    texting: StoredValue<u64>,
     /// Bumped when something changed while it was read ([`Asked::outdated`]).
     read_again: RwSignal<u64>,
     /// Chosen items a narrower search let go, with the search they were last kept by:
@@ -204,7 +207,6 @@ impl SearchState {
             values: RwSignal::new(HashMap::new()),
             laid: RwSignal::new(HashMap::new()),
             pruning: StoredValue::new(0),
-            texting: StoredValue::new(0),
             read_again: RwSignal::new(0),
             let_go: StoredValue::new(HashMap::new()),
             kept_at: StoredValue::new(String::new()),
@@ -215,7 +217,9 @@ impl SearchState {
             help: RwSignal::new(false),
             columns_menu: RwSignal::new(false),
             view: RwSignal::new((0, 0)),
-            seq: StoredValue::new(0),
+            asks: StoredValue::new(Latest::default()),
+            keeps: StoredValue::new(Latest::default()),
+            every: StoredValue::new(Latest::default()),
             ran_at: StoredValue::new(0),
             asking: StoredValue::new(HashSet::new()),
         }
@@ -336,8 +340,8 @@ pub fn chosen_whole(then: impl FnOnce(Vec<String>) + 'static) {
     if whole {
         return then(chosen_in_order());
     }
-    let (project, seq) = (store().project(), st.seq.get_value());
-    let a = json!({"query": query, "select": ["id"], "sort": sort_json()});
+    let project = store().project();
+    let a = json!({"query": &query, "select": ["id"], "sort": sort_json()});
     spawn_local(async move {
         let r = api::read(&project, "list", a).await;
         if store().project() != project {
@@ -345,7 +349,8 @@ pub fn chosen_whole(then: impl FnOnce(Vec<String>) + 'static) {
         }
         let ids = r.map(|v| ids_of(&v)).unwrap_or_default();
         let mut out = chosen_in_order();
-        if st.seq.get_value() == seq {
+        // The order of the matches shown; without it, as they are.
+        if st.results.with_untracked(|r| r.query == query) {
             let at: HashMap<&String, usize> = ids.iter().enumerate().map(|(k, i)| (i, k)).collect();
             crate::sort::by_key(&mut out, |i| at.get(i).copied().unwrap_or(usize::MAX));
         }
@@ -356,6 +361,7 @@ pub fn chosen_whole(then: impl FnOnce(Vec<String>) + 'static) {
 /// No item chosen, and none let go to come back.
 pub fn clear_choice() {
     let st = state();
+    st.every.with_value(Latest::forget);
     st.selected.set(HashSet::new());
     st.let_go.update_value(HashMap::clear);
 }
@@ -517,8 +523,12 @@ pub fn run() {
         st.project.set_value(s.project());
         clear_choice();
     }
-    st.seq.update_value(|n| *n += 1);
-    let seq = st.seq.get_value();
+    // What was asked for the search before counts no more, nor what its answer has let go
+    // of a moment later.
+    for asked in [st.asks, st.keeps, st.every] {
+        asked.with_value(Latest::forget);
+    }
+    st.pruning.update_value(|t| *t += 1);
     // The address keeps what was searched, so that reloading or going back finds it.
     if s.route.with_untracked(|r| r.persp == Persp::Search) {
         let mut r = s.route.get_untracked();
@@ -565,66 +575,51 @@ pub fn run() {
             // server once typing rests (the index holds neither). The chosen items no longer found
             // are let go only after its answer, by all the words find; not when the
             // request fails or the box has changed meanwhile.
-            let project = s.project();
-            let sort = sort_json();
-            later(TEXT_MS, st.texting, move || {
-                spawn_local(async move {
-                    let st = state();
-                    let a = json!({"search": text, "select": ["id", "found_in"], "sort": sort});
-                    let answer = api::read(&project, "list", a).await;
-                    // Not for another search, nor another project.
-                    if st.seq.get_value() != seq {
-                        return;
+            let a = json!({"search": &text, "select": ["id", "found_in"], "sort": sort_json()});
+            let then = move |answer: Result<Value, api::ApiError>| {
+                st.results.update(|r| r.loading = false);
+                let (found_in, elsewhere) = match &answer {
+                    Ok(v) => (found_in(v), elsewhere(v)),
+                    Err(_) => Default::default(),
+                };
+                let (answer, failed) = match answer {
+                    Ok(v) => (Some(ids_of(&v)), None),
+                    Err(e) => (None, Some(e.message)),
+                };
+                let Some(all) = kept_by_words(&text, words_now().as_deref(), answer.as_deref())
+                else {
+                    // The matches are those of titles and keys only: said so.
+                    if let Some(e) = failed
+                        && words_now().as_deref() == Some(text.as_str())
+                    {
+                        st.results.update(|r| {
+                            r.error = Some(format!(
+                                "Titles and keys only: text and fields could not be searched ({e})"
+                            ))
+                        });
                     }
-                    st.results.update(|r| r.loading = false);
+                    return;
+                };
+                restore(&all, false);
+                let ids = answer.unwrap_or_default();
+                st.results.update(|r| {
+                    r.total = ids.len();
+                    r.ids = ids.clone();
+                    r.found_in = found_in;
+                    r.elsewhere = elsewhere;
+                });
+                // Kept chosen while typing: dropped only when the words rest.
+                let project = store().project();
+                later(PRUNE_MS - TEXT_MS, st.pruning, move || {
                     if store().project() != project {
                         return;
                     }
-                    let (found_in, elsewhere) = match &answer {
-                        Ok(v) => (found_in(v), elsewhere(v)),
-                        Err(_) => Default::default(),
-                    };
-                    let (answer, failed) = match answer {
-                        Ok(v) => (Some(ids_of(&v)), None),
-                        Err(e) => (None, Some(e.message)),
-                    };
-                    let Some(all) = kept_by_words(&text, words_now().as_deref(), answer.as_deref())
-                    else {
-                        // The matches are those of titles and keys only: said so.
-                        if let Some(e) = failed
-                            && words_now().as_deref() == Some(text.as_str())
-                        {
-                            st.results.update(|r| {
-                                r.error = Some(format!(
-                                    "Titles and keys only: text and fields could not be searched ({e})"
-                                ))
-                            });
-                        }
-                        return;
-                    };
-                    restore(&all, false);
-                    let ids = answer.unwrap_or_default();
-                    st.results.update(|r| {
-                        r.total = ids.len();
-                        r.ids = ids.clone();
-                        r.found_in = found_in;
-                        r.elsewhere = elsewhere;
-                    });
-                    // Kept chosen while typing: dropped only when the words rest.
-                    let project2 = project.clone();
-                    later(PRUNE_MS - TEXT_MS, st.pruning, move || {
-                        let st = state();
-                        if st.seq.get_value() != seq || store().project() != project2 {
-                            return;
-                        }
-                        if let Some(found) =
-                            kept_by_words(&text, words_now().as_deref(), Some(&ids))
-                        {
-                            prune(&found);
-                        }
-                    });
+                    if let Some(found) = kept_by_words(&text, words_now().as_deref(), Some(&ids)) {
+                        prune(&found);
+                    }
                 });
-            });
+            };
+            (st.asks).with_value(|asks| asks.read(TEXT_MS, "list", Some(a), then));
         }
         QueryMode::Cel => {
             // Checked here first: a query that does not parse is not sent.
@@ -643,17 +638,11 @@ pub fn run() {
                 r.loading = true;
                 r.error = None;
             });
-            let project = s.project();
             let t0 = api::perf::now();
             // The same query again (after a change): as many rows as were read.
             let limit = loaded.unwrap_or(0).max(PAGE);
-            let sort = sort_json();
-            spawn_local(async move {
-                let a = json!({"query": text, "select": ["id"], "limit": limit, "sort": sort});
-                let answer = api::read(&project, "list", a).await;
-                if st.seq.get_value() != seq {
-                    return;
-                }
+            let a = json!({"query": &text, "select": ["id"], "limit": limit, "sort": sort_json()});
+            let then = move |answer: Result<Value, api::ApiError>| {
                 api::perf::since("search query answered", t0);
                 match answer {
                     Ok(v) => {
@@ -673,8 +662,7 @@ pub fn run() {
                             restore(&set, true);
                             prune(&set);
                         } else {
-                            restore_by_query(&project, &text, seq).await;
-                            prune_by_query(&project, &text, seq).await;
+                            keep_by_query(&text);
                         }
                     }
                     Err(e) => st.results.update(|r| {
@@ -682,7 +670,9 @@ pub fn run() {
                         r.loading = false;
                     }),
                 }
-            });
+            };
+            st.asks
+                .with_value(|asks| asks.read(0, "list", Some(a), then));
         }
     }
 }
@@ -717,42 +707,42 @@ fn elsewhere(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Choose again the items let go that a query not read whole returns to and still
-/// finds: asked of the server.
-async fn restore_by_query(project: &str, query: &str, seq: u64) {
+/// After a query not read whole: the items let go that it returns to and still finds are
+/// chosen again, and the chosen ones it does not find are let go, asked of the server.
+fn keep_by_query(query: &str) {
     let st = state();
-    let candidates: Vec<String> = st.let_go.with_value(|l| {
-        l.iter()
-            .filter(|(_, then)| returns_to(query, then, true))
+    let mut asked: Vec<String> = st.let_go.with_value(|l| {
+        (l.iter().filter(|(_, then)| returns_to(query, then, true)))
             .map(|(id, _)| id.clone())
             .collect()
     });
-    if candidates.is_empty() {
+    let chosen = st.selected.get_untracked();
+    asked.extend(chosen.iter().cloned());
+    if asked.is_empty() {
         return;
     }
-    let q = format!("({query}) && {}", id_query(&candidates));
-    if let Ok(v) = api::read(project, "list", json!({"query": q, "select": ["id"]})).await
-        && st.seq.get_value() == seq
-    {
-        restore(&ids_of(&v).into_iter().collect(), true);
-    }
+    let q = format!("({query}) && {}", id_query(&asked));
+    let a = json!({"query": q, "select": ["id"]});
+    st.keeps.with_value(|keeps| {
+        keeps.read(0, "list", Some(a), move |answer| {
+            let Ok(v) = answer else { return };
+            let found: HashSet<String> = ids_of(&v).into_iter().collect();
+            restore(&found, true);
+            let now = st.selected.get_untracked();
+            prune(&still_chosen(&now, &chosen, found));
+        })
+    });
 }
 
-/// Keep only the chosen items that still match a query not read whole: asked of the
-/// server.
-async fn prune_by_query(project: &str, query: &str, seq: u64) {
-    let st = state();
-    let chosen: Vec<String> = st.selected.with_untracked(|s| s.iter().cloned().collect());
-    if chosen.is_empty() {
-        return;
-    }
-    let q = format!("({query}) && {}", id_query(&chosen));
-    let a = json!({"query": q, "select": ["id"]});
-    if let Ok(v) = api::read(project, "list", a).await
-        && st.seq.get_value() == seq
-    {
-        prune(&ids_of(&v).into_iter().collect());
-    }
+/// What stays chosen of `now`, where the items `asked` about were chosen when a query was
+/// asked which of them it finds (`found`): a row chosen since is one of its matches.
+fn still_chosen(
+    now: &HashSet<String>,
+    asked: &HashSet<String>,
+    found: HashSet<String>,
+) -> HashSet<String> {
+    let since = now.difference(asked).cloned();
+    since.chain(found).collect()
 }
 
 /// The chosen items that match are kept chosen, the others are not; the focus moves to
@@ -795,7 +785,6 @@ fn prune(matching: &HashSet<String>) {
 
 /// Read the next page of a query's matches.
 fn more() {
-    let s = store();
     let st = state();
     let (query, offset, go) = st.results.with_untracked(|r| {
         (
@@ -808,35 +797,29 @@ fn more() {
         return;
     }
     st.results.update(|r| r.loading = true);
-    let seq = st.seq.get_value();
-    let project = s.project();
-    let sort = sort_json();
-    spawn_local(async move {
-        let a = json!({"query": query, "select": ["id"], "offset": offset, "limit": PAGE, "sort": sort});
-        let answer = api::read(&project, "list", a).await;
-        if st.seq.get_value() != seq {
-            return;
-        }
-        st.results.update(|r| {
-            r.loading = false;
-            match answer {
-                Ok(v) => {
-                    let have: HashSet<String> = r.ids.iter().cloned().collect();
-                    r.ids
-                        .extend(ids_of(&v).into_iter().filter(|i| !have.contains(i)));
-                    if let Some(n) = v["count"].as_u64() {
-                        r.total = n as usize;
+    let a = json!({"query": query, "select": ["id"], "offset": offset, "limit": PAGE, "sort": sort_json()});
+    st.asks.with_value(|asks| {
+        asks.read(0, "list", Some(a), move |answer| {
+            st.results.update(|r| {
+                r.loading = false;
+                match answer {
+                    Ok(v) => {
+                        let have: HashSet<String> = r.ids.iter().cloned().collect();
+                        r.ids
+                            .extend(ids_of(&v).into_iter().filter(|i| !have.contains(i)));
+                        if let Some(n) = v["count"].as_u64() {
+                            r.total = n as usize;
+                        }
                     }
+                    Err(e) => r.error = Some(e.message),
                 }
-                Err(e) => r.error = Some(e.message),
-            }
-        });
+            });
+        })
     });
 }
 
 /// Choose every match: a query not read whole asks the server for all of its ids.
 fn select_all() {
-    let s = store();
     let st = state();
     let (ids, query, complete) = st
         .results
@@ -845,15 +828,13 @@ fn select_all() {
         st.selected.set(ids.into_iter().collect());
         return;
     }
-    let project = s.project();
-    let seq = st.seq.get_value();
-    spawn_local(async move {
-        let a = json!({"query": query, "select": ["id"]});
-        if let Ok(v) = api::read(&project, "list", a).await
-            && st.seq.get_value() == seq
-        {
-            st.selected.set(ids_of(&v).into_iter().collect());
-        }
+    let a = json!({"query": query, "select": ["id"]});
+    st.every.with_value(|every| {
+        every.read(0, "list", Some(a), move |answer| {
+            if let Ok(v) = answer {
+                st.selected.set(ids_of(&v).into_iter().collect());
+            }
+        })
     });
 }
 
@@ -869,6 +850,8 @@ fn choose(i: usize, toggle: bool, range: bool) {
         .selected
         .with_untracked(|sel| click(sel, &ids, i, st.anchor.get_untracked(), toggle, range));
     let chosen = sel.contains(&id);
+    // Chosen after every match was asked for: this is what is meant now.
+    st.every.with_value(Latest::forget);
     // One row alone (a click, ↑ ↓) is a new choice: what was let go stays let go.
     if !toggle && !range {
         st.let_go.update_value(HashMap::clear);
@@ -2349,6 +2332,35 @@ mod tests {
         assert_eq!(kept_by_words("brake", Some("brake"), None), None);
         assert_eq!(kept_by_words("brake", Some("brake l"), Some(&found)), None);
         assert_eq!(kept_by_words("brake", None, Some(&found)), None);
+    }
+
+    /// <tyr-item id="af76e964-d4bf-4bc9-a77b-2c73cefd200d" type="unittest">
+    /// What a later search, a row chosen or the selection cleared makes old no longer decides
+    /// what is chosen: each search forgets what was asked for the one before, a choice forgets
+    /// "every match", and the answer of which chosen items a query still finds lets go only of
+    /// those it was asked about.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_old_answer_chooses_nothing() {
+        let set = |ids: &[&str]| -> HashSet<String> { ids.iter().map(|i| i.to_string()).collect() };
+        // b is found no more; c was chosen after the question.
+        let kept = still_chosen(&set(&["a", "b", "c"]), &set(&["a", "b"]), set(&["a"]));
+        assert_eq!(kept, set(&["a", "c"]));
+
+        let code = include_str!("search.rs");
+        let f = |name: &str| {
+            let f = &code[code.find(name).unwrap()..];
+            &f[..f.find("\n}\n").unwrap()]
+        };
+        assert!(f("pub fn run() {").contains("for asked in [st.asks, st.keeps, st.every] {"));
+        for choice in ["pub fn clear_choice() {", "fn choose("] {
+            assert!(
+                f(choice).contains("st.every.with_value(Latest::forget);"),
+                "{choice}"
+            );
+        }
     }
 
     /// <tyr-item id="805d3aeb-bdb4-4fe8-9d9e-1a814a381499" type="unittest">

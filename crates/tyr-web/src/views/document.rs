@@ -89,7 +89,8 @@ pub(super) fn document() -> AnyView {
         f.is_some_and(|f| crate::itemize::can_new(&f))
     });
     // A document shown before and not changed since is not read again.
-    let doc = crate::effects::resource(move || {
+    let about = move || format!("{:?}", place.get());
+    let doc = crate::effects::resource_for(about, move || {
         let (p, file) = place.get();
         let asked = shown_rev.get();
         async move {

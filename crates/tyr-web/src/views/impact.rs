@@ -265,7 +265,9 @@ pub(super) fn impact() -> AnyView {
             base.set(b);
         }
     });
-    let res = crate::effects::resource(move || {
+    // Another version to compare with ends the read of the one before.
+    let about = move || s.route.with(|r| format!("{} {}", r.project, base.get()));
+    let res = crate::effects::resource_for(about, move || {
         let p = s.route.with(|r| r.project.clone());
         let b = base.get();
         let asked = (b.clone(), s.rev.get(), s.vcs_rev.get());

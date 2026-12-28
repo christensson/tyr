@@ -588,7 +588,9 @@ pub(super) fn diff_panel_with(
     let s = store();
     // The project, not the whole address: choosing a row also moves the focus.
     let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
-    let d = crate::effects::resource(move || {
+    // Another row chosen ends the read of the one before.
+    let about = move || format!("{} {:?}", project.get(), args.get());
+    let d = crate::effects::resource_for(about, move || {
         let p = project.get();
         let a = args.get();
         // What it shows changed; a commit changes what "uncommitted" or HEAD shows.

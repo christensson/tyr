@@ -1,11 +1,13 @@
 //! One question to the server at a time, for a place that asks again before it is answered
 //! (a filter typed on, a form that follows the project): only the answer to the latest
-//! question is handed over. What is read as a view is drawn goes through
+//! question is handed over, and a request a later one replaces is ended, so that the server
+//! stops working on it. What is read as a view is drawn goes through
 //! [`crate::effects::resource`] instead, and the answer to a write is never dropped.
 
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
 
 use serde_json::Value;
 
@@ -50,7 +52,15 @@ impl<A: 'static> Question<A> {
 /// The questions of one place. The answer to one reaches it only while no later one was
 /// asked, [`Latest::forget`] was not called and the project it was asked of is the one shown.
 #[derive(Clone, Default)]
-pub struct Latest(Arc<AtomicU64>);
+pub struct Latest(Arc<Turns>);
+
+#[derive(Default)]
+struct Turns {
+    /// The number of the question asked last.
+    now: AtomicU64,
+    /// Wakes the one on its way, to end.
+    waiting: Mutex<Option<Waker>>,
+}
 
 impl Latest {
     /// Of the view or effect being built: forgotten when that goes.
@@ -61,9 +71,13 @@ impl Latest {
         l
     }
 
-    /// What is on its way is no longer wanted.
+    /// What is on its way is no longer wanted: its request ends.
     pub fn forget(&self) {
-        self.0.fetch_add(1, Relaxed);
+        self.0.now.fetch_add(1, Relaxed);
+        let waiting = self.0.waiting.lock().ok().and_then(|mut w| w.take());
+        if let Some(w) = waiting {
+            w.wake();
+        }
     }
 
     /// Ask `question` once `wait` ms have passed without another; `then` gets its answer.
@@ -97,8 +111,8 @@ impl Latest {
     #[cfg(test)]
     pub fn asked(&self) -> impl Fn() -> bool + use<> {
         self.forget();
-        let (all, mine) = (self.0.clone(), self.0.load(Relaxed));
-        move || all.load(Relaxed) == mine
+        let (all, mine) = (self.0.clone(), self.0.now.load(Relaxed));
+        move || all.now.load(Relaxed) == mine
     }
 
     /// The rule, apart from the browser: `shown` is the project shown.
@@ -110,15 +124,30 @@ impl Latest {
         then: Box<dyn FnOnce(A)>,
     ) -> Fut<()> {
         self.forget();
-        let (all, mine, project) = (self.0.clone(), self.0.load(Relaxed), shown());
-        let latest = move || all.load(Relaxed) == mine && shown() == project;
+        let (all, mine, project) = (self.0.clone(), self.0.now.load(Relaxed), shown());
         Box::pin(async move {
+            let latest = || all.now.load(Relaxed) == mine;
             wait.await;
-            if !latest() {
+            if !latest() || shown() != project {
                 return;
             }
-            let answer = question.0.await;
-            if latest() {
+            let mut asked = question.0;
+            // Dropped once it is not the latest, which ends its request.
+            let answer = std::future::poll_fn(|cx| {
+                if !latest() {
+                    return Poll::Ready(None);
+                }
+                if let Ok(mut w) = all.waiting.lock() {
+                    *w = Some(cx.waker().clone());
+                }
+                asked.as_mut().poll(cx).map(Some)
+            })
+            .await;
+            drop(asked);
+            if let Some(answer) = answer
+                && latest()
+                && shown() == project
+            {
                 then(answer);
             }
         })
@@ -148,7 +177,7 @@ fn sleep(ms: i32) -> Fut<()> {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
-    use std::task::{Context, Poll, Waker};
+    use std::task::Context;
 
     use super::*;
 
@@ -295,6 +324,65 @@ mod tests {
         assert_eq!(seen.got(), ["risk"]);
     }
 
+    /// <tyr-item id="7772b120-cc3b-45fc-9820-b5a264261fda" type="unittest">
+    /// A request that a later question replaces, that is forgotten or whose view goes is dropped
+    /// at once, before its answer, which ends it at the server; one that is waited for is not.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_request_nobody_waits_for_ends() {
+        PROJECT.set("a");
+        /// Wakes nothing, but counts.
+        struct Woken(AtomicU64);
+        impl std::task::Wake for Woken {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Relaxed);
+            }
+        }
+        struct Request(Rc<Cell<bool>>);
+        impl Drop for Request {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let owner = leptos::prelude::Owner::new();
+        let next: fn(&Latest) = |l| {
+            let _ = Seen::default().ask(l, &Told::default(), &Told::default(), "next");
+        };
+        for stop in [Some(next), Some(Latest::forget as fn(&Latest)), None] {
+            let l = owner.with(Latest::of_view);
+            let (ended, woken) = (
+                Rc::new(Cell::new(false)),
+                Arc::new(Woken(AtomicU64::new(0))),
+            );
+            let request = Request(ended.clone());
+            let question = Question::new(async move {
+                let _request = request;
+                std::future::pending::<()>().await
+            });
+            let then = Box::new(|()| unreachable!());
+            let mut f = l.gate(|| PROJECT.get().into(), sleep(0), question, then);
+            let waker = Waker::from(woken.clone());
+            assert!(
+                f.as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+            assert!(!ended.get());
+            match stop {
+                Some(stop) => stop(&l),
+                None => owner.cleanup(),
+            }
+            assert_eq!(woken.0.load(Relaxed), 1);
+            assert!(step(&mut f) && ended.get());
+        }
+        // The request ends with the one who waits for it, in the one place that sends any.
+        let code = include_str!("api.rs");
+        let fetch = &code[code.find("async fn fetch(").unwrap()..];
+        assert!(fetch.find("set_signal(").unwrap() < fetch.find("EndsWithIt(c)").unwrap());
+        assert_eq!(code.matches("fetch_with_request(").count(), 1);
+    }
+
     /// The calls whose answer is handed over whatever was asked since, by file: read in a
     /// resource, in a queue, compared by their caller, writes, or not yet moved to [`Latest`].
     const OTHER_CALLS: &str = "\
@@ -305,7 +393,7 @@ edit.rs 2
 finder.rs 1
 model.rs 6
 pins.rs 1
-search.rs 9
+search.rs 3
 shell/inspector.rs 2
 shell/palette.rs 1
 state.rs 10

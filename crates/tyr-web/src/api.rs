@@ -57,10 +57,25 @@ impl Drop for InFlight {
     }
 }
 
+/// Ends its request when it is dropped: a read that nobody waits for any more (another one
+/// replaced it, its view is gone), which the server then stops. After the answer it does
+/// nothing. Whoever sends a write waits for its answer, so that it is never ended.
+struct EndsWithIt(web_sys::AbortController);
+
+impl Drop for EndsWithIt {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 async fn fetch(method: &str, url: &str, body: Option<String>) -> Result<(u16, String), ApiError> {
     let _counted = InFlight::start();
     let init = web_sys::RequestInit::new();
     init.set_method(method);
+    let ends = (web_sys::AbortController::new().ok()).map(|c| {
+        init.set_signal(Some(&c.signal()));
+        EndsWithIt(c)
+    });
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
     if let Some(b) = body {
         init.set_body(&JsValue::from_str(&b));
@@ -85,6 +100,7 @@ async fn fetch(method: &str, url: &str, body: Option<String>) -> Result<(u16, St
         .map_err(|_| err("io", "bad answer"))?
         .as_string()
         .unwrap_or_default();
+    drop(ends);
     Ok((resp.status(), text))
 }
 

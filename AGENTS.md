@@ -150,7 +150,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor, `wysiwyg/height.rs` its height; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
-  `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts),
+  `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts; the one before ends its request),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
@@ -305,7 +305,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   that writes `names.txt`. Never edit that file by hand; a merge keeps the lines of both
   sides (`.gitattributes`), or a field renamed on one of them would go unseen.
 - Web: a new form or box that asks the server again before it is answered asks through
-  `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource` (never `LocalResource::new`,
+  `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource`, or `resource_for` where another choice ends the read before (never `LocalResource::new`,
   which loses a choice made while the view opens). The answer to a write is never dropped.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column

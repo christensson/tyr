@@ -29,7 +29,14 @@ pub(super) fn Inspector() -> impl IntoView {
             Some(sig)
         })
     });
-    let shown = crate::effects::resource(move || {
+    // Another item chosen ends the read of the one before.
+    let about = move || {
+        s.route.with(|r| {
+            let item = r.item.as_deref().unwrap_or_default();
+            format!("{} {item}", r.project)
+        })
+    };
+    let shown = crate::effects::resource_for(about, move || {
         let item = s.route.with(|r| r.item.clone());
         let p = s.route.with(|r| r.project.clone());
         let _ = signature.get();

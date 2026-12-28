@@ -1039,7 +1039,7 @@ shows its error and a link to the Source.
   "Checking" until the check is read for the project (`Store::checked`), not "No
   problems" or "Checked"; a read or check that failed says why instead (`Wait`,
   `tree_note`, `check_note`). Search's words say "· reading…" with the icon until the
-  server has answered which items' text holds them; meanwhile, when no title or key
+  server has answered which items' text or fields hold them; meanwhile, when no title or key
   matches, the matches say "Searching…" rather than "No items match". In-memory work
   (the palette, Ctrl+F, the tree filter, word matching) shows none.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms
@@ -1048,8 +1048,12 @@ shows its error and a link to the Source.
   are read for the rows in view, after they stop moving (100 ms), cached by hash, and again
   when an item or the columns changed while they were read (`Asked`); the
   chosen items' text and placed values in one `list` (`select: [id, hash, laid, text]`),
-  not a `show` each. An answer to an older search is dropped (a sequence number), and
-  one for words after the box was switched to CEL. The chosen items no longer matched
+  not a `show` each. A later search, a choice or a view closed drops what was asked
+  before (`latest::Latest`) and ends its request (`AbortController`), so that the server
+  stops working on it; the item pane, Document, Impact and a diff do the same when something
+  else is chosen (`effects::resource_for`), but read what only changed again after its
+  answer. A write is never ended. A match found only by its fields says so at the right of
+  its title, muted (`in Acceptance`, `.found-in`), and the count says how many are. The chosen items no longer matched
   are let go only when typing rests (700 ms), so that typing a query word by word does
   not lose them; for words only after the server's answer for the text, and never when
   that request fails (the status then says the matches are of titles and keys only); under 760 px the parts stack in 85vh,

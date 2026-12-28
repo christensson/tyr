@@ -4,12 +4,12 @@
 //! combobox over what it finds.
 
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use serde_json::json;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::wire::{FindArgs, FindResult};
 
 use crate::choice::{Choice, Combo, combobox};
+use crate::latest::{Latest, Question};
 use crate::state::store;
 
 /// What a [`finder`] has found.
@@ -57,15 +57,17 @@ impl Found {
 }
 
 /// The items `args` asks for, asked again when it changes; nothing is asked while it is
-/// `None` (the picker is closed). One request at a time: what is typed meanwhile is asked
-/// next, and an answer to anything but the last question is dropped. The items found before
-/// stay until then (`busy`), unless they are of another kind of question (another link).
+/// `None` (the picker is closed). What is typed meanwhile is asked at once and ends the
+/// question before it. The items found before stay until the answer (`busy`), unless they
+/// are of another kind of question (another link).
 pub fn finder(args: Signal<Option<FindArgs>>) -> RwSignal<Found> {
     let found = RwSignal::new(Found::default());
-    let asking = StoredValue::new(false);
+    let asks = Latest::of_view();
     let last = StoredValue::new(None::<FindArgs>);
     crate::effects::effect(move || {
-        let Some(a) = args.get() else { return };
+        let Some(a) = args.get() else {
+            return asks.forget();
+        };
         let other = |old: &FindArgs| {
             FindArgs {
                 words: a.words.clone(),
@@ -75,34 +77,21 @@ pub fn finder(args: Signal<Option<FindArgs>>) -> RwSignal<Found> {
         if last.with_value(|l| l.as_ref().is_some_and(other)) {
             found.set(Found::default());
         }
-        last.set_value(Some(a));
+        last.set_value(Some(a.clone()));
         found.update(|f| f.busy = true);
-        if asking.get_value() {
-            return;
-        }
-        asking.set_value(true);
-        spawn_local(async move {
-            while let Some(Some(a)) = last.try_get_value() {
-                let r = ask(a.clone()).await;
-                if last.try_with_value(|l| l.as_ref() == Some(&a)) == Some(false) {
-                    continue;
-                }
-                let now = match r {
-                    Ok(r) => Found {
-                        items: r.items,
-                        more: r.more,
-                        unavailable: r.unavailable,
-                        ..Found::default()
-                    },
-                    Err(e) => Found {
-                        failed: Some(e.message),
-                        ..Found::default()
-                    },
-                };
-                found.try_set(now);
-                break;
-            }
-            asking.try_set_value(false);
+        asks.ask(0, Question::new(ask(a)), move |r| {
+            found.try_set(match r {
+                Ok(r) => Found {
+                    items: r.items,
+                    more: r.more,
+                    unavailable: r.unavailable,
+                    ..Found::default()
+                },
+                Err(e) => Found {
+                    failed: Some(e.message),
+                    ..Found::default()
+                },
+            });
         });
     });
     found
@@ -329,8 +318,7 @@ mod tests {
 
         let code = include_str!("finder.rs");
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
-        let answer = &code[code.find("let r = ask(a.clone()).await;").unwrap()..];
-        assert!(answer.find("continue;").unwrap() < answer.find("found.try_set(now);").unwrap());
+        assert!(code.contains("asks.ask(0, Question::new(ask(a)), move |r| {"));
         assert!(include_str!("choice.rs").contains("if !waiting.get_untracked() ||"));
     }
 }

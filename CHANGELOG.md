@@ -655,6 +655,9 @@ pre-release and builds from source.
   project has the words but a project it lists does, the answer names it (`elsewhere`).
 - The pickers of items offer one with a key before one without where both match alike, and leave
   out what only has the letters typed, scattered, when something holds the words.
+- Web UI: an answer that a later search, choice or closed view made old is dropped with its request,
+  so that the server stops working on it. In Search it can no longer change what is chosen, and
+  the item pane shows the item chosen last without waiting for those stepped over.
 - `tyr diff`, `log` and a change report name a changed entry of `externals` by its id
   (`externals[demo/lib].path: ../lib → ../lib2`) instead of showing the whole list.
 - `tyr webui`, `tyr mcp --port` and `tyr tui --mcp` load each linked project once, however many of
