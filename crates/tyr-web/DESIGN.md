@@ -903,6 +903,12 @@ shows its error and a link to the Source.
   is read as the editor's own content is, written as Markdown, read as blocks, and those are
   put in, never the HTML. After a block kept as source the caret goes to the line after it, a
   new one if need be: beside the block it would type at the text's start.
+- **A formula in the editor is one piece** (`Inline::AsWritten`, `.as-written`): its source with the
+  dollars in the style of code on `--panel-2`, without the accent of a reference, its tip saying
+  that Markdown changes it. A `\$` shows as `$` in the same style. Written back byte for byte;
+  `$$` blocks are atoms, shown as written. `rich/lines.rs` writes an edited block like the text
+  it came from: line breaks, and the escapes the user wrote. `wysiwyg/chip.rs` does End, Enter,
+  Backspace and Delete beside such a piece or a reference, where the browser goes wrong.
 - **What rich text can't keep is Markdown** (`rich/kept.rs`, `edit::EditorMode`): the
   reason stands under Rich text | Markdown in the warning colour (`.mode-why`, a status),
   the kept choice stays, and Rich text pressed again tries again. The keyboard goes along

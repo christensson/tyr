@@ -21,6 +21,7 @@ use crate::md::escape;
 use crate::rich::{self, Inline, Kind};
 use crate::state::store;
 
+mod chip;
 mod code;
 mod height;
 mod history;
@@ -167,6 +168,17 @@ pub fn inline_html(
                     escape(&shown)
                 ));
             }
+            Inline::AsWritten(src) => {
+                let (shown, tip) = match src.as_str() {
+                    r"\$" => ("$", "A dollar sign, written \\$"),
+                    f => (f, "A formula, kept as written: Markdown changes it"),
+                };
+                out.push_str(&format!(
+                    "<span class=\"as-written\" contenteditable=\"false\" data-src=\"{}\" title=\"{tip}\">{}</span>",
+                    escape(src),
+                    escape(shown)
+                ));
+            }
             Inline::Break => out.push_str("<br>"),
             Inline::Marked { bold, italic, of } => {
                 let mut h = inline_html(std::slice::from_ref(of), is_key, label);
@@ -237,8 +249,12 @@ fn atom_html(attrs: &str, html: &str) -> String {
 }
 
 /// An atom's view: a list or table of items not filled yet says so, anything else is
-/// rendered.
+/// rendered, but a formula as written, which the views do not draw.
 fn atom_view(src: &str) -> String {
+    let lines: Vec<&str> = src.split('\n').collect();
+    if tyr_core::markdown::math_block(&lines, 0).is_some() {
+        return format!("<pre class=\"code\"><code>{}</code></pre>", escape(src));
+    }
     crate::md::unfilled(src).unwrap_or_else(|| crate::shell::markdown(src, false))
 }
 
@@ -1209,6 +1225,23 @@ pub fn rich_editor(
                 return;
             }
         }
+        if ev.key() == "End"
+            && !ctrl
+            && !ev.alt_key()
+            && let Some(r) = root.get_untracked()
+            && chip::to_end(&r, ev.shift_key())
+        {
+            ev.prevent_default();
+        }
+        if matches!(ev.key().as_str(), "Backspace" | "Delete")
+            && !ev.is_composing()
+            && let Some(r) = root.get_untracked()
+            && chip::join(&r, ev.key() == "Backspace")
+        {
+            ev.prevent_default();
+            emit();
+            return;
+        }
         if ev.key() == "Enter"
             && !ctrl
             && !ev.is_composing()
@@ -1302,6 +1335,12 @@ pub fn rich_editor(
         }));
         if let Some(r) = root.get_untracked() {
             unnest(&r);
+            if !input.is_some_and(web_sys::InputEvent::is_composing) {
+                chip::tidy(
+                    &r,
+                    input.is_some_and(|e| e.input_type() == "insertParagraph"),
+                );
+            }
         }
         // Two steps: undo brings the marks back as they were typed.
         if (input
@@ -1429,6 +1468,7 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
+        chip::tidy(&r, false);
         if let Ok(Some(b)) = t.closest("button.atom-edit") {
             ev.prevent_default();
             if let Ok(Some(atom)) = b.closest(".atom") {
@@ -1887,6 +1927,32 @@ mod tests {
         let src = |text| format!("<tyr-ref target=\"{id}\" project=\"demo/lib\">{text}</tyr-ref>");
         assert!(h(Inline::Ref(src("L-5"))).ends_with(">L-5</span>"));
         assert!(h(Inline::Ref(src(""))).ends_with(&format!(">&lt;{far}&gt;</span>")));
+    }
+
+    /// <tyr-item id="8665efe3-a64d-41ee-932e-8d826cef5951" type="unittest">
+    /// The editor shows a formula with its dollars, and a `\$` as the dollar it is, each one
+    /// piece that isn't edited inside and holds what is written; a `$$` block as written.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn formulas_are_shown_whole() {
+        let html = |s: &str| {
+            let runs = rich::inline(s).unwrap();
+            inline_html(&runs, &|_| false, &|_| String::new())
+        };
+        let h = html(r"$\{a < b\}$");
+        assert!(
+            h.starts_with("<span class=\"as-written\" contenteditable=\"false\" "),
+            "{h}"
+        );
+        assert!(h.contains(r#" data-src="$\{a &lt; b\}$" "#), "{h}");
+        assert!(h.ends_with(r">$\{a &lt; b\}$</span>"), "{h}");
+        let h = html(r"\$5");
+        assert!(h.contains(r#" data-src="\$" "#) && h.ends_with(">$</span>5"));
+        assert_eq!(
+            atom_view("$$\n\\{a\n- b\n$$"),
+            "<pre class=\"code\"><code>$$\n\\{a\n- b\n$$</code></pre>"
+        );
     }
 
     /// <tyr-item id="a2b7eac8-d0ae-46f8-9641-f0ca808ac017" type="unittest">

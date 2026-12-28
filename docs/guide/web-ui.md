@@ -699,7 +699,11 @@ plain, and of other text it could not take.
 What it cannot show as written (tables, code blocks, HTML, footnotes, a list
 with an item of several paragraphs) stays as it is, as a
 block whose Markdown you edit with **Edit source**, a block you leave alone keeps its bytes,
-and a paragraph you edit keeps its line breaks.
+and a paragraph or list you edit keeps its line breaks and the backslashes in it.
+
+A formula, such as `$S = \{1, 2\}$`, and a dollar written `\$` are kept as written. Each is one
+piece in the text: Backspace or Delete takes it out whole, and **Markdown** changes it. A
+formula you type is saved as you type it. A `$$` block has **Edit source**.
 
 A text that rich text would damage opens as Markdown, with the reason and the line above
 it. Your choice of editor stays for other texts, and once the text there is changed,

@@ -159,6 +159,10 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
         italic || matches!(tag.as_str(), "EM" | "I"),
     );
     let marked = |r: Inline| rich::marked(r, bold, italic);
+    if let Some(src) = as_written(e) {
+        out.push(marked(Inline::AsWritten(src)));
+        return;
+    }
     match tag.as_str() {
         "CODE" => match one_line(c) {
             t if t.is_empty() => {}
@@ -190,6 +194,18 @@ fn read_node(c: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
         }
         "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE" | "IMG" => {}
         _ => read_inline(c, bold, italic, out),
+    }
+}
+
+/// The formula or `\$` an element stands for; `None` for one pasted from elsewhere that holds
+/// anything else.
+fn as_written(e: &Element) -> Option<String> {
+    let src = e
+        .get_attribute("data-src")
+        .filter(|_| e.tag_name() == "SPAN")?;
+    match rich::inline(&src)?.as_slice() {
+        [Inline::AsWritten(of)] if *of == src => Some(src),
+        _ => None,
     }
 }
 
@@ -293,7 +309,8 @@ pub(super) fn cell_runs(cell: &Element) -> Vec<Inline> {
     trimmed(v)
 }
 
-/// The words the editor shows, but not those of references and of blocks edited as source:
+/// The words the editor shows, but not those of references and of blocks edited as source, a
+/// formula as one [`rich::HELD`]:
 /// what [`rich::lost`] compares with what is read and written.
 pub(super) fn shown_words(root: &Element) -> String {
     fn walk(n: &Node, top: bool, out: &mut String) {
@@ -306,6 +323,10 @@ pub(super) fn shown_words(root: &Element) -> String {
                 continue;
             };
             let tag = e.tag_name();
+            if as_written(e).is_some() {
+                out.push(rich::HELD);
+                continue;
+            }
             let source = is_atom(e) || top && matches!(tag.as_str(), "PRE" | "TABLE" | "HR");
             let chip =
                 e.has_attribute("data-new-ref") || tag == "SPAN" && e.has_attribute("data-src");

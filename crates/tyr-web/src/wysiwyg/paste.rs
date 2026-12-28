@@ -335,7 +335,7 @@ fn taken(n: &Node) -> Vec<Node> {
 }
 
 fn blank(n: &Node) -> bool {
-    let chips = el(n).and_then(|e| e.query_selector(".ref, .atom").ok().flatten());
+    let chips = el(n).and_then(|e| e.query_selector(".ref, .as-written, .atom").ok().flatten());
     let t = n.text_content().unwrap_or_default();
     chips.is_none() && t.replace('\u{200b}', "").trim().is_empty()
 }
@@ -462,9 +462,9 @@ pub(super) fn insert(root: &Element, blocks: &[Element]) {
         && let Some(rest) = after_caret(&r, b)
     {
         let left = !blank(b);
-        let right = rest
-            .iter()
-            .any(|n| !blank(n) || el(n).is_some_and(|e| e.class_name() == "ref"));
+        let right = rest.iter().any(|n| {
+            !blank(n) || el(n).is_some_and(|e| matches!(&*e.class_name(), "ref" | "as-written"))
+        });
         if left && blocks.first().is_some_and(paragraph) {
             for n in taken(&blocks.remove(0)) {
                 end = Some(n.clone());

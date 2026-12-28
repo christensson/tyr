@@ -2,12 +2,16 @@
 //! each change it makes. What it does not keep is edited as Markdown.
 
 use super::{
-    Block, Edited, Inline, Kind, ReadBack, blocks, content, editable, list_items, quoted, same_as,
-    write_block,
+    Block, Edited, Inline, Kind, ReadBack, blocks, content, editable, lines, list_items, quoted,
+    same_as, write_block,
 };
 
 /// The word added to each paragraph and item to see what an edit would do.
 const ADDED: &str = " zq9q";
+
+/// Stands for a formula or a `\$` where words are compared: written as it is, it is never
+/// lost. A private character, in no text.
+pub const HELD: char = '\u{e0cb}';
 
 /// A block as the editor shows it, before any change.
 fn shown(b: &Block) -> Option<Edited> {
@@ -36,7 +40,8 @@ fn with_a_word(e: &mut Edited) {
 }
 
 /// The line (from 1) of the first block that rich text would damage: a word added to it,
-/// the text around it would no longer read as it did. Each block is written with that word
+/// the text around it would no longer read as it did, or a formula would not be the same.
+/// Each block is written with that word
 /// and drawn between its neighbours, as the views draw them; without the word this must be
 /// what the text drew.
 pub fn unsafe_at(text: &str) -> Option<usize> {
@@ -66,6 +71,13 @@ pub fn unsafe_at(text: &str) -> Option<usize> {
         {
             with_a_word(&mut e);
             let written = write_block(&e, Some(&b.src));
+            let formulas = |src: &str| match b.kind {
+                Kind::Quote => quoted(src).map(|t| lines::formulas(&t)),
+                _ => Some(lines::formulas(src)),
+            };
+            if formulas(&b.src) != formulas(&written) {
+                return Some(line);
+            }
             let (before, after) = (k.checked_sub(1).map(|p| &bs[p]), bs.get(k + 1));
             let around = |src: &str| {
                 format!(
@@ -91,13 +103,16 @@ pub fn differs_at(a: &str, b: &str) -> Option<usize> {
     (a != b).then(|| 1 + a.as_bytes()[..same].iter().filter(|c| **c == b'\n').count())
 }
 
-/// The words of runs, without those of references, which are their targets'.
-fn words(runs: &[Inline], out: &mut String) {
+/// The words of runs, without those of references, which are their targets'. A formula is
+/// one [`HELD`], or, where it is `read` again, its source: it was typed as text.
+fn words(runs: &[Inline], read: bool, out: &mut String) {
     for r in runs {
         match r.parts().0 {
             Inline::Text { text, .. } | Inline::Link { text, .. } | Inline::Code(text) => {
                 out.push_str(text);
             }
+            Inline::AsWritten(src) if read => out.push_str(src),
+            Inline::AsWritten(_) => out.push(HELD),
             Inline::Break => out.push(' '),
             Inline::Ref(_) | Inline::NewRef(_) | Inline::Marked { .. } => {}
         }
@@ -108,9 +123,9 @@ fn words(runs: &[Inline], out: &mut String) {
 /// The words read from the page.
 fn words_read(e: &Edited, out: &mut String) {
     match e {
-        Edited::Paragraph(r) | Edited::Heading(_, r) => words(r, out),
+        Edited::Paragraph(r) | Edited::Heading(_, r) => words(r, false, out),
         Edited::Quote(parts) => parts.iter().for_each(|p| words_read(p, out)),
-        Edited::List { items, .. } => items.iter().for_each(|i| words(&i.runs, out)),
+        Edited::List { items, .. } => items.iter().for_each(|i| words(&i.runs, false, out)),
         Edited::Source(_) => {}
     }
 }
@@ -145,11 +160,46 @@ fn drawn_words(src: &str) -> String {
     out
 }
 
+/// `runs` with [`HELD`] for each formula and `\$`.
+fn held(runs: &[Inline]) -> Vec<Inline> {
+    let one = |r: &Inline| match r.parts() {
+        (Inline::AsWritten(_), bold, italic) => Inline::Text {
+            text: HELD.to_string(),
+            bold,
+            italic,
+        },
+        _ => r.clone(),
+    };
+    super::merge(runs.iter().map(one).collect())
+}
+
 /// The words of `e` once written and read again.
 fn words_written(e: &Edited, like: Option<&str>, out: &mut String) {
     if let Edited::Source(_) = e {
         return;
     }
+    let e = &match e {
+        Edited::Paragraph(r) => Edited::Paragraph(held(r)),
+        Edited::Heading(n, r) => Edited::Heading(*n, held(r)),
+        Edited::List { ordered, items } => Edited::List {
+            ordered: *ordered,
+            items: (items.iter())
+                .map(|i| super::Item {
+                    runs: held(&i.runs),
+                    ..i.clone()
+                })
+                .collect(),
+        },
+        Edited::Quote(parts) => Edited::Quote(
+            (parts.iter())
+                .map(|p| match p {
+                    Edited::Paragraph(r) => Edited::Paragraph(held(r)),
+                    p => p.clone(),
+                })
+                .collect(),
+        ),
+        e => e.clone(),
+    };
     let src = write_block(e, like);
     let src = match e {
         Edited::Quote(parts) if parts.iter().any(|p| matches!(p, Edited::Source(_))) => {
@@ -161,7 +211,7 @@ fn words_written(e: &Edited, like: Option<&str>, out: &mut String) {
     };
     for b in blocks(&src).0 {
         match content(&b) {
-            Some(c) => c.iter().for_each(|runs| words(runs, out)),
+            Some(c) => c.iter().for_each(|runs| words(runs, true, out)),
             // Not read by the editor, yet it may be drawn as it stands.
             None => out.push_str(&drawn_words(&b.src)),
         }

@@ -1028,6 +1028,16 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI's rich text keeps formulas and `\$` when the text around them is edited. It took the
+  backslashes out: `$S = \{1, 2\}$` was saved as `$S = {1, 2}$`, `$5\,\%$` as `$5,%$`, and `\$5 and
+  x\$` as `$5 and x$`, which can read as a formula. Look through formulas in texts edited as rich text
+  before. A formula is one piece in the editor now, changed as Markdown. Other
+  backslashes stay too, `<`, `+5 V` and the number of a heading (`## 1. Scope`) get none, and an edited list
+  keeps its line breaks.
+- In the web UI's rich text, End in a paragraph that ends with a reference stays in that paragraph, Enter
+  before a reference leaves no line break, and Backspace or Delete between two paragraphs joins them
+  where a reference stands. Delete took the reference out instead. A paragraph with a reference
+  first in a line is edited as text, not as source.
 - The web UI shows an alert with a title (`> [!warning] Safety review`) as an alert, "Warning:
   Safety review", as the terminal UI does. It was a plain quote with the brackets in its text.
 - Both UIs notice a tag or a branch that was moved, one fetched too, also in a folder

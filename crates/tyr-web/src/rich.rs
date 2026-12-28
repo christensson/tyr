@@ -8,9 +8,12 @@
 //! A block the user did not change is written back byte for byte.
 
 mod kept;
-pub use kept::{CARET, caret_in, differs_at, lost, unsafe_at};
+mod lines;
+pub use kept::{CARET, HELD, caret_in, differs_at, lost, unsafe_at};
 
 use crate::md::{self, Marker, MarkerKind};
+use lines::{Like, laid_as, soft};
+use tyr_core::markdown::{math_at, math_block, setext_underline};
 
 /// What a block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,9 +50,11 @@ pub enum Inline {
     Ref(String),
     /// A reference added in the editor: its target's id (`check --fix` writes its text).
     NewRef(String),
+    /// A formula, or a `\$`: written back byte for byte, in the editor one piece.
+    AsWritten(String),
     /// A line break that is kept (Shift+Enter): a backslash at the line's end.
     Break,
-    /// Code, a link or a reference in bold or italic text ([`marked`]).
+    /// Code, a link, a reference or a formula in bold or italic text ([`marked`]).
     Marked {
         bold: bool,
         italic: bool,
@@ -146,7 +151,10 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
     // After a blank line only the next item may follow: a second paragraph of an item is
     // more than a line of text here.
     let mut blank = false;
-    for l in src.split('\n') {
+    let lines: Vec<&str> = src.split('\n').collect();
+    // The line after a `$$` block, in which a marker is none.
+    let mut math = 0;
+    for (n, l) in lines.iter().copied().enumerate() {
         if l.trim().is_empty() {
             blank = true;
             continue;
@@ -156,7 +164,18 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
         if t.starts_with('\t') {
             return None;
         }
-        let Some((m, rest)) = list_marker(t) else {
+        let marker = list_marker(t);
+        // Such a block as an item of its own, or in one.
+        if n < math && marker.is_some() {
+            return None;
+        }
+        let own = marker.map_or(t, |(_, rest)| rest.trim_start());
+        if n >= math && own.starts_with("$$") {
+            let mut from = vec![own];
+            from.extend(lines[n + 1..].iter().map(|l| l.trim_start()));
+            math = n + math_block(&from, 0).map_or(0, |(_, end)| end);
+        }
+        let Some((m, rest)) = marker else {
             // Nor a heading or a quote right under an item: written in its line, it would
             // be text of the item.
             if blank || interrupts(t) {
@@ -243,13 +262,18 @@ fn is_rule(l: &str) -> bool {
             || t.chars().all(|c| c == '_'))
 }
 
+/// Whether a line starts a block of HTML: a reference is text, also first in a line.
+fn is_html(t: &str) -> bool {
+    t.starts_with('<') && !t.starts_with("<tyr-ref")
+}
+
 /// Whether a line starts a block of its own (and so ends a paragraph).
 fn interrupts(l: &str) -> bool {
     let t = l.trim_start();
     heading_level(l).is_some()
         || fence(l).is_some()
         || t.starts_with('>')
-        || t.starts_with('<')
+        || is_html(t)
         || t.starts_with('|')
         || is_rule(l)
         || list_marker(l).is_some_and(|(m, rest)| m.interrupts(rest))
@@ -292,11 +316,14 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
             return (j, Kind::Atom);
         }
     }
-    if l.starts_with("    ") || l.starts_with('\t') || t.starts_with('<') || t.starts_with('|') {
+    if l.starts_with("    ") || l.starts_with('\t') || is_html(t) || t.starts_with('|') {
         return (until_blank(i), Kind::Atom);
     }
     if t.starts_with("[^") {
         return (until_blank(i), Kind::Atom);
+    }
+    if let Some((_, end)) = math_block(lines, i) {
+        return (end, Kind::Atom);
     }
     if is_rule(l) {
         return (i + 1, Kind::Atom);
@@ -337,10 +364,14 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
         );
     }
     let mut j = i + 1;
-    while j < lines.len() && !blank(lines[j]) && !interrupts(lines[j]) {
-        // Underlined with `=`: a setext heading, edited as source.
-        let u = lines[j].trim();
-        if u.chars().all(|c| c == '=') && unindent(lines[j]).is_some() {
+    while j < lines.len()
+        && !blank(lines[j])
+        && !interrupts(lines[j])
+        && math_block(lines, j).is_none()
+    {
+        // Underlined: a setext heading, edited as source, also where `-` makes one
+        // elsewhere only.
+        if setext_underline(lines[j]).is_some() || lines[j].trim() == "-" {
             return (j + 1, Kind::Atom);
         }
         j += 1;
@@ -353,23 +384,15 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
     (j, Kind::Paragraph)
 }
 
-/// Lines as one text, joined by spaces, or by a newline after a backslash that keeps the
-/// line break ([`Inline::Break`]); `None` for a break written as two trailing spaces, which
+/// Lines as one text ([`soft`]); `None` for a break written as two trailing spaces, which
 /// the editor does not keep.
 fn joined(lines: &[&str]) -> Option<String> {
-    let mut out = String::new();
-    for (k, l) in lines.iter().enumerate() {
-        out.push_str(l.trim());
-        if k + 1 == lines.len() {
-            break;
-        }
-        if l.ends_with("  ") {
-            return None;
-        }
-        let slashes = l.len() - l.trim_end_matches('\\').len();
-        out.push(if slashes % 2 == 1 { '\n' } else { ' ' });
+    let (_, but_last) = lines.split_last()?;
+    if but_last.iter().any(|l| l.ends_with("  ")) {
+        return None;
     }
-    Some(out)
+    let lines: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
+    Some(soft(&lines.join("\n")))
 }
 
 /// A quote's text, without its `>`s.
@@ -416,6 +439,7 @@ pub fn content(b: &Block) -> Option<Vec<Vec<Inline>>> {
 /// `__`/`_` emphasis, strike-through, and unmatched markers.
 pub fn inline(s: &str) -> Option<Vec<Inline>> {
     let c: Vec<char> = s.chars().collect();
+    let at: Vec<usize> = s.char_indices().map(|(k, _)| k).collect();
     let mut out: Vec<Inline> = Vec::new();
     let mut buf = String::new();
     let (mut bold, mut italic) = (false, false);
@@ -432,6 +456,19 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
     let mut i = 0;
     while i < c.len() {
         let ch = c[i];
+        // A formula, and a dollar that is written so as to be none.
+        let whole = match ch {
+            '$' => math_at(s, at[i]).map(|m| m.len),
+            '\\' if c.get(i + 1) == Some(&'$') => Some(2),
+            _ => None,
+        };
+        if let Some(n) = whole {
+            let src = &s[at[i]..at[i] + n];
+            flush(&mut buf, &mut out, bold, italic);
+            out.push(marked(Inline::AsWritten(src.to_string()), bold, italic));
+            i += src.chars().count();
+            continue;
+        }
         match ch {
             '\\' if i + 1 < c.len() && c[i + 1].is_ascii_punctuation() => {
                 buf.push(c[i + 1]);
@@ -581,7 +618,7 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
                     ] => text.clone(),
                     _ => return None,
                 };
-                if escape_text(&label_text, false) != label {
+                if escape_text(&label_text) != label {
                     return None;
                 }
                 flush(&mut buf, &mut out, bold, italic);
@@ -761,14 +798,31 @@ fn tag_at(c: &[char], k: usize) -> bool {
 
 /// Text written so that it reads back as the same text: Markdown's characters escaped,
 /// `_` only where it would start or end emphasis, and the `<` of a tyr tag, which is a tag
-/// after a backslash too, as `&lt;`.
-fn escape_text(t: &str, line_start: bool) -> String {
+/// after a backslash too, as `&lt;`. A formula typed as text is written as typed.
+fn escape_text(t: &str) -> String {
     let c: Vec<char> = t.chars().collect();
     let mut out = String::new();
-    for (k, &ch) in c.iter().enumerate() {
+    let mut formula = 0;
+    for (k, (at, ch)) in t.char_indices().enumerate() {
+        if ch == '$'
+            && at >= formula
+            && let Some(m) = math_at(t, at)
+        {
+            formula = at + m.len;
+        }
+        if at < formula {
+            out.push(ch);
+            continue;
+        }
         let alnum = |x: Option<&char>| x.is_some_and(|c| c.is_alphanumeric());
         match ch {
             '<' if tag_at(&c, k + 1) => out.push_str("&lt;"),
+            // Before anything else it is no tag, nor ends one.
+            '<' if !(c.get(k + 1))
+                .is_some_and(|c| c.is_ascii_alphabetic() || "/!?".contains(*c)) =>
+            {
+                out.push(ch);
+            }
             '\\' | '*' | '`' | '[' | ']' | '<' => {
                 out.push('\\');
                 out.push(ch);
@@ -777,7 +831,6 @@ fn escape_text(t: &str, line_start: bool) -> String {
                 out.push_str("\\_");
             }
             '~' if c.get(k + 1) == Some(&'~') => out.push_str("\\~"),
-            '!' if c.get(k + 1) == Some(&'[') => out.push_str("\\!"),
             '&' if {
                 let name: String = c[k + 1..]
                     .iter()
@@ -791,24 +844,16 @@ fn escape_text(t: &str, line_start: bool) -> String {
             _ => out.push(ch),
         }
     }
-    if line_start {
-        let t = out.trim_start();
-        let lead = out.len() - t.len();
-        if starts_block(t) {
-            let digits = t.chars().take_while(char::is_ascii_digit).count();
-            let at = lead + digits;
-            out.insert(at, '\\');
-        }
-    }
     out
 }
 
 /// Whether text at the start of a line would start a heading, a list, a quote, a table
 /// or a rule.
 fn starts_block(t: &str) -> bool {
-    t.starts_with('#')
+    heading_level(t).is_some()
         || t.starts_with('>')
-        || t.starts_with('+')
+        || t.starts_with("+ ")
+        || t == "+"
         || t.starts_with("- ")
         || t == "-"
         || list_marker(t).is_some_and(|(m, _)| m.ordered())
@@ -816,7 +861,7 @@ fn starts_block(t: &str) -> bool {
             && (t.trim_start_matches(|c: char| c.is_ascii_digit()) == "."
                 || t.trim_start_matches(|c: char| c.is_ascii_digit()) == ")"))
         || t.starts_with('|')
-        || t.starts_with("---")
+        || is_rule(t)
         // Alone on a line, it would underline the line above as a heading.
         || !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
 }
@@ -846,6 +891,11 @@ impl Inline {
 
 /// Runs written as Markdown, one line, or one more after each line break.
 pub fn write_inline(runs: &[Inline]) -> String {
+    written(runs, true)
+}
+
+/// [`write_inline`]; not `alone`: after a heading's `#`s, where no text starts a block.
+fn written(runs: &[Inline], alone: bool) -> String {
     let runs = merge(runs.to_vec());
     let mut out = String::new();
     // The open marks, bold or not (italic), the innermost last.
@@ -885,7 +935,11 @@ pub fn write_inline(runs: &[Inline]) -> String {
         };
         if matches!(
             r,
-            Inline::Code(_) | Inline::Link { .. } | Inline::Ref(_) | Inline::NewRef(_)
+            Inline::Code(_)
+                | Inline::Link { .. }
+                | Inline::Ref(_)
+                | Inline::NewRef(_)
+                | Inline::AsWritten(_)
         ) {
             start(&mut out);
         }
@@ -904,8 +958,7 @@ pub fn write_inline(runs: &[Inline]) -> String {
                     continue;
                 }
                 start(&mut out);
-                let at_start = out.trim().is_empty() || out.ends_with('\n');
-                let mut t = escape_text(body, at_start);
+                let mut t = escape_text(body);
                 if matches!(
                     runs.get(k + 1).map(|r| r.parts().0),
                     Some(Inline::Link { .. })
@@ -929,9 +982,9 @@ pub fn write_inline(runs: &[Inline]) -> String {
                 out.push_str(&format!("{fence}{pad}{code}{pad}{fence}"));
             }
             Inline::Link { text, href } => {
-                out.push_str(&format!("[{}]({href})", escape_text(text, false)));
+                out.push_str(&format!("[{}]({href})", escape_text(text)));
             }
-            Inline::Ref(src) => out.push_str(src),
+            Inline::Ref(src) | Inline::AsWritten(src) => out.push_str(src),
             Inline::NewRef(to) => out.push_str(&match to.rsplit_once(':') {
                 Some((p, id)) => format!("<tyr-ref target=\"{id}\" project=\"{p}\"/>"),
                 None => format!("<tyr-ref target=\"{to}\"/>"),
@@ -946,6 +999,13 @@ pub fn write_inline(runs: &[Inline]) -> String {
         out.push_str(mark(m));
     }
     out.push_str(&spaces);
+    // Its first line; the others are seen to where they are laid out.
+    let line = out.split('\n').next().unwrap_or("");
+    let lead = line.len() - line.trim_start().len();
+    if alone && lines::opens_block(&line[lead..], " ") {
+        let digits = line[lead..].bytes().take_while(u8::is_ascii_digit).count();
+        out.insert(lead + digits, '\\');
+    }
     // At the end it breaks nothing: there it would be a backslash.
     while let Some(t) = out.strip_suffix("\\\n") {
         out.truncate(t.len());
@@ -972,14 +1032,22 @@ pub enum Edited {
 /// marker and the width its lines were wrapped at.
 pub fn write_block(e: &Edited, like: Option<&str>) -> String {
     let width = like.and_then(wrap_width);
-    let wrap = |s: String, first: &str, rest: &str| wrapped(&s, width, first, rest);
+    // In its place, no list's marker before it.
+    fn as_was(like: Option<&str>, width: Option<usize>) -> Like<'_> {
+        Like {
+            texts: like.into_iter().collect(),
+            width,
+            first: "",
+            rest: "",
+            in_place: true,
+        }
+    }
     match e {
-        Edited::Paragraph(r) => match like.filter(|l| l.lines().count() > 1) {
-            Some(l) => kept_breaks(&write_inline(r), l, width),
-            None => wrap(write_inline(r), "", ""),
-        },
+        Edited::Paragraph(r) => laid_as(&write_inline(r), &as_was(like, width)),
         Edited::Heading(n, r) => {
-            let mut t = write_inline(r).replace("\\\n", " ");
+            let t = written(r, false).replace("\\\n", " ").replace('\n', " ");
+            let own = like.map(|l| l.trim_start().trim_start_matches('#'));
+            let mut t = laid_as(&t, &as_was(own, None));
             // `#`s at its end, after a space, would close it.
             let open = t.trim_end_matches('#').len();
             if open < t.len() && (open == 0 || t[..open].ends_with(' ')) {
@@ -1000,8 +1068,12 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                     l => write_block(e, l.or(was.first().map(|b| b.src.as_str()))),
                 })
                 .collect();
+            // `>x`, where its first line is so written.
+            let close = (like.and_then(|l| l.trim_start().strip_prefix('>')))
+                .is_some_and(|l| !l.starts_with([' ', '\n']));
             let mark = |l: &str| match l {
                 "" => ">".to_string(),
+                l if close && !l.starts_with(' ') => format!(">{l}"),
                 l => format!("> {l}"),
             };
             let out: Vec<String> = out.join("\n\n").split('\n').map(mark).collect();
@@ -1026,6 +1098,10 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
             let mut num: Vec<usize> = Vec::new();
             let mut out = String::new();
             let apart = apart(like, items.len());
+            let shape = like.and_then(list_shape).unwrap_or_default();
+            let depths = shape.iter().map(|i| i.0).eq(items.iter().map(|i| i.depth));
+            let was: Vec<String> = shape.iter().map(|(.., l)| l.join("\n")).collect();
+            let own = own_texts(&was, items);
             for (k, it) in items.iter().enumerate() {
                 let d = it.depth.min(cols.len());
                 cols.truncate(d);
@@ -1048,12 +1124,47 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                 if k > 0 {
                     out.push_str(if apart[k] { "\n\n" } else { "\n" });
                 }
-                out.push_str(&wrap(write_inline(&it.runs), &first, &rest));
+                let as_was = Like {
+                    texts: own[k].clone(),
+                    width,
+                    first: &first,
+                    rest: &rest,
+                    in_place: depths,
+                };
+                out.push_str(&laid_as(&write_inline(&it.runs), &as_was));
             }
             out
         }
         Edited::Source(s) => s.clone(),
     }
+}
+
+/// For each of a list's items the texts of the items `was` that it came from: the one in its
+/// place, counted from the list's start, or from its end, while they read the same; between
+/// these, one that reads the same, else all of them.
+fn own_texts<'a>(was: &'a [String], items: &[Item]) -> Vec<Vec<&'a str>> {
+    let read: Vec<Option<Vec<Inline>>> = was
+        .iter()
+        .map(|t| inline(&joined(&t.split('\n').collect::<Vec<_>>())?).map(|r| norm(&r)))
+        .collect();
+    let now: Vec<Option<Vec<Inline>>> = items.iter().map(|i| Some(norm(&i.runs))).collect();
+    let (n, m) = (was.len(), items.len());
+    let lead = read.iter().zip(&now).take_while(|(a, b)| a == b).count();
+    let tail = (read[lead..].iter().rev())
+        .zip(now[lead..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let between = lead..n - tail;
+    (0..m)
+        .map(|k| match k {
+            k if n == m || k < lead => vec![was[k].as_str()],
+            k if k >= m - tail => vec![was[k + n - m].as_str()],
+            k => match between.clone().find(|j| read[*j] == now[k]) {
+                Some(j) => vec![was[j].as_str()],
+                None => was[between.clone()].iter().map(String::as_str).collect(),
+            },
+        })
+        .collect()
 }
 
 /// Which of `n` items of a list has a blank line before it, as in `like`, the list it came
@@ -1080,168 +1191,6 @@ fn wrap_width(src: &str) -> Option<usize> {
     let lines: Vec<&str> = src.lines().collect();
     let w = lines.iter().map(|l| l.chars().count()).max()?;
     (lines.len() > 1 && w >= 60).then_some(w)
-}
-
-/// Markdown text wrapped at `w` columns between words, never inside code, a link or a
-/// reference; without a width only at its line breaks.
-fn wrapped(s: &str, w: Option<usize>, first: &str, rest: &str) -> String {
-    if w.is_none() && !s.contains('\n') {
-        return format!("{first}{s}");
-    }
-    let words = words(s);
-    lay(&words, &vec![false; words.len()], w, first, rest)
-}
-
-/// An edited paragraph written with the line breaks of the text it came from:
-/// a break before a word that kept its place stays (the words matched as their longest
-/// common sequence), and only a line grown past the width the text was wrapped at is
-/// wrapped. A text with lines of a sentence each keeps them so.
-fn kept_breaks(s: &str, like: &str, width: Option<usize>) -> String {
-    let new = words(s);
-    let mut old: Vec<(String, bool)> = Vec::new();
-    for (n, l) in like.lines().enumerate() {
-        for (k, w) in words(l.trim()).into_iter().enumerate() {
-            old.push((w, n > 0 && k == 0));
-        }
-    }
-    // Too long to compare word by word: wrapped as before.
-    if old.len() * new.len() > 250_000 {
-        return wrapped(s, width, "", "");
-    }
-    // An escape tyr wrote at a line's start, or a line break after the word, is no change
-    // of the word.
-    let key = |w: &str| w.trim_matches(['\\', '\n']).to_string();
-    let (n, m) = (old.len(), new.len());
-    let mut len = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            len[i][j] = if key(&old[i].0) == key(&new[j]) {
-                len[i + 1][j + 1] + 1
-            } else {
-                len[i + 1][j].max(len[i][j + 1])
-            };
-        }
-    }
-    let mut breaks = vec![false; m];
-    let (mut i, mut j) = (0, 0);
-    // Words changed keep the breaks before them too: all where they changed one for one,
-    // else the first.
-    let mut since = (0, 0);
-    let carry = |since: (usize, usize), i: usize, j: usize, breaks: &mut [bool]| {
-        let (was, now) = (i - since.0, j - since.1);
-        for k in 0..if was == now { was } else { was.min(now).min(1) } {
-            breaks[since.1 + k] = old[since.0 + k].1;
-        }
-    };
-    while i < n && j < m {
-        if key(&old[i].0) == key(&new[j]) {
-            carry(since, i, j, &mut breaks);
-            since = (i + 1, j + 1);
-            breaks[j] = old[i].1;
-            i += 1;
-            j += 1;
-        } else if len[i + 1][j] >= len[i][j + 1] {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    carry(since, n, m, &mut breaks);
-    lay(&new, &breaks, width, "", "")
-}
-
-/// Markdown text as words: split at spaces outside `…`, […](…) and references, and after a
-/// line break, which ends its word (`\` and the newline).
-fn words(s: &str) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    // Inside code: the length of the run of backticks that opened it, which closes it too.
-    let (mut code, mut link, mut tag) = (None::<usize>, 0i32, false);
-    let c: Vec<char> = s.chars().collect();
-    let mut k = 0;
-    while k < c.len() {
-        let ch = c[k];
-        if ch == '\\' && k + 1 < c.len() && code.is_none() {
-            cur.push(ch);
-            cur.push(c[k + 1]);
-            if c[k + 1] == '\n' {
-                words.push(std::mem::take(&mut cur));
-            }
-            k += 2;
-            continue;
-        }
-        if ch == '`' {
-            let n = c[k..].iter().take_while(|&&x| x == '`').count();
-            code = match code {
-                None => Some(n),
-                Some(m) if m == n => None,
-                open => open,
-            };
-            cur.extend(&c[k..k + n]);
-            k += n;
-            continue;
-        }
-        match ch {
-            '[' if code.is_none() => link += 1,
-            ')' if code.is_none() && link > 0 => link -= 1,
-            '<' if code.is_none() && c[k..].iter().collect::<String>().starts_with("<tyr-ref") => {
-                tag = true
-            }
-            '>' if tag && (cur.ends_with("</tyr-ref") || cur.ends_with('/')) => tag = false,
-            ' ' if code.is_none() && link == 0 && !tag => {
-                if !cur.is_empty() {
-                    words.push(std::mem::take(&mut cur));
-                }
-                k += 1;
-                continue;
-            }
-            _ => {}
-        }
-        cur.push(ch);
-        k += 1;
-    }
-    if !cur.is_empty() {
-        words.push(cur);
-    }
-    words
-}
-
-/// Words laid out in lines: a new line where `breaks` says and before a word that would
-/// pass the width, but never before code that would open a code block there; after a word
-/// that ends in a line break always.
-fn lay(words: &[String], breaks: &[bool], w: Option<usize>, first: &str, rest: &str) -> String {
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = first.to_string();
-    let mut empty = true;
-    for (j, word) in words.iter().enumerate() {
-        let (word, broken) = match word.strip_suffix('\n') {
-            Some(w) => (w.to_string(), true),
-            None => (word.clone(), false),
-        };
-        let past = w.is_some_and(|w| line.chars().count() + 1 + word.chars().count() > w);
-        if !empty && (breaks[j] || past) && !word.starts_with("```") {
-            lines.push(std::mem::replace(&mut line, rest.to_string()));
-            empty = true;
-        }
-        if !empty {
-            line.push(' ');
-        }
-        // A word that would start a block at the start of a line is escaped.
-        let word = if empty && !lines.is_empty() && starts_block(&word) {
-            let digits = word.chars().take_while(char::is_ascii_digit).count();
-            format!("{}\\{}", &word[..digits], &word[digits..])
-        } else {
-            word
-        };
-        line.push_str(&word);
-        empty = false;
-        if broken {
-            lines.push(std::mem::replace(&mut line, rest.to_string()));
-            empty = true;
-        }
-    }
-    lines.push(line);
-    lines.join("\n")
 }
 
 /// The blocks read back from the editor, with the gap each was read with (`None` for a
@@ -1577,10 +1526,7 @@ pub(crate) mod tests {
             ordered: false,
             items: items.clone(),
         };
-        assert_eq!(
-            write_block(&edited, Some(src)),
-            "- a\n  - b\n    1. c more\n    2. d\n- e"
-        );
+        assert_eq!(write_block(&edited, Some(src)), src);
         // Indented and outdented in the editor: under a numbered item, three columns.
         let e = Edited::List {
             ordered: true,
@@ -2288,10 +2234,9 @@ pub(crate) mod tests {
     /// </tyr-item>
     #[test]
     fn code_keeps_its_line() {
-        assert_eq!(
-            words("a ```` ``` x ```` b `\\` c"),
-            ["a", "```` ``` x ````", "b", "`\\`", "c"]
-        );
+        let words = lines::words("a ```` ``` x ```` b `\\` c");
+        let words: Vec<&str> = words.iter().map(|w| w.0.as_str()).collect();
+        assert_eq!(words, ["a", "```` ``` x ````", "b", "`\\`", "c"]);
         let runs = |n: usize| {
             vec![
                 t(&"word ".repeat(n)),
@@ -2422,5 +2367,256 @@ pub(crate) mod tests {
         let link = r#"<tyr-ref target="8b8e" project="p">[L-5: A](../l/a.md#a)</tyr-ref>"#;
         assert_eq!(ref_parts(link), ("8b8e", Some("p"), "L-5: A"));
         assert_eq!(inline(&src), Some(vec![Inline::Ref(src.clone())]));
+    }
+
+    /// <tyr-item id="3d6ed4ed-d6e0-4bc8-980d-cef587a249f2" type="unittest">
+    /// A paragraph that starts with a reference, or has one first in a line, is edited as text
+    /// and keeps its bytes but for the word edited.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_reference_first_in_a_line_is_text() {
+        let r = r#"<tyr-ref target="8b8e724f">[SW-1](a.md)</tyr-ref>"#;
+        for src in [format!("{r} holds word."), format!("The word\n{r} holds.")] {
+            let (bs, _) = blocks(&src);
+            assert_eq!(bs.len(), 1, "{src}");
+            assert_eq!(word_changed(&src), src.replace("word", "changed"));
+        }
+    }
+
+    /// `runs` with "word" written "changed", as a user edits it.
+    fn change_word(runs: &mut [Inline]) {
+        for r in runs {
+            match r {
+                Inline::Text { text, .. } => *text = text.replace("word", "changed"),
+                Inline::Marked { of, .. } => change_word(std::slice::from_mut(of)),
+                _ => {}
+            }
+        }
+    }
+
+    /// `text` with "word" changed in each of its blocks, as the editor writes it.
+    fn word_changed(text: &str) -> String {
+        let (bs, tail) = blocks(text);
+        let read: Vec<ReadBack> = (bs.iter().enumerate())
+            .map(|(k, b)| {
+                let mut edited = as_read(b);
+                match &mut edited {
+                    Edited::Paragraph(r) | Edited::Heading(_, r) => change_word(r),
+                    Edited::List { items, .. } => {
+                        items.iter_mut().for_each(|i| change_word(&mut i.runs));
+                    }
+                    Edited::Quote(parts) => {
+                        for p in parts {
+                            if let Edited::Paragraph(r) = p {
+                                change_word(r);
+                            }
+                        }
+                    }
+                    Edited::Source(_) => {}
+                }
+                ReadBack {
+                    gap: Some(b.gap.clone()),
+                    at: Some(k),
+                    src: Some(b.src.clone()),
+                    edited,
+                }
+            })
+            .collect();
+        assemble(&read, bs.first().map_or("", |b| b.gap.as_str()), &tail)
+    }
+
+    /// <tyr-item id="0979f5ce-3c45-4ae9-9168-dd34be8dd194" type="unittest">
+    /// A formula and a `\$` keep their bytes when a word beside them is edited: in a
+    /// paragraph, over a line's end, in a heading, a list item, a quote, bold text, two in a
+    /// line, at either end; a `$$` block is source, also with lines that look like a heading
+    /// or a list in it, and a price or a path stays text.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn formulas_keep_their_bytes() {
+        for src in [
+            r"A word $S = \{1, 2\}$ here.",
+            r"A word $5\,\%$ here.",
+            r"A word \$5 and x\$ here.",
+            r"$S = \{1\}$ word",
+            r"word $S = \{1\}$",
+            r"\$ word \$",
+            r"A $a_{b}^*$ word, $\\ \_c$ and $`x\,\` y`$.",
+            r"The **word $\{a*b*c\}$ x** and *$\{b\}$* word.",
+            r"In a line $$\{a\} + b$$ word.",
+            "One $a +\n\\{b\\} -\nc$ word\nthree.",
+            "## 1. The word $\\{a\\}$",
+            "- a $\\{1\\}$ word\n  - b \\$5 and $\\,x$\n- c",
+            "- a word\n- b $x +\n  \\{y\\}$ z\n  more",
+            "> a word $\\{1\\}$\n> and \\$5\n>\n> $\\,x$",
+            "word:\n$$\n- \\{a\n# b\n= c\\}\n$$\nword",
+            "word\n\n$$ \\{x\\} $$\n",
+            "A word for $5 or $10, US\\$5, $HOME/bin:$PATH and $x$y.",
+        ] {
+            let changed = word_changed(src);
+            assert!(changed.contains("changed"), "{src}");
+            assert_eq!(changed, src.replace("word", "changed"));
+            assert_eq!(unsafe_at(src), None, "{src}");
+        }
+        // Each formula of the examples, a word added beside it.
+        let example = include_str!("../../../examples/markdown/requirements/markdown.md");
+        let math = example.split("### Math").nth(1).unwrap();
+        let math = math.split("```xml").next().unwrap();
+        assert_eq!(
+            word_changed(&math.replace("shall", "word")),
+            math.replace("shall", "changed")
+        );
+        // What is no formula is text to edit.
+        for (t, formulas) in tyr_core::markdown::MATH_CASES {
+            let runs = inline(t).unwrap_or_default();
+            let kept: Vec<&str> = (runs.iter())
+                .filter_map(|r| match r.parts().0 {
+                    Inline::AsWritten(s) if s != r"\$" => Some(s.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(kept, *formulas, "{t}");
+        }
+        for (t, block) in tyr_core::markdown::BLOCK_CASES {
+            let first = &blocks(t).0[0];
+            if let Some((_, n)) = block {
+                assert_eq!(first.kind, Kind::Atom, "{t}");
+                assert_eq!(first.src.split('\n').count(), *n, "{t}");
+            }
+        }
+    }
+
+    /// <tyr-item id="705042ae-1495-4ce1-9118-52362ff77df4" type="unittest">
+    /// What is written in the editor around a formula leaves it as it is, right before and
+    /// after it too; a formula typed or pasted as text is written as typed, and a formula put
+    /// into another block fits there.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_goes_around_a_formula() {
+        let f = || Inline::AsWritten(r"$S = \{1\}$".into());
+        assert_eq!(
+            write_inline(&[t("a"), f(), t("b * "), f(), f()]),
+            r"a$S = \{1\}$b \* $S = \{1\}$$S = \{1\}$"
+        );
+        assert_eq!(
+            write_inline(&[t(r"typed $\{a_{b}*c\}$ and *x* $5 or $10_")]),
+            r"typed $\{a_{b}*c\}$ and \*x\* $5 or $10\_"
+        );
+        // Saved with a letter right before it, it was text; without the letter it is itself.
+        let src = r"See e$S = \{1, 2\} \\ \_\$b$ here.";
+        let e = Edited::Paragraph(vec![
+            t(r"See $S = {1, 2} \ _"),
+            Inline::AsWritten(r"\$".into()),
+            t("b$ here."),
+        ]);
+        assert_eq!(write_block(&e, Some(src)), src.replace("e$", "$"));
+        let src = r"See e$S = \{1, 2\}$ here.";
+        let e = Edited::Paragraph(vec![t(r"See $S = {1, 2}$ here.")]);
+        assert_eq!(write_block(&e, Some(src)), src.replace("e$", "$"));
+        let lines = Inline::AsWritten("$a\n3. b$".into());
+        let list = |runs| Edited::List {
+            ordered: false,
+            items: vec![Item {
+                depth: 0,
+                ordered: false,
+                runs,
+            }],
+        };
+        assert_eq!(write_block(&list(vec![lines.clone()]), None), "- $a 3. b$");
+        assert_eq!(
+            write_block(&Edited::Heading(2, vec![lines]), None),
+            "## $a 3. b$"
+        );
+        let plain = Inline::AsWritten("$a\nb$".into());
+        assert_eq!(write_block(&list(vec![plain]), None), "- $a\n  b$");
+        // Wrapped, a formula stays in one piece.
+        let src = format!("{}\nword", "word ".repeat(13).trim());
+        for n in 8..16 {
+            let long = Inline::AsWritten("$$a = b + c$$".into());
+            let e = Edited::Paragraph(vec![t(&"word ".repeat(n)), long, t(" and more")]);
+            let w = write_block(&e, Some(&src));
+            assert!(w.contains("$$a = b + c$$") && !w.contains("\n$$"), "{w}");
+        }
+    }
+
+    /// <tyr-item id="969e43ed-62e6-4098-85c3-4ad5718d961c" type="unittest">
+    /// Every escape the user wrote stays when a word beside it, or its own word, is edited:
+    /// a backslash before each punctuation character, at a word's start, end and middle, in
+    /// texts put together at random; and nothing that needs none gets one.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn escapes_stay_as_written() {
+        let marks: Vec<char> = (33u8..127)
+            .map(char::from)
+            .filter(char::is_ascii_punctuation)
+            .collect();
+        let check = |src: &str| {
+            // Neither in a formula nor in code, whose words are not changed here.
+            let whole = lines::pieces(src)
+                .any(|(p, t)| p != lines::Piece::Char && t.len() > 2 && t.contains("word"));
+            if whole || !blocks(src).0.iter().all(editable) {
+                return false;
+            }
+            assert_eq!(word_changed(src), src.replace("word", "changed"));
+            true
+        };
+        for p in &marks {
+            for src in [
+                format!("A word a\\{p}b here."),
+                format!("\\{p}a word"),
+                format!("a word\\{p} b"),
+                format!("a \\{p} word \\{p}"),
+                format!("a word\n\\{p} b\\{p}\n\\{p}c"),
+                format!("## a\\{p} word"),
+                format!("- a\n- word \\{p}b\n- \\{p} c"),
+                format!("> a\\{p}\n> word"),
+            ] {
+                assert!(check(&src), "{src}");
+            }
+        }
+        for src in [
+            "x < 5 ms, a <- b and word <",
+            "+5 V, word",
+            "#5 is a word",
+            "word of the year\n2026. Then\n+5 V",
+            "a word\\\n7) b",
+            "## 1. word",
+            "--- word",
+        ] {
+            assert!(check(src), "{src}");
+        }
+        let mut seed = 7u32;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % n
+        };
+        let mut checked = 0;
+        for _ in 0..6000 {
+            let mut src = String::new();
+            for _ in 0..3 + next(12) {
+                match next(9) {
+                    0 | 1 => src.extend(['\\', marks[next(marks.len())]]),
+                    2 => src.push_str("word"),
+                    3 => src.push_str(["$x$", "$\\{a\\}$", "`a\\b` ", "**b**"][next(4)]),
+                    4 => src.push(marks[next(marks.len())]),
+                    5 if !src.is_empty() && !src.ends_with([' ', '\n']) => src.push('\n'),
+                    6 => src.push_str(["a", "7", "å"][next(3)]),
+                    _ if !src.is_empty() && !src.ends_with([' ', '\n']) => src.push(' '),
+                    _ => src.push('b'),
+                }
+            }
+            // Left out: a marker alone on a line (a list elsewhere, text here), and a line
+            // break that is kept with a space, or nothing, before it.
+            let odd = |l: &str| {
+                starts_block(l) && list_marker(l).is_none() || l == "\\" || l.ends_with(" \\")
+            };
+            if !src.lines().any(odd) {
+                checked += usize::from(check(src.trim()));
+            }
+        }
+        assert!(checked > 1000, "{checked}");
     }
 }
