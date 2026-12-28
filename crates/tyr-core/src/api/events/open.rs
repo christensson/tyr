@@ -20,7 +20,7 @@ pub struct OpenRow {
     pub word: String,
     /// The item's id.
     pub id: String,
-    /// The item's name, or the result's run.
+    /// The item's name, or the run of the result or the file.
     pub name: String,
     pub title: String,
     /// Why it is open, or what else there is to say of it.
@@ -37,15 +37,18 @@ const OTHER_TARGETS: &str = "other targets that do not pass";
 /// The last group, which is not open: the model's rules that excuse something.
 pub const EXCUSED: &str = "excused by the model's rules";
 
+/// Of a target whose results stand at an item before.
+pub const RESULTS_ABOVE: &str = "results above";
+
 /// What the run of `r` leaves open, the worst first, then what the model excuses: files that
 /// cannot be relied on, the items of each status that `--strict` does not accept, with the
 /// targets that keep them from passing and the results of those that failed or are not
 /// concluded, and the targets that do not pass and link to none of these. Whatever does not
 /// pass is in one group; what passes is only counted.
 pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
-    let mut out = Vec::new();
-    files(r, &mut out);
     let sections: Vec<Section> = r.types.iter().map(|t| Section::new(ws, t)).collect();
+    let mut out = Vec::new();
+    files(r, &sections, &mut out);
     // Which of several sections, or links of one, a group is of.
     let several = r.types.len() > 1;
     let of = |t: &TypeSection, link: Option<&str>| match (several, link) {
@@ -134,7 +137,7 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
 
 /// The files with an error, each with what is wrong there: an event of it may count for
 /// nothing, or a failure be missing. The errors themselves are the diagnostics.
-fn files(r: &EventsResult, out: &mut Vec<OpenRow>) {
+fn files(r: &EventsResult, sections: &[Section], out: &mut Vec<OpenRow>) {
     let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
     for d in r
         .diagnostics
@@ -172,8 +175,18 @@ fn files(r: &EventsResult, out: &mut Vec<OpenRow>) {
             if errors.len() == 1 { "" } else { "s" },
             codes.join(", ")
         ));
+        // The runs in it, as far as they can be told.
+        let mut runs: Vec<String> = Vec::new();
+        for s in sections {
+            for (src, run) in s.t.sources.iter().zip(&s.runs) {
+                if src.file == file && !run.is_empty() && !runs.contains(run) {
+                    runs.push(run.clone());
+                }
+            }
+        }
         out.push(OpenRow {
             level: 1,
+            name: first_names(&runs),
             text: why.join("; "),
             file: file.to_string(),
             line: errors[0].line,
@@ -317,7 +330,7 @@ impl<'a> Section<'a> {
             name: l.name.clone(),
             title: ws.summary_ref(l.at).title,
             text: match above {
-                true => "results above".to_string(),
+                true => RESULTS_ABOVE.to_string(),
                 false => why.join("; "),
             },
             ..OpenRow::default()

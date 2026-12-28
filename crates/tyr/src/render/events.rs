@@ -5,8 +5,8 @@ use tyr_core::api::ItemSummary;
 use tyr_core::api::events::words::first_names;
 pub use tyr_core::api::events::words::{linking_words, qualified, target_words};
 use tyr_core::api::events::{
-    CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RunRow, ScopeRule, SourceRow, Status,
-    StatusRow, Through, TypeSection, Verdict, letter,
+    CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
+    SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -670,9 +670,9 @@ pub fn below_words(rows: &[&OpenRow], cell: impl Fn(&str) -> String) -> Vec<Stri
                 true => names.join(", "),
                 false => first_names(&names),
             };
-            match text.is_empty() {
-                true => format!("{names} {word}"),
-                false => format!("{names} {word} ({})", cell(text)),
+            match cell(text).as_str() {
+                "" => format!("{names} {word}"),
+                text => format!("{names} {word} ({text})"),
             }
         })
         .collect()
@@ -752,13 +752,13 @@ fn open_text(s: &Styles, rows: &[OpenRow], out: &mut String) {
                         format!("← {}", parts.join("; "))
                     }
                 };
-                let (name, tail) = match r.file.is_empty() {
-                    true => (r.name.clone(), tail),
-                    false => (format!("{}:{}", r.file, r.line), r.text.clone()),
+                let (name, title, tail) = match r.file.is_empty() {
+                    true => (r.name.clone(), &r.title, tail),
+                    false => (format!("{}:{}", r.file, r.line), &r.name, r.text.clone()),
                 };
                 let plain = name.chars().count();
                 let indent = format!("{indent}  ");
-                open_line(s, &indent, (s.key(&name), plain), &r.title, &tail, out);
+                open_line(s, &indent, (s.key(&name), plain), title, &tail, out);
             }
             2 if item && rows.get(k + 1).is_none_or(|x| x.level < 3) => {}
             2 => {
@@ -791,6 +791,87 @@ fn open_text(s: &Styles, rows: &[OpenRow], out: &mut String) {
             }
         }
     }
+}
+
+/// The rows of [`tyr_core::api::events::open`] for a report: a line for each item, file and
+/// rule, with the targets that keep an item from passing, the first 50 and how many more, but
+/// each group with its count; `below`: whether the report lists every item further down.
+pub fn open_markdown(
+    rows: &[OpenRow],
+    below: bool,
+    cell: impl Fn(&str) -> String,
+    title: impl Fn(&str) -> String,
+) -> String {
+    const SHOWN: usize = 50;
+    let place = match below {
+        true => "below",
+        false => "in the section `events`",
+    };
+    let mut out = String::new();
+    let mut shown = 0;
+    let mut k = 0;
+    while let Some(group) = rows.get(k) {
+        let held = &rows[k + 1..];
+        let held = &held[..held.iter().take_while(|r| r.level > 0).count()];
+        k += 1 + held.len();
+        // Its items, or its targets where it has none, each with what stands below it.
+        let top = held.first().map_or(1, |r| r.level);
+        let lines: Vec<&[OpenRow]> = (held.chunk_by(|_, r| r.level > top)).collect();
+        // What the model excuses is a rule each, not an item: never left out.
+        let n = match group.word == EXCUSED {
+            true => lines.len(),
+            false => lines.len().min(SHOWN - shown),
+        };
+        if group.word != EXCUSED {
+            shown += n;
+        }
+        let of = match group.title.is_empty() {
+            true => String::new(),
+            false => format!(", {}", cell(&group.title)),
+        };
+        let all_left = match (n, lines.len()) {
+            (0, 1..) => format!(": {place}"),
+            _ => String::new(),
+        };
+        out.push_str(&format!(
+            "- {} ({}){of}{all_left}\n",
+            group.word, group.text
+        ));
+        for line in &lines[..n] {
+            let (r, held) = (&line[0], &line[1..]);
+            let held: Vec<&OpenRow> = held.iter().filter(|r| r.level == 2).collect();
+            // Here no result stands above: the section of the event type has them.
+            let mut words = below_words(&held, |t| match t == RESULTS_ABOVE {
+                true => String::new(),
+                false => cell(t),
+            });
+            let from = if words.is_empty() { "" } else { "← " };
+            words.extend((!r.text.is_empty()).then(|| cell(&r.text)));
+            let words = words.join("; ");
+            let words = match (words.is_empty(), r.file.is_empty(), from) {
+                (true, ..) => words,
+                (_, false, _) => format!(": {words}"),
+                (_, true, "") => format!(" ({words})"),
+                (_, true, from) => format!(" {from}{words}"),
+            };
+            let (name, what) = match r.file.is_empty() {
+                true => (cell(&r.name), title(&r.title)),
+                false => (cell(&format!("{}:{}", r.file, r.line)), cell(&r.name)),
+            };
+            // A target says its outcome beside its name, as in the text of `events`.
+            let outcome = if r.level == 2 { &r.word } else { "" };
+            let what: String = [outcome, &what]
+                .into_iter()
+                .filter(|w| !w.is_empty())
+                .map(|w| format!(" {w}"))
+                .collect();
+            out.push_str(&format!("  - **{name}**{what}{words}\n"));
+        }
+        if n > 0 && n < lines.len() {
+            out.push_str(&format!("  - and {} more, {place}\n", lines.len() - n));
+        }
+    }
+    out
 }
 
 /// The sources of a section in one line: how many of each type, how many events each holds,
@@ -880,23 +961,6 @@ fn section_in_short(s: &Styles, t: &TypeSection, out: &mut String) {
     totals_text(s, t, out);
 }
 
-/// The files that hold no event of any type, when others do: a run that stopped at once leaves
-/// such a file, and nothing else says so.
-fn without_events(r: &EventsResult) -> Option<String> {
-    let names: Vec<String> = (r.files.iter())
-        .filter(|f| f.events == 0)
-        .map(|f| f.file.clone())
-        .collect();
-    (!names.is_empty() && names.len() < r.files.len()).then(|| {
-        format!(
-            "no event in {} of {}: {}",
-            names.len(),
-            count_of(r.files.len(), "file"),
-            first_names(&names)
-        )
-    })
-}
-
 impl Text for EventsResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -946,7 +1010,7 @@ impl Text for EventsResult {
                 s.cmd(&d.message)
             ));
         }
-        if let Some(line) = without_events(self) {
+        if let Some(line) = self.without_events() {
             out.push_str(&format!("{}\n", s.warn(&line)));
         }
         for n in &self.notes {

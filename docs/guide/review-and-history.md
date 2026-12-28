@@ -299,7 +299,10 @@ a change report (`67 items changed and 3 with only a review`).
 `--events PATH` (repeatable; quote a glob) adds what a run's events say, as
 [`tyr events`](events.md) gives it: their verdict with each event type's counts, a section
 per event type headed by its label, and each file with its SHA-256 in the manifest.
-`--group-by` adds the table of `tyr events --group-by` to each.
+`--group-by` adds the table of `tyr events --group-by` to each. **The run in short** stands
+below the verdict: [what the run leaves open](events.md#what-a-run-leaves-open-first), a line for
+each item with the tests that keep it from passing, at most 50 of them and how many more, and
+what the model excuses. It is there with `--summary` too.
 
 ### A change
 

@@ -341,6 +341,12 @@ pub struct EventsVerdict {
     pub files: usize,
     #[serde(skip)]
     pub events: usize,
+    /// What the run leaves open, for text output: every row stands in the section `events`.
+    #[serde(skip)]
+    pub open: Vec<super::events::OpenRow>,
+    /// The files without an event beside others that have some, in words, for text output.
+    #[serde(skip)]
+    pub without_events: Option<String>,
     pub errors: usize,
     pub warnings: usize,
     pub types: Vec<EventTypeVerdict>,
@@ -1021,8 +1027,10 @@ fn verdict(s: &State) -> Verdict {
 }
 
 /// The counts of what the events say.
-fn events_verdict(e: &super::events::EventsResult) -> EventsVerdict {
+fn events_verdict(ws: &Workspace, e: &super::events::EventsResult) -> EventsVerdict {
     EventsVerdict {
+        open: super::events::open(ws, e),
+        without_events: e.without_events(),
         ok: e.ok,
         all_pass: e.all_pass,
         overall: e.overall(),
@@ -1105,7 +1113,7 @@ fn baseline(
     }
     if wants(Section::Verdict) {
         let mut v = verdict(&s);
-        v.events = events.as_ref().map(events_verdict);
+        v.events = events.as_ref().map(|e| events_verdict(ws, e));
         r.verdict = Some(v);
     }
     if wants(Section::Events) {

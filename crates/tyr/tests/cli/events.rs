@@ -1004,7 +1004,7 @@ fn counts_per_value_of_a_field() {
     assert!(r.stdout.contains("| **R-3** "), "{}", r.stdout);
     let r = report(&["--summary"]);
     assert!(r.stdout.contains(table), "{}", r.stdout);
-    assert!(!r.stdout.contains("**R-3**"), "{}", r.stdout);
+    assert!(!r.stdout.contains("| **R-3** "), "{}", r.stdout);
 
     for (args, want) in [
         (
@@ -1252,6 +1252,84 @@ fn a_short_answer_hides_nothing() {
         }
     }
     assert!(judged > 30, "{judged}");
+}
+
+/// <tyr-item id="d8b6a2f4-3e71-4c09-9a5d-7f1e0c4b2d83" type="integrationtest">
+/// `report --events` says below its verdict, with `--summary` too, what the run leaves open: the
+/// first 50 items with the tests that keep them from passing and how many more, a group none of
+/// whose items is shown with its count, a file cut short with its run, and a file without an
+/// event; and nothing where everything passes.
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_report_says_in_short_what_is_open() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        concat!(
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: test\n  - name: req\n",
+            "links:\n  - {name: verifies, from: test, to: req}\n",
+            "event_sources:\n  - {name: run, default_event: result, fields: [{name: rig, type: string}]}\n",
+            "events:\n  - name: result\n    targets: test\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+        ),
+    );
+    let id = |kind: char, n: usize| format!("{kind}{n:07}-0000-4000-8000-000000000000");
+    let (mut items, mut fails, mut passes) = (String::new(), String::new(), String::new());
+    for n in 1..=54 {
+        let (r, t) = (id('a', n), id('b', n));
+        items += &format!("<tyr-item id=\"{r}\" type=\"req\">\nR{n} [x]\n</tyr-item>\n\n");
+        items += &format!(
+            "<tyr-item id=\"{t}\" type=\"test\">\nT{n}\n<tyr-link type=\"verifies\" target=\"{r}\"/>\n</tyr-item>\n\n"
+        );
+        passes += &format!("<tyr-event target=\"{t}\" status=\"passed\"/>\n");
+        // The last one passes in the file cut short.
+        if n < 54 {
+            fails += &format!("<tyr-event target=\"{t}\" status=\"failed\"/>\n");
+        }
+    }
+    write_file(p, "r.md", &items);
+    let run = |rig: &str, close: &str, events: &str| {
+        format!("<tyr-event-source type=\"run\" rig=\"{rig}\"{close}>\n{events}")
+    };
+    write_file(p, "a.log", &run("rig-1", "/", &fails));
+    let one = format!(
+        "<tyr-event target=\"{}\" status=\"passed\"/>\n",
+        id('b', 54)
+    );
+    write_file(p, "b.log", &run("rig-2", "", &one));
+    write_file(p, "c.log", "");
+    write_file(p, "good.log", &run("rig-1", "/", &passes));
+    let report = |args: &[&str]| tyr(p, &[&["report"], args].concat()).stdout;
+    let bad = ["--events", "[abc].log"];
+    for (more, place) in [
+        (&[][..], "below"),
+        (&["--summary"], "in the section `events`"),
+    ] {
+        let out = report(&[&bad[..], more].concat());
+        let start = concat!(
+            "**The run in short:**\n\n",
+            "- cannot be relied on (1)\n",
+            "  - **b.log:1** rig-2: cut short, no closing tag; 1 error: event-source-unclosed\n",
+            "- fail (53)\n",
+            "  - **a0000001** R1 \\[x\\] ← b0000001 fail\n",
+        );
+        assert!(out.contains(start), "{out}");
+        // The file and 49 items.
+        assert!(out.contains("  - **a0000049** "), "{out}");
+        assert!(!out.contains("  - **a0000050** "), "{out}");
+        let end = format!(
+            "  - and 4 more, {place}\n- not concluded (1): {place}\n- no event in 1 of 3 files: c.log\n\n<details>"
+        );
+        assert!(out.contains(&end), "{end}\n{out}");
+    }
+    let good = report(&["--events", "good.log"]);
+    assert!(good.contains("54 pass"), "{good}");
+    assert!(!good.contains("in short"), "{good}");
 }
 
 /// <tyr-item id="29ec5225-b95e-4444-95c8-0d98acf1b437" type="integrationtest">

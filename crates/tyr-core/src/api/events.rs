@@ -33,7 +33,7 @@ mod stale;
 mod through;
 mod view;
 pub mod words;
-pub use open::{EXCUSED, OpenRow, open};
+pub use open::{EXCUSED, OpenRow, RESULTS_ABOVE, open};
 use outdated::{Head, Other, Readings, Run, Versions};
 use runs::Runs;
 use scope::Scope;
@@ -632,6 +632,23 @@ impl EventsResult {
     /// The events in the files, of whatever type.
     pub fn event_count(&self) -> usize {
         self.files.iter().map(|f| f.events).sum()
+    }
+
+    /// The files that hold no event of any type, when others do: a run that stopped at once
+    /// leaves such a file, and nothing else says so.
+    pub fn without_events(&self) -> Option<String> {
+        let names: Vec<String> = (self.files.iter())
+            .filter(|f| f.events == 0)
+            .map(|f| f.file.clone())
+            .collect();
+        (!names.is_empty() && names.len() < self.files.len()).then(|| {
+            format!(
+                "no event in {} of {} files: {}",
+                names.len(),
+                self.files.len(),
+                words::first_names(&names)
+            )
+        })
     }
 
     /// What the whole run comes to.

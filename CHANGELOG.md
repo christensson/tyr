@@ -409,7 +409,8 @@ pre-release and builds from source.
 - U7: words only. `tyr events --summary` starts with what the run leaves open, in groups, each
   item with its failing tests and their results by run, place and note, and counts the rest: the
   sources too, with those that hold the fewest events. Files without an event are named, with
-  and without `--summary`. Every verdict, exit status, last line and JSON value is as before. No
+  and without `--summary`. `tyr report --events` starts with the same in a line for each item
+  (`The run in short`). Every verdict, exit status, last line and JSON value is as before. No
   case changed.
 
 ### Added
