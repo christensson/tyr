@@ -222,10 +222,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
 
     // The check, as `tyr check` reports it for the same paths.
     let model_file = model.rel_path(&model.model_path);
-    let diagnostics: Vec<_> = crate::check::check(&world)
-        .into_iter()
-        .filter(|d| scope.contains(&d.file) || d.file == model_file)
-        .collect();
+    let diagnostics = super::check::diagnostics(ws, &scope, false, false);
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == crate::diagnostic::Severity::Error)

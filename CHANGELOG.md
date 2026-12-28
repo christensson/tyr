@@ -478,6 +478,9 @@ pre-release and builds from source.
   a report on a change lists an item of another project as modified for them. The hash of every
   item without such an attribute is as before, and no fingerprint changes: no link becomes
   suspect. The one recorded hash of the case `unknown-attribute` changed; no other case did.
+- U5: `tyr info` counts the warning `no-items` too, as `tyr check` does for the same paths: over
+  paths or a project without an item it said `0 warnings` where `check` gave one. No other
+  number changed. Cases `no-items` and `coverage-none-written` changed in this count.
 
 ### Added
 

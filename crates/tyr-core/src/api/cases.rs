@@ -169,6 +169,9 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         }
     }
     let mut v = json!({"check": checked, "coverage": covered, "info": info});
+    if v["info"].get("error").is_none() {
+        assert_same_numbers(&mut ws, &check.paths, &v["info"]);
+    }
     // A run's files: what `events` says of them (ADR 0044).
     let events = event_paths(args);
     if !events.is_empty() {
@@ -193,6 +196,41 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
     v["report"] = baseline_report(&ws, args);
     normalised(&mut v, &roots);
     v
+}
+
+/// `info`'s numbers are those of the commands that show each on its own, on the same paths:
+/// a number that differed would be a second truth (SW-CHECK-13).
+fn assert_same_numbers(ws: &mut Workspace, paths: &[String], info: &Value) {
+    let scope = super::scope::Scope::resolve(ws, paths).unwrap();
+    let check = CheckArgs {
+        paths: paths.to_vec(),
+        ..Default::default()
+    };
+    let checked = super::check::run(ws, &check).unwrap();
+    assert_eq!(
+        info["check"],
+        json!({"errors": checked.errors, "warnings": checked.warnings}),
+        "info and check in {paths:?}"
+    );
+    if ws.project().model.reviewed_types().is_empty() {
+        assert!(info.get("review").is_none(), "{info}");
+        return;
+    }
+    let list = super::review::ReviewArgs {
+        list: true,
+        ..Default::default()
+    };
+    let listed = super::review::run(ws, &list).unwrap();
+    let count = |state: &str| {
+        (listed.links.iter())
+            .filter(|l| l.state == state && scope.contains(&l.item.file))
+            .count()
+    };
+    assert_eq!(
+        info["review"],
+        json!({"suspect": count("suspect"), "unreviewed": count("unreviewed")}),
+        "info and review --list in {paths:?}"
+    );
 }
 
 /// The report's arguments from a case's `args`: `--strict` and the paths; the others are
@@ -857,6 +895,7 @@ mod tests {
     /// type: a reviewed link's target changed in each way that makes it suspect, in each
     /// way that does not, and across projects), so that the near miss beside each fault is
     /// not reported;
+    /// the numbers of `info` are those of `check` and `review --list` on the same paths;
     /// `check --fix` takes away what it fixes and nothing else, a second time nothing more;
     /// and every diagnostic code has a case named after it, or listed in its `codes`,
     /// whose report gives it. CI runs it on Linux, macOS and Windows: one report per case.
@@ -872,6 +911,7 @@ mod tests {
     /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
     /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
     /// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
+    /// <tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diagnostic_cases() {

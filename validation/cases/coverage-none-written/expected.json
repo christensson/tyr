@@ -39,7 +39,7 @@
   "info": {
     "check": {
       "errors": 0,
-      "warnings": 0
+      "warnings": 1
     },
     "documents": {
       "by_file_type": {},
