@@ -8,6 +8,7 @@ use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::coverage::{Excused, covered_from_line, exception_lines, may_be_in_line};
+use tyr_core::api::wire::ModelEntry;
 
 use crate::api;
 use crate::drafts::{self, Of};
@@ -15,11 +16,13 @@ use crate::icons::{Icon, icon};
 use crate::leave::Leave;
 use crate::state::{Persp, store};
 use both::Edit;
+use place::Mark;
 
 mod both;
 mod cards;
 mod caret;
 mod diagram;
+mod place;
 pub(crate) mod rows;
 pub mod summary;
 
@@ -231,7 +234,10 @@ pub fn model() -> AnyView {
     // The keyboard in the text: on Edit, and after a check or a refused save, whose button
     // loses it while it waits.
     let typing = || crate::keyboard::to(&[".model-editor textarea"]);
-    // Edit starts from the file as it is now, not as last shown, in the Source.
+    // The line of the Source one was led to.
+    let mark = RwSignal::new(None::<Mark>);
+    // Edit starts from the file as it is now, not as last shown, in the Source, on the line one
+    // was led to.
     let start = move || {
         show_view(true);
         fetch_raw(Box::new(move |text, hash| {
@@ -239,7 +245,12 @@ pub fn model() -> AnyView {
             if draft.try_with_untracked(Option::is_none) == Some(true) {
                 verdict.set(None);
                 restored.set(false);
+                let at = mark
+                    .with_untracked(|m| (m.as_ref().filter(|m| m.text == text)).map(|m| m.line));
                 draft.set(Some(Edit::start(text, hash)));
+                if let Some(line) = at {
+                    caret::go_to(line);
+                }
                 typing();
             }
         }));
@@ -298,6 +309,45 @@ pub fn model() -> AnyView {
     // Save waits for the choice.
     let asks = crate::effects::memo(move || {
         draft.with(|d| d.as_ref().is_some_and(|d| d.theirs.is_some()))
+    });
+    // Of the ways to a line, only the last one asked for.
+    let way = crate::latest::Latest::of_view();
+    crate::effects::effect(move || {
+        let _ = project.get();
+        if !source.get() {
+            mark.set(None);
+        }
+    });
+    // The text the Source shows: the one being edited, else the file's.
+    let shown = move || {
+        (draft.with_untracked(|d| d.as_ref().map(|d| d.text.clone()))).or_else(|| {
+            raw.with_untracked(|r| match r {
+                Some(Ok(v)) => v["text"].as_str().map(str::to_string),
+                _ => None,
+            })
+        })
+    };
+    let to_line = Callback::new(move |line: usize| {
+        show_view(true);
+        if editing.get_untracked() {
+            caret::go_to(line);
+            typing();
+        } else if let Some(text) = shown() {
+            mark.set(Some(Mark { line, text }));
+            place::show_mark();
+            to_edit();
+        }
+    });
+    let to_entry = Callback::new(move |entry: Option<ModelEntry>| {
+        show_view(true);
+        if let (Some(entry), Some(text)) = (entry, shown()) {
+            let of = text.clone();
+            place::of_entry(&way, &text, &entry, move |line| {
+                if shown().as_ref() == Some(&of) {
+                    to_line.run(line);
+                }
+            });
+        }
     });
     let run = move |write: bool| {
         let Some(d) = draft.get_untracked() else {
@@ -419,7 +469,7 @@ pub fn model() -> AnyView {
                 }))}
             </div>
             {part(move || if !source.get() {
-                summary::summary(structured, info)
+                summary::summary(structured, info, raw, to_entry, to_line)
             } else { view! {
             <div class="model-file">
                 <div class="toolbar">
@@ -436,7 +486,9 @@ pub fn model() -> AnyView {
                         <div class="model-editor" data-form=Of::Model.key() on:keydown=on_key>
                             {part(move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> }))}
                             {both::notices(draft, chosen)}
-                            <textarea class="source" rows="30" spellcheck="false" aria-label="tyr-model.yaml"
+                            <div class="numbered">
+                            {place::gutter(move || draft.with(|d| d.as_ref().map(|d| d.text.clone()).unwrap_or_default()))}
+                            <textarea class="source" wrap="off" spellcheck="false" aria-label="tyr-model.yaml"
                                 prop:value=move || draft.with(|d| d.as_ref().map(|d| tyr_core::diff::in_text_box(&d.text)).unwrap_or_default())
                                 on:input=move |ev| {
                                     let t = event_target_value(&ev);
@@ -444,10 +496,13 @@ pub fn model() -> AnyView {
                                     leave.stay();
                                     verdict.set(None);
                                     kept();
-                                }></textarea>
+                                }
+                                on:scroll=move |ev| place::follow_scroll(&ev)></textarea>
+                            </div>
                             <div role="status" aria-live="polite">
-                                {part(move || verdict.get().map(|(t, err)| view! {
-                                    <pre class=if err { "verdict error-text" } else { "verdict" }>{crate::shell::said(&t)}</pre>
+                                {part(move || verdict.get().map(|(t, err)| match err {
+                                    true => place::error(t, shown(), to_line),
+                                    false => view! { <pre class="verdict">{crate::shell::said(&t)}</pre> }.into_any(),
                                 }))}
                             </div>
                             <div class="actions">
@@ -463,7 +518,7 @@ pub fn model() -> AnyView {
                     }.into_any()
                 } else {
                     match raw.get() {
-                        Some(Ok(v)) => view! { <pre class="source">{v["text"].as_str().unwrap_or("").to_string()}</pre> }.into_any(),
+                        Some(Ok(v)) => place::reading(v["text"].as_str().unwrap_or("").to_string(), mark),
                         Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                         None => crate::shell::loading_block("Loading…"),
                     }
@@ -530,7 +585,7 @@ mod tests {
             let s = &src[src.find(from).unwrap_or_else(|| panic!("{from}"))..];
             &s[..s.find(to).unwrap()]
         };
-        assert!(part("on:input=move", "}></textarea>").contains("kept();"));
+        assert!(part("on:input=move", "on:scroll=move").contains("kept();"));
         assert!(part("let kept = move", "\n    };").contains("drafts::keep(&p, &Of::Model"));
         assert!(
             part("let (p, writable) = of.get();", "\n    });")

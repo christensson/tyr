@@ -74,7 +74,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`
   (`describe/events.rs` the words about events, from the model or its JSON, for both UIs),
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
-  (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `trace.rs` the trace schema
+  (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `lines.rs` the line of
+  each entry and those an error is about (`ops/model_lines`), `trace.rs` the trace schema
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
@@ -144,7 +145,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
   `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
-  Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
+  Summary, `model/diagram.rs` its diagram, `model/both.rs` the text being edited when the file changes too,
+  `model/caret.rs` its text box, `model/place.rs` line numbers and the way to a line), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
   view), `builder.rs` (its query builder), `change.rs` (Change N items…: the chosen items
   together, looked at first; ADR 0052), `asked.rs` (what a new item is asked for),

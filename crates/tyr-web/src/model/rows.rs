@@ -636,6 +636,8 @@ pub struct LinkTypeRow {
     pub name: String,
     /// The first rule of its name; a later one reads "″ same".
     pub first: bool,
+    /// Which of the rules of its name written in this file it is, from 0.
+    pub nth: usize,
     pub up: bool,
     /// Empty: any type.
     pub from: Vec<String>,
@@ -650,6 +652,7 @@ pub struct LinkTypeRow {
 /// The model's link rules, in its order.
 pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
     let mut seen: Vec<String> = Vec::new();
+    let mut written: Vec<String> = Vec::new();
     rules(m)
         .into_iter()
         .zip(m["links"].as_array().into_iter().flatten())
@@ -701,12 +704,18 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
                     ),
                 ));
             }
+            let taken = list(&l["taken_from"]).join(", ");
+            let nth = written.iter().filter(|w| **w == r.name).count();
+            if taken.is_empty() {
+                written.push(r.name.clone());
+            }
             LinkTypeRow {
                 first,
+                nth,
                 up: r.up,
                 coverage,
                 review: r.review,
-                taken: list(&l["taken_from"]).join(", "),
+                taken,
                 name: r.name,
                 from: r.from,
                 to: r.to,

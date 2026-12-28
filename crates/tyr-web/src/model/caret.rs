@@ -83,6 +83,34 @@ pub fn put_text(old: &str, new: &str) {
     t.set_scroll_top((top + by * high) as i32);
 }
 
+/// Where the text of line `line` (from 1) begins in `text`, after its indent, in the units a
+/// text box counts in.
+fn start_of(text: &str, line: usize) -> u32 {
+    let mut at = 0;
+    for (k, l) in text.split('\n').enumerate() {
+        if k + 1 == line {
+            return at + (l.len() - l.trim_start_matches([' ', '\t']).len()) as u32;
+        }
+        at += l.encode_utf16().count() as u32 + 1;
+    }
+    at.saturating_sub(1)
+}
+
+/// Put the caret on line `line` (from 1), a third down the text box, once that is drawn. The
+/// caret alone: chosen text would be gone with the next letter.
+pub fn go_to(line: usize) {
+    crate::keyboard::drawn(move || {
+        let Some(t) = text_box() else {
+            return false;
+        };
+        let at = start_of(&t.value(), line);
+        let _ = t.set_selection_range(at, at);
+        let above = f64::from(t.client_height()) / 3.0;
+        t.set_scroll_top((line as f64 * line_height(&t) - above) as i32);
+        true
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +143,27 @@ mod tests {
         moves("a: 1\nb: 2\nc: |3", "x|");
         for k in 0..=old.encode_utf16().count() as u32 {
             assert_eq!(Moved::new(old, old).caret(k), k);
+        }
+    }
+
+    /// <tyr-item id="d0dc7038-960d-49a2-8a74-793b741f37dd" type="unittest">
+    /// Led to a line of the model's text, the caret stands where the text of that very line
+    /// begins, after its indent, counted as a text box counts; of a line past the end at the end.
+    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_caret_goes_to_a_line() {
+        let t = "# é 😀\nitems:\n  - name: a\n\n\tb";
+        let wide = |s: &str| s.encode_utf16().count() as u32;
+        for (line, before) in [
+            (1, ""),
+            (2, "# é 😀\n"),
+            (3, "# é 😀\nitems:\n  "),
+            (4, "# é 😀\nitems:\n  - name: a\n"),
+            (5, "# é 😀\nitems:\n  - name: a\n\n\t"),
+            (9, t),
+        ] {
+            assert_eq!(start_of(t, line), wide(before), "{line}");
         }
     }
 }

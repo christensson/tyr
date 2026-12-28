@@ -35,6 +35,29 @@ fn need(o: &mut String, n: Option<&str>) {
     }
 }
 
+/// The way to an entry in the Source (address `href`), as `ops/model_lines` tells it apart:
+/// its list, its name, and which of that name it is. `what` it is, for who hears the link
+/// alone. Not for what is taken from another project, whose file it is in.
+struct Entry<'a> {
+    href: &'a str,
+    section: &'a str,
+    name: &'a str,
+    nth: usize,
+    what: &'a str,
+}
+
+fn to_source(o: &mut String, e: &Entry) {
+    o.push_str(&format!(
+        "<a class=\"mt-src\" href=\"{}\" data-view=\"source\" data-section=\"{}\" data-name=\"{}\" data-nth=\"{}\" title=\"Show it in the Source, at its line\">Source<span class=\"vh\"> of {} {}</span></a>",
+        escape(e.href),
+        e.section,
+        escape(e.name),
+        e.nth,
+        e.what,
+        escape(e.name)
+    ));
+}
+
 /// A type's name: a link to its card, or another project's type with the project muted.
 fn type_name(o: &mut String, t: &str) {
     match split_qualified(t) {
@@ -137,7 +160,7 @@ fn fields(o: &mut String, fs: &[FieldRow]) {
     o.push_str("</tbody></table>");
 }
 
-fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
+fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref, source: &str) {
     let name = escape(&t.name);
     o.push_str(&format!(
         "<article class=\"mt-card\" id=\"type-{name}\"><header class=\"mt-card-head\"><h4><code>{name}</code></h4><span class=\"mt-count\">"
@@ -156,9 +179,22 @@ fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
         }
     }
     o.push_str(&format!(
-        "</span><span class=\"mt-where\" title=\"Where its items are written\">{}</span></header>",
+        "</span><span class=\"mt-where\" title=\"Where its items are written\">{}</span>",
         escape(&t.place)
     ));
+    if t.taken.is_empty() {
+        to_source(
+            o,
+            &Entry {
+                href: source,
+                section: "items",
+                name: &t.name,
+                nth: 0,
+                what: "item type",
+            },
+        );
+    }
+    o.push_str("</header>");
     let mut facts = String::new();
     let mut fact = |k: &str, body: &dyn Fn(&mut String)| {
         facts.push_str(&format!("<dt>{k}</dt><dd>"));
@@ -225,7 +261,7 @@ fn table_head(o: &mut String, id: &str, title: &str, cols: &[&str]) {
 
 const TABLE_END: &str = "</tbody></table></div></section>";
 
-fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
+fn link_types(o: &mut String, m: &Value, info: Option<&Value>, source: &str) {
     table_head(
         o,
         "links",
@@ -246,6 +282,18 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
         if !l.taken.is_empty() {
             o.push(' ');
             pill(o, "taken", "dim", &format!("taken from {}", l.taken));
+        } else {
+            o.push(' ');
+            to_source(
+                o,
+                &Entry {
+                    href: source,
+                    section: "links",
+                    name: &l.name,
+                    nth: l.nth,
+                    what: "link type",
+                },
+            );
         }
         o.push_str("</th><td>");
         type_list(o, &l.from);
@@ -354,11 +402,22 @@ pub fn judged(events: &[EventWords]) -> String {
 }
 
 /// A card of an event type or source: its head, its facts and its fields.
-fn event_card(o: &mut String, id: &str, head: &str, facts: &[(&str, String)], fs: &[FieldRow]) {
+fn event_card(
+    o: &mut String,
+    id: &str,
+    head: &str,
+    entry: Option<Entry>,
+    facts: &[(&str, String)],
+    fs: &[FieldRow],
+) {
     o.push_str(&format!(
-        "<article class=\"mt-card\" id=\"{}\"><header class=\"mt-card-head\"><h4>{head}</h4></header>",
+        "<article class=\"mt-card\" id=\"{}\"><header class=\"mt-card-head\"><h4>{head}</h4>",
         escape(id)
     ));
+    if let Some(e) = &entry {
+        to_source(o, e);
+    }
+    o.push_str("</header>");
     let facts: String = (facts.iter())
         .map(|(k, v)| format!("<dt>{k}</dt><dd>{v}</dd>"))
         .collect();
@@ -372,7 +431,7 @@ fn event_card(o: &mut String, id: &str, head: &str, facts: &[(&str, String)], fs
 }
 
 /// The event types and the event sources, in the words of `tyr model`.
-fn events(o: &mut String, m: &Value) {
+fn events(o: &mut String, m: &Value, source: &str) {
     let display = tyr_core::display::ModelDisplay::from_model_json(m).display;
     let html = |f: &dyn Fn(&mut String)| {
         let mut o = String::new();
@@ -408,7 +467,15 @@ fn events(o: &mut String, m: &Value) {
             escape(&e.label)
         );
         let fs = rows::field_rows(&m["events"][k]["fields"], &display);
-        event_card(o, &format!("event-type-{}", e.name), &head, &facts, &fs);
+        let entry = e.taken.is_none().then_some(Entry {
+            href: source,
+            section: "events",
+            name: &e.name,
+            nth: 0,
+            what: "event type",
+        });
+        let id = format!("event-type-{}", e.name);
+        event_card(o, &id, &head, entry, &facts, &fs);
     }
     if !types.is_empty() {
         o.push_str("</section>");
@@ -433,7 +500,15 @@ fn events(o: &mut String, m: &Value) {
         }
         let fs = rows::field_rows(&m["event_sources"][k]["fields"], &display);
         let head = format!("<code>{}</code>", escape(&e.name));
-        event_card(o, &format!("event-source-{}", e.name), &head, &facts, &fs);
+        let entry = e.taken.is_none().then_some(Entry {
+            href: source,
+            section: "event_sources",
+            name: &e.name,
+            nth: 0,
+            what: "event source",
+        });
+        let id = format!("event-source-{}", e.name);
+        event_card(o, &id, &head, entry, &facts, &fs);
     }
     if !sources.is_empty() {
         o.push_str("</section>");
@@ -580,17 +655,18 @@ fn layouts(o: &mut String, m: &Value) {
 }
 
 /// The item types as cards, then the link types, events, external projects, documents, autolinks
-/// and layouts, of model `m` with `info`'s counts (none while it is read).
-pub fn html(m: &Value, info: Option<&Value>, search: SearchHref) -> String {
+/// and layouts, of model `m` with `info`'s counts (none while it is read); `source` is the
+/// Source's address.
+pub fn html(m: &Value, info: Option<&Value>, search: SearchHref, source: &str) -> String {
     let mut o = String::with_capacity(8192);
     o.push_str("<section id=\"types\"><h3>Item types</h3>");
     for t in rows::type_cards(m) {
         let count = info.map(|i| i["items_by_type"][t.name.as_str()].as_u64().unwrap_or(0));
-        card(&mut o, &t, count, search);
+        card(&mut o, &t, count, search, source);
     }
     o.push_str("</section>");
-    link_types(&mut o, m, info);
-    events(&mut o, m);
+    link_types(&mut o, m, info, source);
+    events(&mut o, m, source);
     externals(&mut o, m, info);
     documents(&mut o, m);
     autolinks(&mut o, m);
@@ -612,7 +688,7 @@ mod tests {
     #[test]
     fn hidden_labels_stay_in_the_pane() {
         let m = json!({"items": [{"name": "req", "fields": [{"name": "state"}]}]});
-        let h = html(&m, None, &|q: &str| format!("/p/x/search?q={q}"));
+        let h = html(&m, None, &|q: &str| format!("/p/x/search?q={q}"), "/s");
         assert!(h.contains("<span class=\"vh\">"), "{h}");
         let css = include_str!("../../static/tyr.css");
         let rule = (css.lines())
@@ -642,7 +718,7 @@ mod tests {
         let info = json!({"items_by_type": {"req": 2}, "links_by_type": {"verifies": 5},
             "externals": [{"id": "tyr/x", "available": true, "items": 4, "links": 1}]});
         let search = |q: &str| format!("/p/x/search?q={q}");
-        let h = html(&m, Some(&info), &search);
+        let h = html(&m, Some(&info), &search, "/s");
         assert!(h.contains("<span class=\"mt-val\">&lt;b&gt;</span>"), "{h}");
         assert!(!h.contains("<b>") && !h.contains("style="));
         assert!(h.contains("https://b.example.com/&quot;$1"));
@@ -667,7 +743,7 @@ mod tests {
         assert!(h.contains(">read-only</span>"));
         assert!(h.contains(">at version v&lt;2&gt;</div>"), "{h}");
         // Before `info` is read: no counts yet.
-        let h = html(&m, None, &search);
+        let h = html(&m, None, &search, "/s");
         assert!(!h.contains("no items yet") && !h.contains("items</a>"));
     }
 
@@ -694,7 +770,7 @@ mod tests {
                  "out_of_scope": [{"items": "type == \"req\"", "sources": null, "reason": "Not <here>."}]},
                 {"name": "size", "label": "Sizes", "targets": ["req"]}]
         });
-        let h = html(&m, None, &|q: &str| q.to_string());
+        let h = html(&m, None, &|q: &str| q.to_string(), "/s");
         for want in [
             "<section id=\"events\"><h3>Event types</h3>",
             "id=\"event-type-result\"",
@@ -731,10 +807,48 @@ mod tests {
         m.as_object_mut()
             .unwrap()
             .retain(|k, _| !k.starts_with("event"));
-        let h = html(&m, None, &|q: &str| q.to_string());
+        let h = html(&m, None, &|q: &str| q.to_string(), "/s");
         assert!(!h.to_lowercase().contains("event"), "{h}");
         assert!(judged(&EventWords::from_model_json(&m)).is_empty());
         assert!(rows::contents(&m).iter().all(|c| !c.0.starts_with("event")));
+    }
+
+    /// <tyr-item id="50968b85-3430-4f60-9c3e-1010469f4037" type="unittest">
+    /// Each item type, link rule, event type and event source leads to its own entry in the
+    /// Source, also where a link type or an event type has the name of an item type and a link
+    /// type has several rules, whose lines are found in the file; what is taken from another
+    /// project leads nowhere and is not counted.
+    /// <tyr-link type="verifies" target="7db55cd7-720e-4f7a-b2b4-9b006a0bde18"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn cards_lead_to_their_entries() {
+        let file = "items:\n  - name: a\n  - {name: base, from: x/y}\nlinks:\n  - {name: a, from: a, to: base}\n  - {name: a, from: a, to: a}\nevents:\n  - name: a\nevent_sources:\n  - name: a\n";
+        let m = json!({
+            "items": [{"name": "a"}, {"name": "base", "taken_from": ["x/y"]}],
+            "links": [
+                {"name": "a", "from": ["base"], "to": ["base"], "taken_from": ["x/y"]},
+                {"name": "a", "from": ["a"], "to": ["base"]},
+                {"name": "a", "from": ["a"], "to": ["a"]}],
+            "events": [{"name": "a", "label": "A", "targets": ["a"]},
+                {"name": "b", "label": "B", "targets": ["a"], "taken_from": ["x/y"]}],
+            "event_sources": [{"name": "a"}]
+        });
+        let h = html(&m, None, &|q: &str| q.to_string(), "/p/x/model?view=source");
+        let entries = tyr_core::model::lines::entries(file);
+        let attr = |a: &str, name: &str| {
+            let at = a.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+            a[at..at + a[at..].find('"').unwrap()].to_string()
+        };
+        let lines: Vec<usize> = (h.split("<a class=\"mt-src\" ").skip(1))
+            .map(|a| {
+                assert_eq!(attr(a, "href"), "/p/x/model?view=source");
+                let nth = attr(a, "data-nth").parse().unwrap();
+                let (section, name) = (attr(a, "data-section"), attr(a, "data-name"));
+                tyr_core::model::lines::of_entry(&entries, &section, &name, nth).unwrap()
+            })
+            .collect();
+        assert_eq!(lines, [2, 5, 6, 8, 10], "{h}");
+        assert!(h.contains(">Source<span class=\"vh\"> of link type a</span></a>"));
     }
 
     /// <tyr-item id="d7b3f9e2-6a4c-4b1d-8e5f-2c9a7d3b6e41" type="unittest">
@@ -753,7 +867,7 @@ mod tests {
                 {"name": "latencyMs", "type": "float", "label": "Latency (ms)"},
                 {"name": "asil", "type": "string"}]}]
         });
-        let h = html(&m, None, &|q: &str| q.to_string());
+        let h = html(&m, None, &|q: &str| q.to_string(), "/s");
         assert!(
             h.contains("<span class=\"mt-shown\">Latency (ms)</span> <code>latencyMs</code>"),
             "{h}"
@@ -790,7 +904,7 @@ mod tests {
             "links": [{"name": "verifies", "from": ["req"], "to": ["req"]}],
             "externals": [{"id": "t/p", "path": "../p"}]
         });
-        let page = |m: &Value| html(m, None, &|q: &str| q.to_string());
+        let page = |m: &Value| html(m, None, &|q: &str| q.to_string(), "/s");
         let h = page(&m);
         assert!(
             !h.contains("aken from") && !h.contains("here</span>"),

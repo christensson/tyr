@@ -546,6 +546,10 @@ pre-release and builds from source.
   file is merged into the text being edited where the two don't touch, as in an item's text, with
   **Compare** to see the lines of each. Before, the whole other file was shown and **Keep mine**
   undid their change without a word; now it says of how many lines, until the text is saved.
+- The model's Source has numbered lines in the web UI, also while it is edited, and an error of the
+  model leads to the lines it is about. **Source** on an item type, link type, event type or event
+  source in the Summary opens the file at that entry, and so does `v` in the terminal UI's Model at
+  the rule or type under the cursor or the section chosen.
 - `tyr model --replace`, `--from` and `--content` say how many lines they add and remove
   (`lines_added`, `lines_removed` in JSON), and `--content` over a file without `--expected` how to
   have it refused when somebody else changed it.

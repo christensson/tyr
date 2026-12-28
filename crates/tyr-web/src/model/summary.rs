@@ -9,6 +9,8 @@ use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Part, Schema};
 use wasm_bindgen::JsCast;
 
+use tyr_core::api::wire::ModelEntry;
+
 use super::{rows, rows::or_list};
 use crate::api::ApiError;
 use crate::state::{Persp, store};
@@ -18,12 +20,19 @@ type Read = crate::effects::Answer<Result<Value, ApiError>>;
 type Counts = crate::effects::Answer<Option<Result<Value, ApiError>>>;
 
 /// The Summary of the model `structured` reads, with the coverage counts `info` reads.
-pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
+/// `to_entry` opens the Source, at an entry of it, `to_line` at a line of `raw`, the file.
+pub(super) fn summary(
+    structured: Read,
+    info: Counts,
+    raw: Read,
+    to_entry: Callback<Option<ModelEntry>>,
+    to_line: Callback<usize>,
+) -> AnyView {
     view! {
-        <div class="mt-summary" on:click=follow>
+        <div class="mt-summary" on:click=move |ev| follow(ev, to_entry)>
             {part(move || match structured.get() {
                 None => crate::shell::loading_block("Loading…"),
-                Some(Err(e)) => broken(e),
+                Some(Err(e)) => broken(e, raw, to_line),
                 Some(Ok(m)) => sections(m, info),
             })}
         </div>
@@ -31,8 +40,9 @@ pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
     .into_any()
 }
 
-/// A model that does not load: why, and the way to the Source to repair it.
-fn broken(e: ApiError) -> AnyView {
+/// A model that does not load: why, and the way to the Source to repair it, at the lines the
+/// error is about.
+fn broken(e: ApiError, raw: Read, to_line: Callback<usize>) -> AnyView {
     let s = store();
     let mut to = s.route.get_untracked();
     to.view = Some("source".into());
@@ -42,7 +52,13 @@ fn broken(e: ApiError) -> AnyView {
         false => "Open the source to repair it",
     };
     view! {
-        <pre class="verdict error-text">{crate::shell::said(&e.message)}</pre>
+        {part(move || {
+            let text = raw.with(|r| match r {
+                Some(Ok(v)) => v["text"].as_str().map(str::to_string),
+                _ => None,
+            });
+            super::place::error(e.message.clone(), text, to_line)
+        })}
         <p><a href=to.url() data-view="source">{open}</a></p>
     }
     .into_any()
@@ -385,15 +401,17 @@ fn types(m: &Value, info: Counts) -> AnyView {
             r.q = Some(q.to_string());
             r.url()
         };
-        super::cards::html(&m, counts.as_ref(), &search)
+        let mut source = here.clone();
+        source.view = Some("source".to_string());
+        super::cards::html(&m, counts.as_ref(), &search, &source.url())
     };
     view! { <div class="mt-types" inner_html=html></div> }.into_any()
 }
 
 /// A click in the Summary: an anchor of its own (`#…`) scrolls the pane to it below the
 /// contents row, a rule's "not linked" opens Search with its query, and "Open the source"
-/// the Source; with Ctrl, Shift or Meta the browser opens the link.
-fn follow(ev: web_sys::MouseEvent) {
+/// or an entry's "Source" the Source there; with Ctrl, Shift or Meta the browser opens the link.
+fn follow(ev: web_sys::MouseEvent, to_entry: Callback<Option<ModelEntry>>) {
     if crate::shell::opens_elsewhere(&ev) {
         return;
     }
@@ -418,7 +436,12 @@ fn follow(ev: web_sys::MouseEvent) {
         s.go(r);
     } else if a.has_attribute("data-view") {
         ev.prevent_default();
-        super::show_view(true);
+        let of = |a_: &str| a.get_attribute(a_);
+        to_entry.run(of("data-section").map(|section| ModelEntry {
+            section,
+            name: of("data-name").unwrap_or_default(),
+            nth: of("data-nth").and_then(|n| n.parse().ok()).unwrap_or(0),
+        }));
     }
 }
 

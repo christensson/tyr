@@ -477,8 +477,12 @@ What the model takes [from another project](several-projects.md) says so: the ca
 from**; a field `added here`, a key's `type set here`), the link type (`taken`) and, with
 what was left out of a link type, the external project.
 
-The **Source** is the file as written. **Edit** changes it as text: **Check** validates it
-without writing, and **Save** writes only a valid model. When somebody else changes the file
+**Source** on an item type, link type, event type or event source written in this file opens
+the Source at its line, marked, and **Edit** then starts there.
+
+The **Source** is the file as written, its lines numbered as in an editor. **Edit** changes it as text: **Check** validates it
+without writing, and **Save** writes only a valid model; after what is wrong stands the line of
+the file it is about (**line 14**), which takes you there. When somebody else changes the file
 meanwhile, changes to other lines are merged into your text, with a notice; where you both
 changed the same lines, choose with **Compare**, **Keep mine** and **Use theirs**, as [for an
 item](#when-someone-else-changed-it). **Compare** shows the lines each of you changed, also
@@ -486,7 +490,7 @@ after a merge, and after **Keep mine** the editor says what saving undoes. A sav
 because the file changed does the same: you save again. An edit not
 saved stays, wherever you go and after a reload: a dot on **Model** says so, and `8` goes on
 with it. `Escape` and **Cancel** ask once more before they drop what you typed. A model left broken on disk
-can be repaired there; the Summary shows the error with a link to it.
+can be repaired there; the Summary shows the error with its lines and a link to it.
 
 ## Everyday tasks
 

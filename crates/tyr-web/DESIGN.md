@@ -647,6 +647,17 @@ keeps where it started, what was merged and what is undone, beside the hash. A t
 LF: `Edit::text` always has the file's own line ends (`diff::with_line_ends_of`). When the text is
 changed under the user, `caret.rs` keeps the caret, the selection and the lines in sight at the same text.
 
+**A place in the Source** (`model/place.rs`, SW-MODEL-32). Read and edited, the file stands in
+`.numbered`: a `pre.nums`, hidden from readers, beside the text, both 12.5 px on lines of 20 px, neither
+wrapped; the text box takes its numbers along when it scrolls and is as high as the window leaves, so
+that the check's words and the buttons stay in sight. Lines come from the server (`ops/model_lines`),
+about the very text shown. An error has a `button.link` "line N" after each of its lines for each line of the file
+it is about, two where a name stands twice. **Source** (`.mt-src`, muted, at a card's right; behind a link type's name) on what is
+written in this file, none on what is taken from another project: reading, a bar of `--accent-soft`
+marks the line, in the middle of the pane, as long as the text is the one it was found in; editing, the
+caret goes there and nothing is chosen, which a letter typed would replace. The address stays `?view=source`: a
+line in it would be another tomorrow.
+
 - **Making items of text** (`itemize.rs`, ADR 0039): Document draws an editable part's
   prose block by block (`prose_blocks`, `part`), each block's first element `data-b` and a
   handle before it (`.blk-h`, Lucide square-dashed-text, "choose this text": the click

@@ -1362,13 +1362,32 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .model-view table.grid thead th { color: var(--muted); font-weight: 600; font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; background: var(--panel-2); }
 .model-view table.grid th[scope=row] { white-space: nowrap; }
 .model-view ul.plain { list-style: none; margin: 0; padding: 0; }
-.model-view pre.source { font: 12.5px/1.6 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: 10px var(--s3); overflow: auto; white-space: pre; }
-.model-view textarea.source { width: 100%; font: 12.5px/1.6 var(--mono); padding: 10px var(--s3); resize: vertical; tab-size: 2; }
+/* The Source, read and edited: its lines numbered. Numbers and text have the same lines
+   (`place.rs`, `caret.rs`: 20 px each) and neither wraps. */
+.numbered { display: grid; grid-template-columns: auto minmax(0, 1fr); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
+.numbered .nums, .numbered .source { font: 12.5px/20px var(--mono); white-space: pre; margin: 0; padding: 10px var(--s3); border: 0; border-radius: 0; background: none; tab-size: 2; }
+.numbered .nums { color: var(--muted); background: var(--panel-2); border-right: 1px solid var(--border); padding: 10px var(--s2); min-width: 40px; text-align: right; user-select: none; }
+.lines-of { position: relative; min-width: 0; }
+.lines-of .source { position: relative; overflow-x: auto; }
+.mt-mark { position: absolute; left: 0; right: 0; top: calc(10px + var(--line) * 20px); height: 20px; background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+/* As high as the window leaves, so that what Check says and the buttons stay in sight. Its
+   numbers take the text box's height, and scroll with it. */
+.model-editor .source { display: block; width: 100%; height: max(260px, calc(100vh - 340px)); overflow: auto; resize: vertical; }
+.model-editor .nums { height: 0; min-height: 100%; padding-bottom: 40px; overflow: hidden; }
+.model-editor .numbered:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.model-editor .numbered .source:focus { box-shadow: none; }
+.mt-line { margin-left: var(--s2); font: 500 var(--t-sm) var(--sans); }
+.mt-src { font: 400 var(--t-sm) var(--sans); color: var(--muted); }
+.mt-src:hover, .mt-src:focus-visible { color: var(--accent); }
+.mt-card-head .mt-src { margin-left: auto; }
+.mt-where + .mt-src { margin-left: 0; }
 .model-view pre.verdict { white-space: pre-wrap; font: 12.5px/1.5 var(--mono); background: var(--ok-soft); border-radius: var(--r); padding: var(--s2) 10px; margin: var(--s2) 0 0; }
 .model-view pre.verdict.error-text { background: var(--err-soft); }
 .model-view .toolbar { gap: 4px; }
 .model-view .toolbar h3 { margin: 0 var(--s2) 0 0; font: 600 var(--t-ui) var(--mono); text-transform: none; letter-spacing: 0; color: var(--text); }
 .model-file { margin-top: var(--s2); }
+.model-file > .toolbar { margin-bottom: 6px; }
+.model-editor .verdict { max-height: 130px; overflow: auto; }
 .model-view .mt-head { margin-bottom: var(--s2); }
 .model-view .mt-head h2 { margin: 0 var(--s2) 0 0; }
 .mt-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; }
@@ -1505,7 +1524,8 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
   .mt-fields td.mt-marks { text-align: left; }
   .mt-fields td.mt-marks .mt-pill:first-child { margin-left: 0; }
   .mt-marks .mt-pill { white-space: normal; }
-  .mt-where { margin-left: 0; width: 100%; }
+  .mt-where { margin-left: 0; width: 100%; order: 1; }
+  .mt-where + .mt-src { margin-left: auto; }
 }
 .skip { position: absolute; left: var(--s2); top: -40px; z-index: 50; background: var(--panel); border: 1px solid var(--control); border-radius: var(--r); padding: 4px 10px; }
 .skip:focus { top: var(--s2); }
