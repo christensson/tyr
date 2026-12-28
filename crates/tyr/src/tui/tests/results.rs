@@ -111,8 +111,7 @@ fn a_run_is_read_from_the_requirement_to_the_line() {
     app.handle_key(key(KeyCode::Down));
     assert_eq!(selected(&app), (3, "fail (failed)".into()));
     assert_eq!(app.focused_id().unwrap(), test);
-    let root = tyr_core::store::canonical(d.path()).unwrap();
-    let log = Action::Edit(root.join(RUN), 11, 1);
+    let log = Action::Edit(d.path().join(RUN), 11, 1);
     assert_eq!(app.handle_key(key(KeyCode::Char('e'))), log);
     app.handle_key(key(KeyCode::Up));
     let Action::Edit(path, _, _) = app.handle_key(key(KeyCode::Char('e'))) else {
