@@ -46,7 +46,8 @@ pub struct ImpactArgs {
     #[serde(default)]
     pub head: Option<String>,
     /// Only changes in these files or directories (affected items anywhere).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
 }
 
@@ -1171,7 +1172,8 @@ pub struct LogArgs {
     #[serde(default)]
     pub item: Option<String>,
     /// Only items in these files, directories or globs. Not with `item`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// At most this many commits (default 20).
     #[serde(default)]
@@ -1193,7 +1195,8 @@ pub struct LogArgs {
     pub only: Vec<Part>,
     /// Diff only these fields (type, obsolete too); commits that changed none are left
     /// out.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub fields: Vec<String>,
     /// Unchanged lines around each change (default 3).
     #[serde(default)]

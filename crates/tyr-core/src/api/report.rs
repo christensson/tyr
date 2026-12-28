@@ -58,6 +58,16 @@ pub enum Section {
     Inputs,
 }
 
+/// One section stands for a list of one, as `super::one_or_many` reads texts.
+fn one_or_more<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<Section>, D::Error> {
+    let names = super::one_or_many(d)?;
+    (names.into_iter())
+        .map(|n| serde_json::from_value(n.into()).map_err(serde::de::Error::custom))
+        .collect()
+}
+
 impl Section {
     /// The sections of a baseline report (`since` only with `since`).
     pub const BASELINE: &[Section] = &[
@@ -137,7 +147,8 @@ pub const DIFF_LIMIT: usize = 300;
 #[serde(deny_unknown_fields)]
 pub struct ReportArgs {
     /// Only items in these files, directories or globs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Add the changes since this version.
     #[serde(default)]
@@ -158,10 +169,11 @@ pub struct ReportArgs {
     #[serde(default)]
     pub limit: Option<usize>,
     /// Only these sections.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "one_or_more")]
     pub sections: Vec<Section>,
     /// The items' field columns (`status`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub fields: Vec<String>,
     /// Word diff marks: `html` (`<del>`) or `markdown`.
     #[serde(default)]
@@ -170,10 +182,12 @@ pub struct ReportArgs {
     #[serde(default)]
     pub diff_limit: Option<usize>,
     /// Add `events` of these files (a baseline).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub events: Vec<String>,
     /// With `events`: counts per value of these fields.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub group_by: Vec<String>,
 }
 

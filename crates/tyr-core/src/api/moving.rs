@@ -47,7 +47,12 @@ pub struct MoveArgs {
     #[serde(default)]
     pub to: Option<String>,
     /// The items' `hash`es as last read, in order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "super::one_or_many"
+    )]
+    #[schemars(with = "Vec<String>")]
     pub expected: Vec<String>,
 }
 

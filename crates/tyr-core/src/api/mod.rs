@@ -2274,6 +2274,9 @@ pub fn split_field_op(
 #[allow(dead_code)]
 pub(crate) enum FieldsArg {
     Pairs(Vec<String>),
+    /// One pair, taken without being offered: most often what was meant by a text.
+    #[schemars(skip)]
+    Pair(String),
     Object(std::collections::BTreeMap<String, serde_json::Value>),
 }
 
@@ -2322,6 +2325,7 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
     use serde::Deserialize;
     Ok(match FieldsArg::deserialize(d)? {
         FieldsArg::Pairs(p) => p,
+        FieldsArg::Pair(p) => vec![p],
         FieldsArg::Object(o) => {
             let mut out = Vec::new();
             for (k, v) in o {

@@ -228,7 +228,7 @@ fn items_then_fields(mut args: Vec<String>, query: bool) -> Result<(Vec<String>,
 }
 
 /// A batch for `--from`: a JSON list, from a file or `-` for standard input.
-fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> {
+fn read_json_list<T: tyr_core::api::ops::Arguments>(from: &str) -> Result<Vec<T>> {
     let json = if from == "-" {
         stdin_text("the list")?
     } else {
@@ -238,7 +238,10 @@ fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> 
         tyr_core::err!(
             InvalidInput,
             "--from {from}: {}",
-            tyr_core::api::ops::said(&e)
+            tyr_core::api::ops::said::<Vec<T>>(
+                &e,
+                &serde_json::from_str(&json).unwrap_or_default()
+            )
         )
     })?;
     if list.is_empty() {

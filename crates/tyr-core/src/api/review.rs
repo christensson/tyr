@@ -27,7 +27,8 @@ pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 #[serde(deny_unknown_fields)]
 pub struct ReviewArgs {
     /// Items and paths whose links to mark (`.`: all).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
     /// Only links of this reviewed type.
     #[serde(default, rename = "link")]

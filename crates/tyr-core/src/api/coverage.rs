@@ -10,13 +10,16 @@ use super::{ItemSummary, Workspace};
 #[serde(deny_unknown_fields)]
 pub struct CoverageArgs {
     /// Only count items in these files, directories or globs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Only the rules of these link names (also for external item types).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub rules: Vec<String>,
     /// Only items of these types, and the rules they are subject to.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub types: Vec<String>,
     /// Each rule's numbers without its uncovered items.
     #[serde(default)]

@@ -25,7 +25,8 @@ pub struct CheckArgs {
     #[serde(default)]
     pub strict: bool,
     /// Only diagnostics in these files, directories or globs (model errors always).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Missing or wrong-version external projects are errors (for CI).
     #[serde(default)]
@@ -49,7 +50,8 @@ pub struct CheckArgs {
 #[serde(deny_unknown_fields)]
 pub struct AssignIdsArgs {
     /// Only change and report these files, directories or globs (default: all).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
 }
 

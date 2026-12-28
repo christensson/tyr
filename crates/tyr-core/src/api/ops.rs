@@ -371,13 +371,14 @@ impl Operation {
             return false;
         }
         let flag = |name: &str| args.get(name).and_then(Value::as_bool) == Some(true);
+        // One item may be given as a text.
+        let none = |v: &Value| match v {
+            Value::Array(a) => a.is_empty(),
+            v => !v.is_string(),
+        };
         let lists = self.name == "review"
             && args.get("group").is_none_or(Value::is_null)
-            && (flag("list")
-                || args
-                    .get("items")
-                    .and_then(Value::as_array)
-                    .is_none_or(Vec::is_empty));
+            && (flag("list") || args.get("items").is_none_or(none));
         let checks = matches!(self.name, "edit_model" | "set") && flag("check");
         self.kind != Kind::Read && !lists && !checks
     }
@@ -548,19 +549,38 @@ fn any_object() -> Value {
     json!({"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"})
 }
 
-fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
+/// What can be read from JSON and has a schema: an operation's arguments, or a list of them.
+pub trait Arguments: DeserializeOwned + schemars::JsonSchema {}
+impl<T: DeserializeOwned + schemars::JsonSchema> Arguments for T {}
+
+fn args<T: Arguments>(v: Value) -> Result<T> {
     // A missing arguments object means "no arguments".
     let v = if v.is_null() { json!({}) } else { v };
-    serde_json::from_value(v)
-        .map_err(|e| crate::Error::new(ErrorKind::InvalidInput, said(&e)))
+    T::deserialize(&v)
+        .map_err(|e| crate::Error::new(ErrorKind::InvalidInput, said::<T>(&e, &v)))
         .context("invalid arguments")
 }
 
 /// What is wrong with arguments given as JSON. The argument types refuse a name they do
 /// not have (`deny_unknown_fields`): it is named with the one meant, where the change a
-/// caller asked for would else be left out without a word.
-pub fn said(e: &serde_json::Error) -> String {
+/// caller asked for would else be left out without a word. A value of another type than the
+/// argument's is told by its name, what is expected and what was given, `v` being what a `T`
+/// was read from: serde names neither the argument nor its type in words.
+pub fn said<T: Arguments>(e: &serde_json::Error, v: &Value) -> String {
     let e = e.to_string();
+    if ["invalid type", "invalid value", "data did not match"]
+        .iter()
+        .any(|start| e.starts_with(start))
+    {
+        let schema = schema::<T>();
+        let at = e.rfind(" at line ").map_or("", |k| &e[k..]);
+        return wrong_type(&schema, &schema, v).map_or(e.clone(), |(place, wrong)| {
+            match place.as_str() {
+                "" => format!("{wrong}{at}"),
+                place => format!("{place}: {wrong}{at}"),
+            }
+        });
+    }
     let Some((name, rest)) =
         (e.strip_prefix("unknown field `")).and_then(|rest| rest.split_once('`'))
     else {
@@ -570,6 +590,132 @@ pub fn said(e: &serde_json::Error) -> String {
     let known: Vec<&str> = rest.split('`').skip(1).step_by(2).collect();
     let at = rest.rfind(" at line ").map_or("", |k| &rest[k..]);
     unknown_argument(name, at, &known)
+}
+
+/// The forms a value may take where `schema` is, each without a choice of its own.
+fn forms<'a>(root: &'a Value, schema: &'a Value) -> Vec<&'a Value> {
+    let schema = resolved(root, schema);
+    match schema["anyOf"].as_array() {
+        Some(a) => a.iter().flat_map(|f| forms(root, f)).collect(),
+        None => vec![schema],
+    }
+}
+
+/// `schema`, or the one it refers to in `root`.
+fn resolved<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
+    match schema["$ref"].as_str() {
+        Some("#") => root,
+        Some(r) => root.pointer(r.trim_start_matches('#')).unwrap_or(schema),
+        None => schema,
+    }
+}
+
+/// The first value in `v` that is not of the type its place in `schema` (part of `root`) has:
+/// where it is (`` `items` entry 2, `text` ``) and what is wrong.
+fn wrong_type(root: &Value, schema: &Value, v: &Value) -> Option<(String, String)> {
+    let schema = resolved(root, schema);
+    // The object and the list of what may be given: a mistake within is told there.
+    let forms = forms(root, schema);
+    let may_be = |t: &str| (forms.iter()).find(|f| types_of(root, f).contains(&t));
+    if let (Value::Object(m), Some(form)) = (v, may_be("object")) {
+        return m.iter().find_map(|(name, v)| {
+            let (inner, wrong) = wrong_type(root, form["properties"].get(name)?, v)?;
+            let inner = match inner.is_empty() || inner.starts_with(" entry") {
+                true => inner,
+                false => format!(", {inner}"),
+            };
+            Some((format!("`{name}`{inner}"), wrong))
+        });
+    }
+    if let (Value::Array(a), Some(form)) = (v, may_be("array")) {
+        return (a.iter().enumerate()).find_map(|(n, v)| {
+            let (inner, wrong) = wrong_type(root, &form["items"], v)?;
+            let inner = match inner.is_empty() {
+                true => inner,
+                false => format!(", {inner}"),
+            };
+            Some((format!(" entry {}{inner}", n + 1), wrong))
+        });
+    }
+    if forms.iter().any(|f| fits(root, f, v)) {
+        return None;
+    }
+    let mut words: Vec<String> = Vec::new();
+    for word in forms.iter().flat_map(|f| expected(root, f)) {
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    let last = words.pop()?;
+    let words = match words.is_empty() {
+        true => last,
+        false => format!("{} or {last}", words.join(", ")),
+    };
+    let mut got = v.to_string();
+    if got.chars().count() > 60 {
+        got = got.chars().take(59).chain(['…']).collect();
+    }
+    Some((String::new(), format!("expected {words}, got {got}")))
+}
+
+/// The JSON types a schema without `anyOf` names, a reference in `root` followed.
+fn types_of<'a>(root: &'a Value, schema: &'a Value) -> Vec<&'a str> {
+    match &resolved(root, schema)["type"] {
+        Value::String(t) => vec![t],
+        Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `v` may stand where `schema` is; true where the schema does not say.
+fn fits(root: &Value, schema: &Value, v: &Value) -> bool {
+    if let Some(one_of) = schema["enum"].as_array() {
+        return one_of.contains(v);
+    }
+    let types = types_of(root, schema);
+    types.is_empty()
+        || types.iter().any(|t| match *t {
+            "integer" => {
+                let least = schema["minimum"].as_i64().unwrap_or(i64::MIN);
+                v.is_u64() || v.as_i64().is_some_and(|n| n >= least)
+            }
+            "number" => v.is_number(),
+            "string" => v.is_string(),
+            "boolean" => v.is_boolean(),
+            // One text stands for a list of one; null, as left out, for none.
+            "array" => v.is_array() || v.is_null() || v.is_string() && texts(root, schema),
+            "object" => v.is_object(),
+            "null" => v.is_null(),
+            _ => true,
+        })
+}
+
+/// Whether `schema` is a list of texts.
+fn texts(root: &Value, schema: &Value) -> bool {
+    types_of(root, &schema["items"]) == ["string"]
+}
+
+/// What `schema` takes, in words.
+fn expected(root: &Value, schema: &Value) -> Vec<String> {
+    if let Some(one_of) = schema["enum"].as_array() {
+        return (one_of.iter())
+            .filter_map(|v| Some(format!("`{}`", v.as_str()?)))
+            .collect();
+    }
+    (types_of(root, schema).into_iter())
+        .filter(|t| *t != "null")
+        .map(|t| {
+            match t {
+                "integer" | "number" => "a number",
+                "string" => "text",
+                "boolean" => "true or false",
+                "array" => "a list",
+                "object" => "an object",
+                t => t,
+            }
+            .to_string()
+        })
+        .collect()
 }
 
 /// The refusal of the argument `name` (`at` its place in the JSON, if known) where only
@@ -732,7 +878,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order. Without `file`: the documents and counts.",
+            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show. Without `file`: the documents and counts.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -1010,6 +1156,110 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// <tyr-item id="bcb38aeb-b32c-4547-82ea-0acf056cab95" type="unittest">
+    /// Over every operation: an argument that is a list of texts takes one text, and one of
+    /// another type than its schema's is refused by its name, with what is expected and given;
+    /// an entry of a list is told by its number. `review` of one item given as a text is a
+    /// write like a list of one.
+    /// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn arguments_of_another_type_are_named() {
+        let d = example();
+        for op in operations() {
+            let schema = (op.args_schema)();
+            for (name, prop) in schema["properties"].as_object().into_iter().flatten() {
+                let refused = |v: Value| {
+                    // Of the opened example as it is, each on its own.
+                    op.run_in(
+                        d.path(),
+                        Access::ReadOnly,
+                        Locations::default(),
+                        json!({name: v}),
+                    )
+                    .err()
+                    .map(|e| e.message)
+                };
+                let is = |t: &str| prop["type"] == t || prop["type"][0] == t;
+                let at = format!("invalid arguments: `{name}`: expected ");
+                if is("array") && prop["items"]["type"] == "string" {
+                    let one: Result<Value> = read_by_name(op.name, json!({name: "x"}));
+                    let said = one.err().map_or(String::new(), |e| e.message);
+                    assert!(
+                        !said.contains("sequence") && !said.contains("a list"),
+                        "{} {name}: {said}",
+                        op.name
+                    );
+                }
+                if op.kind != Kind::Read {
+                    continue;
+                }
+                for (t, wrong) in [("integer", "x"), ("boolean", "x")] {
+                    if is(t) && prop["type"][1] != "string" {
+                        let said = refused(json!(wrong)).unwrap_or_default();
+                        assert!(
+                            said.starts_with(&at) && said.ends_with("got \"x\""),
+                            "{} {name}: {said}",
+                            op.name
+                        );
+                    }
+                }
+                if is("string") {
+                    let said = refused(json!(5)).unwrap_or_default();
+                    assert!(
+                        said.starts_with(&at) && said.ends_with(", got 5"),
+                        "{} {name}: {said}",
+                        op.name
+                    );
+                }
+            }
+        }
+        let nested = json!({"items": [{"title": "a"}, {"title": 5}]});
+        let e = args::<CreateArgs>(nested).err().unwrap();
+        assert_eq!(
+            e.message,
+            "invalid arguments: `items` entry 2, `title`: expected text, got 5"
+        );
+        let e = args::<LogArgs>(json!({"depth": "al"})).err().unwrap();
+        assert_eq!(
+            e.message,
+            "invalid arguments: `depth`: expected a number or `all`, got \"al\""
+        );
+        let review = find("review").unwrap();
+        assert!(review.writes(&json!({"items": "SW-BRK-1"})));
+        assert!(!review.writes(&json!({"items": []})) && !review.writes(&json!({})));
+    }
+
+    /// The arguments `v` read as those of the operation `op`, the write ones too.
+    fn read_by_name(op: &str, v: Value) -> Result<Value> {
+        use crate::api::{moving::MoveArgs, pins, report::ReportArgs};
+        let read = match op {
+            "check" => args::<CheckArgs>(v).err(),
+            "assign_ids" => args::<check::AssignIdsArgs>(v).err(),
+            "info" => args::<InfoArgs>(v).err(),
+            "coverage" => args::<CoverageArgs>(v).err(),
+            "events" => args::<crate::api::events::EventsArgs>(v).err(),
+            "list" => args::<ListArgs>(v).err(),
+            "trace" => args::<TraceArgs>(v).err(),
+            "impact" => args::<ImpactArgs>(v).err(),
+            "report" => args::<ReportArgs>(v).err(),
+            "log" => args::<LogArgs>(v).err(),
+            "diff" => args::<DiffArgs>(v).err(),
+            "create" => args::<CreateArgs>(v).err(),
+            "set" => args::<SetArgs>(v).err(),
+            "link" => args::<LinkArgs>(v).err(),
+            "unlink" => args::<UnlinkArgs>(v).err(),
+            "ref" => args::<RefArgs>(v).err(),
+            "delete" => args::<DeleteArgs>(v).err(),
+            "move" => args::<MoveArgs>(v).err(),
+            "review" => args::<ReviewArgs>(v).err(),
+            "pin" => args::<pins::PinArgs>(v).err(),
+            "unpin" => args::<pins::UnpinArgs>(v).err(),
+            op => panic!("add {op} here: a list of texts among its arguments takes one text"),
+        };
+        read.map_or(Ok(Value::Null), Err)
     }
 
     /// <tyr-item id="3054fdc6-a2a9-4089-ad1f-de6f47d8a82a" type="unittest">

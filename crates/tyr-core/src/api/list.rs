@@ -24,10 +24,12 @@ pub struct ListArgs {
     #[serde(default)]
     pub query: Option<String>,
     /// Only items of these types (`tyr-doc`: the documents).
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub types: Vec<String>,
     /// Only items with this field (`name`), value (`name=value`) or without it (`name=`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub field: Vec<String>,
     /// Only items linked either way to this item.
     #[serde(default)]
@@ -36,7 +38,8 @@ pub struct ListArgs {
     #[serde(default)]
     pub full: bool,
     /// Only items in these files, directories or globs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Include obsolete items.
     #[serde(default)]
@@ -46,13 +49,15 @@ pub struct ListArgs {
     pub project: Option<String>,
     /// Only these properties, as `rows`: `key`, `type`, `title`, `file`, `text`, `links`,
     /// `linked_from`, field names… (the guide lists all).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub select: Vec<String>,
     /// Only how many items match.
     #[serde(default)]
     pub count: bool,
     /// Count per combination of these fields' values, no items.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub group_by: Vec<String>,
     /// At most this many items; `count` then says how many matched.
     #[serde(default)]
@@ -64,7 +69,8 @@ pub struct ListArgs {
     #[serde(default)]
     pub search: Option<String>,
     /// Order by these properties or fields (`-NAME`: descending), ties as listed.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub sort: Vec<String>,
 }
 
@@ -1740,7 +1746,8 @@ pub struct TraceArgs {
     #[serde(default)]
     pub depth: Option<usize>,
     /// Only follow these link types.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub link: Vec<String>,
     /// Also follow links to obsolete items.
     #[serde(default)]

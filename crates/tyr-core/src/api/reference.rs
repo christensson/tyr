@@ -15,7 +15,8 @@ pub struct RefArgs {
     /// Where to write: an item, or a Markdown file for its text outside items.
     pub from: String,
     /// The items referred to (`PROJECT:ITEM` in another project).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub to: Vec<String>,
     /// `key` (default) or `key-title`: what each reference shows.
     #[serde(default)]
@@ -45,7 +46,8 @@ pub struct RefArgs {
     #[serde(default)]
     pub table: bool,
     /// A new table's columns (implies `table`), as `list` `select` names them.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub columns: Vec<String>,
     /// A new list or table in a document: before this item or heading (default: at the end).
     #[serde(default)]

@@ -14,7 +14,8 @@ use super::scope::Scope;
 #[serde(deny_unknown_fields)]
 pub struct InfoArgs {
     /// Only count items in these files, directories or globs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Add the versions of tyr, model and commit used.
     #[serde(default)]

@@ -58,7 +58,8 @@ pub struct DiffArgs {
     #[serde(default)]
     pub item: Option<String>,
     /// Only items in these files, directories or globs. Not with `item`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// The old version (default: the last commit).
     #[serde(default)]
@@ -73,7 +74,8 @@ pub struct DiffArgs {
     #[serde(default)]
     pub only: Vec<Part>,
     /// Only these fields (type, obsolete too).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub fields: Vec<String>,
     /// Unchanged lines around each change (default 3).
     #[serde(default)]

@@ -45,10 +45,12 @@ use scope::Scope;
 #[serde(deny_unknown_fields)]
 pub struct EventsArgs {
     /// The run's files or globs (`logs/*.log`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
     /// Only events of these types.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub types: Vec<String>,
     /// Fail on warnings too, and unless all pass.
     #[serde(default)]
@@ -61,7 +63,8 @@ pub struct EventsArgs {
     #[serde(default)]
     pub query: Option<String>,
     /// Counts per value of these fields (`type` too) in place of the targets and items.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub group_by: Vec<String>,
     /// Judge the project at this version (default: working tree).
     #[serde(default)]

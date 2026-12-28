@@ -29,7 +29,8 @@ pub struct PinsArgs {}
 pub struct PinArgs {
     /// Items to pin: id, unique id prefix, key, PROJECT:KEY for an external project's
     /// item, a document's path, or PROJECT:path for an external project's.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
     /// Put them at this place in the list, 1 the first (moving one already pinned); by
     /// default a new pin goes last and one already pinned stays where it is.
@@ -42,7 +43,8 @@ pub struct PinArgs {
 pub struct UnpinArgs {
     /// Items to unpin, named as for `pin`; a pinned item no longer in the project by the
     /// key it had.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
     /// Unpin every item.
     #[serde(default)]
