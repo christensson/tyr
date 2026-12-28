@@ -303,7 +303,8 @@ skills in `.claude/skills/`; `skills/tyr-requirements` is the skill shipped to u
 
 ```sh
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage,
-                                            # the test results as events
+                                            # the test results as events; without the steps
+                                            # that the change cannot touch (--all: with them)
 cargo xtask verify --web --full             # also the web UI (release wasm and its size
                                             # budget) and CI's feature matrix
 cargo build -p tyr --no-default-features   # CLI only
@@ -317,8 +318,11 @@ parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` 
 `TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores (with
 `--web`, half of them go to the browser app's checks), while each lane's tests run on 8
 threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
-In the lane without default features it leaves out the tests of the command line that end the
-same in both builds. CI and `--full` run all of it, and so does `--all`.
+It leaves out, and names, what a change cannot touch: clippy, the lane without default
+features and the browser app's clippy and build, when no file changed since `main` is built
+into them (a file it does not know, a removed one or a changed `Cargo.toml` runs every step),
+and in the lane without default features the tests of the command line that end the same in
+both builds. CI and `--full` run all of it, and so does `--all`.
 `--web` adds the browser app's checks and quick build; `--full` adds CI's feature matrix,
 tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
 Windows and macOS when those targets are installed. Its last step, "test events", turns

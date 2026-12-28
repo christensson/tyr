@@ -30,6 +30,11 @@
 //! app (`TYR_NO_WEB=1`), and for Windows and macOS too (`--target`, in `<target>/cross`,
 //! when rustup has their targets for that Rust).
 //!
+//! The steps that compile sources the files changed since `main` are not among, and the slim
+//! lane, are left out and named (`verify/changed.rs`): documents touch none of them, the
+//! browser app's sources only its own, the program's not the app's. `--all` and `--full`
+//! leave out nothing.
+//!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs (the web lane, which has the most to
 //! build, takes half): several runs at once (agents in their own worktrees) then share the
@@ -50,7 +55,10 @@ use std::time::{Duration, Instant};
 
 use crate::{WebProfile, binaryen_pin, gzip_size, wasm_opt_hint, wasm_opt_version};
 
+mod changed;
 mod slim;
+
+use changed::Needs;
 
 /// How the browser app is built: the release build with `--full` (what ships, and what
 /// the size budget is for), else the quick one.
@@ -92,7 +100,7 @@ const NOT_IN_SERVER: &[&str] = &["leptos", "web-sys", "ratatui", "clap"];
 pub struct Options {
     pub web: bool,
     pub full: bool,
-    /// `--all`: every test in the build without default features, as with `--full`.
+    /// `--all`: also the steps that the files changed since main cannot touch.
     pub all: bool,
     /// `--jobs N`: the run's budget of parallel jobs.
     pub jobs: Option<usize>,
@@ -164,6 +172,15 @@ fn split(budget: usize, web: bool) -> Vec<usize> {
     shares
 }
 
+/// Takes the steps that `keep` refuses out of `steps`, their names to `left_out`.
+fn leave_out(steps: &mut Vec<Step>, left_out: &mut Vec<String>, keep: impl Fn(&str) -> bool) {
+    let (kept, left): (Vec<Step>, Vec<Step>) = std::mem::take(steps)
+        .into_iter()
+        .partition(|s| keep(&s.name));
+    *steps = kept;
+    left_out.extend(left.into_iter().map(|s| s.name));
+}
+
 /// Limits every command of `steps` to `jobs` of cargo's build jobs, and sets their test
 /// threads (which the conformance tests also follow), [`threads_for`].
 fn limited(mut steps: Vec<Step>, jobs: usize, threads: Option<usize>) -> Vec<Step> {
@@ -185,8 +202,10 @@ pub fn usage() -> &'static str {
      fmt, clippy and test with and without default features (in parallel), then\n  \
      `tyr check --strict --unscanned` and `tyr coverage` on the repository, and\n  \
      the test results as events in target/tyr-events (`xtask test-events`), with\n  \
-     the self-test's, judged by `tyr events` (--strict with --web); without\n  \
-     default features only the CLI tests that can end differently there\n  \
+     the self-test's, judged by `tyr events` (--strict with --web); leaves out,\n  \
+     and names, the compiling steps and the lane without default features that\n  \
+     the files changed since main cannot touch, and there the tests that end the\n  \
+     same in both builds (CI runs all of it)\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
@@ -196,7 +215,7 @@ pub fn usage() -> &'static str {
      clippy on that Rust too, its release build on it and its size budgets,\n            \
      6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
-     --all     every test without default features too, as --full\n  \
+     --all     leave nothing out, as --full does\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
      cores. Leave it at the default unless several runs share the\n            \
@@ -797,18 +816,21 @@ impl Env {
     }
 }
 
-/// What a run does: the steps of its lanes, and those after them.
+/// What a run does: the steps of its lanes, those after them, and what it leaves out.
 struct Plan {
     /// fmt, default, slim and web.
     lanes: [Vec<Step>; 4],
     web_tail: Vec<Step>,
+    left_out: Vec<String>,
 }
 
 impl Env {
-    /// The run's steps. `same`: the tests the slim lane leaves to the default one ([`Env::slim_lane`]).
+    /// The run's steps: those of `opts`, without the ones that `needs` says nothing changed
+    /// for. `same`: the tests the slim lane leaves to the default one ([`Env::slim_lane`]).
     fn plan(
         &self,
         opts: &Options,
+        needs: Needs,
         same: Option<&[String]>,
         pinned: Option<&str>,
         ci_wasm: Option<&str>,
@@ -839,18 +861,26 @@ impl Env {
                 ),
             ),
         ];
-        let default = self.default_lane(opts.full, pinned, cross_default);
-        let slim = self.slim_lane(opts.full, same, cross_slim);
-        let (web, web_tail) = match opts.web {
+        let mut default = self.default_lane(opts.full, pinned, cross_default);
+        let mut slim = self.slim_lane(opts.full, same, cross_slim);
+        let (mut web, mut web_tail) = match opts.web {
             true => (
                 self.web_lane(opts.full, pinned, ci_wasm),
                 self.web_tail(opts.full, ci_wasm),
             ),
             false => (Vec::new(), Vec::new()),
         };
+        let mut left_out = Vec::new();
+        leave_out(&mut default, &mut left_out, |s| needs.lint || s != "clippy");
+        leave_out(&mut slim, &mut left_out, |_| needs.slim);
+        // The app's tests read the whole repository.
+        let app = |s: &str| needs.web || matches!(s, "web: fmt" | "web: test");
+        leave_out(&mut web, &mut left_out, app);
+        leave_out(&mut web_tail, &mut left_out, |_| needs.web);
         Plan {
             lanes: [fmt, default, slim, web],
             web_tail,
+            left_out,
         }
     }
 }
@@ -1153,14 +1183,24 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
 
     // The budget goes to the lanes that build (fmt's lane is light), and whole to the
     // steps after them.
-    let shares = split(jobs, opts.web);
+    let (needs, why) = match (opts.full, opts.all) {
+        (true, _) => (changed::ALL, "every step (--full)".into()),
+        (_, true) => (changed::ALL, "every step (--all)".into()),
+        _ => changed::since_main(&env.root),
+    };
+    let mut shares = split(jobs, opts.web);
+    if !needs.slim {
+        shares[0] += std::mem::take(&mut shares[1]);
+    }
     let names = ["default", "slim", "web"];
     let each: Vec<String> = names
         .iter()
         .zip(&shares)
+        .filter(|(_, j)| **j > 0)
         .map(|(n, j)| format!("{n} {j} ({} test threads)", threads_for(*j, threads)))
         .collect();
     println!("verify: {jobs} jobs ({from}): {}", each.join(", "));
+    println!("verify: {why}");
     let pinned = if opts.full {
         pinned_rust(&env.root)
     } else {
@@ -1173,8 +1213,11 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         .filter(|v| !installed_targets(v, &[("wasm32", "wasm32-unknown-unknown")]).is_empty());
     // The tests of the command line that need no second run without the front ends.
     let same = (!opts.full && !opts.all).then(|| slim::same_tests(&env.root));
-    let plan = env.plan(&opts, same.as_deref(), pinned.as_deref(), ci_wasm);
-    if let Some(same) = &same {
+    let plan = env.plan(&opts, needs, same.as_deref(), pinned.as_deref(), ci_wasm);
+    if !plan.left_out.is_empty() {
+        println!("left out: {} (--all runs them)", plan.left_out.join(", "));
+    }
+    if let Some(same) = same.as_ref().filter(|_| needs.slim) {
         println!(
             "test --no-default-features: without {} tests of the command line that end the \
              same as in `test` (--all, --full and CI run them)",
@@ -1514,20 +1557,60 @@ mod tests {
     }
 
     /// <tyr-item id="13178f75-5837-4668-bdec-c50bfb45d5b4" type="unittest">
-    /// Without `--full` and `--all` the tests that end the same without the front ends are
-    /// left out there by name; with them every test runs.
+    /// A run leaves out, and names, the steps that nothing changed for: after a change to
+    /// documents only the format check and the tests are left, after one to the program the
+    /// browser app's lints and build are left out, and the tests without the front ends are
+    /// those that can differ there. A run that needs every step has them all, and with
+    /// `--all` and `--full` every test.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_run_names_the_steps_it_leaves_out() {
         let env = Env::new(crate::root(), 2, None);
         let opts = |full| Options {
-            web: false,
+            web: true,
             full,
             all: false,
             jobs: None,
         };
         let same = ["list::one".to_string()];
+        let steps = |plan: &Plan| -> Vec<String> {
+            let steps = plan.lanes.iter().flatten().chain(&plan.web_tail);
+            steps.map(|s| s.name.clone()).collect()
+        };
+        let every = env.plan(&opts(false), changed::ALL, Some(&same), None, None);
+        assert!(every.left_out.is_empty(), "{:?}", every.left_out);
+        let app = [
+            "web: clippy",
+            "web: clippy wasm32",
+            "web: wasm build (quick)",
+            "xtask web",
+            "wasm size",
+            "build with the web UI",
+        ];
+        let without = ["clippy --no-default-features", "test --no-default-features"];
+        for (file, left_out) in [
+            ("README.md", [&["clippy"][..], &without, &app].concat()),
+            (
+                "crates/tyr-web/src/main.rs",
+                [&["clippy"][..], &without].concat(),
+            ),
+            ("crates/tyr/src/main.rs", app.to_vec()),
+            ("Cargo.lock", Vec::new()),
+        ] {
+            let plan = env.plan(&opts(false), changed::needs(file), Some(&same), None, None);
+            assert_eq!(plan.left_out, left_out, "{file}");
+            let mut both = steps(&plan);
+            for always in ["fmt", "xtask tests", "test", "web: fmt", "web: test"] {
+                assert!(both.iter().any(|s| s == always), "{file}: {always}");
+            }
+            both.extend(plan.left_out);
+            both.sort();
+            let mut all = steps(&every);
+            all.sort();
+            assert_eq!(both, all, "{file}");
+        }
+
         let test = |plan: &Plan| {
             let step = (plan.lanes[2].iter()).find(|s| s.name == "test --no-default-features");
             match &step.unwrap().action {
@@ -1535,10 +1618,10 @@ mod tests {
                 Action::Check(_) => unreachable!(),
             }
         };
-        let some = test(&env.plan(&opts(false), Some(&same), None, None));
+        let some = test(&every);
         assert!(some.contains(" -p tyr "), "{some}");
         assert!(some.ends_with(" -- --exact --skip list::one"), "{some}");
-        let full = test(&env.plan(&opts(true), None, None, None));
+        let full = test(&env.plan(&opts(true), changed::ALL, None, None, None));
         assert!(
             !full.contains("--skip") && !full.contains("-p tyr"),
             "{full}"
