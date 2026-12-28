@@ -7,7 +7,9 @@
 //! cases only:
 //! - **within a round**, when it was read in this round with the same model (its text, and
 //!   that of every model it takes definitions from) and the caller found the project's files
-//!   with the times they had when it was read ([`Round::copy`]);
+//!   with the times they had when it was read ([`Round::copy`]). An opening has not looked
+//!   yet and takes what the round read; the server then walks, and reads again what the walk
+//!   found otherwise;
 //! - **after a read**, when what was read is the same as the copy ([`Shared::settle`]).
 //!
 //! Only a project's files as they are now are shared: one read at another version, or while

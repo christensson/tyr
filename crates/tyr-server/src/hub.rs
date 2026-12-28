@@ -197,6 +197,8 @@ pub struct Hub {
     serving: Serving,
     /// The copies the projects' workspaces share.
     pub(crate) shared: Arc<Shared>,
+    /// Before the projects were opened ([`Hub::settle`]).
+    opened: SystemTime,
     /// Sent to through [`Hub::emit`], received through [`Hub::subscribe`]: the one place
     /// a filter by project or principal goes.
     pub(crate) events: broadcast::Sender<Event>,
@@ -311,17 +313,15 @@ fn external(
     project
 }
 
-/// The files of `ws`, which was read from `start` on ([`Round::start`]): the time of one written since is
-/// forgotten, so that the next look reads it again.
-fn stamped_before(ws: &Workspace, start: SystemTime) -> DiskState {
-    DiskState::from_entries(
-        (disk_state(ws).entries().iter().cloned())
-            .map(|e| Entry {
-                stamp: e.stamp.filter(|(t, _)| *t < start),
-                ..e
-            })
-            .collect(),
-    )
+/// `ws`, just opened in `round`, read again as a walk after the opening finds its files, with
+/// that walk: a change after the walk differs from it at the next look, also one that gives a
+/// file an older time or removes it. What the round read stands for the read only where the
+/// walk found the same files ([`Workspace::refresh_in`]).
+fn read_as_walked(ws: &mut Workspace, round: &Round) -> tyr_core::Result<DiskState> {
+    let mut disk = disk_state(ws);
+    ws.refresh_in(round, &disk)?;
+    disk.know(ws.snapshot());
+    Ok(disk)
 }
 
 /// `message` with the files of `dir` by their paths in it, but not in a command
@@ -352,7 +352,6 @@ impl Hub {
         } else {
             Access::ReadWrite
         };
-        // Watched: each rescan reuses the parses of the files that did not change.
         let shared = Arc::new(Shared::default());
         let round = Round::new(&shared);
         let home_ws = Workspace::open_shared(dir, access, locations.clone(), &round)?.at_root();
@@ -382,6 +381,7 @@ impl Hub {
             projects: RwLock::new(projects),
             serving,
             shared,
+            opened: round.start,
             events,
             locations,
             points: Default::default(),
@@ -841,7 +841,6 @@ impl Hub {
         };
         let served = self.projects();
         let place = |id: &str| served.iter().position(|p| p.id == id);
-        // Its files are read from the round's start on.
         let own;
         let round = match round {
             Some(r) => r,
@@ -866,10 +865,12 @@ impl Hub {
                 let p = external(model, e, self.serving, &self.locations, round);
                 {
                     let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(ws) = &s.ws {
-                        let (d, v) = (stamped_before(ws, round.start), vcs_state(ws));
-                        s.disk = Arc::new(d);
-                        s.vcs_disk = v;
+                    let s = &mut *s;
+                    if let Some(ws) = &mut s.ws {
+                        // Not read again (its model is being written): the next walk finds
+                        // every file new.
+                        s.disk = Arc::new(read_as_walked(ws, round).unwrap_or_default());
+                        s.vcs_disk = vcs_state(ws);
                     }
                 }
                 (at, p)
@@ -1022,9 +1023,12 @@ impl Hub {
             }
             let opened = Workspace::open_shared(&p.dir, p.access, self.locations.clone(), round);
             if let Ok(ws) = opened {
-                let ws = ws.at_root();
+                let mut ws = ws.at_root();
+                // Tried again on the next tick.
+                let Ok(disk) = read_as_walked(&mut ws, round) else {
+                    return;
+                };
                 read();
-                let disk = stamped_before(&ws, round.start);
                 self.publish(p, ws, disk, Source::Disk, "", Some(round));
                 self.tell_projects();
             }
@@ -1104,14 +1108,27 @@ impl Hub {
     }
 
     /// Record the files and version-control state of every project as they are now, so
-    /// that the first rescan reports only what changes after the start.
+    /// that the first rescan reports only what changes after the start. A project whose files
+    /// are not as the opening read them is read again.
     pub fn settle(&self) {
+        let round = Round::new(&self.shared);
         for p in &self.projects() {
             let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ws) = &s.ws {
-                let (d, v) = (disk_state(ws), vcs_state(ws));
-                s.disk = Arc::new(d);
-                s.vcs_disk = v;
+            let s = &mut *s;
+            if let Some(ws) = &mut s.ws {
+                let mut disk = disk_state(ws);
+                if !ws.read_from(&disk, self.opened) {
+                    disk = match ws.refresh_in(&round, &disk) {
+                        Ok(()) => {
+                            disk.know(ws.snapshot());
+                            disk
+                        }
+                        // The next walk finds every file new, and says what is wrong.
+                        Err(_) => DiskState::default(),
+                    };
+                }
+                s.disk = Arc::new(disk);
+                s.vcs_disk = vcs_state(ws);
             }
         }
         self.relist();

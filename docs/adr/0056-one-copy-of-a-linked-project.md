@@ -28,7 +28,9 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
      found have the times they had before the copy was read. The model is the same when its
      own text and that of every model it takes definitions from are. Comparing the times
      matters: a file changed after the first workspace read it and before the second looked
-     would else be missed for good, as the second would note the new time.
+     would else be missed for good, as the second would note the new time. A project just
+     opened has not looked yet: it is walked after the opening, and read again as the walk
+     found it; at the start of the server only where the walk differs from what was read.
   2. What was just read is the same as the copy, parse by parse. This is how a write, which
      reads by itself, and the rounds after it come together on one copy.
 - **Never because a model looks unchanged.** A definition taken from another project changes

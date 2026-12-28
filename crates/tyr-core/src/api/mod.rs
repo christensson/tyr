@@ -880,6 +880,32 @@ impl Workspace {
         self.refresh_with(Some((round, now)))
     }
 
+    /// Whether its projects were read from the files as `found` since: the files with tags at
+    /// the times they had when read, as many files, and no model written after `start`, a
+    /// moment before the read. Only for one that keeps its parses ([`Workspace::watched`]).
+    pub fn read_from(&self, found: &DiskState, start: std::time::SystemTime) -> bool {
+        let w = self.snapshot.world();
+        let mut files = vec![0; w.members.len()];
+        for e in found.entries() {
+            use crate::disk::Kind;
+            match e.kind {
+                Kind::Model if e.stamp.is_none_or(|(t, _)| t >= start) => return false,
+                Kind::Known | Kind::Other => files[e.member] += 1,
+                Kind::Model | Kind::Ignore | Kind::Dir => {}
+            }
+        }
+        (w.members.iter().zip(files)).all(|(m, n)| {
+            m.as_ref().is_none_or(|m| {
+                let p = m.project;
+                p.files_scanned == n
+                    && (p.parses.iter()).all(|(rel, parsed)| {
+                        let path = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
+                        (found.get(&path)).is_some_and(|e| parsed.read_at(&e.stamp))
+                    })
+            })
+        })
+    }
+
     /// The copies this workspace shares, but not while an operation writes in memory: what
     /// it reads then is not what the files hold.
     fn shared(&self) -> Option<Arc<shared::Shared>> {

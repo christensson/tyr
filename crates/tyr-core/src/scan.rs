@@ -386,6 +386,11 @@ impl Parsed {
         self.settled && stamp.is_some() && *stamp == self.stamp
     }
 
+    /// Whether its file had the stamp `stamp` when it was read.
+    pub(crate) fn read_at(&self, stamp: &crate::disk::Stamp) -> bool {
+        self.stamp == *stamp
+    }
+
     /// The parse whole, with its raw tags, when it was made of exactly `text`: what
     /// [`scan_text`] gives for it.
     pub(crate) fn for_edit(&self, text: &str) -> Option<std::sync::Arc<FileScan>> {

@@ -214,7 +214,7 @@ fn same_as_fresh(hub: &Hub, of: &[Arc<crate::hub::Project>], when: &str) {
                 );
                 let (ws, _) = p.workspace().unwrap();
                 // Of one or two of them each time: git takes most of the time.
-                let git = of.len() == 1 || (n + when.len()) % 4 == 0;
+                let git = of.len() == 1 || (n + when.len()).is_multiple_of(4);
                 let a = answers(&ws, &ids, git);
                 let b = answers(&fresh.at_root(), &ids, git);
                 assert_eq!(a.len(), b.len(), "{when}: {}", p.id);
@@ -594,4 +594,69 @@ async fn two_copies_of_one_id_stay_apart() {
     let of = hub.projects();
     let hub = hub.clone();
     blocking(move || same_as_fresh(&hub, &of, "two copies")).await;
+}
+
+/// <tyr-item id="6f9309a1-a9fa-47b2-8e05-f3db4f50c9c7" type="unittest">
+/// A file removed, or replaced by an older one, while a project is being opened is read as it
+/// is then: at the start of the server, and for a project that comes back after another one
+/// read it in the same look.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_replaced_while_a_project_opens_is_read() {
+    /// `v1/a.md` removed, or another text with a time long before.
+    fn replace(f: &Family, removed: bool) {
+        let path = f.path("v1/a.md");
+        if removed {
+            return std::fs::remove_file(path).unwrap();
+        }
+        f.edit("v1/a.md", "shall start", "shall start as it did");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(9000);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(old).unwrap();
+    }
+    for removed in [true, false] {
+        // Between the opening and the first look at the files.
+        let f = Arc::new(Family::new(3));
+        let g = f.clone();
+        blocking(move || {
+            let hub = Hub::open(&g.path("product"), false, true, Locations::default()).unwrap();
+            replace(&g, removed);
+            hub.settle();
+            same_as_fresh(&hub, &hub.projects(), &format!("start, removed: {removed}"));
+        })
+        .await;
+
+        // Back again, read by the product first, replaced before its own turn.
+        let f = Arc::new(Family::new(3));
+        std::fs::rename(f.path("v1"), f.path("away1")).unwrap();
+        let hub = f.serve().await;
+        assert!(hub.project("x/v1").unwrap().served().unavailable.is_some());
+        std::fs::rename(f.path("away1"), f.path("v1")).unwrap();
+        f.write("product/nudge.md", "Once more, longer.\n");
+        let (h, g) = (hub.clone(), f.clone());
+        blocking(move || {
+            let round = Round::new(&h.shared);
+            for (i, p) in h.projects().iter().enumerate() {
+                let changes = || {
+                    if i == 0 {
+                        replace(&g, removed);
+                    }
+                };
+                h.rescan_one_by(
+                    p,
+                    Source::Disk,
+                    "",
+                    &crate::hub::Scan::Walk,
+                    &round,
+                    &changes,
+                );
+            }
+        })
+        .await;
+        hub.rescan(Source::Disk).await;
+        let of = vec![hub.home(), hub.project("x/v1").unwrap()];
+        let when = format!("back, removed: {removed}");
+        blocking(move || same_as_fresh(&hub, &of, &when)).await;
+    }
 }
