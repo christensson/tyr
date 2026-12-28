@@ -326,8 +326,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   scrolls): the page scrolls and the bar sticks to the window's top, as a diff's bar
   (Log, Impact, Review) does there (`top: 0`).
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
-  the item being reviewed (as Browse shows it) and the changed target (its word diff, the
-  version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its
+  the item being reviewed (as Browse shows it, then `.code-below`: the code under a test's
+  comment) and the changed target: its word diff, then the parts the core gives
+  (`review::card::parts`, drawn by `target_whole`: `section.now` under a rule, short fields in a
+  wrapping row, the other links as `ul.links` rows whose end is free), read with the hash in
+  one answer (`ops/judged`). Its header has the version reviewed and `.answers`, which go to a line
+  of their own before anything of them is cut: the core's question and
+  **Mark reviewed (R)**; once marked, the link now in its
   place is chosen, `row_for`'s `prev`, as soon as the write answers: the link leaves the
   list then (`without_link`), before the list is read again). It is marked with the hash of
   the target as read before its diff, once that is drawn (`to_mark`, `hash_to_mark`), which the diff's arguments
@@ -336,14 +341,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   more goes to its item in Browse; no other row is chosen for it. A separator between the cards
   (`ShareSplitter`: drag, ↑ ↓, Shift for more, double-click or Home resets) gives the item
   card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
-  since the review is replaced by the target as it is now under a note; with changes, the
-  target as it is now is folded under the diff. When no change can be shown (never
+  since the review is replaced by the target as it is now under a note. When no change can be shown (never
   reviewed, no version control, the version reviewed not found in the history: the core's
   `no_diff_reason`, `no_diff_why`, from the link's `history` in `review --list`), no diff
   is read: the TUI's reason, as a sentence in
-  `--warn`, stands over "The target as it is now:" and the target (another project's read
-  with `show`, `target_now`). The
-  list and each card scroll on their own, as in the Log and Impact (`.split`).
+  `--warn`, stands over the target. The
+  list and each card scroll on their own, as in the Log and Impact (`.split`); the list's
+  sticky last line (`.list-place`) says which link of how many is chosen. After the last link no card is left.
   Under the list's intro (or the empty state), `.review-elsewhere` (muted, as the intro, the
   External icon) says per other project "N links from NAME wait for review there." from
   `review --list`'s `elsewhere` (`views::elsewhere`), with **Review there →** to that

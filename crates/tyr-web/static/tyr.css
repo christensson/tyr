@@ -695,10 +695,11 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* The item card takes its share of the height (--share, set by the separator below it). */
 .rcard.item-card { flex: 0 0 var(--share, 40%); }
 .rcard.changed-card { flex: 1 1 0; }
-.rcard-head { display: flex; gap: var(--s2); align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; font-size: var(--t-ui); min-width: 0; }
+.rcard-head { display: flex; flex-wrap: wrap; gap: 4px var(--s2); align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; font-size: var(--t-ui); min-width: 0; }
 .rcard-what { margin: 0; font-size: var(--t-ui); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
-.rcard-at { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rcard-head #mark-reviewed, .rcard-head .read-only-badge { margin-left: auto; flex: none; }
+.rcard-at { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The answer whole, on a line of their own where the heading leaves no room. */
+.answers { display: flex; flex-wrap: wrap; gap: 4px var(--s2); align-items: center; margin-left: auto; }
 /* Read-only: why, in place of Mark reviewed (R), wrapped under the card's head. */
 .rcard > .read-only-note { flex: none; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 /* A command stays on one line (a browser breaks after the hyphens of `--readonly`); one
@@ -706,16 +707,30 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .muted.read-only-note { overflow-wrap: break-word; }
 .read-only-note code { white-space: nowrap; display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: bottom; }
 .rcard-body { overflow: auto; min-height: 0; padding: var(--s3) var(--s4); position: relative; }
-/* The target as it is now, folded under its diff. */
-.target-now { margin-top: var(--s4); border-top: 1px solid var(--border); padding-top: var(--s2); }
-.target-now > summary { cursor: pointer; color: var(--muted); font-size: var(--t-ui); }
+/* The target below its change, the other links to it, the code below a test. */
+.now { margin-top: var(--s4); border-top: 1px solid var(--border); padding-top: var(--s2); }
+.now > h4, .now .laid-name { margin: 0 0 var(--s1); text-transform: none; letter-spacing: 0; font: 600 var(--t-ui)/1.4 var(--sans); color: var(--muted); }
+.now .laid-name > .muted + .muted { font-weight: 400; }
+.now-fields { display: flex; flex-wrap: wrap; gap: 2px var(--s4); font-size: var(--t-ui); }
+.now-fields > .field { display: inline-flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; overflow-wrap: anywhere; }
+.now-fields > .field-block { flex: 0 0 100%; min-width: 0; }
+.code-below { margin: 0; padding: var(--s2) var(--s3); overflow-x: auto; background: var(--panel-2); border-radius: var(--r-sm); font: var(--t-sm)/1.5 var(--mono); }
+.code-more { font-size: var(--t-sm); }
+.now ul.links > .link { flex-wrap: wrap; }
+.now .link > .ltitle { flex: 1 1 90px; }
+.state.reviewed { color: var(--muted); }
 .rcard-body .item-title { font-size: var(--t-xl); margin: var(--s2) 0; }
 .queue li { display: flex; gap: var(--s2); align-items: center; min-height: 32px; padding: 4px var(--s2); border-radius: var(--r); cursor: pointer; white-space: nowrap; font-size: var(--t-ui); }
 .queue li > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); }
 .queue li:hover { background: var(--hover); }
 .log-more { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); font-size: var(--t-sm); }
 .queue li.active { background: var(--accent-soft); }
+/* A narrow list keeps its room for the titles: the type is in the card. */
+.review-group { container-type: inline-size; }
+@container (max-width: 300px) { .queue .ltype { display: none; } }
 .review-group > h3 { display: flex; gap: var(--s2); align-items: center; margin: var(--s3) 0 var(--s1); padding: 0 var(--s2); font-size: var(--t-ui); }
+/* Where in a long list the chosen link stands, always in sight. */
+.list-place { position: sticky; bottom: calc(-1 * var(--s4)); margin: var(--s2) 0 calc(-1 * var(--s4)); padding: 4px var(--s2); background: var(--panel); border-top: 1px solid var(--border); font-size: var(--t-sm); }
 .queue .keys { display: inline-flex; gap: var(--s2); align-items: center; flex: none; }
 .commit-id { font: var(--t-sm) var(--mono); color: var(--muted); flex: none; }
 .base { display: flex; gap: 6px; align-items: center; margin-bottom: var(--s3); }
@@ -937,8 +952,10 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .diff-bar, .rcard-body .diff-bar { top: 0; }
   .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
   .rail-label { writing-mode: horizontal-tb; }
-  .split, .split > .list-pane, .split > .diff-pane, .review-cards, .rcard { height: auto; max-height: none; overflow: visible; }
+  .split, .split > .list-pane, .split > .diff-pane, .review-cards, .rcard, .rcard-body { height: auto; max-height: none; overflow: visible; }
   .split { grid-template-rows: none; }
+  /* The links to review scroll on their own: the pair judged stays near, however many. */
+  .split > #review-list { max-height: 45vh; overflow: auto; }
   .rcard.item-card, .rcard.changed-card { flex: none; }
   .hsplit { display: none; }
   .pins { max-height: none; min-height: 60px; }

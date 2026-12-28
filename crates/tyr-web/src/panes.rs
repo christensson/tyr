@@ -751,6 +751,13 @@ fn content_extent(e: &web_sys::Element, across: bool) -> f64 {
     f64::from(client) - pad
 }
 
+/// The item pane where it is not seen: in its place, or over the page as a drawer.
+pub fn show_inspector() {
+    if !untrack(|| is_open(Pane::Inspector) || is_drawer(Pane::Inspector)) {
+        toggle(Pane::Inspector);
+    }
+}
+
 /// The edge between two parts of a perspective: stacked (Review's cards, Search's
 /// matches and items), a horizontal separator that sets the upper part's share of the
 /// height, dragged or with ↑ ↓; side by side (a list and its diff in the Log, Impact and

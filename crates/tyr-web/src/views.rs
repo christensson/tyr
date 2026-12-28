@@ -12,9 +12,7 @@ use tyr_core::api::wire::ServedProject;
 use crate::api;
 use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
-use crate::shell::{
-    Read, empty_state, follow_refs, item_chip, markdown, markdown_read, marks, selecting,
-};
+use crate::shell::{Read, empty_state, follow_refs, item_chip, markdown_read, marks, selecting};
 use crate::state::{Index, Persp, Pick, Row, Wait, store};
 
 mod browse;
@@ -229,6 +227,11 @@ pub fn link_place(l: &Value, served: &[String], home: &str) -> Place {
 /// title and its text. The fields and the text come once read ([`Store::detail`]).
 /// `action` sits at the head's top right (Browse's Edit text), beside the first line.
 fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
+    item_body_of(row, action, false)
+}
+
+/// [`item_body`]; `once`: the title, which stands above, not again as the text's first line.
+fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
     let s = store();
     let id = row.id.clone();
     let (id2, id3) = (row.id.clone(), row.id.clone());
@@ -239,7 +242,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
         .map(|f| (f.name.clone(), f.ty.clone()))
         .collect();
     let long2 = long.clone();
-    let (ty, ty2) = (row.ty.clone(), row.ty.clone());
+    let (ty, ty2, title) = (row.ty.clone(), row.ty.clone(), row.title());
     view! {
         <div class="item-head">
             <div class="item-meta">
@@ -258,7 +261,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
             {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        {move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&d.data, true, Read::Item(&id3)))) {
+        {move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3)))) {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
         }}
@@ -388,6 +391,7 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/check.rs"),
     include_str!("views/diff.rs"),
     include_str!("views/impact.rs"),
+    include_str!("views/review/card.rs"),
     include_str!("views/review.rs"),
     include_str!("views/log.rs"),
     include_str!("views.rs"),
@@ -674,10 +678,10 @@ mod tests {
     }
 
     /// <tyr-item id="d55207e6-e9d5-4185-a96e-0a1a4e5b9afc" type="unittest">
-    /// Review marks a link with the hash its target was read at: the target is read before its
-    /// change, the diff is asked for with that hash among its arguments, so that an answer for
-    /// another hash is not shown as this one's, and `diff` itself is not told of it; without a
-    /// diff the hash is that of the text drawn.
+    /// Review marks a link with the hash its target was read at: the target is read, with all
+    /// that stands beside its change, before that change, the diff is asked for with that hash
+    /// among its arguments, so that an answer for another hash is not shown as this one's, and
+    /// `diff` itself is not told of it; without a diff the hash is that of the target drawn.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
     /// </tyr-item>
@@ -701,37 +705,107 @@ mod tests {
         );
         assert!(diff_args(&l, None).get("read").is_none());
         let review = include_str!("views/review.rs");
-        let body = &review[review.find("let looked = RwSignal::new").unwrap()..];
-        let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
-        assert!(at("\"show\", json!({\"item\": item})).await") < at("\"review\", v).await"));
-        assert!(body.contains("mark_reviewed(to_mark(&l, &hash)"));
-        assert!(body.contains("diff_panel_with(args.into(),"));
+        // The hash and all that stands beside the diff are of one answer.
+        assert_eq!(
+            judged_read(&l),
+            json!({"item": "i1", "link": "refines", "target": "lib:t2"})
+        );
+        assert!(review.contains("looks.read(0, \"judged\", a.clone(),"));
+        assert!(review.contains("mark_reviewed(to_mark(&l, &hash)"));
+        assert!(review.contains("diff_panel_with(args.into(),"));
         // Only a diff that is drawn counts, not one still compared: of this link (another may
         // have the same target, reviewed at another version) and of this text.
-        assert!(body.contains("compared.set(Some(a.clone()))"));
+        assert!(review.contains("compared.set(Some(a.clone()))"));
         let mut l = l;
         l["history"] = json!(true);
         l["state"] = json!("suspect");
         l["read"] = json!("h1");
-        let drawn = |l: &Value, h: &str| hash_to_mark(l, Some(&diff_args(l, Some(h))), true, None);
+        let drawn = |l: &Value, h: &str| hash_to_mark(l, Some(&diff_args(l, Some(h))));
         assert_eq!(drawn(&l, "h1"), Some("h1".into()));
         assert_eq!(drawn(&l, "h0"), None);
-        assert_eq!(hash_to_mark(&l, None, true, Some("h1".into())), None);
+        assert_eq!(hash_to_mark(&l, None), None);
         let mut other = l.clone();
         other["reviewed_version"]["id"] = json!("def");
         let of_other = diff_args(&other, Some("h1"));
-        assert_eq!(hash_to_mark(&l, Some(&of_other), true, None), None);
-        // Without a diff, the text drawn: the project's item, or the one read with the link.
+        assert_eq!(hash_to_mark(&l, Some(&of_other)), None);
+        // Without a diff, the target drawn is the one read with the hash; not read, none.
         l["reviewed_version"] = json!(null);
         assert!(no_diff_why(&l).is_some());
-        assert_eq!(
-            hash_to_mark(&l, None, true, Some("h2".into())),
-            Some("h2".into())
-        );
-        assert_eq!(hash_to_mark(&l, None, true, None), None);
-        assert_eq!(hash_to_mark(&l, None, false, None), Some("h1".into()));
+        assert_eq!(hash_to_mark(&l, None), Some("h1".into()));
         l["read"] = json!(null);
-        assert_eq!(hash_to_mark(&l, None, false, None), None);
+        assert_eq!(hash_to_mark(&l, None), None);
+    }
+
+    /// <tyr-item id="d7e43eb6-bc79-45f8-8e15-04023224c40c" type="unittest">
+    /// The web UI's Review shows the target in the core's parts: a field or a text that the
+    /// diff shows is not shown again below it, every other one is; the other links follow,
+    /// those of the type judged first. Without a comparison the target is whole.
+    /// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_shows_the_target_in_parts() {
+        use review::card::{changed_in, parts_of};
+        use tyr_core::api::review::card::Part;
+        let field = |name: &str, counts: bool| {
+            json!({"name": name, "label": name, "value": "x", "text": "x", "shown": "x",
+                "long": false, "counts": counts, "derived": false, "markdown": false})
+        };
+        let j = json!({"hash": "h1", "type": "req", "title": "T", "text": "Words.",
+            "fields": [field("status", false), field("priority", true), field("acceptance", true)],
+            "beside": {"types": ["concerns", "verifies"], "others": [], "code": null}});
+        let j = serde_json::from_value(j).unwrap();
+        let d = json!({"items": [{"text": {"hunks": []}, "fields": [{"name": "acceptance"}]}]});
+        let changed = changed_in(&d);
+        assert_eq!(changed, Some((true, vec!["acceptance".to_string()])));
+        let shown = |changed: Option<&(bool, Vec<String>)>| -> Vec<(bool, Vec<usize>)> {
+            (parts_of(&j, "K-7", "verifies", changed).into_iter())
+                .map(|p| match p {
+                    Part::Changed => (true, vec![]),
+                    Part::Now { text, fields, .. } => (text, fields),
+                    Part::Others { links, .. } => (false, links),
+                })
+                .collect()
+        };
+        assert_eq!(
+            shown(changed.as_ref()),
+            [(true, vec![]), (false, vec![1, 0]), (false, vec![1, 0])]
+        );
+        // No comparison: in no version, or the diff could not be read.
+        assert_eq!(changed_in(&json!({"items": []})), None);
+        assert_eq!(changed_in(&Value::Null), None);
+        assert_eq!(shown(None), [(true, vec![1, 2, 0]), (false, vec![1, 0])]);
+        // The title is not read twice where a comment starts with it.
+        assert_eq!(after_title("Off in time\n", "Off in time"), "");
+        assert_eq!(after_title("Off in time", "Off in time"), "");
+        assert_eq!(
+            after_title("Off in time\nAt 1 l.", "Off in time"),
+            "At 1 l."
+        );
+        assert_eq!(
+            after_title("Off in time, at 1 l.", "Off"),
+            "Off in time, at 1 l."
+        );
+    }
+
+    /// <tyr-item id="0301790c-84a9-43c8-bdb4-b95f4a8473f7" type="unittest">
+    /// The link chosen in Review stays the one chosen as its items move or are renamed, which
+    /// its cards take over only where they show it; another link of the same item is another.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chosen_link_stays_chosen() {
+        let l = |to: &str, title: &str, line: u64| {
+            json!({"item": {"id": "i1", "title": title, "file": "a.cpp", "line": line},
+                "type": "verifies", "target": {"id": to}, "state": "suspect"})
+        };
+        let was = l("t2", "Off", 3);
+        let now = [l("t1", "Off", 9), l("t2", "Off", 9)];
+        assert_eq!(place_of(&now, Some(&was)), Some(1));
+        assert_eq!(place_of(&now[..1], Some(&was)), None);
+        assert_eq!(place_of(&now, None), None);
+        assert_eq!(as_drawn(&was), as_drawn(&now[1]));
+        assert_ne!(as_drawn(&was), as_drawn(&l("t2", "On", 3)));
     }
 
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">

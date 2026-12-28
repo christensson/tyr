@@ -415,14 +415,14 @@ pub fn ask(id: &str) {
 /// Ask where the item in focus, `id`, goes from outside its pane, which opens for it (in
 /// place, or as a drawer). A form open for it stays, and gets the keyboard.
 pub fn ask_from(id: &str) {
-    use crate::panes::{Pane, is_drawer, is_open, toggle};
+    use crate::panes::{Pane, is_drawer, is_open, show_inspector};
     OPENER.set(Some(format!("[data-move-here=\"{id}\"]")));
     // A drawer the user opened stays; one opened for a form still open goes with this one.
     if st().0.with_untracked(Option::is_none) {
         DRAWER.set(false);
     }
     if !untrack(|| is_open(Pane::Inspector) || is_drawer(Pane::Inspector)) {
-        toggle(Pane::Inspector);
+        show_inspector();
         DRAWER.set(untrack(|| is_drawer(Pane::Inspector)));
     }
     if is_moving(id) {
@@ -1324,7 +1324,7 @@ mod tests {
         assert!(palette.contains("(\"move\", \"Move the focused item…\")"));
         assert!(palette.contains("\"move\" => crate::moving::ask_focused()"));
         let code = include_str!("moving.rs");
-        assert!(part(code, "pub fn ask_from(", "\n}\n").contains("toggle(Pane::Inspector)"));
+        assert!(part(code, "pub fn ask_from(", "\n}\n").contains("show_inspector()"));
         let close = part(code, "\nfn close() {", "\n}\n");
         assert!(close.contains("OPENER.take()") && close.contains("close_drawer()"));
         // Another item's form is gone before this one asks: it forgets no question later.

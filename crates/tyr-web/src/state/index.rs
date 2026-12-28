@@ -37,16 +37,6 @@ pub fn is_status(name: &str) -> bool {
     name.eq_ignore_ascii_case("status")
 }
 
-/// The status among an item's `fields` as `show` gives them.
-pub fn status_in(fields: &Value) -> Option<&str> {
-    for (name, v) in fields.as_object()? {
-        if is_status(name) {
-            return v.as_str();
-        }
-    }
-    None
-}
-
 /// What the index reads of each item, in this order; its status too where the model has it.
 pub const INDEX_COLUMNS: [&str; 10] = [
     "id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids",

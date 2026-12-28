@@ -2447,7 +2447,7 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
     if crate::keyboard::is_in("#mark-reviewed") {
         crate::keyboard::now(&["#review-list"]);
     }
-    write_in_form("review", args, "Marked reviewed", move |r| {
+    write_in_form("review", args, crate::state::MARKED, move |r| {
         if let Err(e) = r.as_ref().map_err(Clone::clone) {
             let target = crate::views::name_of(&link["target"]);
             spawn_local(async move {

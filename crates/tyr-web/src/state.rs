@@ -440,13 +440,14 @@ impl Store {
     fn notice(&self, text: String, error: bool, warn: bool, waiting: bool) {
         let n = self.next();
         self.toasts.update(|t| {
-            t.push(Toast {
+            let new = Toast {
                 n,
                 text,
                 error,
                 warn,
                 waiting,
-            })
+            };
+            put(t, new)
         });
         let toasts = self.toasts;
         let close = wasm_bindgen::closure::Closure::once_into_js(move || {
@@ -1489,6 +1490,18 @@ impl Store {
 
 use wasm_bindgen::JsCast;
 
+/// The notice of a link marked reviewed: one after the other, each takes the last one's
+/// place, but for one that says what the check now finds.
+pub const MARKED: &str = "Marked reviewed";
+
+fn put(t: &mut Vec<Toast>, new: Toast) {
+    let marked = |x: &Toast| x.text.starts_with(MARKED) && !x.warn && !x.error;
+    if marked(&new) {
+        t.retain(|x| !marked(x));
+    }
+    t.push(new);
+}
+
 /// How long a message stays (ms): one that asks for a look longer; one that a write waits
 /// until the write has given up at the latest, should nothing tell of its end.
 fn toast_time(look: bool, waiting: bool) -> i32 {
@@ -1516,6 +1529,35 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="77ba0ba2-1b4e-47c8-9776-7d3243b7a318" type="unittest">
+    /// The notice of a link marked reviewed takes the place of the last one's, so that going
+    /// through a list piles up none; one that names a finding stays, as do other notices.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_notice_of_a_link_marked() {
+        let mut t = Vec::new();
+        for (n, text, warn) in [
+            (1, "Marked reviewed: a verifies K-1", false),
+            (2, "Saved: K-1", false),
+            (3, "Marked reviewed: b verifies K-1 — check: broken", true),
+            (4, "Marked reviewed: c verifies K-1", false),
+        ] {
+            let text = text.to_string();
+            put(
+                &mut t,
+                Toast {
+                    n,
+                    text,
+                    error: false,
+                    warn,
+                    waiting: false,
+                },
+            );
+        }
+        assert_eq!(t.iter().map(|x| x.n).collect::<Vec<_>>(), [2, 3, 4]);
     }
 
     /// <tyr-item id="ad05e5b5-4bc1-4f98-b90b-ff8e1c5656d6" type="unittest">

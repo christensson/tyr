@@ -70,6 +70,11 @@ pub fn drawn_one(sel: &str) -> Option<HtmlElement> {
     all(None, sel).into_iter().next()
 }
 
+/// Everything `sel` finds on the page.
+pub fn all_drawn(sel: &str) -> Vec<HtmlElement> {
+    all(None, sel)
+}
+
 /// Everything `sel` finds in `around`.
 pub fn in_it(around: &Element, sel: &str) -> Vec<HtmlElement> {
     all(Some(around), sel)

@@ -1,4 +1,25 @@
+use tyr_core::api::review::card::Judged;
+
 use super::*;
+
+pub(super) mod card;
+
+/// What tells link `l` of the list from every other: its item, type and target.
+pub fn link_id(l: &Value) -> String {
+    format!("{} {} {}", l["item"]["id"], l["type"], l["target"]["id"])
+}
+
+/// What the cards show of link `l` itself: not where its items stand, which other edits of
+/// their files move.
+pub fn as_drawn(l: &Value) -> Value {
+    let mut l = l.clone();
+    for side in ["item", "target"] {
+        if let Some(o) = l[side].as_object_mut() {
+            o.retain(|k, _| !matches!(k.as_str(), "file" | "line" | "end_line"));
+        }
+    }
+    l
+}
 
 /// The links to review (`list`, as `review --list` answers) without `item`'s link of type
 /// `ty` to `target` (ids), the one just marked reviewed; `None` when it is not listed.
@@ -69,28 +90,19 @@ pub fn diff_args(l: &Value, hash: Option<&str>) -> Value {
     a
 }
 
+/// What is asked of link `l` with its target: what is shown beside the item and the change
+/// ([`Judged`]), read at once, with the hash that is marked.
+pub fn judged_read(l: &Value) -> Value {
+    json!({"item": l["item"]["id"], "link": l["type"], "target": target_of(l)})
+}
+
 /// The hash link `l`, as shown, may be marked with: that of its target as it is drawn. `None`
 /// while it is not. `drawn` are the arguments of the diff on the screen ([`diff_args`]): one of
-/// another link, or of an older text, does not count. Where the target is shown in place of a
-/// diff, `held` says that the project's items hold it: then `detail` is the hash of the text
-/// drawn, else that text is the one read with the link's hash.
-pub fn hash_to_mark(
-    l: &Value,
-    drawn: Option<&Value>,
-    held: bool,
-    detail: Option<String>,
-) -> Option<String> {
-    let read = l["read"].as_str();
-    if no_diff_why(l).is_none() {
-        return read
-            .filter(|h| drawn == Some(&diff_args(l, Some(h))))
-            .map(str::to_string);
-    }
-    if held {
-        detail
-    } else {
-        read.map(str::to_string)
-    }
+/// another link, or of an older text, does not count. Where no change can be shown, the target
+/// drawn is the one read with the link's hash.
+pub fn hash_to_mark(l: &Value, drawn: Option<&Value>) -> Option<String> {
+    let read = l["read"].as_str()?;
+    (no_diff_why(l).is_some() || drawn == Some(&diff_args(l, Some(read)))).then(|| read.to_string())
 }
 
 /// The read that looks up the version link `l` (as `review --list` gives it, without
@@ -354,15 +366,19 @@ pub(super) fn review() -> AnyView {
             return;
         }
         let (links, _) = grouped(&v);
+        // Nothing left to review: no pair, no button.
+        if links.is_empty() {
+            return chosen.set(None);
+        }
         let ids: Vec<&str> = links
             .iter()
             .map(|l| l["item"]["id"].as_str().unwrap_or(""))
             .collect();
-        let at =
-            chosen.with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)));
+        let at = chosen.with_untracked(|c| place_of(&links, c.as_ref()));
         if let Some((k, take)) = row_for(&ids, at, &focus, last.get_value()) {
             last.set_value(Some(k));
-            if at != Some(k) {
+            // The same link, its title or its items' places read again, stays the one chosen.
+            if chosen.with_untracked(|c| c.as_ref() != Some(&links[k])) {
                 chosen.set(Some(links[k].clone()));
             }
             if take {
@@ -370,31 +386,32 @@ pub(super) fn review() -> AnyView {
             }
         }
     });
+    let chosen_id = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(link_id)));
+    // The link as the cards draw it: not drawn again as an edit above its items moves them.
+    let drawn = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(as_drawn)));
     // Choosing a link focuses the item being reviewed: the item pane shows it.
     let choose = move |l: Value| {
         s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
         chosen.set(Some(l));
     };
-    // j k ↑ ↓ choose the next link or the one before, as a click on its row does.
-    steps_list(Persp::Review, move |down| {
+    // The next link or the one before, as a click on its row does; whether it is another.
+    let step = move |down: bool| {
         // The list may still be another project's, as for `row_for`.
         if !s.index_here() {
-            return false;
+            return None;
         }
         let links = list.with_untracked(|v| match v {
             Some(Ok(v)) => grouped(v).0,
             _ => Vec::new(),
         });
         let at = chosen
-            .try_with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)))
+            .try_with_untracked(|c| place_of(&links, c.as_ref()))
             .flatten();
-        let Some(k) = stepped(links.len(), at, down) else {
-            return false;
-        };
+        let k = stepped(links.len(), at, down)?;
         choose(links[k].clone());
-        scroll_active("review-list");
-        true
-    });
+        Some(at != Some(k))
+    };
+    steps_list(Persp::Review, move |down| step(down).is_some());
     // Moves when the target changed (its hash, or its file), not for every change to the
     // project, such as the write marking a link. A target the project's items do not hold
     // follows every change.
@@ -410,136 +427,158 @@ pub(super) fn review() -> AnyView {
     // Moves when the target was found changed as its link was to be marked.
     let again = RwSignal::new(0u32);
     let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
-    // What is read of the chosen link, again when its target changed or a commit was made:
-    // first its target, whose hash is what is marked reviewed, so that a change made before
-    // the rest is read is refused, never missed; then the version it was reviewed against,
-    // which the list leaves out.
-    let read = crate::effects::memo(move || {
-        chosen.with(|c| c.as_ref().map(|l| (target_of(l), version_read(l))))
-    });
-    // Not a resource, which would read the link chosen next only once this one is answered.
-    type Looked = (
-        (String, Option<Value>),
-        Result<Value, api::ApiError>,
-        Option<Result<Value, api::ApiError>>,
-    );
-    let looked = RwSignal::new(None::<Looked>);
+    // What is shown of the chosen link beside its item and what changed, again with every
+    // change of the project (a link to the target reviewed, code edited): its target, whose hash
+    // is what is marked reviewed, and all else of the same state. The diff is asked for with
+    // that hash, so that a change made before it is read is refused, never missed.
+    type Read = (Value, Result<Judged, String>);
+    let judged = RwSignal::new(None::<Read>);
+    let asked = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(judged_read)));
     let looks = crate::latest::Latest::of_view();
     crate::effects::effect(move || {
-        let (p, r) = (project.get(), read.get());
-        let _ = (keyed.get(), s.vcs_rev.get(), again.get());
-        let Some(r) = r else {
-            return looks.forget();
-        };
-        let (item, version) = r.clone();
-        let question = crate::latest::Question::new(async move {
-            let target = api::read(&p, "show", json!({"item": item})).await;
-            let version = match version {
-                Some(v) => Some(api::read(&p, "review", v).await),
-                None => None,
-            };
-            (target, version)
+        let _ = (project.get(), s.rev.get(), again.get());
+        let a = asked.get();
+        looks.read(0, "judged", a.clone(), move |r| {
+            let r = r.map_err(|e| e.message);
+            let r = r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+            judged.set(a.map(|a| (a, r)));
         });
-        looks.ask(0, question, move |(target, version)| {
-            looked.set(Some((r, target, version)));
+    });
+    let judged = crate::effects::memo(move || {
+        let a = asked.get();
+        judged.with(|j| j.as_ref().filter(|(of, _)| Some(of) == a.as_ref()).cloned())
+    });
+    // The version the chosen link was reviewed against, which the list leaves out, looked up
+    // again when its target changed or a commit was made. Not a resource, which would read the
+    // link chosen next only once this one is answered.
+    let version = crate::effects::memo(move || chosen.with(|c| c.as_ref().and_then(version_read)));
+    let looked = RwSignal::new(None::<(Value, Result<Value, api::ApiError>)>);
+    let versions = crate::latest::Latest::of_view();
+    crate::effects::effect(move || {
+        let _ = (project.get(), keyed.get(), s.vcs_rev.get(), again.get());
+        let v = version.get();
+        versions.read(0, "review", v.clone(), move |r| {
+            looked.set(v.map(|v| (v, r)))
         });
     });
     // The chosen link with its version once looked up, and its target's hash (`read`):
-    // `None` while the version is looked for. A lookup that failed leaves it without one.
+    // `None` until both are read. A lookup that failed leaves it without a version.
     let shown = crate::effects::memo(move || {
-        let l = chosen.get()?;
-        let r = read.get()?;
-        looked.with(|a| match a {
-            Some((asked, target, version)) if *asked == r => {
-                let mut l = match version {
-                    Some(Ok(v)) => with_version(&l, v),
-                    _ => l.clone(),
-                };
-                if let Ok(t) = target {
-                    l["read"] = t["hash"].clone();
+        let mut l = chosen.get()?;
+        if let Some(v) = version.get() {
+            looked.with(|a| {
+                let (_, r) = a.as_ref().filter(|(of, _)| *of == v)?;
+                match r {
+                    Ok(v) => l = with_version(&l, v),
+                    Err(e) => l["lookup_error"] = json!(e.message),
                 }
-                if let (Err(e), _) | (_, Some(Err(e))) = (target, version) {
-                    l["lookup_error"] = json!(e.message);
-                }
-                Some(l)
+                Some(())
+            })?;
+        }
+        judged.with(|j| match j.as_ref()? {
+            (_, Ok(j)) => {
+                l["read"] = json!(j.hash);
+                Some(())
             }
-            _ => r.1.is_none().then_some(l),
-        })
-    });
-    // The target as it was read with that hash.
-    let target_read = crate::effects::memo(move || {
-        looked.with(|a| match a {
-            Some((asked, Ok(t), _)) if Some(asked) == read.get().as_ref() => Some(t.clone()),
-            _ => None,
-        })
+            (_, Err(e)) => {
+                l["read_error"] = json!(e);
+                Some(())
+            }
+        })?;
+        Some(l)
     });
     let has_chosen = crate::effects::memo(move || chosen.with(Option::is_some));
     let finding = crate::effects::memo(move || has_chosen.get() && shown.with(Option::is_none));
-    // Why the version could not be looked up, said in place of a reason.
-    let failed = crate::effects::memo(move || {
-        shown.with(|v| (v.as_ref()).and_then(|v| v["lookup_error"].as_str().map(str::to_string)))
-    });
-    // The target as it is now: in place of a diff with no change, else folded under it.
-    // Taken from the arguments the diff was read with, so the two always match.
+    let error = move |name: &'static str| {
+        crate::effects::memo(move || {
+            shown.with(|v| (v.as_ref()).and_then(|v| v[name].as_str().map(str::to_string)))
+        })
+    };
+    // Why the version could not be looked up, said in place of a reason; why the target could
+    // not be read: nothing of it is shown, or marked.
+    let (failed, unread) = (error("lookup_error"), error("read_error"));
+    // The target below its diff `d`, or whole without one: as it was read with the hash.
+    let target = move |d: Value| {
+        (move || {
+            let l = drawn.get()?;
+            judged.with(|j| match j {
+                Some((_, Ok(j))) => Some(card::target_whole(&l, j, &d)),
+                _ => None,
+            })
+        })
+        .into_any()
+    };
+    // The diff on the screen, by the arguments it was read with.
     let compared = RwSignal::new(None::<Value>);
-    let target_shown = move |a: &Value, d: &Value| {
+    let below = move |a: &Value, d: &Value| {
         // Drawn now: what `R` may mark.
         compared.set(Some(a.clone()));
-        let body = target_now(a["item"].as_str().unwrap_or("").to_string());
-        if d.is_null() {
-            Some(view! { <p class="muted">"The target as it is now:"</p>{body} }.into_any())
-        } else if no_change(d) {
-            Some(view! { <p class="muted">"No change since the review: the item as it is now."</p>{body} }.into_any())
-        } else {
-            Some(view! { <details class="target-now"><summary>"The item as it is now"</summary>{body}</details> }.into_any())
-        }
+        let same = !d.is_null() && no_change(d);
+        let said = same.then(|| view! { <p class="muted">"No change since the review."</p> });
+        let rest = target(d.clone());
+        Some(view! { {said}{rest} }.into_any())
     };
     // Why no change can be shown, with the target then shown as it is now: the TUI's words
-    // (`no_diff_reason`), not a diff's error. The same reason for another target shows it.
-    let why = crate::effects::memo(move || {
-        shown.with(|c| {
-            let l = c.as_ref()?;
-            let t = l["target"]["id"].as_str().unwrap_or("").to_string();
-            no_diff_why(l).map(|w| (w, t))
-        })
-    });
+    // (`no_diff_reason`), not a diff's error.
+    let why = crate::effects::memo(move || shown.with(|l| l.as_ref().and_then(no_diff_why)));
     // A memo: the same link read again from the list is not compared again.
     // Compared again when the target's hash moved: the arguments hold it.
     let args = crate::effects::memo(move || {
         shown.with(|l| l.as_ref().map(|l| diff_args(l, l["read"].as_str())))
     });
-    // The hash of the target as it is shown: that of the diff drawn, not one still compared;
-    // where no change can be shown, that of the text drawn.
     let hash_shown = move || {
         untrack(|| {
             let l = shown.get()?;
-            let t = l["target"]["id"].as_str()?;
-            let held = s.index.with(|i| i.find(t).is_some());
-            let detail = || s.detail(t).map(|d| d.hash);
-            let of_text = (held && no_diff_why(&l).is_some()).then(detail).flatten();
-            compared.with(|c| hash_to_mark(&l, c.as_ref(), held, of_text))
+            compared.with(|c| hash_to_mark(&l, c.as_ref()))
         })
     };
+    // Whether a write about the chosen link is on its way.
+    let busy = RwSignal::new(false);
+    // Each card starts at its top for another link.
+    Effect::new(move |was: Option<Option<String>>| {
+        let now = chosen_id.get();
+        if was.is_some_and(|w| w != now) {
+            for b in crate::keyboard::all_drawn(".rcard-body") {
+                b.set_scroll_top(0);
+            }
+        }
+        list_to_chosen();
+        now
+    });
     let row = move |l: Value| {
         let l2 = l.clone();
         let l3 = l.clone();
-        let state = l["state"].as_str().unwrap_or("").to_string();
-        let active = {
-            let l = l.clone();
-            move || chosen.with(|c| c.as_ref() == Some(&l))
-        };
+        let id = link_id(&l);
+        let title = l["item"]["title"].as_str().unwrap_or("").to_string();
+        // Its group names a suspect link's target, not an unreviewed one's.
+        let to = (l["state"] != "suspect").then(|| {
+            view! { "→" {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())} }
+        });
         view! {
-            <li class:active=active on:click=move |_| choose(l2.clone())>
+            <li class:active=move || chosen_id.with(|c| c.as_ref() == Some(&id)) on:click=move |_| choose(l2.clone())>
                 // The keys focus their item and choose the link, as the row does.
                 <span class="keys" on:click=move |_| choose(l3.clone())>
-                    {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
-                    <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
-                    {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
+                    {item_chip(name_of(&l["item"]), title.clone())}
+                    {to}
                 </span>
-                <span class="ltitle" title=l["target"]["title"].as_str().unwrap_or("").to_string()>{l["target"]["title"].as_str().unwrap_or("").to_string()}</span>
-                <span class=format!("state {state}")>{state.clone()}</span>
+                <span class="ltitle" title=title.clone()>{title.clone()}</span>
+                <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
             </li>
         }
+    };
+    // Where in the list the chosen link stands, in one of more than one.
+    let order = crate::effects::memo(move || {
+        list.with(|v| match v {
+            Some(Ok(v)) => grouped(v).0.iter().map(link_id).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+    });
+    let place = move || {
+        let id = chosen_id.get()?;
+        order.with(|o| {
+            let at = o.iter().position(|x| *x == id).filter(|_| o.len() > 1)?;
+            Some(format!("{} of {}", at + 1, o.len()))
+        })
     };
     view! {
         <div class="split" style=crate::panes::Share::ReviewList.style()>
@@ -571,6 +610,7 @@ pub(super) fn review() -> AnyView {
                             <p class="muted">{review_intro(crate::edit::writable())}</p>
                             {others}
                             {groups}
+                            <p class="list-place muted">{place}</p>
                         }.into_any()
                     }
                 }}
@@ -580,8 +620,9 @@ pub(super) fn review() -> AnyView {
             // The item and its changed target, one card above the other as in the TUI, each
             // scrolling on its own: the list scrolls without them.
             <div class="review-cards">
-                {move || chosen.get().map(|l| {
-                    let row = l["item"]["id"].as_str().and_then(|i| s.index.with(|x| x.find(i).cloned()));
+                {move || drawn.get().map(|l| {
+                    let id = l["item"]["id"].as_str().unwrap_or("").to_string();
+                    let row = crate::effects::memo(move || s.index.with(|x| x.find(&id).cloned()));
                     view! {
                         <section class="rcard item-card" id="review-item-card" aria-label="The item being reviewed"
                             style=move || format!("--share: {}%", s.panes.review_share.get())>
@@ -592,9 +633,13 @@ pub(super) fn review() -> AnyView {
                                 {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
                             </div>
                             <div class="rcard-body" tabindex="0">
-                                {match row {
-                                    Some(r) => item_body(&r, None),
+                                {move || match row.get() {
+                                    Some(r) => item_body_of(&r, None, true),
                                     None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
+                                }}
+                                {move || {
+                                    let file = row.with(|r| r.as_ref().map(|r| r.file.clone()))?;
+                                    judged.with(|j| card::code_below(&j.as_ref()?.1.as_ref().ok()?.beside, &file))
                                 }}
                             </div>
                         </section>
@@ -603,27 +648,29 @@ pub(super) fn review() -> AnyView {
                 // Outside the cards' closure: a drag or the keyboard focus survives another
                 // row chosen or a rescan.
                 {move || has_chosen.get().then(|| view! { <crate::panes::ShareSplitter/> })}
-                <section class="rcard changed-card" aria-label="The linked item">
-                    {move || chosen.get().map(|l| {
+                {move || has_chosen.get().then(|| view! { <section class="rcard changed-card" aria-label="The linked item">
+                    {move || drawn.get().map(|l| {
                         let writable = crate::edit::writable();
                         let link = l.clone();
-                        let marks = format!("{} {} {}", l["item"]["id"], l["type"], l["target"]["id"]);
-                        let busy = RwSignal::new(false);
+                        let marks = link_id(&l);
                         // The heading's words once the version is known: until then, the target.
                         let target = name_of(&l["target"]);
                         let heading = move || shown.with(|v| v.as_ref().map(review_heading)).unwrap_or_else(|| target.clone());
                         let at = move || shown.with(|v| v.as_ref().and_then(|v| v["reviewed_version"]["summary"].as_str().map(str::to_string)));
+                        let holds = tyr_core::api::review::holds(l["state"] == "suspect", false);
                         view! {
                             <div class="rcard-head">
                                 <h3 class="rcard-what">{heading}</h3>
                                 {move || at().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
+                                <div class="answers">
                                 {(!writable).then(crate::edit::read_only_badge)}
+                                <span class="muted holds">{holds}</span>
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" data-marks=marks aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
                                         if busy.get_untracked() { return; }
                                         let Some(hash) = hash_shown() else {
                                             // Nothing of the target could be read, or not yet.
-                                            return match failed.get_untracked() {
+                                            return match unread.get_untracked() {
                                                 Some(e) => s.toast(e, true),
                                                 None => s.toast(sentence(tyr_core::api::review::STILL_READING), false),
                                             };
@@ -633,13 +680,14 @@ pub(super) fn review() -> AnyView {
                                         crate::edit::mark_reviewed(to_mark(&l, &hash), &l, move |marked| {
                                             busy.try_set(false);
                                             if marked {
-                                                marked_reviewed(&marked_link)
+                                                taken_out(&marked_link)
                                             } else {
                                                 again.try_update(|n| *n += 1);
                                             }
                                         })
                                     }
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">{move || busy.get().then(crate::icons::spinner)}"Mark reviewed (R)"</button> })}
+                                </div>
                             </div>
                             // Read-only: why, and the command that marks it, in place of the
                             // button; `R` says the same.
@@ -657,32 +705,76 @@ pub(super) fn review() -> AnyView {
                         }
                     })}
                     <div class="rcard-body" tabindex="0">{move || if finding.get() {
-                        crate::shell::loading_block("Finding the version reviewed…")
+                        crate::shell::loading_block(match version.with(Option::is_some) {
+                            true => "Finding the version reviewed…",
+                            false => "Loading…",
+                        })
+                    } else if let Some(e) = unread.get() {
+                        view! { <p class="error-text">{crate::shell::said(&e)}</p> }.into_any()
                     } else if let Some(e) = failed.get() {
-                        let t = why.get().map(|(_, t)| t);
                         view! {
                             <p class="error-text">{crate::shell::said(&format!("Cannot find the version reviewed: {e}"))}</p>
-                            {t.map(|t| view! { <p class="muted">"The target as it is now:"</p>{target_beside(t, target_read)} })}
+                            {target(Value::Null)}
                         }.into_any()
                     } else { match why.get() {
-                        Some((w, t)) => view! {
+                        Some(w) => view! {
                             <p class="warn why">{sentence(w)}</p>
-                            <p class="muted">"The target as it is now:"</p>
-                            {target_beside(t, target_read)}
+                            {target(Value::Null)}
                         }.into_any(),
-                        None => diff_panel_with(args.into(), Signal::stored(String::new()), waiting, target_shown),
+                        None => diff_panel_with(args.into(), Signal::stored(String::new()), waiting, below),
                     }}}</div>
-                </section>
+                </section> })}
             </div>
         </div>
     }
     .into_any()
 }
 
-/// Once the write answers that the link is reviewed, it leaves the list at once: the
+/// `text` without a first line that is the title alone, as a comment's is.
+pub fn after_title(text: &str, title: &str) -> String {
+    match text.trim_start().split_once('\n') {
+        Some((first, rest)) if first.trim() == title.trim() => rest.to_string(),
+        None if text.trim() == title.trim() => String::new(),
+        _ => text.to_string(),
+    }
+}
+
+/// The list scrolled, once drawn, so that the chosen row is in sight over its last line; the
+/// page, which holds the cards below the list in a narrow window, stays where it is.
+fn list_to_chosen() {
+    set_timeout(
+        || {
+            let list = crate::keyboard::drawn_one("#review-list");
+            let row = crate::keyboard::drawn_one("#review-list li.active");
+            let foot = crate::keyboard::drawn_one(".list-place");
+            let (Some(list), Some(row)) = (list, row) else {
+                return;
+            };
+            let (l, r) = (
+                list.get_bounding_client_rect(),
+                row.get_bounding_client_rect(),
+            );
+            let foot = foot.map_or(0.0, |f| f.get_bounding_client_rect().height());
+            let (above, below) = (l.top() - r.top(), r.bottom() + foot - l.bottom());
+            let by = if above > 0.0 { -above } else { below.max(0.0) };
+            if by != 0.0 {
+                list.set_scroll_top(list.scroll_top() + by.round() as i32);
+            }
+        },
+        std::time::Duration::ZERO,
+    );
+}
+
+/// Where link `l` stands among `links`, as itself: what else is read of it may have changed.
+pub fn place_of(links: &[Value], l: Option<&Value>) -> Option<usize> {
+    let id = link_id(l?);
+    links.iter().position(|l| link_id(l) == id)
+}
+
+/// Once the write answers that the link is reviewed, or removed, it leaves the list at once: the
 /// effect choosing Review's row takes the next one, without waiting for the list to be
 /// read again (it follows the change, and corrects this when another write came between).
-fn marked_reviewed(link: &Value) {
+fn taken_out(link: &Value) {
     let s = store();
     let of = |v: &Value| v.as_str().unwrap_or("").to_string();
     let (item, ty, target) = (
@@ -718,83 +810,6 @@ pub fn sentence(phrase: &str) -> String {
     c.next().map_or_else(String::new, |f| {
         format!("{}{}.", f.to_uppercase(), c.as_str())
     })
-}
-
-/// Item `id` as it is now: as Browse shows it while the project's items hold it (drawn
-/// again as its row changes), else (an item of another project) from `show`.
-fn target_now(id: String) -> AnyView {
-    let s = store();
-    let row = {
-        let id = id.clone();
-        crate::effects::memo(move || s.index.with(|x| x.find(&id).cloned()))
-    };
-    let held = crate::effects::memo(move || row.with(Option::is_some));
-    view! {
-        {move || if held.get() {
-            view! { {move || row.get().map(|r| item_body(&r, None))} }.into_any()
-        } else {
-            shown_now(id.clone())
-        }}
-    }
-    .into_any()
-}
-
-/// Item `id` as [`target_now`] shows it, but one of another project as it was `read` with
-/// the hash that is marked, so that what is read and what is marked are one.
-fn target_beside(id: String, read: Memo<Option<Value>>) -> AnyView {
-    let s = store();
-    let held = {
-        let id = id.clone();
-        crate::effects::memo(move || s.index.with(|x| x.find(&id).is_some()))
-    };
-    view! {
-        {move || match (held.get(), read.get()) {
-            (true, _) => target_now(id.clone()),
-            (false, Some(v)) => as_shown(&v),
-            // Not read (the reason stands above).
-            (false, None) => ().into_any(),
-        }}
-    }
-    .into_any()
-}
-
-/// Item `id` as `show` gives it now: an item the project's items do not hold.
-fn shown_now(id: String) -> AnyView {
-    let s = store();
-    let shown = crate::effects::resource(move || {
-        let (p, id) = (s.project(), id.clone());
-        let _ = s.rev.get();
-        async move { api::read(&p, "show", json!({"item": id})).await }
-    });
-    let body = move || match shown.get() {
-        None => crate::shell::loading_block("Loading…"),
-        Some(Err(e)) => {
-            view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any()
-        }
-        Some(Ok(v)) => as_shown(&v),
-    };
-    view! { {body} }.into_any()
-}
-
-/// An item as `show` gave it in `v`.
-fn as_shown(v: &Value) -> AnyView {
-    let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
-    let status = crate::state::status_in(&v["fields"])
-        .map(|st| crate::words::status_pill(v["type"].as_str().unwrap_or(""), st));
-    let name = v["key"]
-        .as_str()
-        .map_or_else(|| text("short_id"), str::to_string);
-    view! {
-        <div class="item-meta">
-            <span class="key">{name}</span>
-            <span class="type">{text("type")}</span>
-            {status}
-            {v["project"].as_str().map(|p| view! { <span class="muted">{p.to_string()}</span> })}
-        </div>
-        <h1 class="item-title">{text("title")}</h1>
-        <div class="md" on:click=follow_refs inner_html=markdown(&text("data"), true)></div>
-    }
-    .into_any()
 }
 
 /// The Review card's heading for link `l`, from its state: an unreviewed link's target is

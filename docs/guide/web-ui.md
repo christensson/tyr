@@ -245,18 +245,24 @@ without it, as `tyr coverage` does.
 ### Review
 
 Review lists the links to review under the item that changed (**R-1 changed (suspect)**), the
-unreviewed ones last; beside the list, the chosen link's item and the linked
-item that changed are shown one above the other, as in the terminal UI: the item as Browse
-shows it, and the change since the link was reviewed, word by word, with **Mark reviewed**
-(`R`). The list and each card scroll on their own; drag the border between the cards (or
-focus it and press ↑ ↓) to give either more room.
+unreviewed ones last, each by its item and title; the list's lower edge says where you are, such
+as `412 of 1000`. Beside the list stands what you judge, as in the terminal UI, in two cards:
+
+- the item the link is written in, as Browse shows it; for a test in a source file with the code
+  below its comment, at most 20 lines, and a link to the whole file;
+- the linked item: what changed since the link was reviewed, word by word, then the fields and the
+  text that did not change, and the other links to it with their state. A field with
+  `suspect: false` says that it is `not part of the review`; a derived field stands apart, since
+  it may have changed.
+
+The list and each card scroll on their own; drag the border between the cards (or focus it and
+press ↑ ↓) to give either more room.
 
 **Mark reviewed** counts for the text you were shown. If someone changed the linked item
 meanwhile, nothing is marked, a message says so, and the card shows the new text: look again,
 then `R`.
 
-A linked item with no change since the review is shown as it is now, saying so; with
-changes, as it is now under the diff. When what changed cannot be shown (never reviewed, no
+A linked item with no change since the review is shown as it is now, saying so. When what changed cannot be shown (never reviewed, no
 version control, the version reviewed not found in the history), it is shown as it is now under
 the reason, as in the terminal UI; a linked item of another project that is in no repository
 has no version control (`history` false in `tyr review --list --format json`).

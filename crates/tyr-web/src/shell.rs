@@ -1897,7 +1897,8 @@ mod tests {
     /// Review lays out the list beside the item's card and the changed target's card, one
     /// above the other with a separator between them that shares the height (the item's
     /// from 15 % to 85 %, 40 % at first); the list and each card scroll on their own, the
-    /// perspective not at all.
+    /// perspective not at all. The answer is whole at every width, and in a
+    /// narrow window a long list keeps to less than half of its height.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1920,6 +1921,10 @@ mod tests {
         assert_eq!(crate::panes::Share::Review.clamp(95), 85);
         assert_eq!(crate::panes::Share::Review.clamp(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
+        // The answer is whole at every width: it goes to a line of its own first.
+        assert!(rule(".rcard-head").contains("flex-wrap: wrap"));
+        assert!(rule(".answers").contains("flex-wrap: wrap"));
+        assert!(css.contains(".split > #review-list { max-height: 45vh; overflow: auto; }"));
         let views = crate::views::SOURCE;
         let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));
         let split = "class=\"split\" style=crate::panes::Share::ReviewList";
