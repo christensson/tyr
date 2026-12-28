@@ -679,6 +679,7 @@
                       "id": "aaaaaaaa-0000-4000-8000-00000000000e",
                       "name": "T-5",
                       "outcome": "fail",
+                      "review": "suspect",
                       "suspect": true
                     }
                   ]
@@ -699,12 +700,17 @@
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000a",
                       "name": "T-1",
-                      "outcome": "pass"
+                      "outcome": "pass",
+                      "review": "reviewed",
+                      "reviewed_in": {
+                        "not_known": "no version control"
+                      }
                     },
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000b",
                       "name": "T-2",
                       "outcome": "pass",
+                      "review": "suspect",
                       "suspect": true
                     }
                   ]
@@ -727,6 +733,7 @@
                       "id": "aaaaaaaa-0000-4000-8000-00000000000f",
                       "name": "T-6",
                       "outcome": "pass",
+                      "review": "suspect",
                       "suspect": true
                     }
                   ]
@@ -747,7 +754,11 @@
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000c",
                       "name": "T-3",
-                      "outcome": "pass"
+                      "outcome": "pass",
+                      "review": "reviewed",
+                      "reviewed_in": {
+                        "not_known": "no version control"
+                      }
                     }
                   ]
                 },
@@ -767,7 +778,8 @@
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000d",
                       "name": "T-4",
-                      "outcome": "pass"
+                      "outcome": "pass",
+                      "review": "unreviewed"
                     }
                   ]
                 }

@@ -60,6 +60,9 @@ merge conflicts. One line in the model, written by a person, is neither.
 
 - A project that names versions runs git a few times when it opens; nothing while nothing moved.
 - A tag that was moved is compared as what it names now. Naming the commit rules that out.
+- `tyr review --list` says to get the version first at each link into such a copy, as `check`
+  does, and offers no command and no group for it. `tyr review ITEM --to TARGET`, typed all the
+  same, still marks the link.
 - A submodule that is not checked out makes the copy "not compared": what it holds is not known.
 - An ignore rule from outside the project's directory, such as the user's own git settings, is
   not compared.

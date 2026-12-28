@@ -19,6 +19,7 @@ use super::check::CheckArgs;
 use super::coverage::RuleCoverage;
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
+use super::history::recorded;
 use super::how_far::{Progress, decided_short};
 use super::review::ReviewArgs;
 use super::scope::Scope;
@@ -28,6 +29,7 @@ use super::version::named::NamedVersion;
 use super::{ItemSummary, Workspace};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::graph::ItemRef;
+use crate::review::LinkReview;
 use crate::{Result, bail};
 
 mod change;
@@ -1151,6 +1153,36 @@ fn named_summary(s: &ItemSummary) -> Named {
     }
 }
 
+/// Say of each target of `e` where the review of its link to the item stands, and of a current
+/// one which commit recorded it: what an audit asks. Without the commits' authors.
+fn reviews_recorded(
+    ws: &Workspace,
+    at: Option<&AtVersion>,
+    e: &mut super::events::EventsResult,
+) -> Result<()> {
+    let mut current = Vec::new();
+    let mut marks = Vec::new();
+    let targets = (e.types.iter_mut())
+        .flat_map(|t| &mut t.through)
+        .flat_map(|x| &mut x.items)
+        .flat_map(|i| &mut i.targets);
+    for l in targets {
+        let Some((mark, review)) = l.link else {
+            continue;
+        };
+        l.review = Some(review.word().unwrap_or("reviewed").to_string());
+        if review == LinkReview::Current {
+            marks.push(mark);
+            current.push(l);
+        }
+    }
+    for (l, mut found) in current.into_iter().zip(recorded(ws, at, &marks)?) {
+        found.author = None;
+        l.reviewed_in = Some(found);
+    }
+    Ok(())
+}
+
 /// The baseline of `ws`, or of the version `at`, whose workspace `ws` is.
 fn baseline(
     (ws, at): (&Workspace, Option<&AtVersion>),
@@ -1196,7 +1228,9 @@ fn baseline(
     }
     if wants(Section::Events) {
         r.events = match size.summary {
-            false => events,
+            false => events
+                .map(|mut e| reviews_recorded(ws, at, &mut e).map(|()| e))
+                .transpose()?,
             // The table is counts: kept, without the lists.
             true => (events.filter(|_| !args.group_by.is_empty())).map(|mut e| {
                 e.only_counts();

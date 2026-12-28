@@ -1750,6 +1750,27 @@ Malfunction it reveals: a pass of an earlier wording shown as a pass of the pres
 ```
 
 ```xml tyr
+<tyr-item id="395ee502-bac3-43c8-b710-22eac040b827" type="case">
+```
+
+### The commit that recorded each test's review
+
+Fault: At the head the link of `T-3` is suspect, since `R-3` was reworded, and that of `T-5` was never reviewed: no commit may be named for them. The reviews of `T-2` and `T-4` were recorded in the last commit, that of `T-1` in the one before, with its item.
+
+Near miss: The last commit moved `T-1` with its review to another file, `moved.md`. That recorded nothing.
+
+Expected: `report --events` names the first commit for `T-1`, saying that the item came with it, and the last one for `T-2` and `T-4`, as one of 2 links; `T-3` is `suspect` and `T-5`, the second test of `R-2`, `unreviewed`. No author is named, and `events` says nothing of it.
+
+Malfunction it reveals: An audit is given the commit that moved a test, or that reviewed another link, as the one that recorded a review, or a commit for a link that waits for one.
+
+```xml tyr
+<tyr-field name="case">events-change-recorded</tyr-field>
+<tyr-link type="verifies" target="a4e7a76f-cf88-490a-b9cc-1134e69218f5"/>
+<tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bea6c6d3-c606-45c0-8eb9-071068f549bd" type="case">
 ```
 

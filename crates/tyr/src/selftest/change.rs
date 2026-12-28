@@ -70,6 +70,19 @@ fn write(dir: &Path, files: &[(&str, &[u8])]) -> Result<()> {
     Ok(())
 }
 
+/// The time of a commit that recorded a review, wherever `v` names one, written `<date>`:
+/// versions of git write it differently.
+fn undated(v: &mut Value) {
+    if let Some(date) = v.pointer_mut("/reviewed_in/date") {
+        *date = json!("<date>");
+    }
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(undated),
+        Value::Object(o) => o.values_mut().for_each(undated),
+        _ => {}
+    }
+}
+
 /// Every string in `v` with `commit`, whole or its first 12 characters, written `name`.
 fn with_commit(v: &mut Value, commit: &str, name: &str) {
     match v {
@@ -210,6 +223,7 @@ fn run_events(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
         let mut out = env.run(dir, &args)?;
         pinned(&mut out.value);
         normalised(&mut out.value, &roots);
+        undated(&mut out.value);
         with_commit(&mut out.value, base, "<base>");
         with_commit(&mut out.value, &head, "<head>");
         let want = match name {

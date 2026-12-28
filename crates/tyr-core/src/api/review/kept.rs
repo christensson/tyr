@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::same::Judged;
 use crate::Result;
+use crate::api::history::ReviewedIn;
 use crate::model::Model;
 use crate::model::shared::Taken;
 use crate::vcs::Vcs;
 
 /// The history and the model an answer was read from.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct AsOf {
+pub(in crate::api) struct AsOf {
     commit: Option<String>,
     begins: Option<String>,
     model: String,
@@ -24,7 +25,7 @@ pub(super) struct AsOf {
 }
 
 impl AsOf {
-    pub(super) fn now(vcs: &dyn Vcs, model: &Model) -> Result<AsOf> {
+    pub(in crate::api) fn now(vcs: &dyn Vcs, model: &Model) -> Result<AsOf> {
         Ok(AsOf {
             commit: vcs.last_commit()?,
             begins: vcs.begins()?,
@@ -44,7 +45,11 @@ struct Answers {
     judged: HashMap<Question, Option<Arc<Judged>>>,
     /// The commit that last wrote a fingerprint into a file, by file and fingerprint.
     written: HashMap<(String, String), Option<String>>,
+    recorded: HashMap<Review, ReviewedIn>,
 }
+
+/// A review: its item's id, its link's type, its target's id and the fingerprint recorded.
+pub(in crate::api) type Review = (String, String, String, String);
 
 /// The answers by the project's directory.
 #[derive(Default)]
@@ -76,6 +81,7 @@ impl Kept {
                 as_of: as_of.clone(),
                 judged: HashMap::new(),
                 written: HashMap::new(),
+                recorded: HashMap::new(),
             };
             all.insert(root.to_path_buf(), new);
         }
@@ -103,6 +109,26 @@ impl Kept {
         self.keep(root, as_of, |a| {
             a.judged.insert(q, answer);
         });
+    }
+
+    /// The commit that recorded a review; one that has none yet is not kept, since the files
+    /// decide that too.
+    pub(in crate::api) fn recorded(
+        &self,
+        root: &Path,
+        as_of: &AsOf,
+        r: &Review,
+    ) -> Option<ReviewedIn> {
+        self.ask(root, as_of, |a| a.recorded.get(r).cloned())
+    }
+
+    pub(in crate::api) fn keep_recorded(
+        &self,
+        root: &Path,
+        as_of: &AsOf,
+        found: Vec<(Review, ReviewedIn)>,
+    ) {
+        self.keep(root, as_of, |a| a.recorded.extend(found));
     }
 
     pub(super) fn written(

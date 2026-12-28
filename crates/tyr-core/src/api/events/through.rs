@@ -9,8 +9,9 @@ use super::{
     Ev, Judged, LinkException, Linking, Status, StatusRow, Through, Verdict, WithoutResult,
     external,
 };
+use crate::api::history::Mark;
 use crate::diagnostic::{Code, Diagnostic, Severity};
-use crate::graph::ItemRef;
+use crate::graph::{ItemRef, WorldEdge};
 use crate::model::EventType;
 use crate::review::{LinkReview, edge_review};
 
@@ -56,6 +57,23 @@ impl Judged<'_> {
                 }
             }
         }
+        // The link from target `t` to item `x` and where its review stands: of several, one that
+        // waits.
+        let link_of = |t: ItemRef, x: ItemRef| {
+            let of = |e: &WorldEdge| {
+                let review = edge_review(w, t, e)?;
+                let mark = Mark {
+                    item: t,
+                    link: e.link,
+                    target: x,
+                };
+                Some((mark, review))
+            };
+            (w.edges(t).iter())
+                .filter(|e| e.outgoing && e.other == x && via.meets(t, &w.link(e).link_type))
+                .filter_map(of)
+                .min_by_key(|(m, r)| (*r == LinkReview::Current, m.link))
+        };
         for (k, m) in w.members.iter().enumerate() {
             let Some(m) = m else { continue };
             for (i, it) in m.project.items.iter().enumerate() {
@@ -126,6 +144,9 @@ impl Judged<'_> {
                             suspect: suspect.contains(&(t, x)),
                             changed_since: since.commits,
                             changed: since.changed,
+                            link: link_of(t, x),
+                            review: None,
+                            reviewed_in: None,
                         }
                     })
                     .collect();
@@ -177,6 +198,9 @@ impl Judged<'_> {
                             suspect: false,
                             changed_since: Vec::new(),
                             changed: Vec::new(),
+                            link: link_of(t, x),
+                            review: None,
+                            reviewed_in: None,
                         }));
                         match targets.is_empty() {
                             true => Status::NoLink,

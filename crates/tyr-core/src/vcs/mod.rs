@@ -277,6 +277,8 @@ fn is_zero(n: &usize) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitChanges {
     pub commit: Commit,
+    /// In a history, the ids of the commits it was made on, the line it was merged into first.
+    pub parents: Vec<String>,
     pub files: Vec<FileChange>,
     /// Of a merge in a history: the files against each further commit it joined. Empty for
     /// other commits; `files` too for a merge that is the same as one of those it joined
@@ -414,6 +416,11 @@ pub trait Vcs {
         from: Option<&Position>,
         after: Option<&str>,
     ) -> Result<(CommitStream<'static>, String)>;
+    /// The history of commit `start`: every commit, newest first, also those that changed
+    /// nothing in the project, as [`Vcs::touching`] gives them. With
+    /// [`CommitChanges::parents`] each line of it can be followed; of a merge that is the same
+    /// as some of those it joined, which these are is not told.
+    fn every(&self, start: &str) -> Result<CommitStream<'static>>;
     /// The version the project was at `when`: the last commit made by then on the line the
     /// last commit is on, side branches joined later left out. Fails with `InvalidInput`
     /// for a time to come and one that a history cut off (a shallow clone) does not reach,

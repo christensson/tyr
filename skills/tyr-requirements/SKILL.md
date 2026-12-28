@@ -303,7 +303,8 @@ source if needed, then confirm with `tyr_review {items: [source], to: target}`. 
 `expected` too, the target's `hash` from `tyr_show`, so that a text changed since you read it
 is not confirmed. The list puts links with only the same small change (a renamed value, a key,
 line breaks) in `groups`; confirm one with `tyr_review {group: ID}` only when the user agrees
-that the change means nothing new. Never remove a link only to end a finding: its target may be missing because
+that the change means nothing new. Asked when a link was reviewed, use `tyr_review {list: true, all: true}`,
+narrowed by `items` or `to`: `reviewed_in` names the commit that recorded each review, not who judged. Never remove a link only to end a finding: its target may be missing because
 an item was lost, a merge is not finished or another project's copy is old (`tyr_projects`), so
 ask the user when a target is missing. A link
 another project writes to an item here is reviewed in that project: `tyr_review {list:

@@ -141,12 +141,6 @@ fn reads_the_same(model: &Model, then: &Item, now: &Item) -> bool {
         && written(then) == written(now)
 }
 
-/// Whether version control holds `text` in place of a file's own (Git LFS), or text that is
-/// not UTF-8 (an encrypted file): what the file said there is not known.
-fn stands_for_a_file(text: &str) -> bool {
-    text.starts_with("version https://git-lfs.github.com/") || text.contains('\u{fffd}')
-}
-
 impl Judged<'_> {
     /// The last commit of project `k` of the world (0: the opened one), or why it has none;
     /// an external's as `tyr report`'s stamp reads it.
@@ -568,7 +562,7 @@ impl Judged<'_> {
                         Some(h) => head.vcs.read_content(h),
                         None => head.vcs.read_at(Some(commit), &c.path),
                     };
-                    matches!(text, Ok(Some(t)) if !stands_for_a_file(&t))
+                    matches!(text, Ok(Some(t)) if !review::stands_for_a_file(&t))
                 })
         })
     }

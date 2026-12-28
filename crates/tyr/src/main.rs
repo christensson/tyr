@@ -2422,6 +2422,7 @@ fn run_project(
             group,
             query,
             list,
+            all,
             limit,
             no_reviewed_version,
             stamp,
@@ -2447,6 +2448,13 @@ fn run_project(
                 )
                 .into());
             }
+            if all && !targets.is_empty() && !list {
+                return Err(tyr_core::err!(
+                    InvalidInput,
+                    "--all lists the reviewed links too, and marks none: add --list"
+                )
+                .into());
+            }
             if strict && !targets.is_empty() && !list {
                 return Err(tyr_core::err!(
                     InvalidInput,
@@ -2464,6 +2472,7 @@ fn run_project(
                 group,
                 query,
                 list: list || bare,
+                all,
                 limit,
                 reviewed_version: !no_reviewed_version,
                 stamp,
@@ -2498,7 +2507,8 @@ fn run_project(
                     ),
                 }
             }
-            if bare && f == Format::Text && !r.links.is_empty() {
+            // Not where every link waits for the right copy of its target's project.
+            if bare && f == Format::Text && r.links.iter().any(|l| l.first.is_none()) {
                 eprintln!(
                     "hint: after reading both items, `tyr review ITEM --to TARGET` confirms one link, `tyr review ITEM` all of ITEM's"
                 );

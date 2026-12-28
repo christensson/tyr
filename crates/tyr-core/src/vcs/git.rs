@@ -80,8 +80,8 @@ impl Drop for CatFile {
 /// A running `git log`, read one commit at a time; stopped when dropped.
 struct LogStream {
     child: Child,
-    /// The record read after the last commit given, with how many commits it joined.
-    ahead: Option<(usize, CommitChanges)>,
+    /// The record read after the last commit given.
+    ahead: Option<CommitChanges>,
     out: BufReader<ChildStdout>,
     done: bool,
     /// Give a merge that is the same as one of those it joined with its files against the
@@ -90,9 +90,8 @@ struct LogStream {
 }
 
 impl LogStream {
-    /// The next record: a commit, or a merge against one of the commits it joined, and how
-    /// many it has before it.
-    fn record(&mut self) -> Option<Result<(usize, CommitChanges)>> {
+    /// The next record: a commit, or a merge against one of the commits it joined.
+    fn record(&mut self) -> Option<Result<CommitChanges>> {
         if let Some(ahead) = self.ahead.take() {
             return Some(Ok(ahead));
         }
@@ -110,9 +109,10 @@ impl LogStream {
                     }
                     let text = String::from_utf8_lossy(&buf);
                     if let Some((parents, rec)) = text.split_once('\x1f')
-                        && let Some(c) = parse_raw_record(rec)
+                        && let Some(mut c) = parse_raw_record(rec)
                     {
-                        return Some(Ok((parents.split_whitespace().count(), c)));
+                        c.parents = parents.split_whitespace().map(str::to_string).collect();
+                        return Some(Ok(c));
                     }
                 }
                 Err(e) => {
@@ -130,16 +130,17 @@ impl Iterator for LogStream {
 
     fn next(&mut self) -> Option<Self::Item> {
         crate::stop::here();
-        let (parents, mut commit) = match self.record()? {
+        let mut commit = match self.record()? {
             Ok(r) => r,
             Err(e) => return Some(Err(e)),
         };
+        let parents = commit.parents.len();
         if parents < 2 {
             return Some(Ok(commit));
         }
         loop {
             match self.record() {
-                Some(Ok((_, c))) if c.commit.id == commit.commit.id => {
+                Some(Ok(c)) if c.commit.id == commit.commit.id => {
                     commit.other_sides.push(c.files);
                 }
                 Some(Ok(next)) => {
@@ -1527,6 +1528,16 @@ impl Vcs for Git {
         // Each side of a merge is read, also one whose version of a file it did not keep.
         self.log(paths, from, after, &["--full-history"], true)
     }
+
+    fn every(&self, start: &str) -> Result<CommitStream<'static>> {
+        let from = Position {
+            start: start.to_string(),
+            read: 0,
+        };
+        // `--sparse`: none is left out for changing nothing here, so each parent is listed.
+        let options = ["--full-history", "--sparse"];
+        Ok(self.log(&[], Some(&from), None, &options, true)?.0)
+    }
 }
 
 /// Whether `last_written` can search for `text`: letters, digits and `:._+/=-`, not
@@ -1571,6 +1582,7 @@ fn parse_raw_record(rec: &str) -> Option<CommitChanges> {
     let files = lines.filter_map(parse_raw_line).collect();
     Some(CommitChanges {
         commit,
+        parents: Vec::new(),
         files,
         other_sides: Vec::new(),
     })

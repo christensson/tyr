@@ -116,3 +116,18 @@ Matching the findings of two versions for `report --base` shall take time that g
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a4e7a76f-cf88-490a-b9cc-1134e69218f5" type="sw-req" status="implemented" uses="U5">
+```
+
+### When each test's link was reviewed
+
+With `--events`, the report's table of the items whose result comes from their tests shall say of each target whose link to the item is of a reviewed type which commit recorded its review as it stands (SW-CLI-29), why that is not known, or that the link is `suspect` or `unreviewed`; of several targets, each by its name. A line at the table shall say that the commit recorded the review and does not say who judged. It shall not name the commit's author. In a model without a reviewed link type among them the table shall have no such column. In JSON each target has `review` and `reviewed_in`; `tyr events` has neither. With `--summary` no history shall be read for it, and with `--head REV` it shall be what a clean checkout of REV gives.
+
+```xml tyr
+<tyr-field name="key">SW-REP-9</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

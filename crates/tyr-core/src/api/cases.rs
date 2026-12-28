@@ -426,7 +426,7 @@ pub(crate) fn change_report(
 
 /// What `events` and the baseline report give for the case at `dir`, a run made on another
 /// commit: its history built at `work`, `<base>` in the run's files replaced by the base's
-/// commit, and the head committed.
+/// commit, and the head committed; the time of a commit that recorded a review `<date>`.
 pub(crate) fn events_change_report(
     dir: &Path,
     work: &Path,
@@ -444,6 +444,7 @@ pub(crate) fn events_change_report(
     let args: Vec<String> = args.iter().map(|a| a.replace("<base>", &base)).collect();
     let mut all = report(work, &args);
     let mut v = json!({"events": all["events"].take(), "report": all["report"].take()});
+    undated(&mut v);
     with_commit(&mut v, &base, "<base>");
     with_commit(&mut v, &head, "<head>");
     Ok(v)
@@ -481,6 +482,19 @@ fn copy_head(dir: &Path, to: &Path) {
         } else {
             copy_file(&e.path(), &to.join(&name));
         }
+    }
+}
+
+/// The time of a commit that recorded a review, wherever `v` names one, written `<date>`:
+/// versions of git write it differently.
+fn undated(v: &mut Value) {
+    if let Some(date) = v.pointer_mut("/reviewed_in/date") {
+        *date = json!("<date>");
+    }
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(undated),
+        Value::Object(o) => o.values_mut().for_each(undated),
+        _ => {}
     }
 }
 

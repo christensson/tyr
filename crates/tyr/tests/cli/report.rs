@@ -659,3 +659,75 @@ fn report_says_how_many_are_decided() {
     assert!(!tyr(&top, &["report"]).stdout.contains("Decided"));
     assert_eq!(progress(&["report"]), Value::Null);
 }
+
+/// <tyr-item id="9bbc5b5b-58d4-4eda-b0fd-0e82c9d75656" type="integrationtest">
+/// `report --events` says of each test whose result an item takes which commit recorded the
+/// review of its link, or that it waits for one, and that this is not who judged: without the
+/// commit's author, several tests each by its name. `--head REV` says it of that version.
+/// Where no link is reviewed there is no such column, and with `--summary` nothing of it.
+/// <tyr-link type="verifies" target="a4e7a76f-cf88-490a-b9cc-1134e69218f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_says_when_each_link_was_reviewed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let case = |file: &str| {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-change-recorded");
+        std::fs::read_to_string(at.join(file)).unwrap()
+    };
+    for file in ["tyr-model.yaml", "r.md", "t.md"] {
+        write_file(p, file, &case(&format!("base/{file}")));
+    }
+    write_file(p, "run.log", &case("run.log"));
+    let commit = || {
+        assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "x"]));
+        let id = git_out(p, &["log", "-1", "--format=%h of %as", "--abbrev=8"]);
+        id.trim().to_string()
+    };
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let first = commit();
+    let args = ["report", "--events", "run.log"];
+    let old = tyr(p, &args);
+    assert_eq!(old.stderr, "");
+    for file in ["r.md", "t.md", "moved.md"] {
+        write_file(p, file, &case(file));
+    }
+    let last = commit();
+    let r = tyr(p, &args);
+    for row in [
+        "| Item | Status | Targets | Review recorded in |\n".to_string(),
+        "| T-3 pass (link suspect) | suspect |\n".to_string(),
+        format!("| T-1 pass | {first}, one of 2 links, with the item |\n"),
+        format!("| T-2 pass, T-5 pass | T-2: {last}, one of 2 links<br>T-5: unreviewed |\n"),
+        "It does not say who judged it".to_string(),
+    ] {
+        assert!(r.stdout.contains(&row), "no '{row}' in\n{}", r.stdout);
+    }
+    assert!(!r.stdout.contains("author"), "{}", r.stdout);
+    let j = tyr(p, &[&args[..], &["--format", "json"]].concat());
+    assert!(j.stdout.contains("\"reviewed_in\""), "{}", j.stdout);
+    assert!(!j.stdout.contains("\"author\""), "{}", j.stdout);
+    // The version before says what it said then.
+    let head = tyr(p, &[&args[..], &["--head", "HEAD~1"]].concat());
+    let row = |t: &str| {
+        let r = t.lines().find(|l| l.contains("T-1 pass |"));
+        r.expect(t).to_string()
+    };
+    assert_eq!(row(&head.stdout), row(&old.stdout), "{}", head.stderr);
+    assert!(row(&head.stdout).contains(&first));
+
+    let r = tyr(p, &[&args[..], &["--summary"]].concat());
+    assert!(!r.stdout.contains("recorded"), "{}", r.stdout);
+    replace(p, "tyr-model.yaml", ", review: true", "");
+    let r = tyr(p, &args);
+    assert!(!r.stdout.contains("recorded"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("| Item | Status | Targets |\n"),
+        "{}",
+        r.stdout
+    );
+}

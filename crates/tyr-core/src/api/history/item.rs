@@ -10,7 +10,7 @@ use std::rc::Rc;
 use memchr::memmem;
 
 use super::{At, ScanCache, Scanned, in_project, item_lines, version};
-use crate::model::Model;
+use crate::model::{FileType, Model};
 use crate::scan::{Item, canonical_id};
 use crate::vcs::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Position, Vcs};
 use crate::{Result, err};
@@ -134,10 +134,7 @@ impl ItemReads {
             Some(s) => s.clone(),
             None => {
                 let text = vcs.read_content(handle)?.unwrap_or_default();
-                let s = Rc::new(match text.contains("<tyr-item") {
-                    true => slices(&text, &ft.format.views(&text).scan, self.only),
-                    false => Vec::new(),
-                });
+                let s = Rc::new(slices_of(ft, &text, self.only));
                 self.slices.insert(key, s.clone());
                 s
             }
@@ -189,7 +186,7 @@ impl ItemReads {
     }
 
     /// The version of file `path` that `handle` names, parsed.
-    fn parsed(
+    pub(super) fn parsed(
         &mut self,
         model: &Model,
         vcs: &dyn Vcs,
@@ -204,9 +201,17 @@ impl ItemReads {
 }
 
 /// Each item tag's id and the lines it may reach over, both hashed, in order.
-type Slices = Vec<(u64, u64)>;
+pub(super) type Slices = Vec<(u64, u64)>;
 
-fn hash(x: impl Hash) -> u64 {
+/// The [`slices`] of `text`, a version of a file of type `ft`.
+pub(super) fn slices_of(ft: &FileType, text: &str, only: Option<u64>) -> Slices {
+    match text.contains("<tyr-item") {
+        true => slices(text, &ft.format.views(text).scan, only),
+        false => Vec::new(),
+    }
+}
+
+pub(super) fn hash(x: impl Hash) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     x.hash(&mut h);
     h.finish()
@@ -643,7 +648,7 @@ impl<'a> ItemWalk<'a> {
 }
 
 /// The content of a changed file before the change, or the `new` one.
-fn handle(c: &FileChange, new: bool) -> Option<&str> {
+pub(super) fn handle(c: &FileChange, new: bool) -> Option<&str> {
     match new {
         true => c.new.as_deref().filter(|_| c.status != FileStatus::Deleted),
         false => c.old.as_deref().filter(|_| c.status != FileStatus::Added),

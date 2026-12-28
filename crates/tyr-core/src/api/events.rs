@@ -18,11 +18,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::history::{Mark, ReviewedIn};
 use super::{ItemSummary, Workspace};
 use crate::api::version::AtVersion;
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, FieldDef};
+use crate::review::LinkReview;
 use crate::{Result, bail, err};
 
 mod external;
@@ -302,6 +304,16 @@ pub struct Linking {
     pub changed_since: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
+    /// Its link to the item, by its place in the target, and where its review stands; `None`
+    /// for a link that is not reviewed.
+    #[serde(skip)]
+    pub(in crate::api) link: Option<(Mark, LinkReview)>,
+    /// In a report, of a reviewed link: `reviewed`, `suspect` or `unreviewed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// In a report, of a link whose review is current: the commit that recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_in: Option<ReviewedIn>,
 }
 
 impl Linking {

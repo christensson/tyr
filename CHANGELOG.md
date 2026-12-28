@@ -30,6 +30,14 @@ pre-release and builds from source.
   such as a closing tag below the test function, a move deleted it without a word, and the item
   went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of
   `check` or `coverage` changed, and no case.
+- U5: `tyr report --events` says of each test whose result an item takes which commit recorded the
+  review of its link, or that the link is `suspect` or `unreviewed`, where the model reviews that
+  link (`review` and `reviewed_in` of a target in JSON). Where the commit is not known it says why.
+  No verdict changed. New case `events-change-recorded`; `events-outdated` and
+  `events-outdated-strict` have these new members, everything else as before.
+- U4: `tyr review --list` gives no command that confirms or removes a link into another project
+  while the copy found is not the version the model names, and puts it in no group: it says to get
+  that version first, as `check` does. Which links wait for a review is as before. No case changed.
 - U2: a new warning `no-test-function` (SW-CHECK-38), only for item types that the model marks
   `test_function: true`: an item in source code that stands at no test function, such as one whose
   test was deleted, so that its requirement still counted as tested. It fails `check --strict`.
@@ -521,6 +529,9 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr review --list --all` (MCP `all`) lists the reviewed links too, each with the commit that
+  recorded its review, how many it recorded at once, and why where that is not known. `tyr
+  report --events` shows the commit beside each test.
 - A test that is gone from the code is told: mark an item type `test_function: true` in the model,
   and `tyr check` warns (`no-test-function`) of its items in source code that stand neither above a
   test function nor first in its body, with the commands that move or delete the item. Looked for

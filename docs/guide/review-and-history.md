@@ -128,6 +128,37 @@ asking.
 Groups hold the links written in this project; the items they point to can be in others (shown
 as `PROJECT:KEY`). Links that other projects write to your items are confirmed there (next section).
 
+### When a link was reviewed
+
+An auditor asks when a link was reviewed. With version control, `--all` lists the reviewed links
+too, each with the commit that recorded its review as it stands:
+
+```
+$ tyr review SW-7 --list --all
+SW-7 70124397 sw_req  Closes the valve
+  refines → SYS-12 1c2d3e4f sys_req  Valve (reviewed) recorded in commit 9aef1fec of 2026-12-20 (author Ana), one of 30 links
+nothing to review; 1 reviewed
+```
+
+That is the commit in which the item first has this review: not one that later renamed the file,
+moved the item, wrote the line otherwise or merged it, and the newest one where a review was
+removed and recorded again. Read it for what it is:
+
+- The author is the commit's. Who judged the link, and when before that commit, isn't recorded.
+- `one of 30 links` says how many reviews the commit recorded at once.
+- `with the item` means that the commit also added the item: its review may have been copied with
+  it, or imported.
+- `committed 2026-12-22` follows when the commit was rebased or amended on a later day.
+
+Where tyr doesn't know, it names no commit and says why, such as `when is not known: it is not in
+the last commit yet`. In a shallow clone it gives the commit where the history begins as the latest
+the review can be of.
+
+`tyr review --list --all` lists them all, reading the history once however many there are; ITEM,
+`--to`, `--link` and `--query` narrow it. In JSON they are in `current`, each with `reviewed_in`.
+A
+[report with a run](#evidence-reports) shows it beside each test.
+
 ### Links from another project
 
 A link an external project writes to an item here is reviewed there; the list ends with a
@@ -388,6 +419,9 @@ below the verdict: [what the run leaves open](events.md#what-a-run-leaves-open-f
 each item with the tests that keep it from passing, at most 50 of them and how many more, and
 what the model excuses. It is there with `--summary` too. In the sections, a test's results that
 only pass are counted (`7 pass: sources 1, 3 to 8`, by the numbers of the table of sources).
+Where the links from tests are reviewed, the table of the items they verify says of each link
+[which commit recorded its review](#when-a-link-was-reviewed), or that it is `suspect` or
+`unreviewed`; the commit's author is left out.
 
 **`--head REV`** reports on a version of the project instead of the working tree: the report is,
 byte for byte, what `tyr report` gives in a clean checkout of REV. Another project is read at the

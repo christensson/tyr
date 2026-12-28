@@ -1392,7 +1392,15 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             if x.items.is_empty() && x.left_out > 0 {
                 continue;
             }
-            b.push_str("| Item | Status | Targets |\n|---|---|---|\n");
+            // Where the model reviews this link: when each was judged.
+            let reviews = (x.items.iter()).any(|i| i.targets.iter().any(|l| l.review.is_some()));
+            if reviews {
+                b.push_str(REVIEW_RECORDED);
+            }
+            b.push_str(match reviews {
+                true => "| Item | Status | Targets | Review recorded in |\n|---|---|---|---|\n",
+                false => "| Item | Status | Targets |\n|---|---|---|\n",
+            });
             for i in &x.items {
                 let letter = tyr_core::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
@@ -1402,8 +1410,12 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     Some(r) => format!("{} ({})", i.status.word(), letter(r)),
                     None => i.status.word().to_string(),
                 };
+                let recorded = match reviews {
+                    true => format!(" {} |", review_cell(&i.targets)),
+                    false => String::new(),
+                };
                 b.push_str(&format!(
-                    "| **{}** {} | {} | {} |\n",
+                    "| **{}** {} | {} | {} |{recorded}\n",
                     cell(&qualified(&i.item)),
                     title(&i.item.title),
                     status,
@@ -1444,6 +1456,27 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             },
         );
     }
+}
+
+/// What the last column of the items' table says, and what it does not.
+const REVIEW_RECORDED: &str = "Of each link from a test, the last column names the commit that recorded its review, as the link stands now. It does not say who judged it, or when before that commit.\n\n";
+
+/// The commit that recorded the review of the link from each of `targets`, or that it waits for
+/// one: a line for each, named where there are several.
+fn review_cell(targets: &[tyr_core::api::events::Linking]) -> String {
+    let lines: Vec<String> = (targets.iter())
+        .filter_map(|l| {
+            let said = match &l.reviewed_in {
+                Some(r) => r.cell(),
+                None => l.review.clone()?,
+            };
+            Some(match targets.len() {
+                1 => cell(&said),
+                _ => format!("{}: {}", cell(&l.name), cell(&said)),
+            })
+        })
+        .collect();
+    lines.join("<br>")
 }
 
 /// `name=value` for each field.

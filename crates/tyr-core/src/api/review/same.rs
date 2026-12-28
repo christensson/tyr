@@ -304,6 +304,8 @@ pub(super) fn groups(
     for (k, (p, j)) in pending.iter().zip(judged).enumerate() {
         if let Some(Change::Small { changes, .. }) = j.as_deref().map(|j| &j.change)
             && !p.conflict
+            // What changed may be the copy's fault: `check` gives no command either.
+            && !w.other_version(p.target.project)
             && told(&w, p.target)
             && told(&w, ItemRef::local(p.item))
         {

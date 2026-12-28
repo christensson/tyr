@@ -1266,3 +1266,104 @@ fn groups_are_confirmed_where_the_links_are() {
         "{j}"
     );
 }
+
+/// <tyr-item id="d6d4e31b-f740-4139-bebc-aa4c73203fc7" type="integrationtest">
+/// `review --list --all` lists the reviewed links after those to review, each with the commit
+/// that recorded it, its date and its author, or that it is not committed yet, and counts them;
+/// `reviewed_in` in JSON, in `current`. The links to review, their count and `--strict` stay as
+/// they are; `--limit` shortens them, `--no-reviewed-version` leaves the commits out, and
+/// `--all` is refused where links are marked.
+/// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_list_all_names_the_commit() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n  - name: test\n    fields: [{name: key, type: string, unique: true}]\nlinks:\n  - {name: verifies, from: test, to: [req], review: true}\n";
+    write_file(p, "tyr-model.yaml", model);
+    let id = |n: usize| format!("{n:08}-1111-4111-8111-111111111111");
+    let req = format!(
+        "<tyr-item id=\"{}\" type=\"req\" key=\"R-1\">\nClose.\n</tyr-item>\n",
+        id(1)
+    );
+    write_file(p, "r.md", &req);
+    let tests: String = (1..4)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"test\" key=\"T-{n}\">\nTry {n}.\n<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n\n",
+                id(10 + n),
+                id(1)
+            )
+        })
+        .collect();
+    write_file(p, "t.md", &tests);
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let commit = |name: &str| {
+        assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", name]));
+        git_out(p, &["log", "-1", "--format=%H %as %an"])
+            .trim()
+            .to_string()
+    };
+    commit("made");
+    assert_eq!(tyr(p, &["review", "T-1"]).code, 0);
+    let first = commit("judged");
+    let (hash, rest) = first.split_once(' ').unwrap();
+    let (day, author) = rest.split_once(' ').unwrap();
+    assert_eq!(tyr(p, &["review", "T-2"]).code, 0);
+
+    let r = tyr(p, &["review", "--list", "--all"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    let reviewed = r.stdout.split_once("\nReviewed\n").expect(&r.stdout).1;
+    let to = "  verifies → R-1 00000001 req  Close. (reviewed)";
+    assert_eq!(
+        reviewed,
+        format!(
+            "T-1 00000011 test  Try 1.\n{to} recorded in commit {} of {day} (author {author})\n\
+             T-2 00000012 test  Try 2.\n{to} when is not known: it is not in the last commit yet\n\
+             1 link to review (1 unreviewed); 2 reviewed\n",
+            &hash[..8]
+        )
+    );
+    // As it is without `--all`, but for the last line.
+    let plain = tyr(p, &["review", "--list"]).stdout;
+    let (links, _) = plain.rsplit_once("1 link to review").unwrap();
+    assert!(r.stdout.starts_with(links), "{plain}\n{}", r.stdout);
+
+    let j = tyr(p, &["review", "--list", "--all", "--format", "json"]).json();
+    assert_eq!(j["links"].as_array().unwrap().len(), 1, "{j}");
+    let at = &j["current"][0]["reviewed_in"];
+    assert_eq!((&at["commit"], &at["together"]), (&hash.into(), &1.into()));
+    let j = tyr(
+        p,
+        &[
+            "review", "--list", "--all", "--limit", "2", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["current"].as_array().unwrap().len(), 1, "{j}");
+    assert_eq!(j["current_count"], 2, "{j}");
+    let r = tyr(p, &["review", "--list", "--all", "--limit", "2"]);
+    assert!(r.stdout.contains("… 1 more reviewed"), "{}", r.stdout);
+    assert!(r.stdout.ends_with("; 2 reviewed\n"), "{}", r.stdout);
+    let r = tyr(p, &["review", "--list", "--all", "--no-reviewed-version"]);
+    assert!(r.stdout.contains(&format!("{to}\n")), "{}", r.stdout);
+
+    for args in [
+        &["review", "T-3", "--all"][..],
+        &["review", "--all", "--group", "x"],
+    ] {
+        assert_eq!(tyr(p, args).code, 2, "{args:?}");
+    }
+    assert_eq!(tyr(p, &["review", "--list", "--all", "--strict"]).code, 1);
+    assert_eq!(tyr(p, &["review", "T-3"]).code, 0);
+    let r = tyr(p, &["review", "--list", "--all", "--strict"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.ends_with("nothing to review; 3 reviewed\n"),
+        "{}",
+        r.stdout
+    );
+}

@@ -435,3 +435,44 @@ fn a_definition_taken_through_a_second_project() {
         assert!(!j.contains("[\\\"low\\\"]"), "{}: {j}", dir.display());
     }
 }
+
+/// <tyr-item id="571f9f33-6ab6-47e6-a1e9-de8bec3c910f" type="integrationtest">
+/// While the copy of another project is not the version the model names, `review --list` says
+/// at each link into it to get that version first, puts it in no group and gives no command
+/// that confirms or removes it, also after `tyr review` alone; with the version out it lists
+/// nothing, and without `version` it gives the commands.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_list_to_review_waits_for_the_version() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let first = "first get the version of project 'x/lib' that this model names (see `external-version-differs`)";
+    // A small change alone, which a group would hold, and an item that is obsolete there.
+    let n = need(A, "N-1b", "Stop in 5 s.")
+        + &need(B, "N-2", "Beep twice.").replace(" type=", " obsolete=\"true\" type=");
+    write_file(&lib, "n.md", &n);
+    for args in [&["review"][..], &["review", "--list"]] {
+        let r = tyr(&app, args);
+        assert!(!r.stderr.contains("tyr review"), "{}", r.stderr);
+        assert!(!r.stdout.contains("`tyr review"), "{}", r.stdout);
+        assert!(!r.stdout.contains("tyr unlink"), "{}", r.stdout);
+        assert_eq!(r.stdout.matches(first).count(), 2, "{}", r.stdout);
+    }
+    let j = json(&app, &["review", "--list"]);
+    assert_eq!(j["links"][0]["first"], first, "{j}");
+    assert_eq!(j["skipped"][0]["first"], first, "{j}");
+    assert!(j["groups"].as_array().is_none_or(|g| g.is_empty()), "{j}");
+
+    write_file(&app, "tyr-model.yaml", &app_model(""));
+    let r = tyr(&app, &["review"]);
+    assert!(r.stdout.contains("`tyr review --group"), "{}", r.stdout);
+    assert!(r.stdout.contains("tyr unlink"), "{}", r.stdout);
+    assert!(!r.stdout.contains(first), "{}", r.stdout);
+    write_file(&app, "tyr-model.yaml", &app_model(", version: v1.0"));
+    assert!(git(&lib, &["checkout", "-qf", "v1.0"]));
+    let r = tyr(&app, &["review", "--list"]);
+    assert_eq!(r.stdout, "nothing to review\n");
+}

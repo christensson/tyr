@@ -310,6 +310,12 @@ pub fn upgrades(
     out
 }
 
+/// Whether version control holds `text` in place of a file's own (Git LFS), or text that is
+/// not UTF-8 (an encrypted file): what the file said there is not known.
+pub fn stands_for_a_file(text: &str) -> bool {
+    text.starts_with("version https://git-lfs.github.com/") || text.contains('\u{fffd}')
+}
+
 /// `line` without its `reviewed="…"` attributes: what an item's line is apart from the
 /// fingerprints `tyr review` writes.
 pub fn without_reviewed(line: &str) -> std::borrow::Cow<'_, str> {

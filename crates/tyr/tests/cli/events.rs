@@ -131,7 +131,7 @@ fn report_with_events() {
         " · **Events:** not all pass (0 errors, 0 warnings) · **Test results:** 1 fail, 2 pass; through verifies: 1 fail, 3 pass\n".to_string(),
         format!("| events | `test-results/hil.xml` sha256 `{sha}` |\n"),
         "<details><summary>Test results (3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass)</summary>".to_string(),
-        "| **SW-BRK-2** Brake light output | fail | 4a31d54d fail |\n".to_string(),
+        "| **SW-BRK-2** Brake light output | fail | 4a31d54d fail | not known: no version control |\n".to_string(),
     ] {
         assert!(md.contains(&want), "{want}\n{md}");
     }
@@ -529,7 +529,7 @@ fn events_out_of_scope() {
     let report = tyr(p, &["report", "--events", "test-results/hil.xml"]);
     for want in [
         "Out of scope of this run, by the model's rules (ADR 0046):\n\n- (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`: The rig has no light output. (holds for sources [1]; 1 item out of scope)\n",
-        "| **SYS-BRK-2** Brake light | out of scope | a40ea637 out of scope (a) |\n",
+        "| **SYS-BRK-2** Brake light | out of scope | a40ea637 out of scope (a) | not known: no version control |\n",
     ] {
         assert!(report.stdout.contains(want), "{want}\n{}", report.stdout);
     }

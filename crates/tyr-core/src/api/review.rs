@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
+use super::history::{Mark, ReviewedIn, recorded};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::{ItemRef, World};
@@ -48,6 +49,9 @@ pub struct ReviewArgs {
     /// List instead of marking.
     #[serde(default)]
     pub list: bool,
+    /// List the reviewed links too, each with its review's commit.
+    #[serde(default)]
+    pub all: bool,
     /// At most this many links listed, `groups` whole; `count` has all.
     #[serde(default)]
     pub limit: Option<usize>,
@@ -73,6 +77,7 @@ impl Default for ReviewArgs {
             group: None,
             query: None,
             list: false,
+            all: false,
             limit: None,
             reviewed_version: true,
             stamp: false,
@@ -113,6 +118,13 @@ pub struct ReviewLink {
     /// The one of `groups` it is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// When listed: what to do before judging it, where the copy of the target's project is
+    /// another version than the model names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
+    /// Of a reviewed link (`all`): the commit that recorded the review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_in: Option<ReviewedIn>,
 }
 
 /// Why a listed link's target is shown as it is now, and not as a change since its
@@ -170,6 +182,9 @@ pub struct ReviewSkip {
     /// judged once that is resolved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub conflict: bool,
+    /// What to do before judging it ([`ReviewLink::first`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -192,6 +207,12 @@ pub struct ReviewResult {
     /// file holds an unresolved merge conflict; left unchanged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<ReviewSkip>,
+    /// With `all`: the links whose review is current, which wait for nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub current: Vec<ReviewLink>,
+    /// How many there are, when `limit` left some out of `current`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_count: Option<usize>,
     /// Whether the links were marked reviewed (false with `list`).
     pub reviewed: bool,
     /// When the items named have no link of their own to review: the links of this project
@@ -354,6 +375,7 @@ impl ReviewResult {
         for e in &mut self.elsewhere {
             cut(&mut e.links, &mut e.count);
         }
+        cut(&mut self.current, &mut self.current_count);
     }
 }
 
@@ -568,6 +590,12 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             "`limit` shortens a list of the links to review, not a review"
         );
     }
+    if args.all && !lists {
+        bail!(
+            InvalidInput,
+            "`all` lists the reviewed links too, and marks none: `tyr review --list --all`"
+        );
+    }
     if args.stamp && !lists {
         bail!(
             InvalidInput,
@@ -605,6 +633,8 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
                 count: None,
                 suspect: 0,
                 skipped: Vec::new(),
+                current: Vec::new(),
+                current_count: None,
                 reviewed: false,
                 to_these: None,
                 findings: Vec::new(),
@@ -689,6 +719,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             ws.summary_ref(s.target).name()
         );
     }
+    let w = ws.snapshot().world();
     let skipped: Vec<ReviewSkip> = skipped
         .into_iter()
         .map(|s| ReviewSkip {
@@ -697,6 +728,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             target: ws.summary_ref(s.target),
             reason: s.reason,
             conflict: s.conflict,
+            first: first(&w, s.target),
         })
         .collect();
     let mut group_of: HashMap<usize, &str> = HashMap::new();
@@ -727,10 +759,16 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             history,
             changed: j.as_ref().map(|j| j.changed.clone()).unwrap_or_default(),
             group: group_of.get(&k).map(|g| g.to_string()),
+            first: list.then(|| first(&w, p.target)).flatten(),
+            reviewed_in: None,
         });
     }
     let groups: Vec<ReviewGroup> = groups.into_iter().map(|(g, _)| g).collect();
     if list || pending.is_empty() {
+        let current = match args.all {
+            true => current(ws, &items, args, to)?,
+            false => Vec::new(),
+        };
         // `--link` names a link type of this model, not of the others.
         // Nor does a query find items of the others.
         let elsewhere = if list && args.link_type.is_none() && args.query.is_none() {
@@ -751,6 +789,8 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             count: None,
             suspect: 0,
             skipped,
+            current,
+            current_count: None,
             reviewed: false,
             to_these,
             findings: Vec::new(),
@@ -814,6 +854,8 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         count: None,
         suspect: 0,
         skipped,
+        current: Vec::new(),
+        current_count: None,
         reviewed: true,
         to_these: None,
         findings,
@@ -821,6 +863,62 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         note: None,
         stamp: None,
     })
+}
+
+/// What to do before a link to `target` is judged, where the copy of the target's project is
+/// another version than the model names: `check` says the same, and gives no command either.
+fn first(w: &World, target: ItemRef) -> Option<String> {
+    let id = w.ids[target.project].filter(|_| w.other_version(target.project))?;
+    Some(format!(
+        "first get the version of project '{id}' that this model names (see `external-version-differs`)"
+    ))
+}
+
+/// The links of `items` whose review is current, in item and then link order, each with the
+/// commit that recorded it.
+fn current(
+    ws: &Workspace,
+    items: &[usize],
+    args: &ReviewArgs,
+    to: Option<ItemRef>,
+) -> Result<Vec<ReviewLink>> {
+    let w = ws.snapshot().world();
+    let mut marks: Vec<Mark> = Vec::new();
+    for &i in items {
+        let me = ItemRef::local(i);
+        let mut these: Vec<Mark> = (w.edges(me).iter())
+            .filter(|e| e.outgoing && to.is_none_or(|t| t == e.other))
+            .filter(|e| (args.link_type.as_ref()).is_none_or(|t| *t == w.link(e).link_type))
+            .filter(|e| crate::review::edge_review(&w, me, e) == Some(LinkReview::Current))
+            .map(|e| Mark {
+                item: me,
+                link: e.link,
+                target: e.other,
+            })
+            .collect();
+        these.sort_by_key(|m| m.link);
+        these.dedup();
+        marks.extend(these);
+    }
+    let found = match args.reviewed_version {
+        true => recorded(ws, None, &marks)?.into_iter().map(Some).collect(),
+        false => vec![None; marks.len()],
+    };
+    Ok((marks.iter().zip(found))
+        .map(|(m, reviewed_in)| ReviewLink {
+            item: ws.summary(m.item.item),
+            link_type: ws.item(m.item.item).links[m.link].link_type.clone(),
+            target: ws.summary_ref(m.target),
+            state: "reviewed".into(),
+            was: None,
+            reviewed_version: None,
+            history: None,
+            changed: Vec::new(),
+            group: None,
+            first: first(&w, m.target),
+            reviewed_in,
+        })
+        .collect())
 }
 
 /// For the suspect links among `pending` whose target's history is this project's (an
@@ -918,6 +1016,8 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 history: None,
                 changed: Vec::new(),
                 group: None,
+                first: None,
+                reviewed_in: None,
             };
             match by.iter_mut().find(|(p, _)| *p == other.project) {
                 Some((_, v)) => v.push(link),

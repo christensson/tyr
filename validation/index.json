@@ -641,6 +641,16 @@
       ]
     },
     {
+      "case": "events-change-recorded",
+      "hash": "66a3c73abf454209",
+      "id": "395ee502-bac3-43c8-b710-22eac040b827",
+      "title": "The commit that recorded each test's review",
+      "verifies": [
+        "SW-REP-9",
+        "SW-CLI-29"
+      ]
+    },
+    {
       "case": "events-change-results-and-code",
       "hash": "8358173945efcaad",
       "id": "15ca2f00-d659-40fd-9f8b-6cc614042ade",
@@ -2185,11 +2195,11 @@
         "SW-CLI-14"
       ],
       "found_in": "0.2.0",
-      "hash": "31b95cf075594177",
+      "hash": "ae27d80ef3f9c47f",
       "id": "03b020b5-bf64-4585-bd18-338360abdd96",
       "key": "KI-5",
       "kind": "limit",
-      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. Workaround: let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.",
+      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and a report with a run's results, name the commit that recorded each review and how many it recorded at once (SW-CLI-29); let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.",
       "title": "A review fingerprint does not record who reviewed",
       "uses": [
         "U4"
@@ -3054,7 +3064,7 @@
         "review-renamed-value",
         "run-time/review-as-read"
       ],
-      "hash": "aa2185331e0be33d",
+      "hash": "361519e2a7609e34",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",
@@ -3084,6 +3094,18 @@
       "id": "f3121fe9-397d-4af3-8e22-e4cafc56f723",
       "key": "SW-CLI-27",
       "title": "Confirm a group of links",
+      "uses": [
+        "U4"
+      ]
+    },
+    {
+      "cases": [
+        "events-change-recorded"
+      ],
+      "hash": "87aaa0f043a2ca86",
+      "id": "c0092e11-3088-47d4-8f2b-bc1191d8991b",
+      "key": "SW-CLI-29",
+      "title": "The commit that recorded a review",
       "uses": [
         "U4"
       ]
@@ -4155,6 +4177,18 @@
     },
     {
       "cases": [
+        "events-change-recorded"
+      ],
+      "hash": "3c32d2b548614253",
+      "id": "a4e7a76f-cf88-490a-b9cc-1134e69218f5",
+      "key": "SW-REP-9",
+      "title": "When each test's link was reviewed",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -4268,6 +4302,7 @@
         "SW-CLI-14",
         "SW-CLI-26",
         "SW-CLI-27",
+        "SW-CLI-29",
         "SW-EVT-15",
         "SW-EVT-17",
         "SW-MODEL-8",
@@ -4297,6 +4332,7 @@
         "SW-REP-5",
         "SW-REP-6",
         "SW-REP-7",
+        "SW-REP-9",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

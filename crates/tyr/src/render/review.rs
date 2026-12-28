@@ -62,6 +62,39 @@ fn groups_text(s: &Styles, groups: &[ReviewGroup]) -> String {
     out
 }
 
+/// The links whose review is current, each with the commit that recorded it.
+fn current_text(s: &Styles, r: &ReviewResult) -> String {
+    let mut out = String::new();
+    if !r.current.is_empty() && !(r.links.is_empty() && r.groups.is_empty()) {
+        out.push_str("\nReviewed\n");
+    }
+    let mut last: Option<&str> = None;
+    for l in &r.current {
+        if last != Some(l.item.id.as_str()) {
+            out.push_str(&format!("{}\n", l.item.one_line(s)));
+            last = Some(&l.item.id);
+        }
+        let mut mark = "(reviewed)".to_string();
+        if let Some(at) = &l.reviewed_in {
+            mark.push_str(&format!(" {}", at.words()));
+        }
+        if let Some(first) = &l.first {
+            mark.push_str(&format!("; {first}"));
+        }
+        out.push_str(&format!(
+            "  {} → {} {}\n",
+            s.link(&l.link_type),
+            l.target.one_line(s),
+            s.dim(&mark)
+        ));
+    }
+    if let Some(n) = r.current_count {
+        let more = n - r.current.len();
+        out.push_str(&s.dim(&format!("… {more} more reviewed, left out by the limit\n")));
+    }
+    out
+}
+
 impl Text for ReviewResult {
     /// The groups of links with the same small change, then each item once, with its links
     /// below it as `tyr link` shows them, then the links not reviewed with the reason and what
@@ -92,12 +125,16 @@ impl Text for ReviewResult {
                 let id = &c.id[..c.id.len().min(8)];
                 mark.push_str(&s.dim(&format!(" reviewed against {id}")));
             }
+            if let Some(first) = &l.first {
+                mark.push_str(&format!("; {}", s.cmd(first)));
+            }
             out.push_str(&format!(
                 "  {} → {} {mark}\n",
                 s.link(&l.link_type),
                 l.target.one_line(s)
             ));
         }
+        out.push_str(&current_text(s, self));
         let mut last: Option<&str> = None;
         for l in &self.skipped {
             if last != Some(l.item.id.as_str()) {
@@ -115,6 +152,8 @@ impl Text for ReviewResult {
             };
             let unlink = if l.conflict {
                 s.cmd("(resolve it, then judge the link)")
+            } else if let Some(first) = &l.first {
+                s.cmd(&format!("({first})"))
             } else {
                 s.cmd(&format!(
                     "({first}link the item meant instead, or remove the link, which ends this trace: `tyr unlink {} {} {target}`)",
@@ -133,6 +172,10 @@ impl Text for ReviewResult {
         let skipped = match self.skipped.len() {
             0 => String::new(),
             k => format!("; {k} not reviewed"),
+        };
+        let skipped = match self.current_count.unwrap_or(self.current.len()) {
+            0 => skipped,
+            k => format!("; {k} reviewed{skipped}"),
         };
         if let Some(note) = &self.note {
             // A model that reviews no link type: nothing can wait for review here.

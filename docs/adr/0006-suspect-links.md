@@ -95,6 +95,14 @@ links as *suspect* until someone confirms them.
   model, a key, a heading level, line breaks) are listed as a group and confirmed together, after
   one look ([ADR 0057](0057-one-confirmation-for-the-same-small-change.md)). They are suspect
   until then.
+- When a link was reviewed is not in the file: the fingerprint says of which text, and the history
+  says in which commit it was recorded. `review --list --all` and a report with events name that
+  commit: the one after which the item has the review and before which it has not, on every line
+  of history it came by, compared item by item (id, target, fingerprint) and never by lines of
+  text, since two links in a file can hold the same fingerprint, and a file renamed or an item
+  moved records nothing. It is called what it is, the commit that recorded the review, never the
+  person or the day that judged; where it is not known, the reason stands there and no commit.
+  The history is read once for all links of a project.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 
