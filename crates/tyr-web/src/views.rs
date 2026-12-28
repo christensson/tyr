@@ -2050,7 +2050,7 @@ mod tests {
         OldItems,
         /// Impact's list (again after a rescan).
         List,
-        /// The list of the project shown before (a `LocalResource` keeps it while reading).
+        /// The list of the project shown before (a resource keeps it while reading).
         OldList,
     }
 

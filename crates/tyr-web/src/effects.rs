@@ -2,8 +2,8 @@
 //! `Memo::new` copy their scheduling code into the wasm for every closure they are given
 //! (about 1 KB each, over 60 effects and 80 memos); these take the closure behind a
 //! reference, so that the copy is made once (for an effect) or once per value type (for
-//! a memo); likewise a resource. They run as `Effect::new`, `Memo::new` and
-//! `LocalResource::new` do.
+//! a memo). They run as `Effect::new` and `Memo::new` do. A resource ([`resource`]) reads by
+//! a loop of its own.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -115,24 +115,15 @@ fn words_boxed(f: Box<dyn Fn() -> String + Send>) -> AnyView {
     (move || f()).into_any()
 }
 
-/// `LocalResource::new(f)`: a copy of its machinery per value type, not per closure. One
-/// read at a time: what is chosen meanwhile is read once this one is answered.
+/// What a view read last: `None` until the first answer, kept until the next.
+pub type Answer<T> = RwSignal<Option<T>, LocalStorage>;
+
+/// Reads what `f` asks for, again when what it read changes. One read at a time: what is
+/// chosen meanwhile is read once this one is answered.
 pub fn resource<T: 'static, Fut: std::future::Future<Output = T> + 'static>(
     f: impl Fn() -> Fut + 'static,
-) -> LocalResource<T> {
-    resource_rc(std::rc::Rc::new(move || Box::pin(f()) as Fetch<T>))
-}
-
-/// A fetch's future, behind a reference.
-type Fetch<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T>>>;
-
-fn resource_rc<T: 'static>(f: std::rc::Rc<dyn Fn() -> Fetch<T>>) -> LocalResource<T> {
-    let read = LocalResource::new(move || f());
-    // Leptos asks at once and starts a moment later. A memo that changed in between made it
-    // send the old question and never the new one. Asked again before it starts, it drops
-    // the first question unsent.
-    read.refetch();
-    read
+) -> Answer<T> {
+    resource_for(String::new, f)
 }
 
 /// [`resource`] of what `about` names (an item, a version): a read of something else that
@@ -142,37 +133,37 @@ fn resource_rc<T: 'static>(f: std::rc::Rc<dyn Fn() -> Fetch<T>>) -> LocalResourc
 pub fn resource_for<T: 'static, Fut: std::future::Future<Output = T> + 'static>(
     about: impl Fn() -> String + 'static,
     f: impl Fn() -> Fut + 'static,
-) -> LocalResource<T> {
+) -> Answer<T> {
     let f = move || (about(), Box::pin(f()) as Fetch<T>);
-    resource_for_boxed(Box::new(f))
+    resource_boxed(Box::new(f))
 }
+
+/// A fetch's future, behind a reference.
+type Fetch<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T>>>;
 
 type Asks<T> = Box<dyn Fn() -> (String, Fetch<T>)>;
 
-fn resource_for_boxed<T: 'static>(f: Asks<T>) -> LocalResource<T> {
+/// Not Leptos's resource: a view that reads one, woken by the same choice, asks it whether it
+/// changed, which takes the mark that it is to read again. The choice was never read then.
+fn resource_boxed<T: 'static>(f: Asks<T>) -> Answer<T> {
+    let answer = RwSignal::new_local(None);
     let reads = Rc::new(Reads::<T>::default());
-    // Asked here, where a change is heard of also while a read is on its way.
-    let turn = RwSignal::new(0u32);
     let asks = Gone(reads.clone());
-    effect(move || {
-        if !asks.0.ask(f()) {
-            turn.update(|t| *t += 1);
+    effect(move || asks.0.ask(f()));
+    leptos::task::spawn_local(async move {
+        let mut on_its_way = None;
+        while let Some(a) = std::future::poll_fn(|cx| reads.poll(&mut on_its_way, cx)).await {
+            answer.try_set(Some(a));
         }
     });
-    LocalResource::new(move || {
-        turn.track();
-        let (reads, mut on_its_way) = (reads.clone(), None);
-        std::future::poll_fn(move |cx| reads.poll(&mut on_its_way, cx))
-    })
+    answer
 }
 
-/// The reads of one [`resource_for`].
+/// The reads of one [`resource`].
 struct Reads<T> {
     /// The question asked last, not sent yet, and what it is about.
     next: RefCell<Option<(String, Fetch<T>)>>,
-    /// What the read on its way is about.
-    now: RefCell<Option<String>>,
-    /// Wakes the future that reads or waits for the first question.
+    /// Wakes the loop that reads or waits for a question.
     waiting: RefCell<Option<Waker>>,
     gone: std::cell::Cell<bool>,
 }
@@ -181,7 +172,6 @@ impl<T> Default for Reads<T> {
     fn default() -> Reads<T> {
         Reads {
             next: RefCell::default(),
-            now: RefCell::default(),
             waiting: RefCell::default(),
             gone: Default::default(),
         }
@@ -189,46 +179,40 @@ impl<T> Default for Reads<T> {
 }
 
 impl<T> Reads<T> {
-    /// Whether the future on its way takes this question; else the resource is to run again.
-    fn ask(&self, question: (String, Fetch<T>)) -> bool {
-        let same = self.now.borrow().as_ref() == Some(&question.0);
+    fn ask(&self, question: (String, Fetch<T>)) {
         *self.next.borrow_mut() = Some(question);
-        if same {
-            return false;
-        }
-        let waiting = self.waiting.take();
-        let taken = waiting.is_some();
-        if let Some(w) = waiting {
-            w.wake();
-        }
-        taken
+        self.wake();
     }
 
-    fn poll(&self, on_its_way: &mut Option<Fetch<T>>, cx: &mut Context<'_>) -> Poll<T> {
+    fn wake(&self) {
+        if let Some(w) = self.waiting.take() {
+            w.wake();
+        }
+    }
+
+    /// The next answer; `None` once the view is gone, which ends the read `on_its_way`.
+    fn poll(
+        &self,
+        on_its_way: &mut Option<(String, Fetch<T>)>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<T>> {
         if self.gone.get() {
             *on_its_way = None;
-            return Poll::Pending;
+            return Poll::Ready(None);
         }
-        let another = match &*self.next.borrow() {
-            Some((about, _)) => on_its_way.is_none() || self.now.borrow().as_ref() != Some(about),
-            None => false,
-        };
-        if another && let Some((about, read)) = self.next.take() {
-            *self.now.borrow_mut() = Some(about);
-            *on_its_way = Some(read);
+        let now = on_its_way.as_ref().map(|(about, _)| about);
+        let another = (self.next.borrow().as_ref()).is_some_and(|(about, _)| now != Some(about));
+        if another {
+            *on_its_way = self.next.take();
         }
-        let answer = match on_its_way {
-            Some(read) => read.as_mut().poll(cx),
-            None => Poll::Pending,
-        };
-        *self.waiting.borrow_mut() = match answer {
-            Poll::Ready(_) => {
-                *self.now.borrow_mut() = None;
-                None
-            }
-            Poll::Pending => Some(cx.waker().clone()),
-        };
-        answer
+        if let Some((_, read)) = on_its_way
+            && let Poll::Ready(answer) = read.as_mut().poll(cx)
+        {
+            *on_its_way = None;
+            return Poll::Ready(Some(answer));
+        }
+        *self.waiting.borrow_mut() = Some(cx.waker().clone());
+        Poll::Pending
     }
 }
 
@@ -239,9 +223,7 @@ impl<T> Drop for Gone<T> {
     fn drop(&mut self) {
         self.0.gone.set(true);
         self.0.next.take();
-        if let Some(w) = self.0.waiting.take() {
-            w.wake();
-        }
+        self.0.wake();
     }
 }
 
@@ -282,9 +264,13 @@ mod tests {
         fn poll_local(&self) {
             // More rounds than any of these tasks needs.
             for _ in 0..20 {
-                for (woken, mut f) in TASKS.take() {
+                // As the browser's queue: what one task wakes comes after those woken already.
+                let turn: Vec<_> = (TASKS.take().into_iter())
+                    .map(|(woken, f)| (woken.0.swap(false, Relaxed), woken, f))
+                    .collect();
+                for (now, woken, mut f) in turn {
                     let waker = Waker::from(woken.clone());
-                    if !woken.0.swap(false, Relaxed)
+                    if !now
                         || f.as_mut()
                             .poll(&mut Context::from_waker(&waker))
                             .is_pending()
@@ -324,6 +310,37 @@ mod tests {
             Executor::poll_local();
             assert_eq!(r.get_untracked(), Some(Some(8)));
             assert_eq!(*sent.borrow(), [Some(7), Some(8)]);
+        });
+    }
+
+    /// <tyr-item id="b1c4e8f2-6a0d-4d53-9e71-2f8c5a7d3b96" type="unittest">
+    /// A view that follows the answer and, through a memo, the choice, as Document does, does not
+    /// take the question away as it looks whether the answer changed: what is chosen is read.
+    /// <tyr-link type="verifies" target="16cac55b-3faa-4a41-ae3f-5b41bde2ae2a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_view_following_the_choice_too_is_answered() {
+        let _ = Executor::init_custom_executor(ByHand);
+        Owner::new().with(|| {
+            let chosen = RwSignal::new(1);
+            let read = move || {
+                let c = chosen.get();
+                async move { c }
+            };
+            let answers = [
+                resource(read),
+                resource_for(move || chosen.get().to_string(), read),
+            ];
+            // Woken by the choice through a memo, it looks whether the answer changed.
+            let large = memo(move || chosen.get() > 100);
+            effect(move || {
+                let _ = (answers.map(|r| r.get()), large.get());
+            });
+            for c in 1..4 {
+                chosen.set(c);
+                Executor::poll_local();
+                assert_eq!(answers.map(|r| r.get_untracked()), [Some(c), Some(c)]);
+            }
         });
     }
 

@@ -12,9 +12,9 @@ use super::{rows, rows::or_list};
 use crate::api::ApiError;
 use crate::state::{Persp, store};
 
-type Read = LocalResource<Result<Value, ApiError>>;
+type Read = crate::effects::Answer<Result<Value, ApiError>>;
 /// `info`, read only while the Summary is shown.
-type Counts = LocalResource<Option<Result<Value, ApiError>>>;
+type Counts = crate::effects::Answer<Option<Result<Value, ApiError>>>;
 
 /// The Summary of the model `structured` reads, with the coverage counts `info` reads.
 pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
