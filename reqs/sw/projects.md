@@ -187,7 +187,9 @@ In a project whose model lists the projects that use it, `obsolete` shall list t
 ```
 
 ```xml tyr
-<tyr-item id="4ecf029e-dda6-4ada-b243-509f25394b64" type="sw-req" uses="U2, U5">
+<tyr-item id="4ecf029e-dda6-4ada-b243-509f25394b64" type="sw-req"
+  uses="U2, U5"
+  status="implemented">
 ```
 
 ### The version of another project

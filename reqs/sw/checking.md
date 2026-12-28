@@ -172,7 +172,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="3837a6f4-ddca-4f4a-b541-f1c8c771fb90" type="sw-req">
+<tyr-item id="3837a6f4-ddca-4f4a-b541-f1c8c771fb90" type="sw-req" status="implemented">
 ```
 
 ### What only the strict check finds, in the UIs
