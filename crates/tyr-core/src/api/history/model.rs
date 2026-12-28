@@ -109,6 +109,10 @@ pub(super) struct PastModels<'a> {
     others: OnceCell<Vec<String>>,
     /// Every other model any commit had, once asked for.
     every: OnceCell<Rc<[Rc<Model>]>>,
+    /// The texts of the models that did not load, with what they read of other projects.
+    unread: Vec<String>,
+    /// Whether the history is cut off, once asked for.
+    cut_off: OnceCell<bool>,
     /// The projects that definitions were taken from: the directory of each and the name of
     /// its model file.
     sources: Vec<(PathBuf, String)>,
@@ -134,6 +138,8 @@ struct Recording<'a> {
     reads: RefCell<Vec<Taking>>,
     /// Where each project read is, and its model file's name.
     places: RefCell<Vec<(PathBuf, String)>>,
+    /// The texts read.
+    texts: RefCell<Vec<String>>,
 }
 
 impl Recording<'_> {
@@ -149,6 +155,7 @@ impl Sources for Recording<'_> {
         let read = self.at.read(root, decl);
         if let Ok(s) = &read {
             (self.places.borrow_mut()).push((s.dir.clone(), s.file.clone()));
+            self.texts.borrow_mut().push(s.text.clone());
         }
         self.reads.borrow_mut().push(Taking {
             root: root.to_path_buf(),
@@ -184,6 +191,8 @@ impl<'a> PastModels<'a> {
             by_text: HashMap::new(),
             others: OnceCell::new(),
             every: OnceCell::new(),
+            unread: Vec::new(),
+            cut_off: OnceCell::new(),
             sources: Vec::new(),
         }
     }
@@ -221,7 +230,8 @@ impl<'a> PastModels<'a> {
 
     /// Every model but today's that any commit had, each once: also those that differ only in
     /// what the model takes from a project of the same repository, which commits that leave
-    /// its own file as it is can change.
+    /// its own file as it is can change, and those of model files that were moved away: one
+    /// can be this project's, from before its directory was renamed.
     pub(super) fn every(&mut self, now: &Model) -> Result<Rc<[Rc<Model>]>> {
         if let Some(found) = self.every.get() {
             return Ok(found.clone());
@@ -232,6 +242,9 @@ impl<'a> PastModels<'a> {
             commits.push(c?.commit.id);
         }
         let mut found: Vec<Rc<Model>> = Vec::new();
+        for (commit, text) in self.vcs.moved_away(&MODEL_NAMES)? {
+            found.extend(self.parsed(now, &commit, text)?);
+        }
         let (mut looked, mut sources) = (0, 0);
         loop {
             for id in &commits[looked..] {
@@ -260,6 +273,20 @@ impl<'a> PastModels<'a> {
         Ok(self.every.get_or_init(|| found.into()).clone())
     }
 
+    /// Whether every commit is there to be read, and no model that does not load holds all of
+    /// `words` in its text. To ask after [`PastModels::every`].
+    pub(super) fn all_read_but(&self, words: &[&str]) -> Result<bool> {
+        let holds = |t: &String| words.iter().all(|w| t.contains(w));
+        let cut_off = match self.cut_off.get() {
+            Some(c) => *c,
+            None => {
+                let c = self.vcs.cut_off()?;
+                *self.cut_off.get_or_init(|| c)
+            }
+        };
+        Ok(!cut_off && !self.unread.iter().any(holds))
+    }
+
     fn read(&mut self, now: &Model, commit: &str) -> Result<Option<Rc<Model>>> {
         let mut text = None;
         for path in model_paths(now) {
@@ -268,7 +295,15 @@ impl<'a> PastModels<'a> {
                 break;
             }
         }
-        let Some(text) = text else { return Ok(None) };
+        match text {
+            Some(text) => self.parsed(now, commit, text),
+            None => Ok(None),
+        }
+    }
+
+    /// The model `text`, of the project of `now`, makes with the other projects as `commit`
+    /// has them; `None` when it is the same as `now`, or does not load.
+    fn parsed(&mut self, now: &Model, commit: &str, text: String) -> Result<Option<Rc<Model>>> {
         let hash = crate::model::sha256_hex(text.as_bytes());
         if hash == now.sha256 && now.taken.is_empty() {
             return Ok(None);
@@ -288,8 +323,14 @@ impl<'a> PastModels<'a> {
             at,
             reads: RefCell::default(),
             places: RefCell::default(),
+            texts: RefCell::default(),
         };
         let model = Model::from_str_with(&text, &now.root, &now.model_path, &sources).ok();
+        if model.is_none() {
+            let mut texts = sources.texts.take();
+            texts.push(text);
+            self.unread.push(texts.join("\n"));
+        }
         for place in sources.places.into_inner() {
             if !self.sources.contains(&place) {
                 self.sources.push(place);

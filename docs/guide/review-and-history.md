@@ -114,8 +114,9 @@ A small change is one of these, or several of them:
 Everything else is judged one by one: a changed word or number, a value set to one that the
 model already had (`should` to `must`, also when many items got it), a value added or removed, a
 list, table, quote or code laid out otherwise, and any of these beside a small change. So is a link
-whose reviewed version isn't found, and a value renamed in steps, where the model had both names in
-some commit.
+whose reviewed version isn't found, a value renamed in steps, where the model had both names in
+some commit, one value split in two or two renamed at once, and any renamed value in a shallow
+clone, whose history doesn't show what the model had.
 
 In a long list, `--query` narrows it to the items you work on, and `--limit 20` shows 20 of the
 links to judge one by one; groups are always shown whole. A narrowed list has groups of its own,

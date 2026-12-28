@@ -1249,9 +1249,12 @@ fn groups_are_confirmed_where_the_links_are() {
         (&"key".into(), &3.into()),
         "{list}"
     );
-    let first = serde_json::json!({"name": "demo/pump:PUMP-1", "links": 1, "was": "PRD-1"});
+    let first = serde_json::json!({"name": "demo/pump:PUMP-1", "links": 1, "was": ["PRD-1"]});
     assert_eq!(g["targets"][0], first, "{list}");
     let id = g["group"].as_str().unwrap();
+    // The command works where the user is.
+    let command = format!("tyr --project demo/cust-a review --group {id}");
+    assert_eq!(g["command"], command.as_str(), "{list}");
     let r = tyr(&pump, &[&a[..], &["--group", id]].concat());
     assert_eq!(r.code, 0, "{}", r.stderr);
     let j = tyr(&pump, &["review", "--list", "--format", "json"]).json();

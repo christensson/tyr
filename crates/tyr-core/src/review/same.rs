@@ -8,6 +8,9 @@
 //! they must give the fingerprint it has now. What this file overlooks so breaks the proof,
 //! and the link is judged alone.
 
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
 use serde::Serialize;
 
 use super::{Form, counts, digest, matches};
@@ -136,11 +139,12 @@ pub struct Then<'a> {
 
 /// What is asked of the project and its history only when a change may be a small one.
 pub trait Past {
-    /// Whether `holds` of the project's model in the version that was reviewed; false when
-    /// that model cannot be read, or is as it is now.
-    fn then(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool>;
-    /// Whether `holds` of the project's model in any commit.
-    fn ever(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool>;
+    /// The project's model in the version that was reviewed; `None` when it cannot be read, or
+    /// is as it is now.
+    fn then(&mut self) -> Result<Option<Rc<Model>>>;
+    /// Whether `holds` of no model of any commit but today's; false too when that cannot be
+    /// known: the history is cut off, or a model that does not load has all of `words` in it.
+    fn never(&mut self, words: &[&str], holds: &dyn Fn(&Model) -> bool) -> Result<bool>;
     /// Whether `key` names another item of the project now.
     fn names_another(&self, key: &str) -> bool;
 }
@@ -309,8 +313,8 @@ fn in_fields(
     let mut out = InFields::default();
     let (old_name, new_name) = (old.item_type.as_str(), now.item_type.as_str());
     if old_name != new_name {
-        let has = |m: &Model, name: &str| m.item_type(name).is_some();
-        if !renamed(model, past, old_name, new_name, &has)? {
+        let names = |m: &Model| vec![m.items.iter().map(|t| t.name.clone()).collect()];
+        if !renamed(model, past, old_name, new_name, &names)? {
             return Ok(Err(if model.item_type(old_name).is_some() {
                 Alone::Type
             } else {
@@ -324,11 +328,13 @@ fn in_fields(
             new_name,
         ));
     }
-    // The type in any version, under either of its names.
-    let type_in = |m: &Model, holds: &dyn Fn(&ItemType) -> bool| {
-        [old_name, new_name]
-            .iter()
-            .any(|n| m.item_type(n).is_some_and(holds))
+    // The types of a model that can be this one: under either of its names, or one that no
+    // type has now, which it may have had between.
+    let types_in = |m: &Model| -> Vec<ItemType> {
+        let mine = |t: &&ItemType| {
+            [old_name, new_name].contains(&t.name.as_str()) || model.item_type(&t.name).is_none()
+        };
+        m.items.iter().filter(mine).cloned().collect()
     };
     let (old_type, new_type) = types(then, model, now);
     let changed: Vec<String> = (counted(then, model, now).into_iter())
@@ -341,8 +347,11 @@ fn in_fields(
     match (gone.as_slice(), came.as_slice()) {
         ([], []) => {}
         ([from], [to]) if old.fields[from] == now.fields[to] => {
-            let has = |m: &Model, name: &str| type_in(m, &|t| t.field(name).is_some());
-            if !renamed(model, past, from, to, &has)? {
+            let names = |m: &Model| -> Vec<Names> {
+                let of = |t: &ItemType| t.fields.iter().map(|f| f.name.clone()).collect();
+                types_in(m).iter().map(of).collect()
+            };
+            if !renamed(model, past, from, to, &names)? {
                 return Ok(Err(Alone::Known(to.clone())));
             }
             out.changes
@@ -385,15 +394,22 @@ fn in_fields(
         let (Some(from), Some(to)) = pair else {
             return Ok(Err(Alone::Field(name)));
         };
-        let has = |m: &Model, value: &str| {
-            type_in(m, &|t| {
-                t.field(&name).is_some_and(
-                    |f| matches!(&f.kind, FieldKind::Enum(all) if all.iter().any(|v| v == value)),
-                )
-            })
+        // The values of this field, also under a name that no field of the type has now.
+        let values = |m: &Model| -> Vec<Names> {
+            let mine = |f: &str| {
+                f == name || !new_type.is_some_and(|t| t.fields.iter().any(|g| g.name == f))
+            };
+            let types = types_in(m);
+            (types.iter().flat_map(|t| &t.fields))
+                .filter(|f| mine(&f.name))
+                .filter_map(|f| match &f.kind {
+                    FieldKind::Enum(all) => Some(all.iter().cloned().collect()),
+                    _ => None,
+                })
+                .collect()
         };
-        if !renamed(model, past, from, to, &has)? {
-            return Ok(Err(match has(model, to) {
+        if !renamed(model, past, from, to, &values)? {
+            return Ok(Err(match values(model).iter().any(|v| v.contains(to)) {
                 true => Alone::Known(to.to_string()),
                 false => Alone::Field(name),
             }));
@@ -408,20 +424,35 @@ fn in_fields(
     Ok(Ok(out))
 }
 
-/// Whether the model has `new` in place of `old`: `old` was in it in the version reviewed and
-/// is not now, `new` is and was not, and no version of it had both. With both to choose from,
-/// somebody chose the other one for this item, which is no renaming.
+/// The names a model has in one place: its types, a type's fields, a field's values.
+type Names = BTreeSet<String>;
+
+/// Whether the model has `new` in place of `old`, and that is all: of the names in that place
+/// (`names`, of each place it can be in a model) only `old` went since the version reviewed and
+/// only `new` came, and no version of the model had both, or had `new` beside another that
+/// came and went. With more than one to choose from, somebody chose for this item, which is
+/// no renaming.
 fn renamed(
     model: &Model,
     past: &mut dyn Past,
     old: &str,
     new: &str,
-    has: &dyn Fn(&Model, &str) -> bool,
+    names: &dyn Fn(&Model) -> Vec<Names>,
 ) -> Result<bool> {
-    Ok(!has(model, old)
-        && has(model, new)
-        && past.then(&|m| has(m, old) && !has(m, new))?
-        && !past.ever(&|m| has(m, old) && has(m, new))?)
+    let having = |m: &Model, name: &str| names(m).into_iter().find(|n| n.contains(name));
+    let Some(now) = having(model, new) else {
+        return Ok(false);
+    };
+    let mut then: Vec<Names> = past.then()?.map_or(Vec::new(), |m| names(&m));
+    then.retain(|n| n.contains(old));
+    let only = |a: &Names, b: &Names, name: &str| a.difference(b).eq([name]);
+    if then.is_empty() || !(then.iter()).all(|t| only(t, &now, old) && only(&now, t, new)) {
+        return Ok(false);
+    }
+    // One that was there then, or is now, is no other to choose.
+    let known = |x: &String| now.contains(x) || then.iter().any(|t| t.contains(x));
+    let chosen = |n: &Names| n.contains(new) && n.iter().any(|x| x == old || !known(x));
+    past.never(&[old, new], &|m| names(m).iter().any(chosen))
 }
 
 /// Whether the changes found are all there is: with them taken back in the item as it is now,
@@ -493,13 +524,31 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
     out
 }
 
+/// Whether `text` holds a line that starts a tag, or a tag anywhere that keeps white space:
+/// where such HTML ends depends on what reads it.
+fn raw_html(text: &str) -> bool {
+    let tag = |l: &str| {
+        let l = l.trim_start();
+        let after = l.strip_prefix('<').and_then(|l| l.chars().next());
+        after.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
+            && !l.starts_with("<tyr-ref/>")
+    };
+    let lower = text.to_ascii_lowercase();
+    text.lines().any(tag)
+        || (["<pre", "<script", "<style", "<textarea"].iter()).any(|t| lower.contains(t))
+}
+
 /// Whether `line` of a paragraph says the same joined to the lines around it: it ends in no
 /// hard break, and nothing in it is, or could be read as, a list item, a table, a tag, a
 /// definition or a formula, for which the start of a line counts. Rather too strict: a line
 /// refused only means that its link is judged alone.
 fn breaks_freely(line: &str) -> bool {
     let t = line.trim_start_matches(' ');
-    if line.len() - t.len() > 3 || line.ends_with([' ', '\t', '\\']) || t.contains(['|', '\t']) {
+    if line.len() - t.len() > 3
+        || line.ends_with([' ', '\t', '\\'])
+        || t.contains(['|', '\t'])
+        || t.contains("]:")
+    {
         return false;
     }
     let plain = t.replace("<tyr-ref/>", "");
@@ -518,18 +567,26 @@ fn breaks_freely(line: &str) -> bool {
         '(' | '"' | '\'' | '“' | '‘' | '«' | '„' => true,
         '`' => !t.starts_with("```"),
         '*' | '_' => second.is_some_and(|c| c.is_alphanumeric() || matches!(c, '*' | '_' | '`')),
-        '[' => !t.contains("]:"),
+        '[' => true,
         '<' => t.starts_with("<tyr-ref/>"),
         c => c.is_alphanumeric(),
     };
-    // `1.`, `12)`, `a)`, `iv.`: a list to a reader, whatever Markdown makes of it.
-    let mark = t.find(['.', ')']).filter(|&n| {
-        let name = &t[..n];
-        let letters = |of: &str| name.chars().all(|c| of.contains(c.to_ascii_lowercase()));
-        let list = name.chars().count() == 1 || letters("0123456789") || letters("ivxlc");
-        list && (t[n + 1..].is_empty() || t[n + 1..].starts_with(' '))
-    });
-    starts && mark.is_none() && !t.contains("$$")
+    // `1.`, `12)`, `(a)`, `iv.`, `3.1`, `2a)`, `①`: a list to a reader, whatever Markdown makes
+    // of it.
+    let word = t.split(' ').next().unwrap_or_default();
+    let name = word.trim_matches(['(', ')', '[', ']', '.', ':']);
+    let letters = |of: &str| name.chars().all(|c| of.contains(c.to_ascii_lowercase()));
+    let digits = name.starts_with(|c: char| c.is_ascii_digit());
+    let numbered = name
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.');
+    let short =
+        name.chars().count() == 1 || letters("ivxlc") || digits && numbered && name.len() < 9;
+    let marked = word.ends_with([')', '.', ']', ':']) || digits && name.contains('.');
+    let circled = matches!(first, '\u{2460}'..='\u{24ff}' | '\u{2776}'..='\u{2793}');
+    let mark = circled || short && marked && (digits || name.len() < 6);
+    starts && !mark && !t.contains("$$")
 }
 
 /// The two versions of a text rewritten into each other, or why they differ in more.
@@ -542,6 +599,10 @@ fn rewritten(old: &str, new: &str) -> std::result::Result<Rewritten, Alone> {
     };
     if old == new {
         return Ok(out);
+    }
+    // In raw HTML white space and `#` can be what a reader sees, also after a blank line.
+    if raw_html(old) || raw_html(new) {
+        return Err(Alone::Text);
     }
     let (then, now) = (pieces(old), pieces(new));
     if then.len() != now.len() {

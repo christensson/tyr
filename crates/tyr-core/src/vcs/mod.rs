@@ -289,6 +289,17 @@ pub trait Vcs {
     /// included (another worktree of the repository has its own); `None` when it cannot be
     /// told.
     fn repository(&self) -> Option<std::path::PathBuf>;
+    /// Whether the history was cut off (a shallow clone), so that what it lacks proves
+    /// nothing.
+    fn cut_off(&self) -> Result<bool> {
+        Ok(false)
+    }
+    /// Every version of the files called one of `names`, in any directory of the repository,
+    /// that a commit deleted or moved away: the commit that made each, and its text. For what
+    /// a file was before its directory was renamed.
+    fn moved_away(&self, _names: &[&str]) -> Result<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
     /// The tags and branches, newest first, those of remotes too; none where the backend has
     /// no such names.
     fn refs(&self) -> Result<Vec<Ref>> {

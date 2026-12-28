@@ -37,9 +37,9 @@ fn groups_text(s: &Styles, groups: &[ReviewGroup]) -> String {
         out.push_str(&format!("  {}{pad}  {}\n", s.warn(&g.words), g.counts()));
         let mut line = String::new();
         for (k, t) in g.targets.iter().enumerate() {
-            let mut name = match &t.was {
-                Some(was) => format!("{was} → {}", t.name),
-                None => t.name.clone(),
+            let mut name = match t.was.as_slice() {
+                [] => t.name.clone(),
+                was => format!("{} → {}", was.join(" and "), t.name),
             };
             if k + 1 < g.targets.len() {
                 name.push(',');

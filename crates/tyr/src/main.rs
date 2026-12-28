@@ -2382,14 +2382,15 @@ fn run_project(
                         }
                     }
                 }
+                let tyr = review::tyr_here(ws);
                 match seen.as_slice() {
                     [] => {}
                     [(name, short)] => eprintln!(
-                        "hint: what changed in {name} since {short}, the version reviewed: `tyr diff {} --base {short}`",
+                        "hint: what changed in {name} since {short}, the version reviewed: `{tyr} diff {} --base {short}`",
                         api::command_word(name)
                     ),
                     [(name, short), ..] => eprintln!(
-                        "hint: what changed in a target since the version its row names: `tyr diff TARGET --base VERSION`, such as `tyr diff {} --base {short}`",
+                        "hint: what changed in a target since the version its row names: `{tyr} diff TARGET --base VERSION`, such as `{tyr} diff {} --base {short}`",
                         api::command_word(name)
                     ),
                 }

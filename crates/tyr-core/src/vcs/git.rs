@@ -519,6 +519,67 @@ impl Vcs for Git {
         crate::store::canonical(&PathBuf::from(dir.trim())).ok()
     }
 
+    fn cut_off(&self) -> Result<bool> {
+        let said = self.run(&["rev-parse", "--is-shallow-repository"])?;
+        Ok(said.trim() == "true")
+    }
+
+    fn moved_away(&self, names: &[&str]) -> Result<Vec<(String, String)>> {
+        let specs: Vec<String> = (names.iter())
+            .map(|n| format!(":(top,glob)**/{n}"))
+            .collect();
+        let mut args = vec![
+            "log",
+            "--full-history",
+            "-m",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            "-z",
+            "--format=%H",
+            "HEAD",
+            "--",
+        ];
+        args.extend(specs.iter().map(String::as_str));
+        let out = self.run(&args)?;
+        // `HASH NUL`, then `:MODE MODE OLD NEW STATUS NUL PATH NUL` for each file.
+        let (mut commit, mut gone) = (String::new(), std::collections::HashSet::new());
+        let mut versions: Vec<(String, String, String)> = Vec::new();
+        let mut words = out.split('\0');
+        while let Some(w) = words.next() {
+            let w = w.trim_start_matches('\n');
+            let Some(change) = w.strip_prefix(':') else {
+                if !w.is_empty() {
+                    commit = w.trim().to_string();
+                }
+                continue;
+            };
+            let Some(path) = words.next() else { break };
+            let f: Vec<&str> = change.split(' ').collect();
+            match f.as_slice() {
+                [_, _, _, _, "D"] => {
+                    gone.insert(path.to_string());
+                }
+                [_, _, _, new, _] => {
+                    versions.push((path.to_string(), commit.clone(), new.to_string()));
+                }
+                _ => {}
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut found = Vec::new();
+        for (path, commit, blob) in versions {
+            if gone.contains(&path)
+                && seen.insert(blob.clone())
+                && let Some(text) = self.read_content(&blob)?
+            {
+                found.push((commit, text));
+            }
+        }
+        Ok(found)
+    }
+
     fn watch_paths(&self) -> Vec<PathBuf> {
         match self.run(&["rev-parse", "--absolute-git-dir"]) {
             Ok(dir) => {

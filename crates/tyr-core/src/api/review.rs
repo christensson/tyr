@@ -18,7 +18,7 @@ use crate::{Result, bail};
 
 pub mod card;
 mod same;
-pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup};
+pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

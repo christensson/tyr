@@ -744,6 +744,11 @@ impl<'a> ReviewedCache<'a> {
     pub(super) fn every_model(&mut self, now: &Model) -> Result<Rc<[Rc<Model>]>> {
         self.models.every(now)
     }
+
+    /// [`PastModels::all_read_but`].
+    pub(super) fn all_read_but(&self, words: &[&str]) -> Result<bool> {
+        self.models.all_read_but(words)
+    }
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed

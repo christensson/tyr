@@ -2799,7 +2799,7 @@
         "review-same-change",
         "review-same-layout"
       ],
-      "hash": "b390bd1de6fdb4ed",
+      "hash": "da2ba5c3ec7258d9",
       "id": "c2398fe2-e79f-4a4f-8b51-97559096e8b9",
       "key": "SW-CLI-26",
       "title": "Links with the same small change",
@@ -2812,7 +2812,7 @@
         "review-same-change",
         "run-time/review-group-changed"
       ],
-      "hash": "d896fcaa86adfc6f",
+      "hash": "8fe59bdaf05c9102",
       "id": "f3121fe9-397d-4af3-8e22-e4cafc56f723",
       "key": "SW-CLI-27",
       "title": "Confirm a group of links",

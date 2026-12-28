@@ -20,7 +20,9 @@ at the change confirms the group (`tyr review --group ID`).
   paragraphs. The same new value given to many items, where both values were there to choose from
   (`should` to `must`), is a decision about each and never a group, also when the model had both
   for only one commit between. A rename made in steps (the new value added, items changed, the
-  old one removed) is therefore judged one by one.
+  old one removed) is therefore judged one by one. So is one name split in two, two made one, or
+  two renamed at once: which item got which is a choice. Where the history cannot tell (a shallow
+  clone, a model that does not load and holds both words), nothing counts as renamed.
 - **Each member is proven, both ways.** With the changes taken back the target must have the
   fingerprint the link records, by the model that gives it; with the changes made to the reviewed
   version it must have today's, by today's model. The first catches what the comparison
@@ -28,7 +30,7 @@ at the change confirms the group (`tyr review --group ID`).
   found is in no group.
 - **A break is only a break where Markdown says so.** Breaks are compared by joining lines of
   plain paragraphs. A line that could be read as the start of a list, table, quote, code, tag or
-  heading, or that ends in a hard break, is not joined, though that leaves some harmless
+  heading, or that ends in a hard break, is not joined, nor any line of a text with HTML, though that leaves some harmless
   rewrapping to be judged alone.
 - **A group is named by a hash of all it holds:** its links, their recorded fingerprints, the
   targets' fingerprints now, and the change. Nothing is stored. Confirming works the groups out

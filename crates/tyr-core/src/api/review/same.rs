@@ -45,9 +45,10 @@ pub struct GroupTarget {
     pub name: String,
     /// How many links of the group go to it.
     pub links: usize,
-    /// The key it had, when that changed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub was: Option<String>,
+    /// The key it had when a link to it was reviewed, when that changed; several when its
+    /// links were reviewed under different ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub was: Vec<String>,
 }
 
 impl ReviewGroup {
@@ -87,25 +88,18 @@ struct Asked<'a, 'v> {
     cache: &'a mut ReviewedCache<'v>,
 }
 
-impl Asked<'_, '_> {
-    fn model(&self) -> &Model {
-        let m = self.world.member(self.target.project);
-        &m.expect("a target of a loaded project").project.model
-    }
-}
-
 impl Past for Asked<'_, '_> {
-    fn then(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool> {
+    fn then(&mut self) -> Result<Option<Rc<Model>>> {
         let m = self.world.member(self.target.project);
         let now = &m.expect("a target of a loaded project").project.model;
-        let then = self.cache.model_at(now, self.commit)?;
-        Ok(then.is_some_and(|m| holds(&m)))
+        self.cache.model_at(now, self.commit)
     }
 
-    fn ever(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool> {
+    fn never(&mut self, words: &[&str], holds: &dyn Fn(&Model) -> bool) -> Result<bool> {
         let m = self.world.member(self.target.project);
         let now = &m.expect("a target of a loaded project").project.model;
-        Ok(holds(self.model()) || self.cache.every_model(now)?.iter().any(|m| holds(m)))
+        let none = !(self.cache.every_model(now)?.iter()).any(|m| holds(m));
+        Ok(none && self.cache.all_read_but(words)?)
     }
 
     fn names_another(&self, key: &str) -> bool {
@@ -215,11 +209,14 @@ pub(super) fn groups(
     for (k, (p, j)) in pending.iter().zip(judged).enumerate() {
         if let Some(Change::Small { changes, .. }) = j.as_deref().map(|j| &j.change)
             && !p.conflict
+            && told(&w, p.target)
+            && told(&w, ItemRef::local(p.item))
         {
             by.entry(changes).or_default().push(k);
         }
     }
     let narrowed = narrowed(args);
+    let tyr = tyr_here(ws);
     // Each target's fingerprint is calculated once.
     let mut prints: HashMap<ItemRef, String> = HashMap::new();
     let mut out: Vec<(ReviewGroup, Vec<usize>)> = Vec::new();
@@ -251,9 +248,14 @@ pub(super) fn groups(
             let t = targets.entry(p.target).or_insert_with(|| GroupTarget {
                 name: target_name(&w, p.target),
                 links: 0,
-                was,
+                was: Vec::new(),
             });
             t.links += 1;
+            if let Some(was) = was
+                && !t.was.contains(&was)
+            {
+                t.was.push(was);
+            }
         }
         // Whatever order the files have: another order is no other group.
         held.sort_unstable();
@@ -261,7 +263,7 @@ pub(super) fn groups(
         let mut group = crate::model::sha256_hex(held.join("\n").as_bytes());
         group.truncate(16);
         let group = ReviewGroup {
-            command: format!("tyr review --group {group}{narrowed}"),
+            command: format!("{tyr} review --group {group}{narrowed}"),
             group,
             changes: changes.to_vec(),
             words,
@@ -281,6 +283,24 @@ fn target_name(w: &World, t: ItemRef) -> String {
     match w.ids[t.project].filter(|_| !t.is_local()) {
         Some(p) => format!("{p}:{name}"),
         None => name,
+    }
+}
+
+/// Whether an item is told from every other by its id: one without an id, or with the id of
+/// another, cannot be confirmed as it was listed.
+fn told(w: &World, r: ItemRef) -> bool {
+    let m = w.member(r.project).expect("an item of a loaded project");
+    let id = &m.project.items[r.item].id;
+    let copied = |&c: &usize| m.project.items[c].id == *id;
+    !id.is_empty() && !m.graph.copies.iter().any(copied)
+}
+
+/// `tyr`, with `--project ID` when another project opened this one: what a command that is
+/// run where the user is starts with.
+pub fn tyr_here(ws: &Workspace) -> String {
+    match ws.home_id() {
+        Some(id) => format!("tyr --project {id}"),
+        None => "tyr".to_string(),
     }
 }
 
@@ -321,7 +341,8 @@ pub(super) fn named(
     let gone = || {
         err!(
             Conflict,
-            "no group {id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `tyr review --list{}`",
+            "no group {id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `{} review --list{}`",
+            tyr_here(ws),
             narrowed(args)
         )
     };
@@ -739,6 +760,54 @@ links:
                 Err(Levels),
             ),
             text("two spaces in a line", P, "One  two three four.", Err(Text)),
+            text(
+                "lines of a raw block",
+                "<pre>\n\none two\nthree\n\n</pre>",
+                "<pre>\n\none two three\n\n</pre>",
+                Err(Text),
+            ),
+            text(
+                "a level in a raw block",
+                "<pre>\n\n# step\n\n</pre>",
+                "<pre>\n\n## step\n\n</pre>",
+                Err(Text),
+            ),
+            text(
+                "a level under a tag",
+                "<div>\n# step\n</div>",
+                "<div>\n## step\n</div>",
+                Err(Text),
+            ),
+            text(
+                "a definition over two lines",
+                "[a\nb]: /url \"title\"\nThe valve stays open.",
+                "[a b]: /url \"title\" The valve stays open.",
+                Err(Text),
+            ),
+            text(
+                "letters in brackets",
+                "(a) open (b) close",
+                "(a) open\n(b) close",
+                Err(Text),
+            ),
+            text(
+                "numbers in brackets",
+                "(1) open (2) close",
+                "(1) open\n(2) close",
+                Err(Text),
+            ),
+            text(
+                "numbers of sections",
+                "3.1 valve 3.2 pump",
+                "3.1 valve\n3.2 pump",
+                Err(Text),
+            ),
+            text(
+                "numbers in circles",
+                "① open ② close",
+                "① open\n② close",
+                Err(Text),
+            ),
             text(
                 "a no-break space",
                 "Within 5 s.",
@@ -1271,6 +1340,167 @@ links:
         let there = "priority: high → essential: x/up:N-7";
         assert_eq!(run_in(None, true, false), [there]);
         assert_eq!(run_in(None, false, true), [there]);
+    }
+
+    /// A project with one reviewed link, whose target has the attributes `was`, taken through
+    /// the commits `steps`: what each does, then all is committed. The words of its groups.
+    fn after(first: &str, was: &str, steps: &[&dyn Fn(&Path)]) -> Vec<String> {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path();
+        let dir = top.join("p");
+        std::fs::create_dir_all(&dir).unwrap();
+        git(top, &["init", "-q"]);
+        write(&dir, "tyr-model.yaml", first);
+        write(&dir, "r.md", &item(1, was, TITLE));
+        write(&dir, "t.md", &test(1, &id(1)));
+        all(&dir);
+        commit(top, "reviewed");
+        for step in steps {
+            step(&dir);
+            commit(top, "step");
+        }
+        let at = match dir.is_dir() {
+            true => dir,
+            false => top.join("q"),
+        };
+        let r = listed(&at);
+        assert_eq!(r.links.len(), 1, "{r:?}");
+        r.groups.into_iter().map(|g| g.words).collect()
+    }
+
+    /// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a10" type="unittest">
+    /// A name counts as renamed only when there was nothing to choose: one value, type or field
+    /// for one. Not when one was split in two or two made one, in one commit or for one between;
+    /// when both names were there while the field or type around them had another name, in a
+    /// commit whose model does not load, or before the project's directory was moved; nor in a
+    /// clone whose history is cut off.
+    /// <tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_name_is_renamed_only_without_a_choice() {
+        if !has_git() {
+            return;
+        }
+        let typed = |ty: &str, field: &str, values: &str| {
+            format!(
+                "vcs: git\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: {ty}\n    fields:\n      - {{name: key, type: string, unique: true}}\n      - {{name: {field}, type: {{type: enum, values: [{values}]}}}}\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: {ty}, review: true}}\n"
+            )
+        };
+        let of = |values: &str| typed("req", "priority", values);
+        let set = |model: String, attrs: &'static str| {
+            move |d: &Path| {
+                write(d, "tyr-model.yaml", &model);
+                write(d, "r.md", &item(1, attrs, TITLE));
+            }
+        };
+        let end = set(of("essential, low"), ESSENTIAL);
+        let first = of("high, low");
+        let none: Vec<String> = Vec::new();
+        assert_eq!(after(&first, HIGH, &[&end]), ["priority: high → essential"]);
+        // Another value came or went in the commits between, before the new one was there.
+        let more = set(of("high, low, odd"), HIGH);
+        assert_eq!(
+            after(&first, HIGH, &[&more, &end]),
+            ["priority: high → essential"]
+        );
+        let split = set(of("essential, minor, low"), ESSENTIAL);
+        assert_eq!(after(&first, HIGH, &[&split]), none, "split");
+        assert_eq!(after(&first, HIGH, &[&split, &end]), none, "split between");
+        assert_eq!(
+            after(&of("high, top, low"), HIGH, &[&end]),
+            none,
+            "made one"
+        );
+        let swapped = set(of("essential, minor"), "priority=\"minor\"");
+        assert_eq!(after(&first, HIGH, &[&swapped]), none, "two at once");
+        let both = "high, essential, low";
+        let field = set(typed("req", "rank", both), "rank=\"high\"");
+        assert_eq!(
+            after(&first, HIGH, &[&field, &end]),
+            none,
+            "the field's name"
+        );
+        let ty = set(
+            typed("need", "priority", both),
+            "type=\"need\" priority=\"high\"",
+        );
+        assert_eq!(after(&first, HIGH, &[&ty, &end]), none, "the type's name");
+        let broken = set(of(both) + "no_such_key: 1\n", HIGH);
+        assert_eq!(after(&first, HIGH, &[&broken, &end]), none, "does not load");
+        let gone = |d: &Path| std::fs::rename(d, d.with_file_name("q")).unwrap();
+        let there = |d: &Path| end(&d.with_file_name("q"));
+        assert_eq!(
+            after(&first, HIGH, &[&gone, &there]),
+            ["priority: high → essential"]
+        );
+        let (two, back) = (set(of(both), HIGH), set(first.clone(), HIGH));
+        assert_eq!(
+            after(&first, HIGH, &[&two, &back, &gone, &there]),
+            none,
+            "moved"
+        );
+
+        // A clone that lacks the commit with both.
+        let t = tempfile::tempdir().unwrap();
+        let (dir, clone) = (t.path().join("p"), t.path().join("c"));
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        write(&dir, "t.md", &test(1, &id(1)));
+        back(&dir);
+        all(&dir);
+        for step in [&back, &two, &back, &end] {
+            step(&dir);
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-qm", "step", "--allow-empty"]);
+        }
+        let from = format!("file://{}", dir.display());
+        git(t.path(), &["clone", "-q", "--depth", "2", &from, "c"]);
+        let r = listed(&clone);
+        assert!(r.links[0].reviewed_version.is_some(), "{r:?}");
+        assert!(r.groups.is_empty(), "{:?}", r.groups);
+    }
+
+    /// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a11" type="unittest">
+    /// A target whose links were reviewed under two keys is listed with both. A link of an item
+    /// without an id, or to an id that two items have, is in no group: it could not be
+    /// confirmed as it was listed.
+    /// <tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_group_names_every_old_key() {
+        if !has_git() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        git(dir, &["init", "-q"]);
+        write(dir, "tyr-model.yaml", &model(0));
+        write(dir, "t.md", &test(1, &id(1)));
+        write(dir, "r.md", &item(1, "key=\"R-1a\"", TITLE));
+        all(dir);
+        commit(dir, "first");
+        write(dir, "r.md", &item(1, "key=\"R-1b\"", TITLE));
+        write(dir, "u.md", &test(2, &id(1)));
+        let second = ReviewArgs {
+            items: vec!["u.md".into()],
+            ..Default::default()
+        };
+        review(dir, second).unwrap();
+        commit(dir, "second");
+        write(dir, "r.md", &item(1, "key=\"R-1c\"", TITLE));
+        let r = listed(dir);
+        assert_eq!(r.groups[0].targets[0].was, ["R-1a", "R-1b"], "{r:?}");
+        assert_eq!(r.groups[0].links, 2);
+        let named = std::fs::read_to_string(dir.join("u.md")).unwrap();
+        write(
+            dir,
+            "u.md",
+            &named.replace(&format!("id=\"{}\" ", id(1002)), ""),
+        );
+        let r = listed(dir);
+        assert_eq!((r.links.len(), r.groups[0].links), (2, 1), "{r:?}");
+        write(dir, "s.md", &item(1, "key=\"R-1d\"", TITLE));
+        assert!(listed(dir).groups.is_empty());
     }
 
     /// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a06" type="unittest">
