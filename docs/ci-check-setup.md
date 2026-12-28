@@ -35,6 +35,10 @@ events ([Events](guide/events.md)), add to the job that has their files:
   have `--strict`, it is the verdict of `tyr events --strict`: the events are readable and of
   this commit, and every outcome and status passes or is excused.
 
+To judge the results of a release again later, give both commands `--head TAG`
+([Judging a version](guide/events.md#judging-a-version-that-was-released)); the job needs that tag's
+commit (`git fetch --depth 1 origin tag TAG`).
+
 Before you rely on one:
 
 - **Pin the image.** `debian:stable-slim` and `ubuntu-latest` move. Use your own image by

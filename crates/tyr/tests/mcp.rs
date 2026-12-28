@@ -2870,6 +2870,43 @@ fn counts_per_value_over_mcp() {
     assert_eq!(r["isError"], true, "{r}");
 }
 
+/// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d08" type="integrationtest">
+/// Over MCP, the warning of a run on another version gives the call that judges it there, and `tyr_events` with that `head` does.
+/// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_at_its_version_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/events-change-reworded");
+    common::copy_dir(&case.join("base"), p);
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "base"]));
+    assert!(git(p, &["tag", "v1"]));
+    let commit = std::fs::read_to_string(p.join(".git/refs/tags/v1")).unwrap();
+    let commit = commit.trim();
+    common::copy_dir(&case, p);
+    let log = std::fs::read_to_string(p.join("run.log")).unwrap();
+    std::fs::write(p.join("run.log"), log.replace("<base>", commit)).unwrap();
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "head"]));
+    let mut c = Client::start(p, true);
+    let r = c.call("tyr_events", json!({"paths": ["run.log"]}));
+    let said = format!("`tyr_events (run.log, head: {})`", &commit[..12]);
+    let message = &r["structuredContent"]["diagnostics"][0]["message"];
+    assert!(message.as_str().unwrap().contains(&said), "{r}");
+    let r = c.call(
+        "tyr_events",
+        json!({"paths": ["run.log"], "head": &commit[..12]}),
+    );
+    let v = &r["structuredContent"];
+    assert_eq!(v["head"]["commit"], json!(commit), "{r}");
+    assert_eq!(v["diagnostics"].as_array().unwrap().len(), 0, "{r}");
+}
+
 /// <tyr-item id="5008db81-4b73-493d-8fe0-4cdbe20aa239" type="integrationtest">
 /// `tyr_create` and `tyr_move` take `under`, `first` and `line`, and answer each item's
 /// place as data an assistant can check without reading the file; `first` without `under`,

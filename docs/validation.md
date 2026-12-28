@@ -120,7 +120,7 @@ arguments (`args`, written by hand), the diagnostic codes its check must give (`
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
 (`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone;
-`--group-by FIELD`, to both). The reports are compared whole: a diagnostic added, lost,
+`--group-by FIELD` and `--head REV`, to both). The reports are compared whole: a diagnostic added, lost,
 moved or reworded, a count changed, a field of the JSON renamed, each fails the case. A
 changed expected report is a changed decision: it is reviewed as a diff, and named in the
 changelog (below).
@@ -130,7 +130,8 @@ directories deep, symbolic links (not on Windows), paths that cannot be read (no
 Windows, not as root), a review of a text that changed after it was read, and the git
 history of the change cases (`report-change-*`: the base committed in a new git repository,
 the head laid over it, then `report --base HEAD` and `--since HEAD`; `events-change-*`: the
-head committed too, then `events` and `report` on a run that names the base's commit;
+head committed too, then `events` and `report` on a run that names the base's commit, some with
+`--head` at it;
 `review-*`: the head laid over the base, then `review --list`). Each is a `case` item named
 `run-time/NAME` or by its directory. A case a system cannot build (the change cases without
 git) is listed as not run, with the reason, never as passed.

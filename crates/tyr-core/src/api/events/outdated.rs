@@ -31,7 +31,8 @@ pub(crate) struct Then {
 /// changes, so a front end that judges again may keep it.
 pub(crate) type Versions = HashMap<(PathBuf, String), Arc<Then>>;
 
-/// The last commit of a project, and the version control that said so.
+/// The last commit of a project, or the one that is judged (`head`), and the version control
+/// that knows it.
 pub(super) struct Head {
     vcs: Box<dyn Vcs>,
     pub(super) commit: String,
@@ -147,10 +148,16 @@ impl Judged<'_> {
     /// The last commit of project `k` of the world (0: the opened one), or why it has none;
     /// an external's as `tyr report`'s stamp reads it.
     fn head(&mut self, k: usize) -> &Result<Head, String> {
-        let ws = self.ws;
-        let world = &self.world;
+        // Version control is asked with the project as it is now, whatever version is judged.
+        let ws = self.at.map_or(self.ws, |a| a.now());
+        let (world, at) = (&self.world, self.at);
         self.heads.entry(k).or_insert_with(|| {
             let none = "its model has no `vcs: git`";
+            let there = match at {
+                Some(a) if k == 0 => Some(a.commit().to_string()),
+                Some(a) => Some(a.external_commit(k)?.to_string()),
+                None => None,
+            };
             let vcs = match k {
                 0 if ws.project().model.vcs.is_none() && ws.home_vcs.is_none() => {
                     return Err(none.into());
@@ -161,7 +168,7 @@ impl Judged<'_> {
                     let Some(m) = world.member(k) else {
                         return Err("it is not available".into());
                     };
-                    let model = &m.project.model;
+                    let model = (at.and_then(|a| a.model_now(k))).unwrap_or(&m.project.model);
                     if model.vcs.is_none() && own.is_none() {
                         return Err(none.into());
                     }
@@ -169,6 +176,14 @@ impl Judged<'_> {
                         .ok_or("it is not in a git repository")?
                 }
             };
+            // A version judged is a commit, which has no uncommitted changes.
+            if let Some(commit) = there {
+                return Ok(Head {
+                    commit,
+                    dirty: false,
+                    vcs,
+                });
+            }
             let r = vcs.revision().map_err(|e| e.message)?;
             Ok(Head {
                 commit: r.commit.ok_or("it has no commit yet")?,
@@ -259,8 +274,12 @@ impl Judged<'_> {
             if only.unwrap_or(false) {
                 same.push(n);
                 let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
+                let which = match self.named() {
+                    Some(_) => "",
+                    None => "the last ",
+                };
                 self.versions_told.push(format!(
-                    "the last commit {} only adds results read here to commit {}, on which they were made: taken as the version tested",
+                    "{which}commit {} only adds results read here to commit {}, on which they were made: taken as the version tested",
                     short(&head.commit),
                     short(commit)
                 ));
@@ -298,7 +317,7 @@ impl Judged<'_> {
             ) else {
                 continue;
             };
-            let model = &m.project.model;
+            let model = (self.at.and_then(|a| a.model_now(o.project))).unwrap_or(&m.project.model);
             let key = (model.root.clone(), commit.clone());
             if let Some(then) = versions.get(&key) {
                 self.others[n].then = Some(then.clone());
@@ -329,12 +348,12 @@ impl Judged<'_> {
                 continue;
             };
             let short = &head.commit[..head.commit.len().min(12)];
-            let whose = match o.project {
-                0 => format!("the project's last commit {short}"),
-                k => format!(
-                    "the last commit {short} of {}",
-                    self.world.ids[k].unwrap_or_default()
-                ),
+            let id = self.world.ids[o.project].unwrap_or_default();
+            let whose = match (self.named(), o.project) {
+                (None, 0) => format!("the project's last commit {short}"),
+                (None, _) => format!("the last commit {short} of {id}"),
+                (Some(a), 0) => format!("commit {short} of {}, which is judged", a.info.rev),
+                (Some(_), _) => format!("commit {short} of {id}, which is judged"),
             };
             let more = match o.sources {
                 1 => String::new(),
@@ -344,6 +363,11 @@ impl Judged<'_> {
                 Ok(_) => String::new(),
                 Err(why) => format!("; {why}, so whether the items changed since is not known"),
             };
+            // Of another project's commit, no version of this one is known.
+            let way = match (&o.commit, o.project) {
+                (Ok(c), 0) => self.judge_there(c),
+                _ => String::new(),
+            };
             let (file, line, col) = &o.at;
             self.diagnostics.push(crate::diagnostic::Diagnostic {
                 file: file.clone(),
@@ -352,11 +376,34 @@ impl Judged<'_> {
                 severity: Severity::Warning,
                 code: Code::EventsOtherCommit,
                 message: format!(
-                    "field '{}' names commit '{}', not {whose}: these events were made on another version{more}{known}",
+                    "field '{}' names commit '{}', not {whose}: these events were made on another version{more}{known}{way}",
                     o.field, o.written
                 ),
                 item: None,
             });
+        }
+    }
+
+    /// The version judged, where the words name it.
+    pub(super) fn named(&self) -> Option<&crate::api::version::AtVersion> {
+        self.at.filter(|_| self.named)
+    }
+
+    /// How to judge the run at commit `commit`, on which it was made.
+    fn judge_there(&self, commit: &str) -> String {
+        let short = commit.get(..12).unwrap_or(commit);
+        let paths: Vec<String> = (self.paths.iter().map(|p| p.trim()))
+            .filter(|p| !p.is_empty())
+            .map(crate::api::command_word)
+            .collect();
+        // A shell may have made the list of a pattern.
+        match paths.len() {
+            0 => String::new(),
+            1..=3 => format!(
+                "; to judge them at that version: `tyr events {} --head {short}`",
+                paths.join(" ")
+            ),
+            _ => format!("; to judge them at that version: `tyr events PATH… --head {short}`"),
         }
     }
 
@@ -406,7 +453,9 @@ impl Judged<'_> {
         }
         let mut readable = self.readings.readable.borrow_mut();
         *readable.entry(n).or_insert_with(|| {
-            let Ok(changes) = head.vcs.changed(commit, None) else {
+            // Up to the version judged: the working tree, or the commit asked for.
+            let to = self.at.map(|_| head.commit.as_str());
+            let Ok(changes) = head.vcs.changed(commit, to) else {
                 return false;
             };
             (changes.iter())
@@ -709,6 +758,39 @@ mod tests {
             assert_eq!(told[2].1, told[0].1, "kept: {told:?}");
             assert_eq!((told[0].2, told[1].2), (0, n));
             told.iter().map(|t| t.0).collect::<Vec<_>>()
+        };
+        assert_eq!(runs(3), runs(300));
+    }
+
+    /// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d06" type="unittest">
+    /// Judging a run at an earlier version starts as many git processes for 300 requirements as
+    /// for 3, and nothing changed since is a mark there.
+    /// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_version_costs_no_process_per_item() {
+        if !has_git() {
+            return;
+        }
+        let runs = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            let dir = crate::store::canonical(d.path()).unwrap();
+            let first = repository(&dir, n);
+            items(&dir, n, "Within 5 s.");
+            commit(&dir);
+            // Writes the run's file.
+            judged(&dir, n, &[&first], &mut Versions::default());
+            let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+            let args = EventsArgs {
+                paths: vec!["run.log".into()],
+                head: Some(first),
+                ..Default::default()
+            };
+            let _ = crate::vcs::take_runs();
+            let r = judge_with(&ws, &args, &mut Versions::default()).unwrap();
+            assert_eq!(count(&r, Status::Pass), n);
+            assert_eq!(r.warnings, 0);
+            crate::vcs::take_runs().len()
         };
         assert_eq!(runs(3), runs(300));
     }

@@ -17,7 +17,7 @@
         "col": 1,
         "file": "run.log",
         "line": 1,
-        "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version (this source and 1 more)",
+        "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version (this source and 1 more); to judge them at that version: `tyr events run.log again.log --head <base>`",
         "severity": "warning"
       }
     ],
@@ -310,7 +310,7 @@
           "col": 1,
           "file": "run.log",
           "line": 1,
-          "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version (this source and 1 more)",
+          "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version (this source and 1 more); to judge them at that version: `tyr events run.log again.log --head <base>`",
           "severity": "warning"
         }
       ],

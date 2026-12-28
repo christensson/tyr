@@ -860,6 +860,11 @@ pub struct EventsCli {
         conflicts_with = "summary"
     )]
     pub group_by: Vec<String>,
+    /// Judge the project as this version has it, its requirements, tests, links and model: a
+    /// release's tag or commit [default: the working tree]. The run's files are read as they
+    /// are now. Needs `vcs: git`.
+    #[arg(long, value_name = "REV")]
+    pub head: Option<String>,
 }
 
 const EVENTS_HELP: &str = "\
@@ -869,6 +874,7 @@ Examples:
   tyr events 'logs/*.log' --strict --summary   the same gate, in short: what fails, and why
   tyr events run.log -q 'asil == \"D\"'        only these requirements; judged as a whole
   tyr events run.log --group-by asil           how many pass, fail, … per level
+  tyr events 'v0.9/*.log' --head v0.9 --strict the results of a release, at that release
   tyr events run.log --format json             the same as data
 
 A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a
@@ -889,8 +895,9 @@ pub struct ReportCli {
     /// for a branch). Needs `vcs: git`.
     #[arg(long, value_name = "REV")]
     pub base: Option<String>,
-    /// With --base: the changed version [default: the working tree].
-    #[arg(long, value_name = "REV", requires = "base")]
+    /// The version reported on, as a clean checkout of it would be, or with --base the changed
+    /// version [default: the working tree]. Needs `vcs: git`.
+    #[arg(long, value_name = "REV")]
     pub head: Option<String>,
     /// Judge the check as `tyr check --strict` does (wording rules; warnings fail).
     #[arg(long)]

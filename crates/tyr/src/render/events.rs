@@ -8,6 +8,7 @@ use tyr_core::api::events::{
     CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
     SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
 };
+use tyr_core::api::report::VersionInfo;
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
 /// `tail` more, fits the terminal (at least 20 columns of title are kept).
@@ -966,9 +967,28 @@ fn section_in_short(s: &Styles, t: &TypeSection, out: &mut String) {
     totals_text(s, t, out);
 }
 
+/// The version a run is judged at, and the version of each other project then: "judged at v0.9
+/// (2ab7576c0d1e): its requirements, tests and model; demo/lib at 0427f7fd3b1c (version v2.0)".
+fn judged_line(h: &VersionInfo) -> String {
+    let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
+    let commit = (h.commit.as_deref()).map_or(String::new(), |c| format!(" ({})", short(c)));
+    let others: String = (h.externals.iter())
+        .map(|e| match (&e.commit, &e.version) {
+            (Some(c), Some(v)) => format!("; {} at {} ({})", e.id, short(c), v.words()),
+            (Some(c), None) => format!("; {} at {}", e.id, short(c)),
+            (None, _) => format!("; {} as it is now", e.id),
+        })
+        .collect();
+    let what = "its requirements, tests and model";
+    format!("judged at {}{commit}: {what}{others}", h.rev)
+}
+
 impl Text for EventsResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
+        if let Some(h) = &self.head {
+            out.push_str(&format!("{}\n", judged_line(h)));
+        }
         if let Some(q) = &self.query {
             out.push_str(&format!(
                 "{}: only items matching `{}` and the targets linking to them\n",
@@ -1036,7 +1056,7 @@ impl Text for EventsResult {
         };
         let not_pass = self.strict && !self.all_pass;
         out.push_str(&format!(
-            "{status}: {} in {}; {}, {}{}{}\n",
+            "{status}: {} in {}; {}, {}{}{}{}\n",
             count_of(self.event_count(), "event"),
             count_of(self.files.len(), "file"),
             count_of(self.errors, "error"),
@@ -1052,7 +1072,8 @@ impl Text for EventsResult {
                 "; filtered, judged as a whole"
             } else {
                 ""
-            }
+            },
+            (self.head.as_ref()).map_or(String::new(), |h| format!("; judged at {}", h.rev)),
         ));
         out
     }

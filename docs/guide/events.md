@@ -270,6 +270,39 @@ a type tyr can read items from (`.md`, `.yaml`, `.py`; use `.log`, `.xml` or `.t
 renamed or removed, a merge, a commit without a file. So commit the results by themselves, on
 the commit they were made on, and give the command all of them.
 
+### Judging a version that was released
+
+`--head REV` (a tag or a commit) judges the run by the project as that version has it: its
+requirements, tests, links and model, whatever the working tree holds. The run's files are read as
+they are now, so results archived with a release give the same answer a year later:
+
+```text
+$ tyr events releases/v0.9/* --head v0.9 --strict
+judged at v0.9 (2ab7576c0d1e): its requirements, tests and model
+Test results (testrun, 53 events)
+  …
+ok: 53 events in 4 files; 0 errors, 0 warnings; judged at v0.9
+```
+
+A requirement added since is not looked at, and one reworded since does not make a pass outdated.
+A run on another commit than that version's is still of another version
+(`events-other-commit`); without `--head`, that warning ends with the command that judges the run
+at its own.
+
+**Another project** is read at the version that stood for it then: the commit of the
+same repository or of the submodule, or the [`version`](several-projects.md#which-version-of-it)
+your model named then. So each variant of a product is judged with the product at its own
+version, from one copy of the product, and the first line names it:
+`…; demo/lib at 0427f7fd3b1c (version v2.0)`. Where that version is not known, or this copy does
+not have it, the project is taken as it is now, and a warning (`external-version-unnamed`) says
+why; `--strict` then fails, since the same evidence could be judged otherwise tomorrow.
+
+tyr refuses a version it cannot read whole, with exit status 2: without `vcs: git`, a commit that
+is not in the history (in a shallow clone, first `git fetch --depth 1 origin tag v0.9`), a model
+that does not load there, a file that Git LFS keeps elsewhere, a submodule that is at another
+commit now. Then check that version out in a directory of its own.
+`tyr report --head v0.9 --events …` makes the [baseline report](#in-a-baseline-report) of it.
+
 ### Exit status and gates
 
 `tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
@@ -750,7 +783,8 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
-| `events-other-commit` | The source's commit is not the project's last one: once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed since |
+| `events-other-commit` | The source's commit is not the project's last one, or with `--head` not the one judged: once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed since |
+| `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |

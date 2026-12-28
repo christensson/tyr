@@ -1,0 +1,374 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log",
+    "--head",
+    "<base>"
+  ],
+  "codes": [
+    "external-version-unnamed"
+  ],
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "external-version-unnamed",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'lib' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "d1084a38e9a5f4cd6a2ac4e55878b7e9dc3fd59dcde2f91f3a9c70d943a70de0",
+        "sources": 1
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "id": "lib"
+        },
+        {
+          "id": "other"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "446b757b69fa5ee37ff96f0e29ed5f04d5d236749e5766b476f5f7438807af2f"
+      },
+      "rev": "<base>"
+    },
+    "notes": [
+      "whether an item changed since its result is not known for items of project lib: the run names a commit of another project"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "commit": "<base>"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 4,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 1,
+              "short_id": "aaaaaaaa",
+              "title": "Measures the time.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "n.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "N-1",
+                  "line": 1,
+                  "project": "lib",
+                  "short_id": "aaaaaaaa",
+                  "title": "Within 9 s.",
+                  "type": "need"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 1
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "external-version-unnamed",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "project 'lib' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "d1084a38e9a5f4cd6a2ac4e55878b7e9dc3fd59dcde2f91f3a9c70d943a70de0",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known for items of project lib: the run names a commit of another project"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "commit": "<base>"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 4,
+                "file": "t.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 1,
+                "short_id": "aaaaaaaa",
+                "title": "Measures the time.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "n.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "N-1",
+                    "line": 1,
+                    "project": "lib",
+                    "short_id": "aaaaaaaa",
+                    "title": "Within 9 s.",
+                    "type": "need"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "t.md",
+          "hash": "24706b9400362805",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "title": "Measures the time.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "d1084a38e9a5f4cd6a2ac4e55878b7e9dc3fd59dcde2f91f3a9c70d943a70de0"
+        }
+      ],
+      "externals": [
+        {
+          "id": "lib",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1c8c321df3ab1531019d364de80750e3021667f0fec6a6b7bc3f734beb4c7257"
+          },
+          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
+          "vcs": {
+            "commit": "<head>",
+            "dirty": false
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "ee13d1230d13c999a3031060050fdac730c3eb0932e009a451f42adab9e63913"
+          },
+          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
+          "vcs": {
+            "commit": "<head>",
+            "dirty": false
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "446b757b69fa5ee37ff96f0e29ed5f04d5d236749e5766b476f5f7438807af2f"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": false
+      }
+    },
+    "mode": "baseline",
+    "notes": [
+      "project 'lib': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>",
+      "project 'other': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>"
+    ],
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

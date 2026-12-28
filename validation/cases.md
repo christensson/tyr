@@ -4121,6 +4121,47 @@ Malfunction it reveals: Results of other code taken for those of the last commit
 ```
 
 ```xml tyr
+<tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2e01" type="case">
+```
+
+### A run judged at the version it was made on
+
+Fault: At the version judged (`--head`), `R-2` has a test without a result; both are gone since.
+
+Near miss: `R-1` is reworded since, and `R-3` is added since without a test.
+
+Expected: `events --strict --head` is not ok for `R-2` alone, whose status is `none`; `R-1` passes and is not outdated, `R-3` is not there, and no `events-other-commit`; the manifest of the report names the version judged.
+
+Malfunction it reveals: The evidence of a release judged by the requirements of another version.
+
+```xml tyr
+<tyr-field name="case">events-change-at-version</tyr-field>
+<tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"/>
+<tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2e02" type="case">
+```
+
+### A project whose version then is not known
+
+Fault: At the version judged, the model lists `lib`, whose need `N-1` the test verifies, and the version holds no such project.
+
+Near miss: `other` is not there either, and nothing is judged by it.
+
+Expected: One `external-version-unnamed` warning, for `lib`, with the reason; `N-1` passes and `events --strict` is not ok.
+
+Malfunction it reveals: A pass for a version, judged by another version of a project it depends on.
+
+```xml tyr
+<tyr-field name="case">events-change-external-unnamed</tyr-field>
+<tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a10" type="case">
 ```
 

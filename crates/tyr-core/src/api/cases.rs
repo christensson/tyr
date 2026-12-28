@@ -62,6 +62,10 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
             "--group-by" => {
                 it.next().expect("--group-by F");
             }
+            // Of `events` and `report` (`judged_at`).
+            "--head" => {
+                it.next().expect("--head REV");
+            }
             flag if flag.starts_with('-') => panic!("a case's args do not take {flag}"),
             path => paths.push(path.to_string()),
         }
@@ -98,6 +102,12 @@ fn group_by(args: &[String]) -> Vec<String> {
         .filter(|w| w[0] == "--group-by")
         .map(|w| w[1].clone())
         .collect()
+}
+
+/// The version a case's `args` have `events` and `report` judge (`--head REV`).
+fn judged_at(args: &[String]) -> Option<String> {
+    let k = args.iter().position(|a| a == "--head")?;
+    args.get(k + 1).cloned()
 }
 
 /// Every string in `v` with the case's root, in any of the ways it is written, as
@@ -167,6 +177,7 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
             strict: check.strict,
             query: event_query(args),
             group_by: group_by(args),
+            head: judged_at(args),
             ..Default::default()
         };
         v["events"] = as_value(super::events::run(&ws, &a).map(|r| json!(r)));
@@ -193,6 +204,7 @@ pub(crate) fn report_args(args: &[String]) -> super::report::ReportArgs {
         paths: check.paths,
         events: event_paths(args),
         group_by: group_by(args),
+        head: judged_at(args),
         ..Default::default()
     }
 }
@@ -318,7 +330,8 @@ pub(crate) fn events_change_report(
     git(work, &["add", "-A"])?;
     git(work, &["commit", "-qm", "head"])?;
     let head = git(work, &["rev-parse", "HEAD"])?;
-    let mut all = report(work, args);
+    let args: Vec<String> = args.iter().map(|a| a.replace("<base>", &base)).collect();
+    let mut all = report(work, &args);
     let mut v = json!({"events": all["events"].take(), "report": all["report"].take()});
     with_commit(&mut v, &base, "<base>");
     with_commit(&mut v, &head, "<head>");
@@ -403,9 +416,13 @@ pub(crate) fn case_args(name: &str, expected: &str) -> (Value, Vec<String>, Opti
 const FIXED: &[Code] = crate::diagnostic::FIXED_BY_CHECK;
 
 /// Codes only a case built at run time gives (a file the scan cannot read): see
-/// `cases_built_at_run_time`; and `events-other-commit`, whose cases (`events-change-*`) need
-/// git, and are run by `events_change_cases`.
-const BUILT_AT_RUN_TIME: &[Code] = &[Code::Unreadable, Code::EventsOtherCommit];
+/// `cases_built_at_run_time`; and `events-other-commit` and `external-version-unnamed`, whose
+/// cases (`events-change-*`) need git, and are run by `events_change_cases`.
+const BUILT_AT_RUN_TIME: &[Code] = &[
+    Code::Unreadable,
+    Code::EventsOtherCommit,
+    Code::ExternalVersionUnnamed,
+];
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

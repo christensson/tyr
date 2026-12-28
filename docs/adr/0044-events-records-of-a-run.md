@@ -2,8 +2,8 @@
 
 Status: accepted (2026-12). Keeps ADR 0038 (a check reads only the project), ADR 0010
 (ids) and ADR 0003 (one operation, every front end); adds a classified use, U7.
-Extended by ADR 0046 (out of scope of a run), ADR 0050 (looking at part of a run) and ADR 0054
-(outdated passes).
+Extended by ADR 0046 (out of scope of a run), ADR 0050 (looking at part of a run), ADR 0054
+(outdated passes) and ADR 0059 (a run judged at a version).
 
 ## Context
 
@@ -69,4 +69,4 @@ statement about an item in one run: it belongs to the run's files, not to the pr
   file's SHA-256 in the manifest.
 - The TUI and the web UI do not show events yet; roll-up over `refines` and importing
   results without tags are left for later. What a pass is of, the present wording or an
-  earlier one, came with ADR 0054.
+  earlier one, came with ADR 0054, and a run judged by an earlier version of the project with ADR 0059.

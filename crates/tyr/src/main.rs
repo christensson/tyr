@@ -2016,6 +2016,7 @@ fn run_project(
                 summary: a.summary,
                 query: a.query,
                 group_by: a.group_by,
+                head: a.head,
             };
             let r = match api::events::run(ws, &args) {
                 Ok(r) => r,

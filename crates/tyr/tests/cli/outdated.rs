@@ -148,7 +148,7 @@ fn a_change_since_the_run() {
         "    pass  R-2 ",
         "1 outdated pass, 1 pass\n  outdated: run T-1 again: R-1 changed since it passed\n",
         "not all pass: ",
-        "these events were made on another version (this source and 1 more)\n",
+        "these events were made on another version (this source and 1 more); to judge them at that version: `tyr events ",
     ] {
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
     }

@@ -141,7 +141,8 @@ codes! {
     EventTargetMissing = "event-target-missing": "A <tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same).",
     EventTargetType = "event-target-type": "A <tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded.",
     EventTargetObsolete = "event-target-obsolete": "A <tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links.",
-    EventsOtherCommit = "events-other-commit": "With `vcs: git`, a <tyr-event-source>'s field with `role: commit` names another commit than the project's last one: its events were made on another version (a warning).",
+    EventsOtherCommit = "events-other-commit": "With `vcs: git`, a <tyr-event-source>'s field with `role: commit` names another commit than the project's last one, or with `--head` than the version judged: its events were made on another version (a warning). `tyr events PATH… --head COMMIT` judges them at that version. A commit that only adds the results read is no other version.",
+    ExternalVersionUnnamed = "external-version-unnamed": "`tyr events --head`, `tyr report --events --head`: a project under `externals` that the run is judged by (its items, its links, or definitions taken from it) was read as it is now, since what stood for it at that version is not known: it is in a repository of its own and the model there names no `version` of it, or that version is not in the copy found, or cannot be read (a warning). The same evidence may be judged otherwise once that project changes.",
     EventOutOfScope = "event-out-of-scope": "`tyr events`: a run (a <tyr-event-source>) has a result, passed or failed, that an `out_of_scope` rule of the event type with `sources` puts out of scope of that run: of a target the rule matches, or whose every item is out of scope, one of them by it (a warning, one for each source and rule). The result counts as any other. Either a field of the source is wrong, or the rule is. A rule without `sources` leaves items out for the whole project and gives no warning.",
     StaleSelection = "stale-selection": "`tyr events`: a selection item (of an item type marked `selection: true`, ADR 0047) that an `out_of_scope` rule reads with `selected(\"TYPE\")` has lists or tables not written as its queries find them now: the product it selects from changed, and the run is judged by the selection as it is now (a warning). Review the change it names, then `tyr check --fix` writes it.",
     // Wording (only with `tyr check --strict`)
@@ -249,6 +250,7 @@ pub fn reference_markdown() -> String {
         "# Diagnostic codes\n\n\
          Every problem `tyr check` reports has one of these codes, and so has every problem \
          `tyr events` finds in a run's events (`event-…`, `events-other-commit`, \
+         `external-version-unnamed`, \
          `stale-selection`). They are shown as `severity[code]` in text and as `code` in JSON. \
          Codes are stable: scripts and CI may match on them.\n\n\
          This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run \

@@ -1,0 +1,26 @@
+vcs: git
+id: down
+externals:
+  - {id: lib, path: lib}
+  - {id: other, path: other}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: 'lib:need'}
+event_sources:
+  - name: run
+    default_event: result
+    fields:
+      - {name: commit, type: string, required: true, role: commit}
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}

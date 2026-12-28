@@ -85,21 +85,6 @@ fn findings_delta(
     (introduced, closed, unchanged)
 }
 
-fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionInfo {
-    VersionInfo {
-        rev: rev.to_string(),
-        commit,
-        model: at.model.as_ref().ok().cloned(),
-        externals: (at.externals.iter())
-            .map(|e| ExternalVersion {
-                id: e.id.clone(),
-                commit: e.commit.clone(),
-                version: e.version.clone(),
-            })
-            .collect(),
-    }
-}
-
 /// An item's text change as the report gives it: the word diff, or above `limit` changed
 /// words only their counts and the `tyr diff` command that shows it.
 fn text_change(
@@ -159,7 +144,7 @@ pub(super) fn change(
     let base_commit = vcs.show(base_rev)?.commit.id;
     let base_at = version::at(ws, &*vcs, base_rev)?;
     r.notes.extend(base_at.notes.iter().cloned());
-    r.base = Some(version_info(base_rev, Some(base_commit), &base_at));
+    r.base = Some(VersionInfo::of(base_rev, Some(base_commit), &base_at));
     // The changed version: the working tree, or a revision read as the base is.
     let mut head_ws = ws.clone();
     match &args.head {
@@ -177,7 +162,7 @@ pub(super) fn change(
                     None => r.notes.push(n.clone()),
                 }
             }
-            r.head = Some(version_info(h, Some(commit), &at));
+            r.head = Some(VersionInfo::of(h, Some(commit), &at));
             let Some(snap) = at.snapshot else {
                 bail!(
                     InvalidInput,

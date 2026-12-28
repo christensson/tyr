@@ -601,6 +601,25 @@
       ]
     },
     {
+      "case": "events-change-at-version",
+      "hash": "8238eb0de84331b5",
+      "id": "59a00000-7c1e-4b52-9e0d-3f6a1b8c2e01",
+      "title": "A run judged at the version it was made on",
+      "verifies": [
+        "SW-EVT-19",
+        "SW-REP-1"
+      ]
+    },
+    {
+      "case": "events-change-external-unnamed",
+      "hash": "aec2289a54b623ce",
+      "id": "59a00000-7c1e-4b52-9e0d-3f6a1b8c2e02",
+      "title": "A project whose version then is not known",
+      "verifies": [
+        "SW-EVT-19"
+      ]
+    },
+    {
       "case": "events-change-other-items",
       "hash": "7f93891d8d813e1d",
       "id": "612a757a-cada-4084-84cb-845df7362b24",
@@ -2931,7 +2950,7 @@
         "events-change-reworded",
         "events-fields"
       ],
-      "hash": "a60b1d72cf51588e",
+      "hash": "1f32c9745af2bb10",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -3100,6 +3119,20 @@
       "title": "A commit that only adds the results",
       "uses": [
         "U4",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-change-at-version",
+        "events-change-external-unnamed"
+      ],
+      "hash": "c4f978154ab957d9",
+      "id": "ad2b3f7a-ad86-4006-8217-d183e52a3335",
+      "key": "SW-EVT-19",
+      "title": "A run judged at a version",
+      "uses": [
+        "U5",
         "U7"
       ]
     },
@@ -3766,9 +3799,10 @@
     {
       "cases": [
         "*",
+        "events-change-at-version",
         "title-as-written"
       ],
-      "hash": "adb9cf190cbc914c",
+      "hash": "ee5c2f7c8e1cf18c",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
       "title": "Baseline report",
@@ -3957,6 +3991,7 @@
         "SW-CHECK-13",
         "SW-CLI-1",
         "SW-EVT-14",
+        "SW-EVT-19",
         "SW-EVT-7",
         "SW-SCAN-4",
         "SW-PLAT-2",
@@ -3989,6 +4024,7 @@
         "SW-EVT-15",
         "SW-EVT-16",
         "SW-EVT-17",
+        "SW-EVT-19",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-29",

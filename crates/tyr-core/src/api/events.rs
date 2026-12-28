@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{ItemSummary, Workspace};
+use crate::api::version::AtVersion;
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, FieldDef};
@@ -31,6 +32,7 @@ mod runs;
 pub(crate) mod scope;
 mod stale;
 mod through;
+mod unnamed;
 mod view;
 pub mod words;
 pub use open::{EXCUSED, OpenRow, RESULTS_ABOVE, open};
@@ -53,13 +55,16 @@ pub struct EventsArgs {
     /// In short: what does not pass and why, first; the rest counted.
     #[serde(default)]
     pub summary: bool,
-    /// Show only items matching this CEL query, and targets linking to them; `ok` and
-    /// `counts` stay the whole run's.
+    /// List only items matching this CEL query, and targets linking to them; judged as a
+    /// whole.
     #[serde(default)]
     pub query: Option<String>,
     /// Counts per value of these fields (`type` too) in place of the targets and items.
     #[serde(default)]
     pub group_by: Vec<String>,
+    /// Judge the project at this version (default: working tree).
+    #[serde(default)]
+    pub head: Option<String>,
 }
 
 /// How events judge a target, or a target an item: `pass`, `fail`, `not_concluded` (any
@@ -568,6 +573,10 @@ pub struct QueryProblem {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventsResult {
+    /// With `head`: the version judged, its commit and model, and each external project's
+    /// commit there, absent where it is not known and the project was taken as it is now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<super::report::VersionInfo>,
     /// Only the items this query matches are listed, and the targets linking to them:
     /// `matching` counts them, `ok` and every `counts` are of the whole run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -699,7 +708,9 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
             "group_by gives only counts already: leave out summary"
         );
     }
-    let mut result = judge(ws, args)?;
+    let at = at_version(ws, args)?;
+    let ws = at.as_ref().map_or(ws, |a| &a.ws);
+    let mut result = judge_at(ws, at.as_ref(), args, &mut Versions::default())?;
     if !args.group_by.is_empty() {
         result.only_counts();
     }
@@ -713,19 +724,42 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     Ok(result)
 }
 
-/// The run judged, with its groups and with `query` only what it matches; `summary` is not
-/// read, and every row is listed.
-pub(crate) fn judge(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
-    judge_with(ws, args, &mut Versions::default())
+/// The version `args` asks to judge in place of the working tree.
+pub(crate) fn at_version(ws: &Workspace, args: &EventsArgs) -> Result<Option<AtVersion>> {
+    (args.head.as_deref())
+        .map(|rev| AtVersion::read(ws, rev))
+        .transpose()
 }
 
-/// [`judge`], with the items already read at other commits, and those read now added.
+/// The run judged, with its groups and with `query` only what it matches, with the items already
+/// read at other commits, and those read now added to `versions`; `summary` is not read, and
+/// every row is listed.
+#[cfg(test)]
 pub(crate) fn judge_with(
     ws: &Workspace,
     args: &EventsArgs,
     versions: &mut Versions,
 ) -> Result<EventsResult> {
+    let at = at_version(ws, args)?;
+    let ws = at.as_ref().map_or(ws, |a| &a.ws);
+    judge_at(ws, at.as_ref(), args, versions)
+}
+
+/// [`judge_with`], for a version read already: `ws` is its workspace.
+pub(crate) fn judge_at(
+    ws: &Workspace,
+    at: Option<&AtVersion>,
+    args: &EventsArgs,
+    versions: &mut Versions,
+) -> Result<EventsResult> {
     let model = &ws.project().model;
+    if let (true, Some(a)) = (model.events.is_empty(), at) {
+        bail!(
+            InvalidInput,
+            "the model at {} defines no event types: this run cannot be judged at that version",
+            a.info.rev
+        );
+    }
     if model.events.is_empty() {
         bail!(
             InvalidInput,
@@ -751,7 +785,7 @@ pub(crate) fn judge_with(
     view::check_group_by(ws, &args.types, &args.group_by)?;
     let paths = files(ws, &args.paths)?;
     let labels = labels(ws, &paths);
-    let mut judged = Judged::new(ws, &args.types);
+    let mut judged = Judged::new(ws, args, at);
     for ((path, _), (label, inside)) in paths.iter().zip(labels) {
         if inside {
             judged.inside.insert(label.clone());
@@ -961,6 +995,13 @@ struct Src {
 /// The events of the files read so far.
 struct Judged<'a> {
     ws: &'a Workspace,
+    /// The version judged, whose workspace `ws` is; none for the working tree.
+    at: Option<&'a AtVersion>,
+    /// Whether the version is one the run itself is asked at (`--head`), and is named; not in
+    /// a report on a version, whose words are those of a checkout of it.
+    named: bool,
+    /// The files as they were given.
+    paths: &'a [String],
     /// The event types asked for; all when empty.
     asked: &'a [String],
     world: World<'a>,
@@ -987,10 +1028,13 @@ struct Judged<'a> {
 }
 
 impl<'a> Judged<'a> {
-    fn new(ws: &'a Workspace, asked: &'a [String]) -> Judged<'a> {
+    fn new(ws: &'a Workspace, args: &'a EventsArgs, at: Option<&'a AtVersion>) -> Judged<'a> {
         Judged {
             ws,
-            asked,
+            at,
+            named: args.head.is_some(),
+            paths: &args.paths,
+            asked: &args.types,
             world: ws.snapshot().world(),
             files: Vec::new(),
             inside: BTreeSet::new(),
@@ -1384,13 +1428,17 @@ impl<'a> Judged<'a> {
             types.push(section);
             self.diagnostics.extend(found);
         }
+        let unnamed = self.unnamed(&types);
+        self.diagnostics.extend(unnamed);
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
         let mut notes = std::mem::take(&mut self.versions_told);
+        notes.extend(self.named().iter().flat_map(|a| a.not_here()).cloned());
         notes.extend(self.of_no_run());
         notes.extend(self.unknowns());
         let whose_run = self.whose_run();
         EventsResult {
+            head: self.named().map(|a| a.info.clone()),
             query: None,
             query_problems: Vec::new(),
             group_by: Vec::new(),

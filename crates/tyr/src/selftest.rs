@@ -340,7 +340,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
                 events.push(value.clone());
                 run = true;
             }
-            "--query" | "--group-by" => {
+            "--query" | "--group-by" | "--head" => {
                 let value = it
                     .next()
                     .with_context(|| format!("args: {a} needs a value"))?;
@@ -355,7 +355,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
             }
             flag if flag.starts_with('-') => bail!(
                 "args: a case's args do not take {flag} (only --strict, --unscanned, \
-                 --require-externals, --type T, --rule R, --events PATH, --query Q, --group-by F and paths)"
+                 --require-externals, --type T, --rule R, --events PATH, --query Q, --group-by F, --head REV and paths)"
             ),
             path => {
                 for c in [&mut check, &mut coverage, &mut info] {
@@ -384,7 +384,7 @@ fn report_command(args: &[String]) -> Vec<String> {
             "--type" | "--rule" | "--query" => {
                 it.next();
             }
-            "--events" | "--group-by" => {
+            "--events" | "--group-by" | "--head" => {
                 report.push(a.clone());
                 report.extend(it.next().cloned());
             }

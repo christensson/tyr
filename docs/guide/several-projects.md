@@ -190,6 +190,11 @@ tyr report --base HEAD                # the model's version went from v1.0 to v2
 tyr impact --base HEAD                # what that reaches here
 ```
 
+So does a run's judgement: `tyr events --head v0.9` and `tyr report --head v0.9` judge the results
+of a release with each project at the version your model named in v0.9, and warn
+(`external-version-unnamed`) of one whose version then is not known
+([Judging a version](events.md#judging-a-version-that-was-released)).
+
 Without a named version, a change report says of a project in another repository that what
 changed in it is not known.
 

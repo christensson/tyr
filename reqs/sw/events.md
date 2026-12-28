@@ -64,7 +64,7 @@ For each link name of an `outcome`'s `through`, each item that a target which is
 
 ### Problems in the events
 
-tyr shall report an event of a type the model does not define, with no source, with no type and no default, from a source type its type does not list, whose target is no item's full id, is of a type its type does not list or is obsolete (a warning), and a source of a type the model does not define, nested in a wrapping one or never closed, each with a code of its own; a field not as the model says with the field codes of `check`; and with `vcs: git` a source whose `role: commit` field names another commit than the project's last one (but for the results committed since, SW-EVT-17), as a warning, once for each such commit at the first source that names it, with the number of the others and, where the commit cannot be read, why, and that it is not known whether the items changed since (SW-EVT-15); and as a warning each source with a passed or failed result that a rule with `sources` puts out of scope of it (SW-EVT-9). Where every target of a type not listed is of one other project whose own model has an event type for it, the text shall name that project after the problems, with the command that judges the files there.
+tyr shall report an event of a type the model does not define, with no source, with no type and no default, from a source type its type does not list, whose target is no item's full id, is of a type its type does not list or is obsolete (a warning), and a source of a type the model does not define, nested in a wrapping one or never closed, each with a code of its own; a field not as the model says with the field codes of `check`; and with `vcs: git` a source whose `role: commit` field names another commit than the project's last one, or than the version judged (SW-EVT-19), but for the results committed since (SW-EVT-17), as a warning, once for each such commit at the first source that names it, with the number of the others and, where the commit is the project's, how to judge them at it, or, where it cannot be read, why, and that it is not known whether the items changed since (SW-EVT-15); and as a warning each source with a passed or failed result that a rule with `sources` puts out of scope of it (SW-EVT-9). Where every target of a type not listed is of one other project whose own model has an event type for it, the text shall name that project after the problems, with the command that judges the files there.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-5</tyr-field>
@@ -249,6 +249,24 @@ After it, the text shall give the `out_of_scope` rules and the exceptions of a l
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-18</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ad2b3f7a-ad86-4006-8217-d183e52a3335" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### A run judged at a version
+
+With `--head REV` (`head` of `tyr_events` and `tyr_report`), tyr shall judge the events in the files given, read as they are now, by the items, links and model the project has at that version, whatever the working tree holds, and an external project by its items at the version that stood for it then (a commit of the same repository, that of a submodule, the one named by `version` in the model there, or the same commit in another copy); a run is then of another version (SW-EVT-5, SW-EVT-17) when its commit is not that of the version judged. JSON shall give the version, its commit and model, and each external project's commit; the text shall name them in its first line and the version in its last.
+
+Where what stood for an external project at that version is not known, or cannot be read, the project shall be read as it is now, with a warning (`external-version-unnamed`) that says why, for each such project whose items the run is judged by, that a rule excusing items may look into, or whose definitions the model takes. tyr shall refuse a version that cannot be read whole: without version control, a revision the history does not hold, a model that does not load or defines no event types there, a file that version control keeps elsewhere, or a submodule with tags that is not at the commit recorded there.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-19</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```

@@ -186,7 +186,9 @@ fn run_review(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
 /// head's files: `<base>` in the run's files is replaced by `base`, the commit it names, and
 /// the head committed.
 fn run_events(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<String>, Value)> {
-    let args = case.args();
+    let args: Vec<String> = (case.args().iter())
+        .map(|a| a.replace("<base>", base))
+        .collect();
     for w in args.windows(2).filter(|w| w[0] == "--events") {
         let path = dir.join(&w[1]);
         let text = std::fs::read_to_string(&path)

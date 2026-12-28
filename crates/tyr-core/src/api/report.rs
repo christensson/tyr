@@ -22,6 +22,7 @@ use super::history::ImpactArgs;
 use super::review::ReviewArgs;
 use super::scope::Scope;
 use super::stamp::{ModelStamp, Stamp};
+use super::version::AtVersion;
 use super::version::named::NamedVersion;
 use super::{ItemSummary, Workspace};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -144,7 +145,7 @@ pub struct ReportArgs {
     /// A change from this version (as in `impact`).
     #[serde(default)]
     pub base: Option<String>,
-    /// The changed version (default: working tree).
+    /// The version reported on (default: working tree).
     #[serde(default)]
     pub head: Option<String>,
     /// Judge as `check` with `strict`.
@@ -171,7 +172,7 @@ pub struct ReportArgs {
     /// Add `events` of these files (a baseline).
     #[serde(default)]
     pub events: Vec<String>,
-    /// With `events`: also their counts per value of these fields.
+    /// With `events`: counts per value of these fields.
     #[serde(default)]
     pub group_by: Vec<String>,
 }
@@ -751,12 +752,6 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             "--limit takes 1 or more rows; for the counts only, give --summary"
         );
     }
-    if args.head.is_some() && args.base.is_none() {
-        bail!(
-            InvalidInput,
-            "--head names the changed version of a change report: give --base too"
-        );
-    }
     let mode = match args.base {
         Some(_) => Mode::Change,
         None => Mode::Baseline,
@@ -803,6 +798,12 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             "the section 'since' needs --since: the version of the last baseline"
         );
     }
+    // A baseline of another version than the working tree: that version's workspace.
+    let at = match (&args.head, mode) {
+        (Some(rev), Mode::Baseline) => Some(AtVersion::read(ws, rev)?),
+        _ => None,
+    };
+    let ws = at.as_ref().map_or(ws, |a| &a.ws);
     super::diff::check_fields(&ws.project().model, &args.fields)?;
     if !args.events.is_empty()
         && let Some(left) = left_out_result(ws, &args.paths)
@@ -810,13 +811,19 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         bail!(InvalidInput, "{}", take_as_events(&args.events, left));
     }
     let scope = Scope::resolve(ws, &args.paths)?;
+    if let Some(a) = &at {
+        a.holds(&scope, &args.paths)?;
+    }
     let size = Size {
         summary: args.summary,
         limit: args.limit,
     };
     let mut r = ReportResult {
         mode,
-        manifest: super::stamp::stamp(ws)?,
+        manifest: match &at {
+            Some(a) => a.stamp()?,
+            None => super::stamp::stamp(ws)?,
+        },
         base: None,
         head: None,
         scope: scope.labels().to_vec(),
@@ -835,13 +842,13 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         inputs: None,
         only_reviewed: 0,
         inputs_unknown: Vec::new(),
-        notes: Vec::new(),
+        notes: at.as_ref().map_or(Vec::new(), |a| a.notes.clone()),
         marks: args.diff_marks,
         summary: args.summary,
     };
     let wants = |s: Section| args.sections.is_empty() || args.sections.contains(&s);
     match mode {
-        Mode::Baseline => baseline(ws, args, &scope, size, &wants, &mut r)?,
+        Mode::Baseline => baseline((ws, at.as_ref()), args, &scope, size, &wants, &mut r)?,
         Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,
     }
     Ok(r)
@@ -1083,8 +1090,9 @@ fn named_summary(s: &ItemSummary) -> Named {
     }
 }
 
+/// The baseline of `ws`, or of the version `at`, whose workspace `ws` is.
 fn baseline(
-    ws: &Workspace,
+    (ws, at): (&Workspace, Option<&AtVersion>),
     args: &ReportArgs,
     scope: &Scope,
     size: Size,
@@ -1094,8 +1102,9 @@ fn baseline(
     let s = state(ws, args)?;
     let events = (!args.events.is_empty())
         .then(|| {
-            super::events::judge(
+            super::events::judge_at(
                 ws,
+                at,
                 &super::events::EventsArgs {
                     paths: args.events.clone(),
                     types: Vec::new(),
@@ -1104,7 +1113,10 @@ fn baseline(
                     // A report is of the whole run (ADR 0050).
                     query: None,
                     group_by: args.group_by.clone(),
+                    // The manifest names the version, as that of a checkout of it does.
+                    head: None,
                 },
+                &mut Default::default(),
             )
         })
         .transpose()?;
@@ -1149,22 +1161,26 @@ fn baseline(
     if let Some(since) = &args.since
         && wants(Section::Since)
     {
-        let vcs = ws.vcs()?;
+        // Both versions are read from the project as it is now.
+        let now = at.map_or(ws, |a| a.now());
+        let head = at.map(|a| a.commit().to_string());
+        let vcs = now.vcs()?;
         let commit = vcs.show(since)?.commit.id;
         let d = super::diff::diff(
-            ws,
+            now,
             &DiffArgs {
                 base: Some(since.clone()),
+                head: head.clone(),
                 paths: args.paths.clone(),
                 summary: true,
                 ..Default::default()
             },
         )?;
         let impact = super::history::impact(
-            ws,
+            now,
             &ImpactArgs {
                 base: Some(since.clone()),
-                head: None,
+                head: head.clone(),
                 paths: args.paths.clone(),
             },
         )?;
@@ -1182,7 +1198,8 @@ fn baseline(
                 })
             })
             .collect();
-        let base_model = model_at(&*vcs, &ws.project().model, since)?;
+        let model = &now.project().model;
+        let base_model = model_at(&*vcs, model, since)?;
         r.notes.extend(d.notes.iter().cloned());
         r.notes.extend(impact.notes.iter().cloned());
         r.notes.sort();
@@ -1200,7 +1217,7 @@ fn baseline(
             affected: Rows::new(affected(&impact.affected), size),
             also_changed: impact.also_changed,
             upstream: upstream(&impact, size),
-            model: model_changes(ws, &*vcs, &ws.project().model, since, None, &base_model)?,
+            model: model_changes(ws, &*vcs, model, since, head.as_deref(), &base_model)?,
         });
     }
     Ok(())

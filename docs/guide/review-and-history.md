@@ -357,6 +357,17 @@ each item with the tests that keep it from passing, at most 50 of them and how m
 what the model excuses. It is there with `--summary` too. In the sections, a test's results that
 only pass are counted (`7 pass: sources 1, 3 to 8`, by the numbers of the table of sources).
 
+**`--head REV`** reports on a version of the project instead of the working tree: the report is,
+byte for byte, what `tyr report` gives in a clean checkout of REV. Another project is read at the
+version that stood for it then; where that is not known, the manifest and a note say that it is
+taken as it is now. Paths are of that version, and `--since` compares up to it:
+
+```sh
+tyr report --head v0.9 --since v0.8 --events 'releases/v0.9/*' > v0.9.md
+```
+
+A version that cannot be read whole is refused ([when](events.md#judging-a-version-that-was-released)).
+
 ### A change
 
 With `--base REV` (as in `impact`; CI passes the merge base), the report compares REV with

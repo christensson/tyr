@@ -31,6 +31,15 @@ pre-release and builds from source.
   that shows such a title, so `check --strict` can fail now for a project it passed: run `tyr check
   --fix` once after the update. No link becomes suspect, since a fingerprint never held the title,
   and links to such headings still lead there. New case `title-as-written`; no other case changed.
+- U5, U7: `tyr events --head REV`, and `tyr report --head REV` without `--base`, judge a run by the
+  project as version REV has it, and each other project at the version that stood for it then. A
+  gate can pass there that fails now, for a requirement added or reworded since; results committed
+  by themselves, also in the commit that is tagged, are of that version (as in
+  `events-change-results-only`). What is not known gives the new warning `external-version-unnamed`, and a version that cannot be
+  read whole is refused. Without `--head` every verdict is as before; the `events-other-commit`
+  warning now ends with the command that judges the run at its version, in the reports of
+  `events-change-reworded`, `events-change-other-items` and `events-change-results-and-code`. New
+  cases `events-change-at-version` and `events-change-external-unnamed`; no other case changed.
 - U4: `review --list` groups the suspect links whose targets have only the same small change since
   their review (a value, a field or a type renamed in the model, the key, the heading level, line
   breaks), each proven by the fingerprint the link records, and `review --group ID` confirms a
@@ -435,6 +444,9 @@ pre-release and builds from source.
 
 ### Added
 
+- `--head REV` for `tyr events`, and for `tyr report` without `--base` (`head` over MCP): the results
+  of a release are judged by the requirements, tests and model of that release, with each other
+  project at the version its model named, so that the same evidence gives the same answer later.
 - `tyr review --list` puts links with the same small change in groups, says of each other link what
   changed in its target (`(suspect: grade, text)`), and takes `--query` and `--limit`; `tyr review
   --group ID` confirms a group after one look at its change. `tyr set` over many items names the
