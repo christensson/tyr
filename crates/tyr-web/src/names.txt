@@ -82,6 +82,7 @@ CreateResult.findings
 CreateResult.id
 CreateResult.key
 CreateResult.line
+CreateResult.note
 CreateResult.place
 CreateResult.text
 DeleteLook.hash
@@ -395,6 +396,7 @@ MoveResult.files_removed
 MoveResult.findings
 MoveResult.more
 MoveResult.moved
+MoveResult.note
 MoveResult.obsolete
 MoveResult.unchanged
 Moved.from

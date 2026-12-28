@@ -15,6 +15,7 @@ use crate::parse::{RawItem, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text};
 
 mod chapters;
+mod declaration;
 mod fields;
 mod io;
 mod item;

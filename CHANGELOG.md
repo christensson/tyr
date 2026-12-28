@@ -673,6 +673,14 @@ pre-release and builds from source.
 
 ### Changed
 
+- In C and C++, `--line N` of `tyr create` and `tyr move` (MCP `line`) puts the item above the
+  whole declaration or statement that line N belongs to, with its return type, template head,
+  attributes and arguments, whichever of its lines is given; `code_below`, `place` and the
+  places both UIs offer name it by all of its lines. Before, a line inside a call's arguments or
+  between a type and its name got the item there, in the middle of the statement. A line whose
+  declaration starts inside an `#if` that has ended is refused, saying which line to give; a
+  macro right above the code that may be a part of it is named in a `note`. In every language
+  a line below one that ends in `\` is refused.
 - `tyr delete` removes the item of a test from its source file: only the item's own comment lines,
   never code. It names the test function that stays without an item, and for every deleted item says
   how many others still link so to what it linked to (`code_left`, `links_gone`, `files_empty` in

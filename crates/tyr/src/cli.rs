@@ -1373,7 +1373,7 @@ pub struct MoveCli {
     #[arg(long, requires = "under")]
     pub first: bool,
     /// In a source file: above the code on line N of --to, else of their own file, and its
-    /// attributes, after the items in the comment there. With --under: the first such heading
+    /// attributes (in C and C++ the whole declaration), after the items in the comment there. With --under: the first such heading
     /// on or after line N, when several read the same.
     #[arg(long, value_name = "N", conflicts_with_all = ["before", "after"])]
     pub line: Option<usize>,
@@ -2194,7 +2194,8 @@ pub struct CreateCli {
     #[arg(long, requires = "under")]
     pub first: bool,
     /// With FILE, a source file: insert above the code at line N, and above the attributes
-    /// or decorators over it (`#[test]`, `@pytest.mark…`). An item's comment or a doc
+    /// or decorators over it (`#[test]`, `@pytest.mark…`); in C and C++ above the first line
+    /// of the declaration that line N belongs to. An item's comment or a doc
     /// comment that ends right above takes it at its end (after the code's description, a
     /// blank comment line between). Not on a blank line, in a comment or in a string. With
     /// --prose or --under: the first such text or heading on or after line N, when there is

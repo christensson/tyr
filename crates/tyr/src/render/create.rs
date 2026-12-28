@@ -10,7 +10,11 @@ impl Text for CreateResult {
                     .iter()
                     .map(|(k, v)| format!("  {k}={v}"))
                     .collect();
-                let mut findings = findings_text(s, &self.findings);
+                let mut findings = String::new();
+                if let Some(note) = &self.note {
+                    findings.push_str(&format!("  {}\n", s.cmd(note)));
+                }
+                findings.push_str(&findings_text(s, &self.findings));
                 if let Some(how) = &self.no_key {
                     findings.push_str(&format!("  {}\n", s.cmd(how)));
                 }

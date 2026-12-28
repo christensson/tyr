@@ -1,3 +1,4 @@
+use super::declaration::{Declarations, Declared, Unclear};
 use super::*;
 
 // ---------------------------------------------------------------------------------------------
@@ -762,6 +763,9 @@ fn attribute_end(
     // The brackets open at `i`. `<` and `>` are some in a template's head alone, and there not
     // among others: `(N > 4)` compares.
     let mut open: Vec<char> = Vec::new();
+    // The first `>` of a template's head that ends its line: where it ends when one of its `<`
+    // compares, `bool = N < 8>`, and code of what it is the head of follows instead of a `>`.
+    let mut ends = None;
     let mut i = at;
     while i < text.len() {
         #[cfg(test)]
@@ -771,6 +775,13 @@ fn attribute_end(
             continue;
         }
         let c = text[i..].chars().next()?;
+        if template && matches!(c, ';' | '{') && open.last() == Some(&'<') {
+            match (c, ends) {
+                (_, Some(end)) => return Some(end),
+                (';', None) => return None,
+                _ => {}
+            }
+        }
         match c {
             '(' | '[' | '{' => open.push(c),
             ')' | ']' | '}' => {
@@ -794,6 +805,10 @@ fn attribute_end(
                         if open.is_empty() {
                             return Some(i + 1);
                         }
+                        if open.iter().all(|&o| o == '<') && line_at(text, i + 1).trim().is_empty()
+                        {
+                            ends = ends.or(Some(i + 1));
+                        }
                     }
                 }
             }
@@ -810,6 +825,17 @@ fn attribute_end(
         i += c.len_utf8();
     }
     (decorator && open.is_empty()).then_some(text.len())
+}
+
+/// Where the head of a template that starts at `at` ends: `template <…>`.
+pub(super) fn template_end(
+    text: &str,
+    comments: &[Range<usize>],
+    strings: &[Range<usize>],
+    at: usize,
+) -> Option<usize> {
+    (attribute_kind(&text[at..], false)? == Kind::Template)
+        .then(|| attribute_end(text, comments, strings, at, false))?
 }
 
 /// The attributes and decorators over the code on line `k` (0-based), the nearest first; the
@@ -835,6 +861,47 @@ pub(super) fn code_top(attributes: &[Attribute], k: usize) -> usize {
     attributes_over(attributes, k).last().map_or(k, |a| a.first)
 }
 
+/// Where the pieces of code of a source file start: its attributes, and in C and C++ its
+/// declarations. The one rule for every item put above code, and every place offered.
+pub(super) struct Codes {
+    pub attributes: Vec<Attribute>,
+    declared: Option<Declarations>,
+}
+
+impl Codes {
+    pub(super) fn of(doc: &Doc, starts: &[usize]) -> Codes {
+        let (comments, strings) = doc.comments();
+        let c = matches!(doc.format.name(), "c" | "cpp");
+        Codes {
+            attributes: attributes_of(doc, starts),
+            declared: c.then(|| Declarations::of(&doc.text, starts, comments, strings)),
+        }
+    }
+
+    /// What the code on line `k` (0-based) belongs to: in C and C++ the whole declaration or
+    /// statement, elsewhere the line with the attributes and decorators directly over it.
+    pub(super) fn at(&self, doc: &Doc, starts: &[usize], k: usize) -> Result<Declared, Unclear> {
+        let declared = self.declared.as_ref();
+        let found = declared.and_then(|d| d.at(&doc.text, starts, &doc.comments().0, k));
+        found.unwrap_or_else(|| {
+            Ok(Declared {
+                first: code_top(&self.attributes, k),
+                line: k,
+                code: line_at(&doc.text, starts[k]).to_string(),
+                maybe: None,
+            })
+        })
+    }
+
+    /// The name of the code whose own line is `k` ([`code_name`]).
+    pub(super) fn name(&self, doc: &Doc, starts: &[usize], k: usize) -> String {
+        match self.at(doc, starts, k) {
+            Ok(d) if d.line == k => code_name(&d.code),
+            _ => code_name(line_at(&doc.text, starts[k])),
+        }
+    }
+}
+
 /// Refuse the item `id` of `path` when nothing may be put next to it.
 pub fn check_anchor(model: &Model, path: &Path, id: &str) -> Result<()> {
     Doc::load(model, path)?.editable(id).map(drop)
@@ -843,8 +910,29 @@ pub fn check_anchor(model: &Model, path: &Path, id: &str) -> Result<()> {
 /// Refuse what [`insert_item`] cannot place an item above: Markdown, a line past the end, a
 /// blank line and a line in a comment or a string of the source file `path`; and other code
 /// than `code` there, the line as it was read.
-pub fn check_code_line(model: &Model, path: &Path, line: usize, code: Option<&str>) -> Result<()> {
-    code_line(model, &Doc::load(model, path)?, path, line, code).map(drop)
+/// Answers the line that names the code ([`Declared::line`]), 1-based: `line` itself but in C
+/// and C++, where a declaration may take several.
+pub fn check_code_line(
+    model: &Model,
+    path: &Path,
+    line: usize,
+    code: Option<&str>,
+) -> Result<usize> {
+    let (.., declared) = code_line(model, &Doc::load(model, path)?, path, line, code)?;
+    Ok(declared.line + 1)
+}
+
+/// Whether each of the items `ids` stands above the first line of the code on `line` (1-based)
+/// of the source file at `path`, not among its lines.
+pub fn above_code(model: &Model, path: &Path, ids: &[String], line: usize) -> Result<bool> {
+    let doc = Doc::load(model, path)?;
+    let (starts, _, declared) = code_line(model, &doc, path, line, None)?;
+    for id in ids {
+        if doc.item(id)?.open.start > starts[declared.first] {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Refuse the `line` of `rel` whose code is another than `was`, the line as it was read,
@@ -884,15 +972,15 @@ fn still_there(text: &str, starts: &[usize], rel: &str, line: usize, was: &str) 
     )
 }
 
-/// The starts of the lines of `doc` and its comments, when `line` is one of code, and still
-/// `code`, where that is given.
+/// The starts of the lines of `doc`, its comments, and what the code on `line` belongs to, when
+/// it is one of code, and still `code`, where that is given.
 fn code_line(
     model: &Model,
     doc: &Doc,
     path: &Path,
     line: usize,
     code: Option<&str>,
-) -> Result<(Vec<usize>, Vec<Range<usize>>)> {
+) -> Result<(Vec<usize>, Vec<Range<usize>>, Declared)> {
     let rel = model.rel_path(path);
     if doc.layout.markdown {
         bail!(
@@ -931,11 +1019,34 @@ fn code_line(
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
         );
     }
-    Ok((starts, comments.clone()))
+    let codes = Codes::of(doc, &starts);
+    let declared = codes.at(doc, &starts, line - 1).map_err(|why| match why {
+        Unclear::InIf(first) => err!(
+            NotAllowed,
+            "line {line} of {rel} goes on with code that starts on line {0}, inside an `#if` that ends before it, so tyr cannot tell where all of it starts; give line {0}, or put the item there in an editor",
+            first + 1
+        ),
+        Unclear::Body => err!(
+            NotAllowed,
+            "line {line} of {rel} opens a body, and tyr cannot tell of what; give the first line of that code"
+        ),
+    })?;
+    // Between a line that goes on and the next, a comment would take that from it.
+    if let Some(k) = declared.first.checked_sub(1)
+        && line_at(&doc.text, starts[k]).trim_end().ends_with('\\')
+        && !comment_line(&doc.text, comments, starts[k])
+    {
+        bail!(
+            NotAllowed,
+            "line {} of {rel} goes on from the line above it, which ends in \\; give the first line of that code",
+            declared.first + 1
+        );
+    }
+    Ok((starts, comments.clone(), declared))
 }
 
-/// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
-/// the attributes and decorators directly over it. When an item's comment ends directly
+/// Insert `item` above the code at `line` (1-based) of the source file `path`: above the
+/// attributes and decorators directly over it, in C and C++ above all of its declaration. When an item's comment ends directly
 /// above, the new item joins that comment at its end (as `after` that item); otherwise it
 /// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
 /// a blank line and a line in a comment, and other code there than `code`.
@@ -947,8 +1058,8 @@ fn insert_at_line(
     item: &NewItem,
 ) -> Result<(PathBuf, usize)> {
     let doc = Doc::load(model, path)?;
-    let (starts, comments) = code_line(model, &doc, path, line, code)?;
-    let k = code_top(&attributes_of(&doc, &starts), line - 1);
+    let (starts, comments, declared) = code_line(model, &doc, path, line, code)?;
+    let k = declared.first;
     let at = starts[k];
     // An item whose comment ends directly above: the new item joins it.
     let above = doc
@@ -1163,7 +1274,36 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     let Some(close) = &it.close else {
         return Ok(None);
     };
-    Ok(code_after(&doc, close).map(|ls| code_name(line_at(&doc.text, ls))))
+    let starts = line_starts(&doc.text);
+    let codes = Codes::of(&doc, &starts);
+    let below = code_below_tag(&doc, &starts, &codes, close);
+    Ok(below.map(|ls| codes.name(&doc, &starts, starts.partition_point(|&s| s <= ls) - 1)))
+}
+
+/// What to say of the place of the item `id` of the C or C++ file at `path`: a macro right
+/// above it that may be a part of the code below, which only the macro's definition tells.
+pub fn unsure_above(model: &Model, path: &Path, id: &str) -> Result<Option<String>> {
+    if model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
+        return Ok(None);
+    }
+    let doc = Doc::load(model, path)?;
+    let starts = line_starts(&doc.text);
+    let codes = Codes::of(&doc, &starts);
+    let close = doc.item(id)?.close.clone();
+    let below = close.and_then(|close| code_below_tag(&doc, &starts, &codes, &close));
+    let Some(k) = below.map(|ls| starts.partition_point(|&s| s <= ls) - 1) else {
+        return Ok(None);
+    };
+    let of = codes.at(&doc, &starts, k).ok().and_then(|d| d.maybe);
+    Ok(of.map(|m| {
+        format!(
+            "`{}` on line {} may be a part of `{}`; the item stands between them: if it is one, move the item above line {}",
+            code_name(line_at(&doc.text, starts[m])),
+            m + 1,
+            codes.name(&doc, &starts, k),
+            m + 1
+        )
+    }))
 }
 
 /// The text of a source file below an item's comment.
@@ -1220,14 +1360,15 @@ fn comment_end(comments: &[Range<usize>], close: &Range<usize>) -> usize {
 /// [`code_below`] finds it.
 pub(super) fn code_after(doc: &Doc, close: &Range<usize>) -> Option<usize> {
     let starts = line_starts(&doc.text);
-    code_below_tag(doc, &starts, &attributes_of(doc, &starts), close)
+    code_below_tag(doc, &starts, &Codes::of(doc, &starts), close)
 }
 
-/// [`code_after`] with the file's lines and [`attributes_of`], for many items of one file.
+/// [`code_after`] with the file's lines and [`Codes`], for many items of one file. In C and C++
+/// the line that names the declaration there.
 pub(super) fn code_below_tag(
     doc: &Doc,
     starts: &[usize],
-    attributes: &[Attribute],
+    codes: &Codes,
     close: &Range<usize>,
 ) -> Option<usize> {
     let comments = &doc.comments().0;
@@ -1239,10 +1380,16 @@ pub(super) fn code_below_tag(
         }
         if !comment_line(&doc.text, comments, ls) {
             let k = starts.partition_point(|&s| s <= ls) - 1;
+            // All of the declaration stands below the item, not only what is left of it.
+            let named = |k: usize| match codes.at(doc, starts, k) {
+                Ok(d) if starts[d.first] > close.end => starts[d.line],
+                _ => starts[k],
+            };
+            let attributes = &codes.attributes;
             let n = attributes.partition_point(|a| a.first < k);
             match attributes.get(n).filter(|a| a.first == k) {
-                None => return Some(ls),
-                Some(a) if a.code => return Some(starts[a.last]),
+                None => return Some(named(k)),
+                Some(a) if a.code => return Some(named(a.last)),
                 // Past its arguments.
                 Some(a) => ls = starts[a.last],
             }

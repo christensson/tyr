@@ -3,8 +3,8 @@
 //! Markdown document's, a [`Chapter`] being the code its items stand above.
 
 use super::super::item::{
-    Attribute, after_arguments, after_attributes, attributes_of, attributes_over, code_below_tag,
-    code_name, code_top, comment_line, line_at, line_starts,
+    Codes, after_arguments, after_attributes, attributes_over, code_below_tag, comment_line,
+    line_at, line_starts,
 };
 use super::*;
 
@@ -113,8 +113,8 @@ fn is_test(t: &str, above: &[&str]) -> bool {
 
 /// Whether the line `k` (0-based) of the source file `doc` is the code of a test
 /// ([`is_test`]).
-fn test_on(doc: &Doc, starts: &[usize], attributes: &[Attribute], k: usize) -> bool {
-    let (text, ls) = (&doc.text, starts[k]);
+fn test_on(doc: &Doc, starts: &[usize], codes: &Codes, k: usize) -> bool {
+    let (text, ls, attributes) = (&doc.text, starts[k], &codes.attributes);
     // Cheap first: most lines are no test.
     if line_at(text, ls).trim().is_empty() {
         return false;
@@ -136,7 +136,9 @@ fn test_on(doc: &Doc, starts: &[usize], attributes: &[Attribute], k: usize) -> b
         let bracket = line_at(text, ls).find('(').map(|p| ls + p);
         bracket.is_some_and(|b| r.contains(&b))
     };
-    is_test(line_at(text, ls), &above)
+    // In C and C++ only the line of a declaration with its name, read with those above it.
+    let own = codes.at(doc, starts, k).ok().filter(|d| d.line == k);
+    own.is_some_and(|d| is_test(&d.code, &above))
         && !comment_line(text, comments, ls)
         && !comment_line(text, strings, ls)
         && !strings.iter().any(named_in)
@@ -160,9 +162,9 @@ pub fn tests_left(
         at.push(doc.position(w.id)?);
     }
     let starts = line_starts(&doc.text);
-    let attributes = attributes_of(&doc, &starts);
+    let codes = Codes::of(&doc, &starts);
     let below: Vec<Option<usize>> = (doc.parsed.raw.iter())
-        .map(|r| code_below_tag(&doc, &starts, &attributes, r.close.as_ref()?))
+        .map(|r| code_below_tag(&doc, &starts, &codes, r.close.as_ref()?))
         .collect();
     let mut out: Vec<(usize, String, usize)> = Vec::new();
     for (n, &i) in at.iter().enumerate() {
@@ -171,11 +173,11 @@ pub fn tests_left(
         let keeps_one = |(j, b): (usize, &Option<usize>)| *b == Some(ls) && !at.contains(&j);
         if out.iter().any(|(.., line)| *line == k + 1)
             || below.iter().enumerate().any(keeps_one)
-            || !test_on(&doc, &starts, &attributes, k)
+            || !test_on(&doc, &starts, &codes, k)
         {
             continue;
         }
-        out.push((n, code_name(line_at(&doc.text, ls)), k + 1));
+        out.push((n, codes.name(&doc, &starts, k), k + 1));
     }
     Ok(out)
 }
@@ -185,13 +187,15 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let text = &doc.text;
     let starts = line_starts(text);
     let comments = &doc.comments().0;
-    let attributes = attributes_of(doc, &starts);
+    let codes = Codes::of(doc, &starts);
     let line_no = |at: usize| starts.partition_point(|&s| s <= at);
     let code = |ls: usize| {
         let line = line_no(ls);
         Code {
-            name: code_name(line_at(text, ls)),
-            from: code_top(&attributes, line - 1) + 1,
+            name: codes.name(doc, &starts, line - 1),
+            from: codes
+                .at(doc, &starts, line - 1)
+                .map_or(line, |d| d.first + 1),
             line,
             text: line_at(text, ls)
                 .trim_start_matches('\u{feff}')
@@ -210,7 +214,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
             name: name_of(model, it),
             level: None,
         };
-        let below = code_below_tag(doc, &starts, &attributes, close).map(code);
+        let below = code_below_tag(doc, &starts, &codes, close).map(code);
         // Of one comment, though no code follows it.
         let same = found.last().is_some_and(|(_, c)| match (&c.code, &below) {
             (Some(a), Some(b)) => a.line == b.line,
@@ -238,7 +242,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         .filter_map(|(_, c)| c.code.as_ref().map(|c| c.line))
         .collect();
     for (k, &ls) in starts.iter().enumerate() {
-        if !taken.contains(&(k + 1)) && test_on(doc, &starts, &attributes, k) {
+        if !taken.contains(&(k + 1)) && test_on(doc, &starts, &codes, k) {
             let c = Chapter {
                 heading: None,
                 code: Some(code(ls)),
@@ -270,6 +274,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::item::{attributes_of, code_name};
     use super::*;
     use crate::edit::moving::{MoveTo, move_item};
 
@@ -537,6 +542,36 @@ mod tests {
             "#[a] #[b] // c",
         ] {
             assert!(attribute_line(line), "{line}");
+        }
+    }
+
+    /// <tyr-item id="4debeb13-cea5-48c1-993b-a1e6484144c9" type="unittest">
+    /// In C and C++ a test is offered by its name wherever its declaration breaks its lines, once,
+    /// with its type and its first line; a prototype, a call and an argument's line are none.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tests_of_several_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let code = concat!(
+            "static void\ntest_a(int a,\n       int b);\n\nstatic void\ntest_a(int a,\n",
+            "       int b)\n{\n  test_a(1,\n    2);\n}\n\nTEST(Kettle,\n     Boils)\n{\n}\n\n",
+            "__attribute__((unused)) static int\n#ifdef WIDE\ntest_b(long a)\n#else\n",
+            "test_c(int a)\n#endif\n{\n}\n",
+        );
+        for file in ["a.c", "a.cpp"] {
+            let path = m.root.join(file);
+            std::fs::write(&path, code).unwrap();
+            let o = outline(&m, &path).unwrap();
+            let codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
+            let codes: Vec<_> = codes.map(|c| (c.from, c.line, c.name.as_str())).collect();
+            let want = vec![
+                (5, 6, "static void test_a"),
+                (13, 13, "TEST(Kettle, Boils)"),
+                (18, 20, "static int test_b"),
+            ];
+            assert_eq!(codes, want, "{file}");
         }
     }
 

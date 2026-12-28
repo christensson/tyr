@@ -104,6 +104,10 @@ pub struct CreateResult {
     /// (`fn show_and_trace`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_below: Option<String>,
+    /// What tyr cannot know of the place on `line`: a macro right above the item that may be a
+    /// part of the code below it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// In a Markdown document, where it stands: under which heading, next to which item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Box<Place>>,
@@ -298,6 +302,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 line: None,
                 end_line: None,
                 code_below: None,
+                note: None,
                 place: None,
                 text: Some(text),
                 assigned,
@@ -347,6 +352,10 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 )?;
             }
             let code_below = edit::code_below(model, &p, &id)?;
+            let note = match &pl {
+                Placement::AtLine { .. } => edit::unsure_above(model, &p, &id)?,
+                _ => None,
+            };
             let place = if ft.is_markdown() {
                 let under = args.heading.is_some() || list.is_some_and(|l| !l.first);
                 edit::places::outline(model, &p)?.landed(&id, &asked(&pl, under))
@@ -361,6 +370,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 line: Some(line),
                 end_line: None,
                 code_below,
+                note,
                 place: place.map(Box::new),
                 text: None,
                 assigned,
@@ -1121,7 +1131,7 @@ impl Lines {
             let checked = edit::project_path(model, ws.cwd(), &ws.locate(file)).and_then(|path| {
                 match under {
                     Some(under) => place::heading(ws, &path, under, Some(line)).map(drop)?,
-                    None => edit::check_code_line(model, &path, line, code.as_deref())?,
+                    None => edit::check_code_line(model, &path, line, code.as_deref()).map(drop)?,
                 }
                 Ok(path)
             });

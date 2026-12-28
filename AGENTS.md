@@ -105,7 +105,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
-  words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
+  words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs` (`Codes`: where the code of a line starts, one rule for every
+  place above code), `declaration.rs` (the declarations of C and C++, read by their tokens), `prose.rs`,
   `many.rs` (fields, links and fingerprints of many items in one pass over a file, ADR 0052),
   `moving.rs`, `leaving.rs` (what an item takes with it out of a source file, and the proof, for every
   write (`Doc::may_become`), that

@@ -20,6 +20,9 @@ impl Text for tyr_core::api::moving::MoveResult {
             let left = count_of(self.obsolete, "obsolete item");
             out.push_str(&format!("{left} left out\n"));
         }
+        if let Some(note) = &self.note {
+            out.push_str(&format!("  {}\n", s.cmd(note)));
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }

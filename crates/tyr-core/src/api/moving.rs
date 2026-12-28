@@ -79,6 +79,10 @@ pub struct MoveResult {
     /// They stood there already, in that order: nothing was written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unchanged: bool,
+    /// What tyr cannot know of the place on `line`: a macro right above the items that may be a
+    /// part of the code below them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
@@ -159,8 +163,16 @@ pub fn look(ws: &Workspace, args: &MoveArgs) -> Result<MoveLook> {
 /// Whether the items `ids` stand where they are `asked` to go, in that order.
 fn stand_there(model: &crate::model::Model, asked: &Asked, ids: &[String]) -> Result<bool> {
     let to = &asked.to;
-    Ok(crate::store::exists(to)
-        && crate::edit::places::outline(model, to)?.stand_at(ids, &asked.at))
+    if !crate::store::exists(to)
+        || !crate::edit::places::outline(model, to)?.stand_at(ids, &asked.at)
+    {
+        return Ok(false);
+    }
+    // Not one that stands among the lines of that code.
+    match asked.at {
+        At::Line(line) => crate::edit::above_code(model, to, ids, line),
+        _ => Ok(true),
+    }
 }
 
 /// The arguments of a move, checked.
@@ -279,9 +291,7 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
         None => None,
     };
     let code = args.line.filter(|_| heading.is_none());
-    if let Some(line) = code {
-        above_code(model, &to, line)?;
-    }
+    let code = code.map(|line| above_code(model, &to, line)).transpose()?;
     allowed_in(model, set.iter().map(|&i| ws.item(i)), &to)?;
     let anchor_id = place_of.map(|a| ws.item(a).id.clone());
     let at = match (&anchor_id, &heading) {
@@ -302,8 +312,9 @@ fn asked(ws: &Workspace, args: &MoveArgs) -> Result<Asked> {
     })
 }
 
-/// Refused unless `line` of the source file at `to` is code an item can go above.
-fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) -> Result<()> {
+/// Refused unless `line` of the source file at `to` is code an item can go above. Answers the
+/// line that names it.
+fn above_code(model: &crate::model::Model, to: &std::path::Path, line: usize) -> Result<usize> {
     if (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown) {
         bail!(
             InvalidInput,
@@ -346,6 +357,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             more,
             obsolete,
             unchanged: true,
+            note: None,
             files_removed: Vec::new(),
             files_empty: Vec::new(),
             findings: Vec::new(),
@@ -360,7 +372,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let before: Vec<Shape> = set.iter().map(|&i| shape(ws, i)).collect();
     let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
     // All of it or none: also where an item would not read the same.
-    let (moved, files_removed, files_empty, findings) = ws.together(|ws| {
+    let (moved, note, files_removed, files_empty, findings) = ws.together(|ws| {
         // In order: after the anchor or under the heading, each after the one before; before
         // the anchor, each before it.
         let mut prev = anchor_id.clone();
@@ -416,13 +428,18 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
-        Ok((moved, files_removed, files_empty, findings))
+        let note = match (&at, ids.last()) {
+            (At::Line(_), Some(id)) => crate::edit::unsure_above(&model, &to, id)?,
+            _ => None,
+        };
+        Ok((moved, note, files_removed, files_empty, findings))
     })?;
     Ok(MoveResult {
         moved,
         more,
         obsolete,
         unchanged: false,
+        note,
         files_removed,
         files_empty,
         findings,

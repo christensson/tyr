@@ -334,7 +334,10 @@ The place:
 - `--line N` in a source FILE puts it above the code at line N and above the attributes or
   decorators over it, joining a doc comment there after its description (the answer names
   that code: "above `fn name`"); `--expected CODE`, that line as you read it, refuses it
-  where other code stands there by now, naming the line CODE is on;
+  where other code stands there by now, naming the line CODE is on. In C and C++ any line of
+  a declaration or statement of several lines stands for all of it, and the item goes above
+  its first one, a template's head and attributes included; where an `#if` hides which that
+  is, the line is refused, and a macro right above that may be a part of it is named;
 - without FILE, `--after` or `--before`, the item is printed for pasting.
 
 What it holds:
@@ -456,7 +459,8 @@ fields and links go (it turns an item made with `--prose` back into text). It is
   ([where a new item goes](items.md#where-a-new-item-goes)).
 - `--line N` without a heading moves a test's item above the function on line N of its own
   source file (or of FILE with `--to`), as `tyr create --line` places one: above its
-  attributes, after the items in the comment there. N is the line before the move.
+  attributes, in C and C++ above the whole declaration, after the items in the comment
+  there. N is the line before the move.
 - `--to FILE` alone moves to the end of FILE (created if missing).
 - `-q QUERY` in place of ITEM moves all that the query finds, in the order `tyr list -q`
   gives them; obsolete items are left out and counted, unless it uses `obsolete`.

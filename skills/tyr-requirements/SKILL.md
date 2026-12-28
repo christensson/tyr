@@ -353,8 +353,10 @@ introduction (which a plain Markdown viewer then shows as part of the item); `li
 one of several equal headings. `place` in the answer says where the item went, with a
 `note` when its title's level is not that of the item beside it. For a new test, write the function first, then
 `tyr_create {type, file, line}` with the line of its `fn` or `def`: the item goes above
-it (and above its `#[test]` or decorators, after its doc comment); `code_below` in the
-answer names the code it is above; several in one call with `items`, every `line` as in the
+it (and above its `#[test]` or decorators, in C and C++ the first line of the whole
+declaration, after its doc comment); `code_below` in the
+answer names the code it is above, and a `note` the macro right above it that may be a part of
+that code: look, and move the item above the macro if so; several in one call with `items`, every `line` as in the
 file before the call. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`

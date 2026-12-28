@@ -243,6 +243,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 line: Some(lines[k]),
                 end_line: None,
                 code_below: None,
+                note: None,
                 place: None,
                 text: None,
                 assigned: assigned[k].clone(),
