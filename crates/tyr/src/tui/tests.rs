@@ -2838,8 +2838,9 @@ fn actions_menu() {
         app.status,
         "SW-BRK-1 is obsolete; 2 active items still link to it · \
          warning[link-to-obsolete]: 'relates' link to SW-BRK-1, which is obsolete: \
-         link the item that replaced it, then remove this link (`tyr unlink 224333b9 relates \
-         SW-BRK-1`); without a replacement, removing it ends this trace \
+         point it at the item that replaced it (`tyr link 224333b9 relates NEW --instead-of \
+         SW-BRK-1`); without a replacement, removing it (`tyr unlink 224333b9 relates SW-BRK-1`) \
+         ends this trace \
          (+2 more: 4 Check)"
     );
     assert!(app.ws.item_ref(app.focus.unwrap()).obsolete);

@@ -38,6 +38,9 @@ pre-release and builds from source.
 - U4: `tyr review --list` gives no command that confirms or removes a link into another project
   while the copy found is not the version the model names, and puts it in no group: it says to get
   that version first, as `check` does. Which links wait for a review is as before. No case changed.
+- U2, U3: the message of `link-to-obsolete` names the one step that points the link at the item that
+  replaced the target, `tyr link … --instead-of`; no finding, count or verdict changed. Cases
+  `link-to-obsolete`, `coverage-obsolete-target` and `coverage-external-target`.
 - U2: a new warning `no-test-function` (SW-CHECK-38), only for item types that the model marks
   `test_function: true`: an item in source code that stands at no test function, such as one whose
   test was deleted, so that its requirement still counted as tested. It fails `check --strict`.

@@ -492,3 +492,54 @@ fn unlink_what_a_query_finds() {
     ];
     assert_eq!(read(p, "t.md"), left.concat());
 }
+
+/// <tyr-item id="6e0a4b1c-52d7-4f3e-9b0a-7c1d2e3f4a58" type="integrationtest">
+/// The commands that `check`, `obsolete` and a refused `unlink` give for items whose keys begin
+/// with `-` or hold a space do what they say when they are pasted.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_commands_given_can_be_pasted() {
+    let tests = item(16, "test", "-T 1", &link("verifies", &id(4)));
+    let d = project(&tests, "");
+    let p = &d.path().join("app");
+    write_file(p, "more.md", &item(4, "req", "-R", ""));
+    // As a shell reads the words.
+    let paste = |text: &str, at: usize| {
+        let command = text
+            .split("`tyr ")
+            .nth(at)
+            .unwrap()
+            .split_once('`')
+            .unwrap()
+            .0;
+        let command = command.replace("NEW", "R-2");
+        let mut words: Vec<String> = vec![String::new()];
+        let mut quoted = false;
+        for c in command.chars() {
+            match c {
+                '"' => quoted = !quoted,
+                ' ' if !quoted => words.push(String::new()),
+                c => words.last_mut().unwrap().push(c),
+            }
+        }
+        ok(p, &words.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let out = ok(p, &["obsolete", "--", "-R"]);
+    let given = "`tyr link --instead-of=-R -- \"-T 1\" NEW`";
+    assert!(out.contains(given), "{out}");
+    let was = read(p, "t.md");
+    let check = tyr(p, &["check"]).stdout;
+    for text in [&out, &check] {
+        write_file(p, "t.md", &was);
+        assert!(paste(text, 1).starts_with("pointed: "), "{text}");
+        assert!(read(p, "t.md").contains(&id(2)), "{text}");
+    }
+    write_file(p, "t.md", &was);
+    assert!(paste(&check, 2).starts_with("unlinked: "), "{check}");
+    write_file(p, "t.md", &was);
+    let e = tyr(p, &["unlink", "R-1", "--", "-T 1", "-R"]).stderr;
+    assert!(e.contains("`tyr unlink -- \"-T 1\" -R`"), "{e}");
+    assert!(paste(&e, 1).starts_with("unlinked: "), "{e}");
+}

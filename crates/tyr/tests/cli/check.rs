@@ -990,19 +990,23 @@ fn problems_name_their_remedy() {
         r.stdout
     );
 
-    // A link to an obsolete item: link the item that replaced it, then remove this link.
+    // A link to an obsolete item: the replacement in its place, or the link removed.
     assert_eq!(tyr(p, &["obsolete", "SW-BRK-1"]).code, 0);
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(
             "warning[link-to-obsolete]: 224333b9: 'relates' link to SW-BRK-1, which is obsolete: \
-             link the item that replaced it, then remove this link (`tyr unlink 224333b9 \
-             relates SW-BRK-1`); without a replacement, removing it ends this trace"
+             point it at the item that replaced it (`tyr link 224333b9 relates NEW --instead-of \
+             SW-BRK-1`); without a replacement, removing it (`tyr unlink 224333b9 relates \
+             SW-BRK-1`) ends this trace"
         ),
         "{}",
         r.stdout
     );
-    let unlink = command(&r.stdout, "warning[link-to-obsolete]: 224333b9");
+    let unlink = command(
+        &r.stdout[r.stdout.find("[link-to-obsolete]: 224333b9").unwrap()..],
+        "without a replacement, removing it",
+    );
     let unlink: Vec<&str> = unlink.iter().map(String::as_str).collect();
     assert_eq!(tyr(p, &unlink).code, 0);
     let r = tyr(p, &["check"]);

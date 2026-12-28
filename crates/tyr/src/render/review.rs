@@ -156,10 +156,11 @@ impl Text for ReviewResult {
             } else if let Some(first) = &l.first {
                 s.cmd(&format!("({first})"))
             } else {
+                use tyr_core::api::{point_command, unlink_command};
                 s.cmd(&format!(
-                    "({first}link the item meant instead, or remove the link, which ends this trace: `tyr unlink {} {} {target}`)",
-                    l.item.name(),
-                    l.link_type,
+                    "({first}point it at the item meant (`{}`), or remove the link, which ends this trace (`{}`))",
+                    point_command(&[l.item.name()], Some(&l.link_type), &target),
+                    unlink_command(&l.item.name(), &l.link_type, &target),
                 ))
             };
             out.push_str(&format!(

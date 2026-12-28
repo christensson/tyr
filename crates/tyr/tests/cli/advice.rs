@@ -201,23 +201,22 @@ fn a_lost_item_is_brought_back_first() {
     let r = tyr(p, &["check", "--strict"]);
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert_eq!((read(p, "tests.md"), read(p, "notes.md")), (before, notes));
-    // Replaced: the replacement linked, then the command that is printed.
+    // Replaced: the command that is printed, with the replacement filled in.
     let out = tyr(p, &["obsolete", "R-1"]).stdout;
     assert!(
         out.contains(
-            "still linked from (link these to what replaced it; remove the links only if \
-             nothing did):"
+            "still linked from (point these at what replaced it (`tyr link T-1 NEW --instead-of \
+             R-1`); remove the links only if nothing did):"
         ),
         "{out}"
     );
     let l = line(p, "link-to-obsolete");
     assert!(
-        l.contains("obsolete: link the item that replaced it, then remove this link (`tyr unlink")
-            && l.ends_with("without a replacement, removing it ends this trace"),
+        l.contains("obsolete: point it at the item that replaced it (`tyr link T-1 verifies NEW")
+            && l.contains("without a replacement, removing it (`tyr unlink T-1 verifies R-1`)"),
         "{l}"
     );
-    assert_eq!(tyr(p, &["link", "T-1", "verifies", "R-2"]).code, 0);
-    follow(p, &commands(&l)[0]);
+    follow(p, &commands(&l.replace("NEW", "R-2"))[0]);
     let j = tyr(p, &["show", "T-1", "--format", "json"]).json();
     let links = j["links_out"].as_array().unwrap();
     assert_eq!(links.len(), 1, "{j}");
@@ -500,13 +499,13 @@ fn an_obsolete_item_elsewhere_asks_for_the_copy_first() {
     write_file(&lib, "lib.md", &text.replace("2 s", "1 s"));
     write_file(&app, "own.md", &item(5, "req", "L-1", "Another one.", ""));
     let l = line(&app, "link-to-obsolete");
-    let asks = l.find("Is that copy up to date (`tyr projects`)? If it is, link the item");
+    let asks = l.find("Is that copy up to date (`tyr projects`)? If it is, point it at");
     let removes = l.find("`tyr unlink A-1 verifies demo/lib:L-1`");
     assert!(asks.is_some() && asks < removes, "{l}");
     let r = tyr(&app, &["review", "--list"]).stdout;
     // Changed since its review, and obsolete now: listed as not reviewed.
-    let asks = r.find("is that project's copy up to date (`tyr projects`)? If it is, link");
-    let removes = r.find("which ends this trace: `tyr unlink A-1 verifies demo/lib:L-1`");
+    let asks = r.find("is that project's copy up to date (`tyr projects`)? If it is, point");
+    let removes = r.find("which ends this trace (`tyr unlink A-1 verifies demo/lib:L-1`");
     assert!(asks.is_some() && asks < removes, "{r}");
     // The command names the link that is meant.
     let before = read(&app, "a1.md");

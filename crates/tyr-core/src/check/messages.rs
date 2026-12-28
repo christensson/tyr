@@ -308,8 +308,10 @@ pub(super) fn dangling_link(l: &crate::scan::Link, it: &Item, from: &str, there:
     };
     format!(
         "link '{}' points to {}, which {there} or remove the link, which ends this trace \
-         (`tyr unlink {from} {} {to}`)",
-        l.link_type, l.target, l.link_type
+         (`{}`)",
+        l.link_type,
+        l.target,
+        crate::api::unlink_command(from, &l.link_type, &to)
     )
 }
 
@@ -343,10 +345,11 @@ pub(super) fn obsolete_message(
         None => ":",
     };
     format!(
-        "'{}' link to {shown}, which is obsolete{first} link the item that replaced it, then remove \
-         this link (`tyr unlink {from} {} {to}`); without a replacement, removing it ends this \
-         trace",
-        l.link_type, l.link_type
+        "'{}' link to {shown}, which is obsolete{first} point it at the item that replaced it \
+         (`{}`); without a replacement, removing it (`{}`) ends this trace",
+        l.link_type,
+        crate::api::point_command(&[from.to_string()], Some(&l.link_type), &to),
+        crate::api::unlink_command(from, &l.link_type, &to)
     )
 }
 

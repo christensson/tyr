@@ -416,9 +416,10 @@ fn writes_into_an_external_report_this_projects_links() {
     assert!(
         out.contains(
             "warning[link-to-obsolete]: in project 'tyr/brake-example', the 'satisfies' link \
-             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item: link the item that \
-             replaced it, then remove this link (`tyr unlink SYS-BRK-1 satisfies \
-             tyr/brake-customer-reqs:CUS-BRK-1`)"
+             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item: point it at the item \
+             that replaced it (`tyr link SYS-BRK-1 satisfies NEW --instead-of \
+             tyr/brake-customer-reqs:CUS-BRK-1`); without a replacement, removing it (`tyr unlink \
+             SYS-BRK-1 satisfies tyr/brake-customer-reqs:CUS-BRK-1`) ends that trace"
         ),
         "{out}"
     );

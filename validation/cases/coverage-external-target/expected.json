@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "R-2",
         "line": 7,
-        "message": "'satisfies' link to N-2 in project 'up', which is obsolete as found here. Is that copy up to date (`tyr projects`)? If it is, link the item that replaced it, then remove this link (`tyr unlink R-2 satisfies up:N-2`); without a replacement, removing it ends this trace",
+        "message": "'satisfies' link to N-2 in project 'up', which is obsolete as found here. Is that copy up to date (`tyr projects`)? If it is, point it at the item that replaced it (`tyr link R-2 satisfies NEW --instead-of up:N-2`); without a replacement, removing it (`tyr unlink R-2 satisfies up:N-2`) ends this trace",
         "severity": "warning"
       },
       {
@@ -179,7 +179,7 @@
             "file": "r.md",
             "item": "R-2",
             "line": 7,
-            "message": "'satisfies' link to N-2 in project 'up', which is obsolete as found here. Is that copy up to date (`tyr projects`)? If it is, link the item that replaced it, then remove this link (`tyr unlink R-2 satisfies up:N-2`); without a replacement, removing it ends this trace",
+            "message": "'satisfies' link to N-2 in project 'up', which is obsolete as found here. Is that copy up to date (`tyr projects`)? If it is, point it at the item that replaced it (`tyr link R-2 satisfies NEW --instead-of up:N-2`); without a replacement, removing it (`tyr unlink R-2 satisfies up:N-2`) ends this trace",
             "severity": "warning"
           },
           {

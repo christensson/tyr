@@ -2149,18 +2149,22 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
                     out.push(format!(
                         "error[dangling-link]: {here}, {from}'s '{}' link points to {name}, \
                          which is gone: link what took its place, or remove the link, which ends \
-                         that trace (`tyr unlink {from} {} {}`)",
-                        l.link_type, l.link_type, l.target
+                         that trace (`{}`)",
+                        l.link_type,
+                        unlink_command(&from, &l.link_type, &l.target)
                     ));
                     continue;
                 };
                 let t = &m.project.items[t];
                 if t.obsolete {
+                    let there = format!("{pid}:{name}");
                     out.push(format!(
                         "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
-                         is to an obsolete item: link the item that replaced it, then remove \
-                         this link (`tyr unlink {from} {} {pid}:{name}`)",
-                        l.link_type, l.link_type
+                         is to an obsolete item: point it at the item that replaced it (`{}`); \
+                         without a replacement, removing it (`{}`) ends that trace",
+                        l.link_type,
+                        point_command(std::slice::from_ref(&from), Some(&l.link_type), &there),
+                        unlink_command(&from, &l.link_type, &there)
                     ));
                 } else if crate::review::link_review(&own.project.model, l, t, &m.project.model)
                     == Some(crate::review::LinkReview::Suspect)
@@ -2465,6 +2469,33 @@ pub fn operands<W: AsRef<str>>(words: &[W]) -> String {
         true => format!("-- {}", all.join(" ")),
         false => all.join(" "),
     }
+}
+
+/// The command that points the links of `from` to `old`, of `link_type` when given, at another
+/// item, `NEW` for the user to fill in.
+pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> String {
+    let words = from
+        .iter()
+        .map(String::as_str)
+        .chain(link_type)
+        .chain(["NEW"]);
+    let words: Vec<String> = words.map(command_word).collect();
+    let (words, word) = (operands(&words), command_word(old));
+    let old = match old.starts_with('-') {
+        true => format!("--instead-of={word}"),
+        false => format!("--instead-of {word}"),
+    };
+    // After a `--` nothing is a flag.
+    match words.starts_with("-- ") {
+        true => format!("tyr link {old} {words}"),
+        false => format!("tyr link {words} {old}"),
+    }
+}
+
+/// The command that removes the link of `link_type` that `from` has to `to`.
+pub fn unlink_command(from: &str, link_type: &str, to: &str) -> String {
+    let words = [from, link_type, to].map(command_word);
+    format!("tyr unlink {}", operands(&words))
 }
 
 #[cfg(test)]
