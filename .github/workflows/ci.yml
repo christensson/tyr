@@ -30,6 +30,9 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
+          # The cache's key leaves out the root Cargo.toml's profiles: raise the number when a
+          # change there builds the dependencies anew, or every run restores the old ones.
+          prefix-key: v1-rust
           workspaces: |
             .
             xtask
@@ -109,6 +112,7 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           workspaces: |
             .
             crates/tyr-web
@@ -173,6 +177,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.93.1
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           workspaces: |
             .
             xtask
@@ -256,6 +261,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
