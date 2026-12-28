@@ -186,6 +186,29 @@ async fn check_target(
                 .filter(|l| l["item"]["id"].as_str() == Some(to_id.as_str()))
                 .filter_map(|l| l["type"].as_str())
                 .collect();
+            if link_type.is_empty() {
+                match to_target.as_slice() {
+                    [one] => *link_type = one.to_string(),
+                    several => {
+                        let (from, to) = (name_of(&from), name_of(&to));
+                        return Err(match several {
+                            [] => refused(
+                                StatusCode::NOT_FOUND,
+                                "not-found",
+                                format!("{from} has no link to {to} (see `tyr show {from}`)"),
+                            ),
+                            _ => refused(
+                                StatusCode::BAD_REQUEST,
+                                "invalid-input",
+                                format!(
+                                    "{from} has several links to {to}: give `link_type`, one of {}",
+                                    several.join(", ")
+                                ),
+                            ),
+                        });
+                    }
+                }
+            }
             if !to_target.contains(&link_type.as_str()) {
                 let has = if to_target.is_empty() {
                     "none".to_string()

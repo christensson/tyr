@@ -258,10 +258,8 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             for (c, f) in created.iter_mut().zip(each) {
                 c.findings = f;
             }
-            if let Some(last) = created.last_mut() {
-                last.findings.extend(stale);
-            }
-            Ok(CreateOutput::Many(CreateManyResult { created }))
+            let findings = super::super::new_findings(&before, stale);
+            Ok(CreateOutput::Many(CreateManyResult { created, findings }))
         } else {
             let mut r = created.pop().expect("one item");
             r.findings = super::super::new_findings(&before, ws.findings(&refs, false, false)?);

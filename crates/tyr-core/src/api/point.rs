@@ -45,8 +45,12 @@ pub enum Place {
     Perspective { perspective: String },
     /// A link as written on `item`, in Review (its change, to mark it reviewed).
     Link {
+        #[serde(alias = "from")]
         item: String,
+        /// Empty as asked: the one link there is, which the server fills in.
+        #[serde(default)]
         link_type: String,
+        #[serde(alias = "to")]
         target: String,
     },
     /// What changed in an item: its diff since `base` (default: the last commit), in
@@ -132,7 +136,7 @@ pub const KINDS: &[Kind] = &[
         about: "a link as written on an item, in Review: its change, to mark it reviewed",
         fields: &[
             ("item", "string", true),
-            ("link_type", "string", true),
+            ("link_type", "string", false),
             ("target", "string", true),
         ],
     },
@@ -444,7 +448,13 @@ pub fn only_known(args: &Value) -> Result<()> {
         let known: Vec<&str> = (kind.fields.iter().map(|f| f.0))
             .chain(["kind", "note"])
             .collect();
-        super::ops::only_known(place, &known).map_err(|e| {
+        // Its two ends as `link` names them.
+        let mut place = place.clone();
+        if let (Some(m), "link") = (place.as_object_mut(), kind.name) {
+            m.remove("from");
+            m.remove("to");
+        }
+        super::ops::only_known(&place, &known).map_err(|e| {
             let name = kind.name;
             err!(InvalidInput, "place {} ({name}): {}", k + 1, e.message)
         })?;

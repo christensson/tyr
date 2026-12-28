@@ -52,7 +52,12 @@ impl Text for CreateResult {
 
 impl Text for CreateManyResult {
     fn text(&self, s: &Styles) -> String {
-        self.created.iter().map(|c| c.text(s)).collect()
+        let mut out: String = self.created.iter().map(|c| c.text(s)).collect();
+        if !self.findings.is_empty() {
+            out.push_str("besides these items:\n");
+            out.push_str(&findings_text(s, &self.findings));
+        }
+        out
     }
 }
 

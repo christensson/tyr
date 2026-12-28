@@ -316,7 +316,7 @@ When the user follows your work in the web UI (`tyr webui`) or the terminal UI
 piece of work, at what needs their eyes: `tyr_point {message, targets}`. The message (Markdown) says what you did and why to look;
 `targets` lists the places in the order to visit them, each with a `note`:
 `{kind: "item", item}`, `{kind: "document", file, line}`, `{kind: "link", item, link_type,
-target}` (a suspect link to review), `{kind: "change", item}` (its diff),
+target}` (a suspect link to review; `link_type` only where several join the two), `{kind: "change", item}` (its diff),
 `{kind: "problems", file}` or `{kind: "perspective", perspective}`. One place alone:
 `{item, message}`. The user decides whether and when to look; do not wait for it, poll or
 point again. When you come back to the work, `tyr_point {status: id}` says what they did;

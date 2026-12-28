@@ -456,11 +456,7 @@ impl Output {
             Output::Set(SetOutput::One(r)) => r.findings.insert(0, line),
             Output::Set(SetOutput::Many(r)) => r.note = Some(line),
             Output::Create(CreateOutput::One(r)) => r.findings.insert(0, line),
-            Output::Create(CreateOutput::Many(r)) => {
-                if let Some(first) = r.created.first_mut() {
-                    first.findings.insert(0, line);
-                }
-            }
+            Output::Create(CreateOutput::Many(r)) => r.findings.insert(0, line),
             Output::Link(LinkOutput::One(r)) | Output::Unlink(LinkOutput::One(r)) => {
                 r.findings.insert(0, line)
             }

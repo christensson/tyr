@@ -802,9 +802,15 @@ impl App {
         }
         // The items after the new ones move up: the focus is set again by id.
         let before = self.focus.take();
-        let made = match create::run_any(&mut self.ws, &args) {
-            Ok(create::CreateOutput::One(r)) => vec![r],
-            Ok(create::CreateOutput::Many(r)) => r.created,
+        let create::CreateManyResult {
+            created: made,
+            findings: beside,
+        } = match create::run_any(&mut self.ws, &args) {
+            Ok(create::CreateOutput::One(r)) => create::CreateManyResult {
+                created: vec![r],
+                findings: Vec::new(),
+            },
+            Ok(create::CreateOutput::Many(r)) => r,
             Err(e) => {
                 self.focus = before;
                 return Err(e.into());
@@ -821,11 +827,9 @@ impl App {
             })
             .collect();
         let mut findings: Vec<String> = Vec::new();
-        for r in &made {
-            for f in &r.findings {
-                if !findings.contains(f) {
-                    findings.push(f.clone());
-                }
+        for f in (made.iter().flat_map(|r| &r.findings)).chain(&beside) {
+            if !findings.contains(f) {
+                findings.push(f.clone());
             }
         }
         if let Some(first) = made.first() {

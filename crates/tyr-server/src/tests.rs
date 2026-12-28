@@ -1949,9 +1949,10 @@ async fn requests_are_kept_and_marked() {
     // The user goes to this one, then reviews it: it stays theirs to answer.
     let (_, a) = post(
         "/api/v1/point",
-        ask(serde_json::json!([{"kind": "link", "item": from2, "link_type": ty2, "target": to2}])),
+        ask(serde_json::json!([{"kind": "link", "from": from2, "to": to2}])),
     )
     .await;
+    assert_eq!(a["request"].as_str().map(str::len).is_some(), true, "{a}");
     let seen_req = a["request"].as_str().unwrap().to_string();
     let (s, _) = post(
         "/api/v1/point/answer",

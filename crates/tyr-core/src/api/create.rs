@@ -55,7 +55,8 @@ pub struct CreateArgs {
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
     pub link: Vec<String>,
     /// The text below the title instead of the template's; a leading Markdown heading is
     /// the title.
@@ -782,6 +783,10 @@ pub(crate) fn prepare<'w>(
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateManyResult {
     pub created: Vec<CreateResult>,
+    /// What the write changed in the check that is about none of them (lists out of date), as
+    /// an item's own `findings` tell the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 /// What `create` returns: one item, or with `items` each item made.
@@ -933,14 +938,17 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
     }
     check_names(ws, args)?;
     let lines = Lines::read(ws, args)?;
-    ws.together(|ws| create_each(ws, args, lines))
+    let before = ws.findings(&[], false, false)?;
+    ws.together(|ws| create_each(ws, args, lines, &before))
 }
 
-/// The items of [`run_many`], each written once those before it are read.
+/// The items of [`run_many`], each written once those before it are read; `before`: the
+/// findings about the whole project until now.
 fn create_each(
     ws: &mut Workspace,
     args: &CreateArgs,
     mut lines: Lines,
+    before: &[String],
 ) -> Result<CreateManyResult> {
     let mut created: Vec<CreateResult> = Vec::new();
     // After `after`, and after the first at `line` or `under` a heading, each item goes
@@ -1018,17 +1026,16 @@ fn create_each(
         .filter(|c| c.file.is_some())
         .map(|c| c.id.as_str())
         .collect();
+    let mut findings = Vec::new();
     if !ids.is_empty() {
         let (each, stale) = ws.findings_each(&ids, false, false)?;
         let written = created.iter_mut().filter(|c| c.file.is_some());
         for (c, f) in written.zip(each) {
             c.findings = f;
         }
-        if let Some(last) = created.iter_mut().rev().find(|c| c.file.is_some()) {
-            last.findings.extend(stale);
-        }
+        findings = super::new_findings(before, stale);
     }
-    Ok(CreateManyResult { created })
+    Ok(CreateManyResult { created, findings })
 }
 
 /// Refuse before the first write an item that the call names in vain: one to put another next
@@ -1297,6 +1304,32 @@ mod tests {
 
     fn call(ws: &mut Workspace, args: serde_json::Value) -> Result<CreateManyResult> {
         run_many(ws, &serde_json::from_value(args).unwrap())
+    }
+
+    /// <tyr-item id="a4966153-56eb-4692-ac86-a94993a1fab7" type="unittest">
+    /// What several items made at once change in the check beside them, a list out of date, is
+    /// in the answer's own findings and in no item's; a list out of date before is not told.
+    /// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn findings_about_none_of_the_items() {
+        let (d, mut ws) = sources();
+        let list = "\n<tyr-list>\n<tyr-query q=\"type == 'req'\"/>\n</tyr-list>\n";
+        std::fs::write(d.path().join("l.md"), format!("# L\n{list}")).unwrap();
+        ws.refresh().unwrap();
+        let args = serde_json::json!({"type": "req", "file": "d.md", "items": [
+            {"title": "One", "text": "It is."}, {"title": "Two", "text": "It was."},
+        ]});
+        let made = call(&mut ws, args.clone()).unwrap();
+        for c in &made.created {
+            assert!(c.findings.is_empty(), "{:?}", c.findings);
+        }
+        assert_eq!(
+            made.findings,
+            ["warning[stale-query]: 1 list is out of date (`tyr check --fix`)"]
+        );
+        let again = call(&mut ws, args).unwrap();
+        assert!(again.findings.is_empty(), "{:?}", again.findings);
     }
 
     /// <tyr-item id="b60e2f17-9a3d-4c58-8f41-e7c5d2a0b936" type="unittest">

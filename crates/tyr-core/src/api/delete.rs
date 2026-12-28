@@ -28,7 +28,12 @@ pub struct DeleteArgs {
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
     /// The items' `hash`es as last read, in order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "super::one_or_many"
+    )]
+    #[schemars(with = "Vec<String>")]
     pub expected: Vec<String>,
     /// Delete though references, lists or tables name them (they then dangle); links still
     /// refuse.
@@ -82,6 +87,11 @@ pub struct DeleteResult {
     pub findings: Vec<String>,
 }
 
+/// Whether `it` is in a source file, whose items `delete` leaves to who edits the code.
+fn in_source(ws: &Workspace, it: &crate::scan::Item) -> bool {
+    !(ws.project().model.file_type_for(&it.path)).is_some_and(|ft| ft.is_markdown())
+}
+
 pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     ws.require_write("delete items")?;
     if args.items.is_empty() {
@@ -106,11 +116,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             bail!(InvalidInput, "{r} has no id; assign ids first");
         }
         // Said before anything else: no `--force` gets such an item deleted.
-        let model = &ws.project().model;
-        if !model
-            .file_type_for(&ws.item(i).path)
-            .is_some_and(|ft| ft.is_markdown())
-        {
+        if in_source(ws, ws.item(i)) {
             bail!(
                 InvalidInput,
                 "{r} is in a source file: items in source files are deleted by editing the comment; delete removes Markdown items"
@@ -136,13 +142,29 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     }
     let w = ws.snapshot().world();
     let mut refused: Vec<String> = Vec::new();
+    // Whether all that link could go in the same call.
+    let mut together = true;
     for &i in &last {
         let from: Vec<String> = w
             .edges(ItemRef::local(i))
             .into_iter()
             .filter(|e| !e.outgoing && e.other != ItemRef::local(i))
             .filter(|e| !(e.other.is_local() && set.contains(&e.other.item)))
-            .map(|e| ws.name_across(e.other))
+            .map(|e| {
+                let name = ws.name_across(e.other);
+                if !e.other.is_local() {
+                    together = false;
+                    return name;
+                }
+                let it = ws.item(e.other.item);
+                match in_source(ws, it) {
+                    true => {
+                        together = false;
+                        format!("{name} in the source file {}", it.file)
+                    }
+                    false => name,
+                }
+            })
             .collect();
         if !from.is_empty() {
             refused.push(format!(
@@ -153,9 +175,13 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         }
     }
     if !refused.is_empty() {
+        let them = match together {
+            true => " delete them together (`tyr delete ITEM ITEM`),",
+            false => "",
+        };
         bail!(
             NotAllowed,
-            "{}: unlink those first, delete them together (`tyr delete ITEM ITEM`), or retire it (`tyr obsolete ITEM`)",
+            "{}: unlink those first,{them} or retire it (`tyr obsolete ITEM`)",
             refused.join("; ")
         );
     }
@@ -354,6 +380,49 @@ mod tests {
             keep_text,
         };
         run(ws, &args)
+    }
+
+    /// <tyr-item id="20b62f35-90a7-4a29-aba2-b1e5e0c09cf6" type="unittest">
+    /// A refusal offers to delete the linking items along only where all of them can be: one in a
+    /// source file is named with its file instead.
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn together_only_where_all_can_go() {
+        let d = tempfile::tempdir().unwrap();
+        let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
+        write(
+            "tyr-model.yaml",
+            "items:\n  - name: req\nlinks:\n  - {name: refines, from: req, to: req}\n",
+        );
+        let id = |n: usize| format!("0000000{n}-0000-4000-8000-000000000000");
+        let link = format!(
+            "<tyr-link type=\"refines\" target=\"{}\"></tyr-link>",
+            id(1)
+        );
+        write(
+            "a.md",
+            &format!(
+                "<tyr-item id=\"{}\" type=\"req\">\nOne\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\">\nTwo\n{link}\n</tyr-item>\n",
+                id(1),
+                id(2)
+            ),
+        );
+        let refused = || {
+            let mut ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+            delete(&mut ws, &[&id(1)], false).unwrap_err().message
+        };
+        assert!(refused().contains("delete them together"), "{}", refused());
+        write(
+            "t.rs",
+            &format!(
+                "/// <tyr-item id=\"{}\" type=\"req\">\n/// Three\n/// {link}\n/// </tyr-item>\nfn t() {{}}\n",
+                id(3)
+            ),
+        );
+        let said = refused();
+        assert!(said.contains(" in the source file t.rs"), "{said}");
+        assert!(!said.contains("delete them together"), "{said}");
     }
 
     /// <tyr-item id="3f7d81c6-9b25-4e0a-a6d4-52c0e8b1974a" type="unittest">
