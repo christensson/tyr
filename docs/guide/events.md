@@ -263,7 +263,8 @@ the results read here** is no other version: the run counts as one on the last c
 are fine, one for each machine's file.
 
 Any other change in one of them makes it another version, and the warning stands: one more file
-anywhere in the repository, a file you did not give the command or that holds no event, a result
+anywhere in the repository, a file you did not give the command or that holds no event, a file of
+a type tyr can read items from (`.md`, `.yaml`, `.py`; use `.log`, `.xml` or `.txt`), a result
 renamed or removed, a merge, a commit without a file. So commit the results by themselves, on
 the commit they were made on, and give the command all of them.
 
@@ -403,8 +404,8 @@ test, or the requirements it verifies, from the runs their `sources` hold for:
 
 A test needs a result in a run when neither it nor every item it links to is excused there. A
 test that verifies a requirement of the pro edition and one of every edition needs the basic
-runs for the second. For a run that no file came from, a rule sees the fields `expect_each`
-names and `null` for every other: a rule that asks for more excuses nothing there. No
+runs for the second. For a run that no file came from, only the fields `expect_each` names are
+known: a rule that reads another one (`lane != "web"`) excuses nothing there. No
 result is both needed and warned of as [out of scope](#out-of-scope-of-a-run).
 
 **Judging another project's results.** A project that takes the event source from a product says

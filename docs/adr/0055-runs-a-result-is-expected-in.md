@@ -27,8 +27,10 @@ repository, since a commit cannot name itself.
 - **`out_of_scope` says which runs need no result.** One mechanism, with its reasons, and one
   test for both questions: a run is asked for a result of a target exactly when a result there
   would not be warned of (`event-out-of-scope`), rules without `sources` aside, which excuse and
-  never warn. A run that no file came from is asked as a source that has the named fields and no
-  other. For an item, the runs that it and the target both need count, so a requirement of one
+  never warn. Of a run that no file came from only the named fields are known, so a rule that reads
+  another one does not hold there: a missing value read as `null` would make `lane != "web"`
+  true, and excuse a machine that never came. Sources of a type without the key expect nothing
+  beside the named runs. For an item, the runs that it and the target both need count, so a requirement of one
   edition passes by its test in that edition.
 - **A gate with the key has no gaps**: an event type that expects results is judged though no file
   has any, and a test without a result fails `--strict` though it links to nothing.

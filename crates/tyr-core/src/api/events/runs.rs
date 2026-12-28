@@ -114,11 +114,17 @@ impl Runs {
         self.rows.is_empty()
     }
 
-    /// The events of `events` that are of run `run`.
-    fn events_of<'a>(&self, events: &[&'a Ev], run: usize) -> Vec<&'a Ev> {
-        (events.iter().copied())
-            .filter(|e| e.source.is_some_and(|s| self.of.get(&s) == Some(&run)))
-            .collect()
+    /// The events of `events` that are of each run, looked at once however many runs there are.
+    fn by_run<'a>(&self, events: &[&'a Ev]) -> Vec<Vec<&'a Ev>> {
+        let mut out = vec![Vec::new(); self.rows.len()];
+        for &e in events {
+            #[cfg(test)]
+            crate::growth::step();
+            if let Some(&r) = e.source.and_then(|s| self.of.get(&s)) {
+                out[r].push(e);
+            }
+        }
+        out
     }
 
     /// The names of the runs `which`.
@@ -139,9 +145,8 @@ impl Runs {
         let needed: Vec<usize> = (0..self.rows.len())
             .filter(|&r| scope.rule_of_run(t, items, r).is_none())
             .collect();
-        let each: Vec<Verdict> = (needed.iter())
-            .map(|&r| verdict_of(&self.events_of(events, r)))
-            .collect();
+        let by_run = self.by_run(events);
+        let each: Vec<Verdict> = needed.iter().map(|&r| verdict_of(&by_run[r])).collect();
         let missing = (needed.iter().zip(&each))
             .filter(|(_, v)| **v == Verdict::None)
             .map(|(r, _)| *r)
@@ -190,8 +195,9 @@ impl Judged<'_> {
             return self.since(t, x, events).unwrap_or_default();
         }
         let mut out = Since::default();
+        let by_run = runs.by_run(events);
         for &r in needed {
-            let since = (self.since(t, x, &runs.events_of(events, r))).unwrap_or_default();
+            let since = self.since(t, x, &by_run[r]).unwrap_or_default();
             for (list, more) in [
                 (&mut out.changed, since.changed),
                 (&mut out.commits, since.commits),
@@ -225,8 +231,8 @@ impl Judged<'_> {
             crate::stop::here();
             let items = self.judged_items(t, vias);
             let events = by_target.get(&t).map_or(&[][..], |e| e);
-            for r in 0..runs.rows.len() {
-                let v = verdict_of(&runs.events_of(events, r));
+            for (r, of_run) in runs.by_run(events).iter().enumerate() {
+                let v = verdict_of(of_run);
                 match scope
                     .rule_of_run(t, &items, r)
                     .filter(|_| v == Verdict::None)
@@ -500,8 +506,9 @@ mod tests {
     /// A rule excuses each run by itself: a requirement out of scope on one machine needs its
     /// test's result on the other alone, while another requirement of that test needs both; a
     /// test excused on one machine and its requirement on the other need none, and are out of
-    /// scope. In a run of several sources a rule must hold for each of them. A run without a
-    /// source is asked with its machine and nothing else.
+    /// scope, also beside a source of a type without `expect_each`. In a run of several sources
+    /// a rule must hold for each of them. A run without a source is asked with its machine alone: a
+    /// rule that reads another field does not hold there, whatever it asks of it.
     /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
     /// </tyr-item>
@@ -531,6 +538,12 @@ mod tests {
             .collect();
         assert_eq!(out, [1, 1]);
 
+        // A result of a source that names no machine asks for none of the others.
+        model(dir, &format!("{RUN}{DESK}"), rules);
+        let r = judged(dir, &[(B1, "p-p"), (B2, "--p"), ("\"desk\"", "p")]);
+        assert_eq!(status(&r, "R3"), Status::OutOfScope);
+        assert!(r.types[0].without_result.is_none());
+
         let lanes = "    out_of_scope:\n      - {items: 'type == \"test\"', sources: 'machine == \"b2\" && lane == \"web\"', reason: Web.}\n";
         model(dir, RUN, lanes);
         let web = "\"run\" machine=\"b2\" lane=\"web\"";
@@ -541,6 +554,13 @@ mod tests {
         let r = judged(dir, &[(B1, "ppp")]);
         assert_eq!(r.types[0].counts[&Verdict::Partly], 3, "no lane is known");
         assert!(r.types[0].out_of_scope[0].absent_runs.is_empty());
+        // Nor does a rule hold there that a missing value would make true.
+        model(dir, RUN, &lanes.replace("lane == ", "lane != "));
+        let r = judged(dir, &[(B1, "ppp")]);
+        assert_eq!(r.types[0].counts[&Verdict::Partly], 3, "no lane is known");
+        assert!(r.types[0].out_of_scope[0].absent_runs.is_empty());
+        let r = judged(dir, &[(B1, "ppp"), (B2, "")]);
+        assert!(r.ok, "a source read without a lane has none");
         model(dir, RUN, &lanes.replace(" && lane == \"web\"", ""));
         let r = judged(dir, &[(B1, "ppp")]);
         assert!(r.ok);
@@ -625,5 +645,33 @@ mod tests {
         let b2 = at(B2, &last);
         let r = judged(dir, &[(&a1, "p"), (&a2, "p"), (&b1, "p"), (&b2, "p")]);
         assert_eq!(status(&r, "R1 in time"), Status::Pass);
+    }
+
+    /// <tyr-item id="98fbe54f-db2b-4cc9-aaf6-e65c2d432adc" type="unittest">
+    /// Each event is looked at as often for many runs as for few: with one event of a test in
+    /// each run, 16 times as many runs take 16 times the steps, not 256.
+    /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn work_grows_with_the_runs() {
+        let steps = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            let dir = d.path();
+            items(dir, 3, &[&[1, 2, 3]]);
+            model(dir, RUN, "");
+            let names: Vec<String> = (1..=n).map(|k| format!("b{k}")).collect();
+            let text = std::fs::read_to_string(dir.join("tyr-model.yaml")).unwrap();
+            let text = text.replace("[b1, b2]", &format!("[{}]", names.join(", ")));
+            std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
+            let sources: Vec<String> = (names.iter())
+                .map(|m| format!("\"run\" machine=\"{m}\""))
+                .collect();
+            let files: Vec<(&str, &str)> = sources.iter().map(|s| (s.as_str(), "p")).collect();
+            let (r, steps) = crate::growth::steps(|| judged(dir, &files));
+            assert!(r.ok);
+            steps
+        };
+        let (few, many) = (steps(6), steps(96));
+        assert!(few > 0 && many <= 16 * few, "{few} and {many} steps");
     }
 }

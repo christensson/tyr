@@ -31,7 +31,7 @@ pub(super) struct Scope {
     /// The places in `holds` of each expected run: its sources, else itself.
     runs: Vec<Vec<usize>>,
     /// The places in `holds` that say what is out of scope of all that was read: the
-    /// expected runs, and the sources that no such run is named for.
+    /// expected runs, or each source where none is named.
     all: Vec<usize>,
     /// The rules as the result shows them.
     pub(super) rules: Vec<ScopeRule>,
@@ -92,12 +92,11 @@ impl Scope {
                     .collect(),
             })
             .collect();
-        // A source of a type with expected runs that is of none of them expects nothing.
-        let mut all: Vec<usize> = run_places.iter().flatten().copied().collect();
-        all.extend(
-            (0..sources.len())
-                .filter(|s| !(runs.iter()).any(|r| r.source_type == sources[*s].1.source_type)),
-        );
+        // A source that is of no expected run expects nothing.
+        let all: Vec<usize> = match runs.is_empty() {
+            true => (0..sources.len()).collect(),
+            false => run_places.iter().flatten().copied().collect(),
+        };
         let (members, _) = judged_projects(world, model, def);
         let mut matched: Vec<HashSet<ItemRef>> = Vec::new();
         let mut holds: Vec<Vec<bool>> = Vec::new();
@@ -112,7 +111,7 @@ impl Scope {
             });
             holds.push(match &rule.sources {
                 None => vec![true; asked.len()],
-                Some(x) => holding(model, x, &asked).unwrap_or_else(|e| {
+                Some(x) => holding(model, x, &asked, sources.len()).unwrap_or_else(|e| {
                     problems.push(format!(
                         "events '{}': out_of_scope ({}): sources: {e}; the rule excuses nothing",
                         def.name,
@@ -384,18 +383,21 @@ fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<Hash
 
 /// Whether the expression `x` holds for each source: true only when it gives `true`. A
 /// field a source does not have is `null` (`[]` for a field its type has several values
-/// of); an expression that fails holds for no source, the safe side. An error when it takes
-/// too many steps.
+/// of); an expression that fails holds for no source, the safe side. The first `read` of them
+/// are sources read; the others stand for runs without one, of which only the fields given are
+/// known: an expression that reads another (`lane != "web"`) does not hold there. An error when
+/// it takes too many steps.
 fn holding(
     model: &Model,
     x: &str,
     sources: &[&SourceRow],
+    read: usize,
 ) -> std::result::Result<Vec<bool>, String> {
     let Ok(expr) = ValueExpr::compile(x, false) else {
         return Ok(vec![false; sources.len()]);
     };
-    (sources.iter())
-        .map(|row| {
+    (sources.iter().enumerate())
+        .map(|(n, row)| {
             let def = model.event_source(&row.source_type);
             let get = |name: &str| -> Option<Value> {
                 if name == "type" {
@@ -403,6 +405,7 @@ fn holding(
                 }
                 Some(match row.fields.get(name) {
                     Some(v) => v.clone(),
+                    None if n >= read => return None,
                     None if def.and_then(|d| d.field(name)).is_some_and(|f| f.multiple) => {
                         Value::Array(Vec::new())
                     }
@@ -595,11 +598,11 @@ mod tests {
         };
         let model = &ws.project().model;
         assert_eq!(
-            super::holding(model, "lane != \"web\"", &[&row]),
+            super::holding(model, "lane != \"web\"", &[&row], 1),
             Ok(vec![true])
         );
         assert_eq!(
-            super::holding(model, "lane == \"web\"", &[&row]),
+            super::holding(model, "lane == \"web\"", &[&row], 1),
             Ok(vec![false])
         );
         // With R6's test failed: fail, never out of scope.
