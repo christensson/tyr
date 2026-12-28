@@ -82,11 +82,13 @@ items:
   - name: unittest
     files: [rust]
     paths: [crates/*/src/**, xtask/src/**]
+    test_function: true   # `tyr check` warns of one whose test is gone
     fields:
       - {name: runs_on, type: system, multiple: true}
   - name: integrationtest
     files: [rust]
     paths: [crates/*/tests/**]
+    test_function: true
     fields:
       - {name: runs_on, type: system, multiple: true}
   # A case of validation/cases: its fault, its expected report and the malfunction it
