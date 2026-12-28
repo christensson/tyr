@@ -67,11 +67,15 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
             ExternalState::Loaded(l) => {
                 let (project, commit) =
                     external_at(ws, vcs, rev, &e.id, &l.project, &own_repository, &mut notes)?;
-                let graph = Arc::new(Graph::new(&project));
-                (
-                    ExternalState::Loaded(Box::new(Loaded { project, graph })),
-                    commit,
-                )
+                let loaded = match project {
+                    Some(project) => {
+                        let graph = Arc::new(Graph::new(&project));
+                        let project = Arc::new(project);
+                        Loaded { project, graph }
+                    }
+                    None => l.clone(),
+                };
+                (ExternalState::Loaded(loaded), commit)
             }
             ExternalState::Unavailable(why) => (ExternalState::Unavailable(why.clone()), None),
         };
@@ -98,7 +102,7 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
 fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
     let graph = Arc::new(Graph::new(&project));
     let mut snap = Snapshot {
-        project,
+        project: Arc::new(project),
         graph,
         timing: LoadTiming::default(),
         externals,
@@ -118,7 +122,7 @@ fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
 /// An external project as this project's version `rev` has it, with its commit there: in
 /// this project's repository, at `rev`; in a repository of its own nested here (a git
 /// submodule), at the commit `rev` records for it; elsewhere, at `rev` when its history has
-/// the same commit. Otherwise it is taken as it is now, and a note says so.
+/// the same commit. Otherwise it is taken as it is now (`None`), and a note says so.
 fn external_at(
     ws: &Workspace,
     own: &dyn Vcs,
@@ -127,13 +131,13 @@ fn external_at(
     project: &Project,
     own_repository: &std::cell::OnceCell<Option<PathBuf>>,
     notes: &mut Vec<String>,
-) -> Result<(Project, Option<String>)> {
+) -> Result<(Option<Project>, Option<String>)> {
     let model = &project.model;
     let as_now = |why: &str, notes: &mut Vec<String>| {
         notes.push(format!(
             "project '{id}': {why}; it is taken as it is now at {rev}"
         ));
-        (project.clone(), None)
+        (None, None)
     };
     let vcs = match crate::vcs::open_external(&ws.project().model, model) {
         Ok(Some(v)) => v,
@@ -170,7 +174,7 @@ fn external_at(
     };
     let commit = vcs.show(&at)?.commit.id;
     match project_at(model, vcs.as_ref(), &at, notes)? {
-        Ok(p) => Ok((p, Some(commit))),
+        Ok(p) => Ok((Some(p), Some(commit))),
         Err(why) => Ok(as_now(
             &format!("its model does not load there: {why}"),
             notes,

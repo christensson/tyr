@@ -76,7 +76,8 @@ pub enum Access {
 /// found while reading. Immutable and shareable between threads; a [`Workspace`] replaces it
 /// as a whole on [`Workspace::refresh`].
 pub struct Snapshot {
-    pub project: Project,
+    /// Shared with later snapshots it did not change for; so is each external's.
+    pub project: Arc<Project>,
     pub graph: Arc<Graph>,
     /// How long building this snapshot took.
     pub timing: LoadTiming,
@@ -109,14 +110,15 @@ pub struct External {
 }
 
 pub enum ExternalState {
-    Loaded(Box<Loaded>),
+    Loaded(Loaded),
     /// Why it could not be loaded, for showing to the user.
     Unavailable(String),
 }
 
 /// A scanned external project. It is read-only here: its own project governs it.
+#[derive(Clone)]
 pub struct Loaded {
-    pub project: Project,
+    pub project: Arc<Project>,
     pub graph: Arc<Graph>,
 }
 
@@ -167,7 +169,7 @@ impl Snapshot {
         let texts = Texts::default();
         let model = Model::discover_with(start, locations, &texts)?;
         let t1 = Instant::now();
-        let project = Project::scan_with(model, keep);
+        let project = Arc::new(Project::scan_with(model, keep));
         let t2 = Instant::now();
         let graph = Arc::new(Graph::new(&project));
         let timing = LoadTiming {
@@ -284,9 +286,9 @@ fn load_externals(
                     for d in &m.externals {
                         queue.push_back((m.root.clone(), d.clone(), false));
                     }
-                    let project = Project::scan_with(m, keep);
+                    let project = Arc::new(Project::scan_with(m, keep));
                     let graph = Arc::new(Graph::new(&project));
-                    ExternalState::Loaded(Box::new(Loaded { project, graph }))
+                    ExternalState::Loaded(Loaded { project, graph })
                 }
             },
         };
@@ -1064,7 +1066,7 @@ impl Workspace {
         let index = std::cell::Cell::new(Duration::ZERO);
         let handed = std::cell::RefCell::new(handed);
         // A project read again, with its graph: the old one when it reads as it did.
-        let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Project, Arc<Graph>) {
+        let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Arc<Project>, Arc<Graph>) {
             let keep = match m {
                 0 => self.keep,
                 _ => self.keep.for_externals(),
@@ -1093,7 +1095,7 @@ impl Workspace {
                 false => Arc::new(Graph::new(&project)),
             };
             index.set(index.get() + t.elapsed());
-            (project, graph)
+            (Arc::new(project), graph)
         };
         let (project, own_graph) = match touched[0] {
             true => rescan(0, &old.project, &old.graph),
@@ -1113,12 +1115,9 @@ impl Workspace {
                 state: match &e.state {
                     ExternalState::Loaded(l) if touched[i + 1] => {
                         let (project, graph) = rescan(i + 1, &l.project, &l.graph);
-                        ExternalState::Loaded(Box::new(Loaded { project, graph }))
+                        ExternalState::Loaded(Loaded { project, graph })
                     }
-                    ExternalState::Loaded(l) => ExternalState::Loaded(Box::new(Loaded {
-                        project: l.project.clone(),
-                        graph: l.graph.clone(),
-                    })),
+                    ExternalState::Loaded(l) => ExternalState::Loaded(l.clone()),
                     ExternalState::Unavailable(why) => ExternalState::Unavailable(why.clone()),
                 },
             })
