@@ -936,7 +936,7 @@ What is shown shall never be more than it is:
 - Results are those of the project the files were named for: with another project chosen the view says so and shows none.
 - A window gets the results of the files it named itself (SW-WEB-67), else of those named on the command line, and never of those another window named. An argument the request does not have is refused.
 - A web UI that runs already is opened again only with the same files, from whatever directory and with whichever separators, `.` and `..` they are named; with others `tyr webui --events` is refused and names those it shows.
-- Outside this view and the item pane (SW-WEB-67) nothing of the results is shown, and no count, mark or verdict of the check changes with them.
+- Outside this view, the item pane (SW-WEB-67) and Tested on the first page (SW-WEB-68) nothing of the results is shown, and no count, mark or verdict of the check changes with them.
 
 While a window is open, the files shall be looked at every 2 s and the view follow their change; a run still being written is waited for as in the terminal UI. The selected row stays what it was when they are judged again, and so does the keyboard; no form the user writes in is closed. ↑ ↓ and `j` `k` step the rows. Only the rows in sight are drawn, so that a run of thousands of results opens and scrolls as a short one. The view is in the address, so that a reload stays on it.
 
@@ -981,5 +981,24 @@ An item just created, or the first of the items made of a text, shall stand well
 ```xml tyr
 <tyr-field name="key">SW-WEB-66</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="afbdabbf-57bc-4d50-a06e-cfd9671693ff" type="sw-req" status="implemented">
+```
+
+### How far the project is, in the web UI
+
+Without an item chosen the web UI shall show the project, first how far it is: the lines of `tyr info` (SW-CHECK-37), Decided, Linked, Tested, To review and To repair, in the core's words, numbers and tones, above what the project holds. A row shall break only between two of its parts, and under 760 px the line's name stand above its rows.
+
+- Each number that `tyr info` names a list for shall be a link with an address of its own to that list: Search with the query, Check's problems, its coverage (`?view=coverage`) or results, or Review. The list shall hold as many as the number says; Check, which lists a missing link as a gap, shall say how many of its gaps are errors and warnings.
+- Tested shall be of the files the asking window named, else of those of the start (SW-WEB-67), be there only in the project the files were named for, and say when they were judged and that it is not the evidence. Numbers of an older judgement shall be shown only after the doubt that Results has (SW-WEB-65), files that are refused with why and no number.
+- The page shall wait for no judgement: until the first is done Tested says `judging…`, and the window is told when it is.
+- It shall be asked for again when the project changes or a run is judged, the older lines staying meanwhile and the keyboard where it is; an answer about another project or other files shall not be shown.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-68</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
 </tyr-item>
 ```

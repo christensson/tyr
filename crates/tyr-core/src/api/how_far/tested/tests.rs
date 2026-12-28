@@ -255,3 +255,70 @@ fn the_run_a_ui_keeps() {
     );
     assert!(of(Some(NONE_NAMED), 0, None, Results::default()).is_empty());
 }
+
+/// <tyr-item id="a0710dd0-51f9-44a0-9467-80fdab76b477" type="unittest">
+/// The lines a browser has say, as time goes on, how long ago the run was judged, and first
+/// that it may be out of date once the browser knows of a change: in place of the server's
+/// reason, never beside it, and also for files that were refused. Without a doubt of its own
+/// that of the server stays; a run not judged yet, and the other lines, stay as they are.
+/// <tyr-link type="verifies" target="b7db494a-6c49-43a6-a53b-d7472e08b1c4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_shown_for_a_while() {
+    let (ws, r) = case("events-outcomes", &[], &["*.log"]);
+    let r = r.unwrap();
+    let of = |at: u64, stale: Option<&str>, files: &str| {
+        let args = ResultsArgs {
+            paths: vec![files.into()],
+            head: None,
+        };
+        let shown = Shown {
+            none: None,
+            at,
+            stale: stale.map(str::to_string),
+            results: results(&ws, &args, &Kept::default()).without_rows(),
+        };
+        let run = Run::Kept {
+            shown: &shown,
+            now: at,
+        };
+        lines(&ws, &r, run)
+    };
+    let first = of(1000, None, "*.log");
+    let now = said(&first);
+    assert_eq!(
+        now.last().unwrap(),
+        "-judged now; this view is not the evidence"
+    );
+    let later = said(&first.clone().later(1000, 1180, None));
+    assert_eq!(
+        later.last().unwrap(),
+        "-judged 3 min ago; this view is not the evidence"
+    );
+    assert_eq!(later[..later.len() - 1], now[..now.len() - 1]);
+    let doubted = |h: HowFar, why| said(&h.later(1000, 1180, why));
+    let old = doubted(first, Some("x"));
+    assert_eq!(
+        old,
+        [&["?may be out of date: x".to_string()], &later[..]].concat()
+    );
+    let stale = of(1000, Some(FILES_CHANGED), "*.log");
+    assert_eq!(doubted(stale.clone(), Some("x")), old);
+    assert_eq!(
+        doubted(stale, None)[0],
+        "?may be out of date: the result files changed"
+    );
+    let gone = doubted(of(1000, None, "gone.log"), Some("x"));
+    assert_eq!((gone.len(), &gone[0]), (2, &old[0]));
+    // Nothing is judged yet.
+    let shown = Shown::default();
+    let run = Run::Kept {
+        shown: &shown,
+        now: 5,
+    };
+    let waits = lines(&ws, &r, run);
+    assert_eq!(waits.clone().later(0, 1180, Some("x")), waits);
+    // Where nobody named files.
+    let none = lines(&ws, &r, Run::None);
+    assert_eq!(none.clone().later(0, 1180, Some("x")), none);
+}

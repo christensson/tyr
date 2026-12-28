@@ -418,7 +418,10 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   `ops/downstream` with what a new item downstream of one may be, the likeliest first
   (`api::downstream`),
   `ops/shown` with what Check shows: what the check finds, apart from it what only the strict
-  one does, and what a write cut off left (`api::check::shown`), and
+  one does, and what a write cut off left (`api::check::shown`),
+  `ops/how_far` with the first page: `tyr info` and how far the project is in lines, the tested one of
+  the asking window's files, never waiting for a judgement
+  (`api::how_far`, [ADR 0063](adr/0063-how-far-a-project-is.md)), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects

@@ -222,8 +222,7 @@ fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
         }];
     }
     // First, before a number that may be wrong by now.
-    let doubt = (shown.stale.as_ref()).map(|why| format!("may be out of date: {why}"));
-    let mut out: Vec<Row> = doubt.map(|d| row(Tone::Warn, d)).into_iter().collect();
+    let mut out: Vec<Row> = (shown.stale.iter()).map(|why| doubted(why)).collect();
     if let Some(why) = &r.refused {
         out.push(row(Tone::Warn, why));
         return out;
@@ -232,9 +231,41 @@ fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
     if r.at_version {
         out.push(row(Tone::Muted, format!("judged {}", r.against)));
     }
-    let when = judged_ago(shown.at, now);
-    out.push(row(Tone::Muted, format!("{when}; {NOT_THE_EVIDENCE}")));
+    out.push(when_judged(shown.at, now));
     out
+}
+
+/// What the row says first that tells why the numbers below it may be wrong by now.
+const DOUBT: &str = "may be out of date: ";
+
+fn doubted(why: &str) -> Row {
+    row(Tone::Warn, format!("{DOUBT}{why}"))
+}
+
+fn when_judged(at: u64, now: u64) -> Row {
+    let when = judged_ago(at, now);
+    row(Tone::Muted, format!("{when}; {NOT_THE_EVIDENCE}"))
+}
+
+/// The rows of a run judged `at`, as they are to be shown at `now`, a while after they were
+/// made: how long ago it was judged, and first why that may be out of date, where the one who
+/// shows them knows of a `doubt`.
+pub(super) fn later(rows: &mut Vec<Row>, at: u64, now: u64, doubt: Option<&str>) {
+    // Not judged yet: they say so, or why.
+    if at == 0 {
+        return;
+    }
+    if let Some(last) = rows.last_mut()
+        && last.text().ends_with(NOT_THE_EVIDENCE)
+    {
+        *last = when_judged(at, now);
+    }
+    if let Some(why) = doubt {
+        if rows.first().is_some_and(|r| r.text().starts_with(DOUBT)) {
+            rows.remove(0);
+        }
+        rows.insert(0, doubted(why));
+    }
 }
 
 /// The counts of each event type, a row each, then what they were made of.

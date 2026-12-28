@@ -533,10 +533,47 @@ fn to_repair(info: &InfoResult) -> Vec<Row> {
     }]
 }
 
+impl HowFar {
+    /// The lines as a browser shows them at `now`, a while after the server made them of a run
+    /// judged `at` (0: none, or not yet), with why that run may be out of date (`doubt`), where
+    /// the browser knows of a change the answer does not.
+    pub fn later(mut self, at: u64, now: u64, doubt: Option<&str>) -> HowFar {
+        let tested = |l: &&mut Line| l.kind == Kind::Tested;
+        if let Some(l) = self.lines.iter_mut().find(tested) {
+            tested::later(&mut l.rows, at, now, doubt);
+        }
+        self
+    }
+}
+
+/// What the web UI's first page shows, one answer of one state of the project: the numbers of
+/// `tyr info` as JSON, the lines, and when the run in them was judged (0: none, or not yet).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub info: Value,
+    pub lines: HowFar,
+    pub at: u64,
+}
+
+impl Page {
+    pub fn to_json(&self) -> Value {
+        json!({"info": self.info, "lines": self.lines.to_json(), "at": self.at})
+    }
+
+    /// What [`Page::to_json`] wrote; `None` for anything else.
+    pub fn read(v: &Value) -> Option<Page> {
+        Some(Page {
+            info: v.get("info")?.clone(),
+            lines: HowFar::read(&v["lines"])?,
+            at: v["at"].as_u64()?,
+        })
+    }
+}
+
 /// Written and read by hand, as [`super::events::results::Shown`] is: for the browser, whose
 /// code serde would make larger.
-impl HowFar {
-    pub fn to_json(&self) -> Value {
+impl Row {
+    fn to_json(&self) -> Value {
         let part = |p: &Part| {
             let mut v = json!({"text": p.text});
             if p.tone != Tone::Plain {
@@ -556,14 +593,10 @@ impl HowFar {
             v["open"] = json!(open);
             v
         };
-        let row = |r: &Row| Value::Array(r.parts.iter().map(part).collect());
-        (self.lines.iter())
-            .map(|l| json!({"name": l.kind.name(), "rows": l.rows.iter().map(row).collect::<Vec<_>>()}))
-            .collect()
+        Value::Array(self.parts.iter().map(part).collect())
     }
 
-    /// What [`HowFar::to_json`] wrote; `None` for anything else.
-    pub fn read(v: &Value) -> Option<HowFar> {
+    fn read(v: &Value) -> Option<Row> {
         let part = |v: &Value| {
             Some(Part {
                 text: v["text"].as_str()?.to_string(),
@@ -582,17 +615,27 @@ impl HowFar {
                 },
             })
         };
-        let row = |v: &Value| {
-            let parts = v.as_array()?.iter().map(part).collect::<Option<_>>()?;
-            Some(Row { parts })
-        };
+        let parts = v.as_array()?.iter().map(part).collect::<Option<_>>()?;
+        Some(Row { parts })
+    }
+}
+
+impl HowFar {
+    pub fn to_json(&self) -> Value {
+        (self.lines.iter())
+            .map(|l| json!({"name": l.kind.name(), "rows": l.rows.iter().map(Row::to_json).collect::<Vec<_>>()}))
+            .collect()
+    }
+
+    /// What [`HowFar::to_json`] wrote; `None` for anything else.
+    pub fn read(v: &Value) -> Option<HowFar> {
         let line = |v: &Value| {
             Some(Line {
                 kind: *(Kind::ALL.iter()).find(|k| v["name"] == k.name())?,
                 rows: v["rows"]
                     .as_array()?
                     .iter()
-                    .map(row)
+                    .map(Row::read)
                     .collect::<Option<_>>()?,
             })
         };

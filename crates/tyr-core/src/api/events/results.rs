@@ -186,6 +186,18 @@ impl Results {
         }
     }
 
+    /// These without the rows, of which a run may have thousands: what the lines that say how
+    /// far the project is are made of.
+    pub fn without_rows(&self) -> Results {
+        Results {
+            refused: self.refused.clone(),
+            against: self.against.clone(),
+            tested: self.tested.clone(),
+            at_version: self.at_version,
+            ..Results::default()
+        }
+    }
+
     /// Where the file a row names is.
     pub fn path(&self, file: &str) -> Option<&Path> {
         let found = self.files.iter().find(|(name, _)| name == file);

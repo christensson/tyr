@@ -5,8 +5,11 @@ use super::*;
 use serde_json::Value;
 use std::time::{Duration, SystemTime};
 use tyr_core::api::events::results::{
-    self as core, FILES_CHANGED, Kept, NONE_NAMED_WEB, PROJECT_UNREAD, ResultsArgs, Shown,
+    self as core, FILES_CHANGED, Kept, LOOKING, NONE_NAMED_WEB, PROJECT_CHANGED, PROJECT_UNREAD,
+    ResultsArgs, Shown,
 };
+use tyr_core::api::how_far::{HowFar, Kind, Page};
+use tyr_core::api::info::{self, InfoArgs};
 use tyr_core::api::wire::Source;
 use tyr_core::api::{Access, Workspace};
 
@@ -89,8 +92,12 @@ impl Served {
     }
 
     async fn post(&self, project: &str, body: &str, more: &[(&str, &str)]) -> Answer {
+        self.post_to("results", project, body, more).await
+    }
+
+    async fn post_to(&self, op: &str, project: &str, body: &str, more: &[(&str, &str)]) -> Answer {
         let (port, bearer) = (self.port, self.bearer.clone());
-        let path = format!("/api/v1/projects/{project}/ops/results");
+        let path = format!("/api/v1/projects/{project}/ops/{op}");
         let body = body.to_string();
         let more: Vec<(String, String)> = (more.iter())
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -118,6 +125,42 @@ impl Served {
         let v: Value = serde_json::from_str(&a.body).unwrap();
         Shown::read(&v["result"]).unwrap_or_else(|| panic!("{v}"))
     }
+}
+
+impl Served {
+    /// The first page of `project` for the question `ask`.
+    async fn page(&self, project: &str, ask: Value) -> Page {
+        let a = self
+            .post_to("how_far", project, &ask.to_string(), &[])
+            .await;
+        assert_eq!(a.status, 200, "{}", a.body);
+        let v: Value = serde_json::from_str(&a.body).unwrap();
+        Page::read(&v["result"]).unwrap_or_else(|| panic!("{v}"))
+    }
+
+    /// The same once the windows were told that the run was judged.
+    async fn page_after(&self, rx: &mut Events, ask: Value) -> Page {
+        for _ in 0..3000 {
+            if let Ok(Event::Results { .. }) = rx.try_recv() {
+                let page = self.page("_", ask.clone()).await;
+                if page.at > 0 && !tested(&page)[0].contains("out of date") {
+                    return page;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the windows were not told");
+    }
+}
+
+type Events = tokio::sync::broadcast::Receiver<Event>;
+
+/// The rows of a page's Tested line.
+fn tested(p: &Page) -> Vec<String> {
+    let lines = p.lines.lines.iter().filter(|l| l.kind == Kind::Tested);
+    lines
+        .flat_map(|l| l.rows.iter().map(|r| r.text()))
+        .collect()
 }
 
 /// The word of the row of item `id` itself, not of one below another.
@@ -755,4 +798,215 @@ async fn a_closed_windows_files_are_forgotten() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the files of a closed window are kept");
+}
+
+/// The lines of `h` but what a run says.
+fn but_tested(h: &HowFar) -> Vec<(Kind, Vec<String>)> {
+    let lines = h.lines.iter().filter(|l| l.kind != Kind::Tested);
+    lines
+        .map(|l| (l.kind, l.rows.iter().map(|r| r.text()).collect()))
+        .collect()
+}
+
+/// <tyr-item id="b4636693-0a16-4000-8424-cb9d9f328573" type="unittest">
+/// The first page has the lines and numbers of `tyr info` for the same project, for each project
+/// served, and what `tyr info --events` counts of the files named at the start, with when they
+/// were judged. Another project than the one files are named for has no line of a run, nor has
+/// any where none are named; nothing of the run but that line reaches the browser.
+/// <tyr-link type="verifies" target="afbdabbf-57bc-4d50-a06e-cfd9671693ff"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_page_says_what_info_does() {
+    let (_d, root) = example();
+    let log = root.join(RUN);
+    write_settled(&log, &std::fs::read_to_string(&log).unwrap());
+    let s = Served::new(&root, &[RUN]).await;
+    let mut rx = s.hub.subscribe(&Principal::local());
+    let info = |root: &Path, events: &[&str]| {
+        let ws = Workspace::open(root, Access::ReadOnly).unwrap();
+        let args = InfoArgs {
+            events: events.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
+        };
+        info::run(&ws, &args).unwrap()
+    };
+    let first = s.page("_", Value::Null).await;
+    let want = info(&root, &[RUN]);
+    assert_eq!(but_tested(&first.lines), but_tested(&want.how_far));
+    assert!(first.lines.lines.len() >= 4, "{first:?}");
+    for field in [
+        "items",
+        "links",
+        "items_by_type",
+        "documents",
+        "check",
+        "coverage",
+    ] {
+        let want = serde_json::to_value(&want).unwrap();
+        assert_eq!(first.info[field], want[field], "{field}");
+    }
+    assert_eq!(first.info.get("tested"), None);
+    let judged = s.page_after(&mut rx, Value::Null).await;
+    let line = |l: &&tyr_core::api::how_far::Line| l.kind == Kind::Tested;
+    let want: Vec<String> = (want.how_far.lines.iter().find(line).unwrap().rows.iter())
+        .map(|r| r.text())
+        .collect();
+    let got = tested(&judged);
+    assert_eq!(got[..got.len() - 1], want);
+    assert!(
+        got.last().unwrap().ends_with(core::NOT_THE_EVIDENCE),
+        "{got:?}"
+    );
+    assert!(want.iter().any(|r| r.contains(" fail")), "{want:?}");
+
+    let other = s.page("tyr%2Fbrake-customer-reqs", Value::Null).await;
+    let there = info(&root.parent().unwrap().join("brake-customer-reqs"), &[]);
+    assert_eq!(but_tested(&other.lines), but_tested(&there.how_far));
+    assert_eq!((tested(&other).len(), other.at), (0, 0));
+    let s = Served::new(&root, &[]).await;
+    assert!(tested(&s.page("_", Value::Null).await).is_empty());
+    for body in [
+        r#"{"paths": ["a.log"]}"#,
+        r#"{"item": "x"}"#,
+        "[1, 2, 3, 4]",
+    ] {
+        let a = s.post_to("how_far", "_", body, &[]).await;
+        assert_eq!(a.status, 400, "{body}: {}", a.body);
+    }
+}
+
+/// <tyr-item id="dbe15803-8449-449d-9ebe-9cf6016b8451" type="unittest">
+/// The first page waits for no judgement: while one goes on it has every other line, and says
+/// `judging…` before the first, and after that the older numbers with why they may be out of
+/// date; the windows are told once it is done. It never has an older run's numbers without
+/// their doubt: not after a result file changed, was removed or is written still, after a change
+/// of the project, nor while that can't be read.
+/// <tyr-link type="verifies" target="afbdabbf-57bc-4d50-a06e-cfd9671693ff"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_page_waits_for_no_judgement() {
+    let (_d, root) = example();
+    let log = root.join(RUN);
+    let text = std::fs::read_to_string(&log).unwrap();
+    write_settled(&log, &text);
+    let s = Served::new(&root, &[RUN]).await;
+    s.hub.window(true);
+    let mut rx = s.hub.subscribe(&Principal::local());
+    let run = s.hub.runs.all().remove(0);
+    let judges = run.turn.clone().lock_owned().await;
+    let first = s.page("_", Value::Null).await;
+    assert_eq!(
+        (tested(&first), first.at),
+        (vec!["judging…".to_string()], 0)
+    );
+    assert!(first.lines.lines.len() >= 4, "{first:?}");
+    drop(judges);
+    let judged = s.page_after(&mut rx, Value::Null).await;
+    let mut numbers = tested(&judged);
+    assert!(
+        numbers.iter().all(|r| !r.contains("out of date")),
+        "{numbers:?}"
+    );
+    // Judged once: asked again, nothing goes on and nobody is told.
+    s.page("_", Value::Null).await;
+    drop(run.turn.clone().lock_owned().await);
+    while rx.try_recv().is_ok() {}
+    s.page("_", Value::Null).await;
+    drop(run.turn.clone().lock_owned().await);
+    assert_eq!(told(&mut rx), None);
+
+    // The older numbers, after the doubt.
+    let doubted = |p: &Page, why: &str, numbers: &[String]| {
+        let rows = tested(p);
+        assert_eq!(rows[0], format!("may be out of date: {why}"));
+        assert_eq!(rows[1..rows.len() - 1], numbers[..numbers.len() - 1]);
+    };
+    let passes = text.replace("status=\"failed\"", "status=\"passed\"");
+    write_settled(&log, &passes);
+    age(&log, 500);
+    let judges = run.turn.clone().lock_owned().await;
+    // Nobody looked at the files yet: who judges now may find others.
+    doubted(&s.page("_", Value::Null).await, LOOKING, &numbers);
+    drop(judges);
+    let now = tested(&s.page_after(&mut rx, Value::Null).await);
+    assert!(now.iter().all(|r| !r.contains(" fail")), "{now:?}");
+    write_settled(&log, &text);
+    age(&log, 400);
+    assert_eq!(tested(&s.page_after(&mut rx, Value::Null).await), numbers);
+
+    let src = root.join("requirements/system/brake.md");
+    let was = std::fs::read_to_string(&src).unwrap();
+    std::fs::write(
+        &src,
+        was.replace("while the brakes", "always while the brakes"),
+    )
+    .unwrap();
+    s.hub.rescan(Source::Disk).await;
+    let judges = run.turn.clone().lock_owned().await;
+    doubted(&s.page("_", Value::Null).await, PROJECT_CHANGED, &numbers);
+    drop(judges);
+    numbers = tested(&s.page_after(&mut rx, Value::Null).await);
+    assert!(numbers[0].contains("outdated pass"), "{numbers:?}");
+
+    write_on(&log, &passes);
+    doubted(&s.page("_", Value::Null).await, FILES_CHANGED, &numbers);
+    write_settled(&log, &text);
+    age(&log, 400);
+    let model = root.join("tyr-model.yaml");
+    let good = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, "items: [").unwrap();
+    s.hub.rescan(Source::Disk).await;
+    doubted(&s.page("_", Value::Null).await, PROJECT_UNREAD, &numbers);
+    std::fs::write(&model, good).unwrap();
+    s.hub.rescan(Source::Disk).await;
+
+    while rx.try_recv().is_ok() {}
+    std::fs::remove_file(&log).unwrap();
+    s.page("_", Value::Null).await;
+    let gone = tested(&s.page_after(&mut rx, Value::Null).await);
+    assert_eq!(gone.len(), 1, "a number beside the refusal: {gone:?}");
+}
+
+/// <tyr-item id="845fd48c-48ce-424c-955c-3dca7960ac14" type="unittest">
+/// The line of a run is of the files the asking window named: each window has its own, one that
+/// named none has those of the start, and a line of files that can't be read is refused with
+/// why and no number. For a window that is not open yet nothing is judged.
+/// <tyr-link type="verifies" target="afbdabbf-57bc-4d50-a06e-cfd9671693ff"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_page_is_of_the_windows_files() {
+    let (_d, root) = example();
+    let (log, mine) = (root.join(RUN), root.join("mine.log"));
+    let text = std::fs::read_to_string(&log).unwrap();
+    write_settled(&log, &text);
+    write_settled(
+        &mine,
+        &text.replace("status=\"failed\"", "status=\"passed\""),
+    );
+    let s = Served::new(&root, &[RUN]).await;
+    let [one, two] = [(); 2].map(|()| s.hub.runs.window());
+    let ask = |w: u64, files: &str| serde_json::json!({"window": w, "turn": 1, "files": files});
+    let mut rx = s.hub.subscribe(&Principal::local());
+    let early = s.page("_", ask(0, "mine.log")).await;
+    assert_eq!(tested(&early), ["judging…"]);
+    assert_eq!(s.hub.runs.all().len(), 1);
+    assert_eq!(
+        tested(&s.page("_", ask(one, "mine.log")).await),
+        ["judging…"]
+    );
+    assert_eq!(tested(&s.page("_", ask(two, "")).await), ["judging…"]);
+    let own = tested(&s.page_after(&mut rx, ask(one, "mine.log")).await);
+    let mut rx = s.hub.subscribe(&Principal::local());
+    let start = loop {
+        let page = s.page("_", ask(two, "")).await;
+        if page.at > 0 {
+            break tested(&page);
+        }
+        let _ = tokio::time::timeout(Duration::from_millis(50), rx.recv()).await;
+    };
+    let fails = |rows: &[String]| rows.iter().any(|r| r.contains(" fail"));
+    assert!(!fails(&own) && fails(&start), "{own:?} {start:?}");
+    let bad = tested(&s.page("_", ask(one, "'mine.log")).await);
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("quote"), "{bad:?}");
 }

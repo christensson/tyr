@@ -125,7 +125,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo; `reading` runs a read until nobody waits for it), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `results.rs` (a run's results for the web UI: judged when a browser asks; the files each window named, ADR 0060), `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
+  `results.rs` (a run's results for the web UI: judged when a browser asks; the files each window named, ADR 0060; the first page, `ops/how_far`, which never judges), `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
   (assets gzipped), `address.rs` (where the server is reached), `point.rs` (point requests,
   ADR 0023), `tests.rs` (its tests; `tests/family.rs` a product and the projects using it);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
@@ -134,7 +134,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`,
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
-  `overview.rs` `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says; `results/files.rs` the files this tab named, `results/item.rs` the item pane's part) `diff.rs` (the diff panel) `impact.rs`
+  `overview.rs` (the first page: how far the project is) `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says; `results/files.rs` the files this tab named, `results/item.rs` the item pane's part) `diff.rs` (the diff panel) `impact.rs`
   `review.rs` (`review/card.rs` its cards, `review/rows.rs` the list's rows, what is chosen, only those in sight drawn,
   `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
   `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),

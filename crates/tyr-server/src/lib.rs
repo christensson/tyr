@@ -259,6 +259,7 @@ impl Server {
                 )
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
+                .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -709,16 +710,42 @@ async fn run_results(
     UrlPath(project): UrlPath<String>,
     body: axum::body::Bytes,
 ) -> Response {
-    let ask = match body_of(&body) {
-        Ok(serde_json::Value::Null) => Ok(Default::default()),
-        Ok(v) => serde_json::from_value(v),
+    let ask = match asked("results", &body) {
+        Ok(ask) => ask,
         Err(refused) => return *refused,
     };
-    let ask = match ask {
-        Ok(a) => a,
-        Err(e) => return answer(Err(tyr_core::err!(InvalidInput, "results: {e}")), 0),
-    };
     let (out, revision) = app.hub.results(&project, ask).await;
+    answer(out, revision)
+}
+
+/// A request's arguments as `T`, those it leaves out as they are without; else the refusal,
+/// which names the read `op`.
+fn asked<T: Default + serde::de::DeserializeOwned>(
+    op: &str,
+    body: &[u8],
+) -> Result<T, Box<Response>> {
+    match body_of(body)? {
+        serde_json::Value::Null => Ok(T::default()),
+        v => serde_json::from_value(v)
+            .map_err(|e| Box::new(answer(Err(tyr_core::err!(InvalidInput, "{op}: {e}")), 0))),
+    }
+}
+
+/// `POST …/ops/how_far`: how far the project is, with the numbers of `tyr info`, for the web
+/// UI's first page ([`Page`]), and what is known of the run the window shows
+/// ([`results::AskHowFar`]).
+///
+/// [`Page`]: tyr_core::api::how_far::Page
+async fn how_far(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let ask = match asked("how_far", &body) {
+        Ok(ask) => ask,
+        Err(refused) => return *refused,
+    };
+    let (out, revision) = app.hub.how_far(&project, ask).await;
     answer(out, revision)
 }
 
