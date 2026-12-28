@@ -177,7 +177,7 @@ fn self_test_passes_on_this_binary() {
     }
     assert_eq!(section["counts"], counts, "{section}");
     same_results(results, &team_run().results);
-    // The digest is of the results alone, so it is the same too.
+    // The digest is of the results alone: equal results give an equal digest.
     let digest = tyr_core::model::sha256_hex(results.to_string().as_bytes());
     assert_eq!(report["results_sha256"], json!(digest));
 }
@@ -202,35 +202,37 @@ fn self_test_refuses_a_work_tree() {
     assert!(r.stderr.contains(".git"), "{}", r.stderr);
 }
 
-/// The results of `whole`, a run that had git, are those of `other`, but for the cases
-/// that `other` could not run without it (on Unix, see `team_run`) and what is counted
-/// from them, and for the team's cases, which are not the same ones.
+/// The results of `whole`, a run that had git, are those of `other`, but for the verdicts
+/// of the cases that `other` could not run without it (on Unix, see `team_run`) and what
+/// follows from them, and for the team's cases, which are not the same ones.
 fn same_results(whole: &Value, other: &Value) {
-    let names = |r: &Value| -> Vec<Value> {
-        let cases = r["cases"].as_array().unwrap();
-        cases.iter().map(|c| c["case"].clone()).collect()
+    let without = |v: &Value, keys: &[&str]| {
+        let mut v = v.clone();
+        for k in keys {
+            v.as_object_mut().unwrap().remove(*k);
+        }
+        v
     };
-    assert_eq!(names(other), names(whole));
-    let cases = whole["cases"].as_array().unwrap().iter();
-    for (a, b) in cases.zip(other["cases"].as_array().unwrap()) {
+    let list = |v: &Value, key: &str| v[key].as_array().unwrap().clone();
+    let (cases, others) = (list(whole, "cases"), list(other, "cases"));
+    assert_eq!(others.len(), cases.len());
+    for (a, b) in cases.iter().zip(&others) {
         let reason = b["reason"].as_str().unwrap_or_default();
-        if !(cfg!(unix) && reason.starts_with("git cannot be run: ")) {
+        if cfg!(unix) && reason.starts_with("git cannot be run: ") {
+            let keys = ["verdict", "reason"];
+            assert_eq!(without(b, &keys), without(a, &keys));
+        } else {
             assert_eq!(b, a);
         }
     }
     let rest = |r: &Value| {
-        let mut r = r.clone();
-        for k in [
-            "cases",
-            "team_cases",
-            "uses",
-            "verdict",
-            "passed",
-            "not_run",
-        ] {
-            assert!(r.as_object_mut().unwrap().remove(k).is_some(), "no {k}");
+        let mut rest = without(r, &["cases", "team_cases", "verdict", "passed", "not_run"]);
+        for u in rest["uses"].as_array_mut().unwrap() {
+            for q in u["requirements"].as_array_mut().unwrap() {
+                *q = without(q, &["verdict"]);
+            }
         }
-        r
+        rest
     };
     assert_eq!(rest(other), rest(whole));
 }
