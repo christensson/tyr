@@ -1130,6 +1130,11 @@ mod tests {
                 .unwrap_or_else(|| panic!("no rule for {sel}"))
         };
         assert!(rule(".mt-matrix th[scope=row]").contains("position: sticky; left: 0;"));
+        // The matrix's corner cell shares no class with the notices' corner of the page,
+        // whose width it would take.
+        let summary = include_str!("summary.rs");
+        assert!(summary.contains("class=\"mt-corner\"") && !summary.contains("class=\"corner\""));
+        assert!(rule(".mt-matrix .mt-corner").contains("position: sticky; left: 0;"));
         assert!(rule(".mt-scroll").contains("overflow-x: auto"));
         assert!(rule(".mt-toc").contains("position: sticky; top: 0;"));
         let narrow = &css[css

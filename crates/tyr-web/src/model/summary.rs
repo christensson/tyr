@@ -140,7 +140,7 @@ fn matrix(m: &Value) -> AnyView {
         <div class="mt-scroll">
             <table class="mt-matrix">
                 <thead><tr>
-                    <th scope="col" class="corner"><span class="muted">"from ↓ to →"</span></th>
+                    <th scope="col" class="mt-corner"><span class="muted">"from ↓ to →"</span></th>
                     {head.iter().map(|t| view! { <th scope="col">{type_name(t)}</th> }).collect_view()}
                 </tr></thead>
                 <tbody>

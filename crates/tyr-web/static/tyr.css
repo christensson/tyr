@@ -1380,7 +1380,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-matrix tbody tr:last-child > * { border-bottom: 0; }
 .mt-matrix thead th { background: var(--panel-2); font-weight: 400; vertical-align: bottom; }
 .mt-matrix th[scope=row] { background: var(--panel-2); position: sticky; left: 0; font-weight: 400; z-index: 1; }
-.mt-matrix .corner { font-size: var(--t-xs); position: sticky; left: 0; z-index: 1; white-space: nowrap; }
+.mt-matrix .mt-corner { font-size: var(--t-xs); position: sticky; left: 0; z-index: 1; white-space: nowrap; }
 .mt-matrix td.off { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hover) 6px 7px); min-width: 70px; }
 .mt-cell { white-space: nowrap; line-height: 22px; }
 .mt-cell code { font-weight: 600; border: 0; background: none; padding: 0; }
