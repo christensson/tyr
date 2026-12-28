@@ -3239,6 +3239,92 @@ fn coverage_from_users_in_check_and_model() {
     says(&screen(&app, 160, 60));
 }
 
+/// <tyr-item id="c85ec9d3-d8dd-414d-a470-fb7baacbd84f" type="unittest">
+/// A change in a linked project is read on the next look while another one is missing, also
+/// after the linked projects changed places in the model, and after one of them went; one
+/// that is back is read when another file changes, and its own changes from then on.
+/// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+/// </tyr-item>
+#[test]
+fn linked_projects_are_followed_while_one_is_missing() {
+    let d = tempfile::tempdir().unwrap();
+    let top = tyr_core::store::canonical(d.path()).unwrap();
+    let write = |file: &str, text: &str| {
+        let path = file.split('/').fold(top.clone(), |p, c| p.join(c));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    // `p` uses `a` and `c`; `a` uses `gone`, `c` uses `e`: the order of the first two says
+    // which number the others have.
+    let model = |id: &str, uses: &[&str]| {
+        let uses: String = (uses.iter())
+            .map(|u| format!("  - {{id: x/{u}, path: ../{u}}}\n"))
+            .collect();
+        let text =
+            format!("id: x/{id}\nitems:\n  - {{name: req, files: [markdown]}}\nexternals:\n{uses}");
+        write(
+            &format!("{id}/tyr-model.yaml"),
+            text.trim_end_matches("externals:\n"),
+        );
+    };
+    let item = |id: &str, title: &str| {
+        let n = id.as_bytes()[0];
+        let text = format!(
+            "<tyr-item id=\"{n:08x}-0000-4000-8000-000000000000\" type=\"req\">\n\n## {title}\n\n\
+             </tyr-item>\n"
+        );
+        write(&format!("{id}/a.md"), &text);
+    };
+    for (id, uses) in [
+        ("p", &["a", "c"][..]),
+        ("a", &["gone"]),
+        ("c", &["e"]),
+        ("e", &[]),
+    ] {
+        model(id, uses);
+        item(id, "First");
+    }
+    let ws = Workspace::open(&top.join("p"), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws.watched(), None).unwrap();
+    let title = |app: &App, id: &str| {
+        let snap = app.ws.snapshot().clone();
+        let e = snap
+            .external(id)
+            .and_then(|e| Some(e.loaded()?.project.clone()))?;
+        Some(e.items[0].title.clone())
+    };
+    let shows = |app: &App, title: Option<String>, is: &str, when: &str| {
+        assert_eq!(title.as_deref(), Some(is), "{when}: {}", app.status);
+    };
+    model("p", &["c", "a"]);
+    assert!(app.files_changed());
+    item("e", "After the order changed");
+    assert!(app.files_changed());
+    shows(&app, title(&app, "x/e"), "After the order changed", "order");
+
+    std::fs::rename(top.join("c"), top.join("c-away")).unwrap();
+    std::fs::rename(top.join("a"), top.join("a-away")).unwrap();
+    std::fs::rename(top.join("c-away"), top.join("c")).unwrap();
+    assert!(app.files_changed());
+    assert!(title(&app, "x/a").is_none());
+    item("e", "After one went");
+    assert!(app.files_changed());
+    shows(&app, title(&app, "x/e"), "After one went", "gone");
+
+    std::fs::rename(top.join("a-away"), top.join("a")).unwrap();
+    item("p", "Another file");
+    assert!(app.files_changed());
+    shows(&app, title(&app, "x/a"), "First", "back");
+    item("a", "Changed after it was back");
+    assert!(app.files_changed());
+    shows(
+        &app,
+        title(&app, "x/a"),
+        "Changed after it was back",
+        "back and changed",
+    );
+}
+
 /// <tyr-item id="54cffd51-0e2e-4271-a234-936742582357" type="unittest">
 /// The views commands open with --tui: `list`'s flags as one query that finds what
 /// `tyr list` finds; the tree with obsolete items and a list selected (`trace --up`);

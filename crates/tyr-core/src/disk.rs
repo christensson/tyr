@@ -418,11 +418,16 @@ impl DiskState {
                 Ordering::Equal => {
                     let (a, b) = (&old[i], &new[j]);
                     let racy = untrusted && a.racy && a.kind != Kind::Dir;
-                    if racy || a.stamp != b.stamp || a.is_file() != b.is_file() {
+                    // A file once, and something else once.
+                    let kind = a.is_file() != b.is_file();
+                    // Another project's file now, or its project's number is another.
+                    let file = matches!(b.kind, Kind::Known | Kind::Other);
+                    let moved = file && a.member != b.member;
+                    if racy || kind || moved || a.stamp != b.stamp {
                         differs(b);
-                        if a.is_file() != b.is_file() {
-                            differs(a);
-                        }
+                    }
+                    if kind || moved {
+                        differs(a);
                     }
                     i += 1;
                     j += 1;
@@ -439,11 +444,12 @@ impl DiskState {
         out
     }
 
-    /// Whether both list the same paths with the same stamps (what is known may differ).
+    /// Whether both list the same paths of the same projects with the same stamps (what is
+    /// known may differ).
     pub fn same(&self, other: &DiskState) -> bool {
         self.entries.len() == other.entries.len()
             && (self.entries.iter().zip(&other.entries))
-                .all(|(a, b)| a.path == b.path && a.stamp == b.stamp)
+                .all(|(a, b)| a.path == b.path && a.stamp == b.stamp && a.member == b.member)
             && self.unreadable == other.unreadable
     }
 

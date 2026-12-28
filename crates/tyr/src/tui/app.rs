@@ -1585,17 +1585,18 @@ impl App {
         // meanwhile shows at the next look or walk.
         let now = match now {
             Reread::Changed(now, changes) => {
+                let before = self.ws.snapshot().clone();
                 self.ws.refresh_files(&now, &changes)?;
-                now
+                self.ws.follow(now, &before, None)
             }
             Reread::Read(now) => now,
             Reread::All => {
                 // `--unscanned` searches again.
                 self.check.options.found = None;
                 self.walked = std::time::Instant::now();
-                let now = self.disk_state();
+                let (before, now) = (self.ws.snapshot().clone(), self.disk_state());
                 self.ws.refresh()?;
-                now
+                self.ws.follow(now, &before, None)
             }
         };
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());

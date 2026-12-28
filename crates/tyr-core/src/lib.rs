@@ -294,12 +294,7 @@ pub(crate) mod tests {
         ),
         (
             "disk.rs",
-            "if racy || a.stamp != b.stamp || a.is_file() != b.is_file() {",
-            "a disk::Entry's kind",
-        ),
-        (
-            "disk.rs",
-            "if a.is_file() != b.is_file() {",
+            "let kind = a.is_file() != b.is_file();",
             "a disk::Entry's kind",
         ),
         (

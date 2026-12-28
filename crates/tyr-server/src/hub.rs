@@ -197,8 +197,6 @@ pub struct Hub {
     serving: Serving,
     /// The copies the projects' workspaces share.
     pub(crate) shared: Arc<Shared>,
-    /// Before the projects were opened ([`Hub::settle`]).
-    opened: SystemTime,
     /// Sent to through [`Hub::emit`], received through [`Hub::subscribe`]: the one place
     /// a filter by project or principal goes.
     pub(crate) events: broadcast::Sender<Event>,
@@ -241,9 +239,7 @@ pub struct Hub {
     pub(crate) stopped: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-/// The walk of the paths a project's snapshot was read from, its externals' included;
-/// sorted by path, each path once, so that two of them are compared in one pass
-/// (`changed_files`).
+/// The files the version control of the project changes with the history, with their times.
 fn vcs_state(ws: &Workspace) -> VcsState {
     let paths = tyr_core::vcs::watch_paths_of(&ws.project().model);
     tyr_core::vcs::watch_state(&paths)
@@ -377,7 +373,6 @@ impl Hub {
             projects: RwLock::new(projects),
             serving,
             shared,
-            opened: round.start,
             events,
             locations,
             points: Default::default(),
@@ -794,7 +789,10 @@ impl Hub {
         files.extend(delta.files.iter().cloned());
         files.sort();
         files.dedup();
-        let changed = !(delta.is_empty() && files.is_empty() && old.is_some());
+        // Why a project is missing is said in the check.
+        let lacks = |old: &Workspace| old.snapshot().lacks_the_same(ws.snapshot());
+        let same = delta.is_empty() && files.is_empty() && old.as_ref().is_some_and(lacks);
+        let changed = !same;
         let check = changed.then(|| check_counts(&ws));
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {
@@ -1094,7 +1092,7 @@ impl Hub {
         if let Err(e) = done {
             return tell(e);
         }
-        let now = ws.follow(now, &before, round);
+        let now = ws.follow(now, &before, Some(round));
         read();
         self.publish(p, ws, now, source, actor, Some(round));
         self.tell_broken(p, None);
@@ -1127,7 +1125,7 @@ impl Hub {
             let s = &mut *s;
             if let Some(ws) = &mut s.ws {
                 let mut disk = round.walk(ws.snapshot());
-                if !ws.read_from(&disk, self.opened) {
+                if !ws.read_from(&disk) {
                     disk = match ws.refresh_in(&round, &disk) {
                         Ok(()) => {
                             disk.know(ws.snapshot());

@@ -244,6 +244,17 @@ impl Snapshot {
         self.projects().map(file).eq(other.projects().map(file))
     }
 
+    /// Whether `other` lacks the same projects for the same reasons.
+    pub fn lacks_the_same(&self, other: &Snapshot) -> bool {
+        fn lacking(s: &Snapshot) -> impl Iterator<Item = (&str, &str)> {
+            s.externals.iter().filter_map(|e| match &e.state {
+                ExternalState::Unavailable(why) => Some((e.id.as_str(), why.as_str())),
+                ExternalState::Loaded(_) => None,
+            })
+        }
+        lacking(self).eq(lacking(other))
+    }
+
     /// The check of this state, computed on first use and kept ([`check::Checked`]).
     pub(crate) fn checked(&self) -> &check::Checked {
         self.memo.checked.get_or_init(|| check::Checked::new(self))
@@ -894,23 +905,23 @@ impl Workspace {
     }
 
     /// Whether its projects were read from the files as `found` since: the files with tags at
-    /// the times they had when read, as many files, and no model written after `start`, a
-    /// moment before the read. Only for one that keeps its parses ([`Workspace::watched`]).
-    pub fn read_from(&self, found: &DiskState, start: std::time::SystemTime) -> bool {
+    /// the times they had when read, as many files, and each model at the time it had then.
+    /// Only for one that keeps its parses ([`Workspace::watched`]).
+    pub fn read_from(&self, found: &DiskState) -> bool {
         let w = self.snapshot.world();
         let mut files = vec![0; w.members.len()];
         for e in found.entries() {
             use crate::disk::Kind;
-            match e.kind {
-                Kind::Model if e.stamp.is_none_or(|(t, _)| t >= start) => return false,
-                Kind::Known | Kind::Other => files[e.member] += 1,
-                Kind::Model | Kind::Ignore | Kind::Dir => {}
+            if matches!(e.kind, Kind::Known | Kind::Other) {
+                files[e.member] += 1;
             }
         }
         (w.members.iter().zip(files)).all(|(m, n)| {
             m.as_ref().is_none_or(|m| {
                 let p = m.project;
+                let model = found.get(&p.model.model_path);
                 p.files_scanned == n
+                    && model.is_some_and(|e| !e.racy && e.stamp == p.model.read_at)
                     && (p.parses.iter()).all(|(rel, parsed)| {
                         let path = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
                         (found.get(&path)).is_some_and(|e| parsed.read_at(&e.stamp))
@@ -1152,14 +1163,18 @@ impl Workspace {
         self.refresh_files_with(now, changes, Some(round))
     }
 
-    /// Whether the project's model can be read, or why not: asked, before its files are looked
-    /// at, of one whose last refresh failed.
+    /// Whether the project can be loaded, or why not: asked, before its files are looked at,
+    /// of one whose last refresh failed. Reads the models and where the projects are, and no
+    /// project this workspace holds.
     pub fn opens_in(&self, round: &shared::Round) -> Result<()> {
+        let shared = self.shared();
         let with = shared::Sharing {
+            shared: shared.as_deref(),
             round: Some(round),
-            ..Default::default()
+            seen: None,
+            held: Some(&self.snapshot),
         };
-        (with.opened(&self.start, &self.locations, &Texts::default())).map(|_| ())
+        Snapshot::load_keeping(&self.start, &self.locations, self.keep, with).map(drop)
     }
 
     /// [`Workspace::refresh_files_in`] after one that failed: the models are read again though
@@ -1242,20 +1257,36 @@ impl Workspace {
     }
 
     /// The disk state `now`, found for the projects of `before`, for those this workspace
-    /// holds after a refresh in `round`: without the ones that went, and with a walk of
+    /// holds after a refresh (in `round`, if it was in one): numbered as they are, without the ones that went, and with a walk of
     /// those that joined, which were read before it and are read again as it finds them
     /// (another program's change between the two would else never be read).
     pub fn follow(
         &mut self,
         now: DiskState,
         before: &Snapshot,
-        round: &shared::Round,
+        round: Option<&shared::Round>,
     ) -> DiskState {
         if before.same_projects(&self.snapshot) {
             return now;
         }
         let snap = self.snapshot.clone();
-        let (now, joined) = round.follow(&now, before, &snap);
+        let (now, joined) = now.follow(before, &snap, &|member, p| {
+            let (mut entries, unreadable) = match round {
+                Some(r) => r.walk_project(member, p),
+                None => crate::disk::walk_project(
+                    &p.model,
+                    member,
+                    &crate::disk::known_in(&p.known_files),
+                ),
+            };
+            // The model was read before this walk: its time is the one from before that,
+            // or any but its own when that is not known.
+            for e in (entries.iter_mut()).filter(|e| e.path == p.model.model_path) {
+                e.stamp = (p.model.read_at).or(Some((std::time::SystemTime::UNIX_EPOCH, 0)));
+                e.racy = true;
+            }
+            (entries, unreadable)
+        });
         let files = (now.entries().iter())
             .filter(|e| e.is_file() && joined.contains(&e.member))
             .map(|e| (e.member, e.path.clone()))
@@ -1265,7 +1296,7 @@ impl Workspace {
             unreadable: joined,
             ..Default::default()
         };
-        self.read_changed(&now, &changes, Some(round));
+        self.read_changed(&now, &changes, round);
         now
     }
 

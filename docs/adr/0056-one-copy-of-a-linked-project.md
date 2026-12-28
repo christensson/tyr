@@ -49,8 +49,8 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   return was noticed only with the next change of another file.
 - **Locks, revisions and events stay per project.** A read keeps the copies it started with; one
   that no workspace and no read holds is freed.
-- **The command line, MCP on standard input and the terminal UI are as before.** They keep one
-  view, so there is nothing to share.
+- **The command line, MCP on standard input and the terminal UI keep one view**, so they have
+  nothing to share. A missing project no longer makes them read everything again either.
 
 ## Alternatives turned down
 

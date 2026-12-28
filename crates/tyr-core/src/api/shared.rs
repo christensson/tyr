@@ -30,7 +30,7 @@ use crate::graph::Graph;
 use crate::model::Model;
 use crate::model::shared::Texts;
 use crate::resolver::{self, Locations};
-use crate::scan::{Keep, Parses, Project, SETTLED};
+use crate::scan::{Keep, Parses, Project};
 use crate::{Result, model::index};
 
 /// A loaded project with its graph, as the workspaces hold it.
@@ -78,6 +78,7 @@ impl Shared {
         if !anew
             && let Some(held) = self.get(&project.model.model_path)
             && held.0.model.reads_as(&project.model)
+            && held.0.model.read_at == project.model.read_at
             && project.reads_as(&held.0)
             && project.same_times(&held.0)
         {
@@ -113,8 +114,6 @@ pub struct Counts {
 /// what it read once stands for every workspace it brings up to date.
 pub struct Round {
     pub shared: Arc<Shared>,
-    /// Before anything was read in this round.
-    pub start: SystemTime,
     copies: RefCell<HashMap<PathBuf, Copy>>,
     /// The models read, by file and whether through locations of the opened project's own,
     /// with the files read for each and their times before they were read.
@@ -204,11 +203,8 @@ impl<'a> Seen<'a> {
 
 impl Round {
     pub fn new(shared: &Arc<Shared>) -> Round {
-        let now = SystemTime::now();
         Round {
             shared: shared.clone(),
-            // A file's time can lag the clock by the file system's granularity.
-            start: now.checked_sub(SETTLED).unwrap_or(now),
             copies: Default::default(),
             models: Default::default(),
             walks: Default::default(),
@@ -233,28 +229,12 @@ impl Round {
         DiskState::walk_by(snap, &|member, p| self.walk_project(member, p))
     }
 
-    /// [`DiskState::follow`], a project that joined walked once in this round. Its model
-    /// was read before the walk, so its time is the one from before that read.
-    pub(super) fn follow(
+    /// A project's walk, made once in this round, its entries with the number `member`.
+    pub(super) fn walk_project(
         &self,
-        now: &DiskState,
-        before: &Snapshot,
-        after: &Snapshot,
-    ) -> (DiskState, Vec<usize>) {
-        now.follow(before, after, &|member, p| {
-            let (mut entries, unreadable) = self.walk_project(member, p);
-            let model = &p.model.model_path;
-            for e in entries.iter_mut().filter(|e| e.path == *model) {
-                e.stamp = (self.models.borrow().get(&(model.clone(), false)))
-                    .and_then(|(_, files)| files.iter().find(|(f, _)| f == model)?.1)
-                    // Not known: any time but its own.
-                    .or(Some((SystemTime::UNIX_EPOCH, 0)));
-            }
-            (entries, unreadable)
-        })
-    }
-
-    fn walk_project(&self, member: usize, p: &Arc<Project>) -> (Vec<Entry>, Vec<Diagnostic>) {
+        member: usize,
+        p: &Arc<Project>,
+    ) -> (Vec<Entry>, Vec<Diagnostic>) {
         let found = (self.walks.borrow().get(&p.model.model_path))
             .filter(|w| w.project.model.reads_as(&p.model))
             .cloned();
@@ -409,14 +389,16 @@ impl Sharing<'_> {
     /// The project of `model`, just read, with its graph, and how long making the graph
     /// took.
     pub(super) fn load(&self, model: Model, keep: Keep) -> (Held, Duration) {
-        let held = self.held.and_then(|s| {
+        // The round's first: it is the one the others hold.
+        let held = (self.round.and_then(|r| r.copy(&model, self.seen))).or_else(|| {
+            let s = self.held?;
             let mut all = s.world().members.into_iter().zip(s.projects());
             all.find_map(|(m, p)| {
                 let p = p.filter(|p| p.model.reads_as(&model))?;
                 Some((p.clone(), m?.graph.clone()))
             })
         });
-        if let Some(held) = held.or_else(|| self.round?.copy(&model, self.seen)) {
+        if let Some(held) = held {
             return (held, Duration::ZERO);
         }
         let project = Project::scan_with(model, keep);

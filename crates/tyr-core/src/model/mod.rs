@@ -1062,6 +1062,9 @@ pub struct Model {
     /// The model file of each project read for these definitions, with the SHA-256 of its
     /// bytes ([`Model::reads_as`]).
     pub sources: Vec<(PathBuf, String)>,
+    /// The time and length its file had before it was read; `None` for one not read from
+    /// its file.
+    pub read_at: crate::disk::Stamp,
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -1326,13 +1329,15 @@ impl Model {
             locations: locations.clone(),
             texts: texts.clone(),
         };
-        Model::from_str_with(&text, &root, model_path, &sources).map_err(|e| {
+        let mut model = Model::from_str_with(&text, &root, model_path, &sources).map_err(|e| {
             // Without a project it takes from, the model may well be right.
             match e.missing.is_empty() {
                 true => e.context(format!("invalid model {}", model_path.display())),
                 false => e,
             }
-        })
+        })?;
+        model.read_at = texts.stamp(model_path);
+        Ok(model)
     }
 
     /// Whether this model was read from the same files holding the same as `other`: its own

@@ -637,8 +637,15 @@ async fn a_file_replaced_while_a_project_opens_is_read() {
         file.set_modified(old).unwrap();
     }
     for file in ["removed", "v1/a.md", "v1/tyr-model.yaml"] {
-        // Between the opening and the first look at the files.
+        // Between the opening and the first look at the files, written long before (a model
+        // just written is read again in any case).
         let f = Arc::new(Family::new(3));
+        for p in ["product", "v1", "v2", "v3", "common", "old"] {
+            let model = f.path(&format!("{p}/tyr-model.yaml"));
+            let file = std::fs::File::options().write(true).open(model).unwrap();
+            let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+            file.set_modified(old).unwrap();
+        }
         let g = f.clone();
         blocking(move || {
             let hub = Hub::open(&g.path("product"), false, true, Locations::default()).unwrap();
@@ -798,4 +805,77 @@ async fn a_missed_event_is_found_in_every_project() {
         &format!("{text}{}", item(1, 78, "draft", "")),
     );
     assert!(found(&hub, 78).await, "the look finds a file with tags");
+}
+
+/// <tyr-item id="ee89c7bd-1a4a-4ee4-b4ea-2c3c15db9736" type="unittest">
+/// A directory whose files belonged to the project around it becomes a project of its own
+/// between two projects' looks in one round: its items are read as its own, and no longer as
+/// the outer project's, by every project, at the latest by the next walk.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_made_inside_another_while_they_are_looked_at_is_read() {
+    let f = Arc::new(Family::new(3));
+    f.edit(
+        "product/tyr-model.yaml",
+        "externals:\n",
+        "externals:\n  - {id: x/nest, path: nest}\n",
+    );
+    f.write("product/nest/a.md", &item(70, 7, "draft", ""));
+    let hub = f.serve().await;
+    f.edit("product/reqs/a.md", "shall start", "shall now start");
+    let (h, g) = (hub.clone(), f.clone());
+    blocking(move || {
+        let round = Round::new(&h.shared);
+        for (i, p) in h.projects().iter().enumerate() {
+            let changes = || {
+                if i == 0 {
+                    g.write(
+                        "product/nest/tyr-model.yaml",
+                        &model("x/nest", STATUS, "", ""),
+                    );
+                }
+            };
+            let walk = crate::hub::Scan::Walk;
+            h.rescan_one_by(p, Source::Disk, "", &walk, &round, &changes);
+        }
+    })
+    .await;
+    hub.rescan(Source::Disk).await;
+    let of = hub.projects();
+    let h = hub.clone();
+    blocking(move || same_as_fresh(&h, &of, "nested")).await;
+}
+
+/// <tyr-item id="7e3e933b-77ff-42d6-82b9-02789572cd3f" type="unittest">
+/// When the reason a linked project is missing changes, the projects using it say so on the
+/// next look, as a change. While the file that says where projects are can't be read, a look
+/// walks nothing and says once why; once it is put right, all is as a fresh load has it.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn why_a_project_is_missing_is_kept_up_to_date() {
+    let f = Family::new(3);
+    let hub = f.serve().await;
+    std::fs::rename(f.path("v1"), f.path("away1")).unwrap();
+    look(&hub).await;
+    let was = hub.home().revision();
+    f.write("v1/tyr-model.yaml", "items: [");
+    look(&hub).await;
+    assert!(hub.home().revision() > was, "another reason");
+    let served = |hub: &Arc<Hub>| (hub.clone(), hub.projects());
+    let (h, of) = served(&hub);
+    blocking(move || same_as_fresh(&h, &of, "another reason")).await;
+
+    f.write("product/tyr-projects.yml", "projects: [");
+    for n in 0..3 {
+        look(&hub).await;
+        let c = hub.rounds.lock().unwrap().pop().unwrap();
+        assert!(n == 0 || c.walks == 0, "{n}: {c:?}");
+        assert!(hub.home().served().broken.is_some());
+    }
+    std::fs::remove_file(f.path("product/tyr-projects.yml")).unwrap();
+    look(&hub).await;
+    let (h, of) = served(&hub);
+    blocking(move || same_as_fresh(&h, &of, "put right")).await;
 }

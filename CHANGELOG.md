@@ -768,10 +768,12 @@ pre-release and builds from source.
 ### Fixed
 
 - A linked project that was missing when it was needed, its directory gone or its model invalid,
-  is joined in the web UI and in MCP over HTTP within 2 s once it is there. The projects using it
+  is joined in the web UI and in MCP over HTTP within a few seconds once it is there. The projects using it
   went on without it, their check included, until another of their files changed. While one is
   missing, each change and each write reads only what changed, in the terminal UI and in a write
   from the command line too; it read every linked project again.
+- Both UIs read a change in a linked project also after the model listed its projects in another
+  order, or lost one: the change could be taken for another project's, and never shown.
 - What is typed in the web UI's New item while the model changes on disk stays where it is typed.
   The form was drawn again with the keyboard in its title, so that the end of a sentence went
   there, or ran as shortcuts.

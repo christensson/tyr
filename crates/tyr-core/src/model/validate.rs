@@ -1463,6 +1463,7 @@ impl Model {
             display,
             names_set,
             sha256: crate::model::sha256_hex(text.as_bytes()),
+            read_at: None,
             taken: took.taken,
             taken_notes: took.notes,
             sources: took.sources,

@@ -422,4 +422,4 @@ machine, use the command line for the whole family, or start `tyr webui --no-ext
 which loads the opened project alone and checks no links into others.
 
 A project that is missing (not cloned here, or its model invalid) doesn't slow the others
-down, and is joined within 2 s once it is there.
+down, and is joined within a few seconds once it is there.
