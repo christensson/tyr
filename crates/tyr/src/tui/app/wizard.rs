@@ -680,6 +680,7 @@ impl App {
                             "it has no links of its own; a link written in another item is removed there"
                         );
                     }
+                    let name = tyr_core::graph::key_or_short(self.ws.project(), it);
                     let options = it
                         .links
                         .iter()
@@ -701,7 +702,7 @@ impl App {
                         })
                         .collect();
                     return Ok(Some(Prompt::Pick(Picker::new(
-                        "Remove which link?",
+                        format!("Remove which link of {name}?"),
                         options,
                     ))));
                 }

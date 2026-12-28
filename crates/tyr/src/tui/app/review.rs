@@ -1,5 +1,10 @@
 use super::*;
 
+/// What tells link `l` from every other.
+fn judged(l: &tyr_core::api::review::ReviewLink) -> Judged {
+    (l.item.id.clone(), l.link_type.clone(), l.target.id.clone())
+}
+
 impl App {
     /// Open the Review perspective (`4`): the links to review, as they were left when it
     /// was open before, else from the first.
@@ -72,8 +77,7 @@ impl App {
             }
             KeyCode::Char('R') => return Some(self.review_one()),
             KeyCode::Char('x') => {
-                self.open_no();
-                return Some(Action::None);
+                return Some(self.open_no());
             }
             KeyCode::Enter => return Some(self.go_to_reviewed()),
             KeyCode::Char('d') => return Some(self.review_log()),
@@ -226,11 +230,16 @@ impl App {
 
     /// The other answer (`x`): what there is to do about the selected link when it does not
     /// hold. Each entry is an action that exists; where nothing may be written, only going on.
-    fn open_no(&mut self) {
+    fn open_no(&mut self) -> Action {
         use tyr_core::api::review::card::{ANSWERS, Answer};
+        // After a write the list is read again, and the link it leaves selected is another.
+        if self.rev.as_ref().is_some_and(|r| r.loading) {
+            self.status = tyr_core::api::review::STILL_READING.into();
+            return Action::Load;
+        }
         let Some(l) = self.rev.as_ref().and_then(|r| r.current()).cloned() else {
             self.status = "nothing to review".into();
-            return;
+            return Action::None;
         };
         let (item, to) = (super::review::name(&l.item), super::review::name(&l.target));
         let blocked = |a: Answer| match a {
@@ -255,12 +264,13 @@ impl App {
             selected: items.iter().position(|i| i.blocked.is_none()).unwrap_or(0),
             items,
             many: false,
-            no: true,
+            no: Some(judged(&l)),
         });
+        Action::None
     }
 
-    /// Do what answer `c` of [`App::open_no`] says.
-    pub(super) fn answer_no(&mut self, c: char) -> Action {
+    /// Do what answer `c` of [`App::open_no`] says of `link`, the one it was asked of.
+    pub(super) fn answer_no(&mut self, c: char, link: &Judged) -> Action {
         use tyr_core::api::review::card::{ANSWERS, Answer};
         let answer = ANSWERS.into_iter().find(|a| a.key() == c);
         let (Some(answer), Some(l)) =
@@ -268,6 +278,10 @@ impl App {
         else {
             return Action::None;
         };
+        if judged(&l) != *link {
+            self.status = "another link is selected now: x again answers for it".into();
+            return Action::None;
+        }
         match answer {
             Answer::Title => self.start(WizardKind::Title),
             Answer::Text => return self.edit_selected(),

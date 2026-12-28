@@ -401,7 +401,7 @@ fn beside(ws: &Workspace, l: &ReviewLink) -> Beside {
         let it = ws.item_ref(i);
         // A file that cannot be read has no code to show; what is judged is the item.
         let below = tyr_core::edit::text_below(&ws.project().model, &it.path, &it.id);
-        out.code = (below.ok().flatten()).and_then(|(line, text)| card::code(&text, line));
+        out.code = (below.ok().flatten()).and_then(|b| card::code(&b));
     }
     let Ok(t) = ws.resolve_any(&target(l)) else {
         return out;

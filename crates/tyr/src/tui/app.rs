@@ -663,9 +663,12 @@ pub struct ActionsMenu {
     pub selected: usize,
     /// The actions are for the items chosen in Search together.
     pub many: bool,
-    /// The answers to a link that does not hold any more (`x` in Review).
-    pub no: bool,
+    /// The answers to a link that does not hold any more (`x` in Review): the link.
+    pub no: Option<Judged>,
 }
+
+/// The link an answer is about: its item's id, its type and its target's id.
+pub type Judged = (String, String, String);
 
 #[derive(Debug, Clone)]
 pub struct Wizard {

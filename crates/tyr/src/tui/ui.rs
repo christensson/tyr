@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
+use unicode_width::UnicodeWidthChar;
 
 use super::app::{App, Entry, Hits, Mode, NonItem, Pane, Perspective, Picker, Prompt, Side, Split};
 use super::check;
@@ -359,8 +360,19 @@ pub(super) fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'sta
     }
 }
 
+/// The columns `spans` take: a wide character two.
 fn chars(spans: &[Span]) -> usize {
-    spans.iter().map(|s| s.content.chars().count()).sum()
+    spans.iter().map(Span::width).sum()
+}
+
+/// As much of `text` as fits in `width` columns, and `…`.
+fn cut(text: &str, width: usize) -> String {
+    let mut used = 1;
+    let kept = text.chars().take_while(|c| {
+        used += c.width().unwrap_or(0);
+        used <= width
+    });
+    kept.chain(['…']).collect()
 }
 
 /// A row of `width` columns: `left`, cut with `…` when it is too long, and `right` at the
@@ -383,14 +395,12 @@ pub(super) fn row(
         let mut used = 0;
         let mut kept: Vec<Span<'static>> = Vec::new();
         for sp in left {
-            let n = sp.content.chars().count();
+            let n = sp.width();
             if used + n < room {
                 used += n;
                 kept.push(sp);
             } else {
-                let take = room.saturating_sub(used + 1);
-                let text: String = sp.content.chars().take(take).collect();
-                kept.push(Span::styled(format!("{text}…"), sp.style));
+                kept.push(Span::styled(cut(&sp.content, room - used), sp.style));
                 break;
             }
         }
@@ -1554,15 +1564,22 @@ fn shown_text(app: &App, r: tyr_core::graph::ItemRef) -> String {
     tyr_core::refs::display_item(&app.ws.snapshot().world(), r)
 }
 
-/// A line wrapped to `width` columns, at a blank where there is one, its styles kept.
+/// A line wrapped to `width` columns, at a blank where there is one, its styles kept, a tab
+/// as four blanks (a terminal's cell holds none).
 pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     let width = width.max(1);
     let chars: Vec<(char, Style)> = line
         .spans
         .iter()
         .flat_map(|s| s.content.chars().map(move |c| (c, s.style)))
+        .flat_map(|(c, st)| match c {
+            '\t' => std::iter::repeat_n((' ', st), 4),
+            _ => std::iter::repeat_n((c, st), 1),
+        })
         .collect();
-    if chars.len() <= width {
+    let columns = |c: char| c.width().unwrap_or(0);
+    let tabs = line.spans.iter().any(|s| s.content.contains('\t'));
+    if !tabs && chars.iter().map(|c| columns(c.0)).sum::<usize>() <= width {
         return vec![line];
     }
     // A hanging indent: rows after the first continue under the line's own leading
@@ -1573,7 +1590,13 @@ pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>>
     while start < chars.len() {
         let pad = if out.is_empty() { 0 } else { indent };
         let room = width - pad;
-        let mut end = (start + room).min(chars.len());
+        let mut used = 0;
+        let fit = chars[start..].iter().take_while(|c| {
+            used += columns(c.0);
+            used <= room
+        });
+        // One at least, however narrow the pane.
+        let mut end = start + fit.count().max(1);
         if end < chars.len()
             && let Some(b) = chars[start..end].iter().rposition(|c| c.0 == ' ')
             && chars[start..start + b].iter().any(|c| c.0 != ' ')

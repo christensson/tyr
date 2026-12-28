@@ -514,3 +514,100 @@ fn no_where_nothing_may_be_written() {
     let why = m.items[2].blocked.as_deref().unwrap();
     assert!(why.contains("belongs to project"), "{why}");
 }
+
+/// <tyr-item id="2f6b0c1e-93d4-4a57-8e0b-6c1d7f4a9b25" type="unittest">
+/// `x` typed right after `R`, before the list is read again, opens no menu on the link just
+/// marked: it says that the list is still read. An answer to a link that is not the one
+/// selected any more does nothing and says so. The question which link to remove names the
+/// item.
+/// <tyr-link type="verifies" target="323bbe47-a380-4b78-b5ba-6d8528ec1bb5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_is_about_the_link_it_was_asked_of() {
+    let (d, mut app) = kettle(false).unwrap();
+    let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    // Both keys waiting: nothing is loaded between them.
+    app.handle_key(key(KeyCode::Char('R')));
+    let marked = [read("boil.cpp"), read("power.py")];
+    app.handle_key(key(KeyCode::Char('x')));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.status, tyr_core::api::review::STILL_READING);
+    app.load();
+    assert_eq!(rev(&app).current().unwrap().item.name(), "b0110002");
+
+    press(&mut app, KeyCode::Char('x'));
+    let Mode::Actions(m) = &mut app.mode else {
+        panic!("{}", app.status)
+    };
+    m.no.as_mut().unwrap().0 = BOIL.into();
+    press(&mut app, KeyCode::Char('x'));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(app.status.contains("another link"), "{}", app.status);
+    assert_eq!([read("boil.cpp"), read("power.py")], marked);
+
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('x'));
+    let s = screen(&app, 100, 30);
+    assert!(s.contains("Remove which link of b0110002?"), "{s}");
+}
+
+/// <tyr-item id="5d0e8a37-1c62-4f9b-b7a4-e83f20c9d416" type="unittest">
+/// In Review a derived field stands under "As it is now", not among what is unchanged since
+/// the review: a comparison does not look at it. Wide characters and tabs in a text, a field,
+/// a title and the list are wrapped or cut with `…` by the columns they take, nothing lost.
+/// The next change is scrolled to where it stands, also below a title of several rows.
+/// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn derived_fields_wide_characters_and_long_titles() {
+    let edit = |d: &tempfile::TempDir, file: &str, from: &str, to: &str| {
+        let path = d.path().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "no '{from}'");
+        std::fs::write(path, text.replacen(from, to, 1)).unwrap();
+    };
+    // Not compared: every field and the text as they are now.
+    let (d, mut app) = kettle(false).unwrap();
+    let wide = "温度を保つ".repeat(12);
+    let tea = "Tea and baby food";
+    edit(&d, "kettle.md", tea, &format!("{wide}終\n\ta\tb\n{tea}"));
+    edit(&d, "boil.cpp", "Holds each step", &format!("{wide}了"));
+    app.reload().unwrap();
+    app.load();
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&app, 100, 80);
+    let k7 = pane(&s, " K-7  rendered");
+    assert!(k7.iter().any(|l| l.contains('終')), "{s}");
+    assert!(k7.iter().any(|l| l.ends_with("a    b")), "{s}");
+    let item = pane(&s, " b0110001  verifies");
+    assert!(item.iter().any(|l| l.contains('了')), "{s}");
+    let list = pane(&s, " 3 links to review ");
+    let row = &list[at(&list, "▶ b0110001")];
+    assert!(row.contains('…'), "{s}");
+
+    let Some((d, mut app)) = kettle(true) else {
+        return;
+    };
+    let status = "      - {name: status, type: string, suspect: false}\n";
+    let level = "      - {name: level, derive: \"{priority}!\"}\n";
+    edit(&d, "tyr-model.yaml", status, &format!("{status}{level}"));
+    let title = format!("### Hold a profile {}", "very long ".repeat(40));
+    edit(&d, "kettle.md", "### Hold a profile", title.trim_end());
+    app.reload().unwrap();
+    app.load();
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&app, 100, 80);
+    let k7 = pane(&s, " K-7 since ");
+    let same = at(&k7, "unchanged since the review");
+    let now = at(&k7, "level = must!");
+    assert_eq!(k7[now - 1], "As it is now", "{s}");
+    assert!(same < now, "{s}");
+
+    screen(&app, 100, 24);
+    press(&mut app, KeyCode::Char('n'));
+    let s = screen(&app, 100, 24);
+    let first = &pane(&s, " K-7 since ")[0];
+    assert!(first.starts_with("- Hold a profile"), "{s}");
+}

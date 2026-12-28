@@ -233,7 +233,7 @@ fn link_row(l: &tyr_core::api::review::ReviewLink, width: usize) -> Line<'static
         left.push(Span::raw(review::name(&l.target)));
     }
     left.push(Span::raw(format!(" {}", l.item.title)));
-    let fits = chars(&left) + 1 + l.link_type.chars().count() <= width;
+    let fits = chars(&left) + 1 + Span::raw(&l.link_type).width() <= width;
     let right = match fits {
         true => vec![Span::styled(
             l.link_type.clone(),
@@ -382,6 +382,8 @@ fn target_lines(
             name: k,
             long: tyr_core::diff::is_long(None, Some(&value_text(v))),
             counts: tyr_core::api::review::counts(model, &it.item_type, k),
+            derived: (model.item_type(&it.item_type).and_then(|d| d.field(k)))
+                .is_some_and(|f| f.derive.is_some()),
         })
         .collect();
     let changed: Vec<&str> = compared.map_or(vec![], |d| {
@@ -565,7 +567,9 @@ impl FieldNow<'_> {
 /// column behind the longest title. The end of a row is free for more about the link.
 fn other_lines(rows: &[&review::Other], width: u16, out: &mut Vec<Line<'static>>) {
     let faint = Style::new().fg(Color::DarkGray);
-    let count = |s: &str| s.chars().count();
+    let count = |s: &str| Span::raw(s).width();
+    // `{:<n$}` counts characters, not the columns they take.
+    let padded = |s: &str, to: usize| format!("{s}{}", " ".repeat(to.saturating_sub(count(s))));
     let types = rows.iter().map(|o| count(&o.link_type)).max().unwrap_or(0);
     let names = rows.iter().map(|o| count(&o.name)).max().unwrap_or(0);
     let state = rows.iter().map(|o| count(o.state)).max().unwrap_or(0);
@@ -574,19 +578,21 @@ fn other_lines(rows: &[&review::Other], width: u16, out: &mut Vec<Line<'static>>
     let taken = 2 + types + 3 + names + 2 + 2 + state;
     let title = title.min((width as usize).saturating_sub(taken).max(8));
     for o in rows {
-        let cut = match count(&o.title) > title {
-            true => o.title.chars().take(title - 1).chain(['…']).collect(),
+        let shown = match count(&o.title) > title {
+            true => cut(&o.title, title),
             false => o.title.clone(),
         };
         let style = match o.state {
             "suspect" => Style::new().fg(Color::Yellow),
             _ => faint,
         };
-        let cut: String = cut;
         out.push(Line::from(vec![
-            Span::styled(format!("  {:<types$} ← ", o.link_type), faint),
-            Span::styled(format!("{:<names$}  ", o.name), Style::new().fg(ACCENT)),
-            Span::raw(format!("{cut:<title$}  ")),
+            Span::styled(format!("  {} ← ", padded(&o.link_type, types)), faint),
+            Span::styled(
+                format!("{}  ", padded(&o.name, names)),
+                Style::new().fg(ACCENT),
+            ),
+            Span::raw(format!("{}  ", padded(&shown, title))),
             Span::styled(o.state, style),
         ]));
     }

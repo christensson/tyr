@@ -260,7 +260,7 @@ impl App {
             items,
             selected: 0,
             many: false,
-            no: false,
+            no: None,
         });
     }
 
@@ -303,7 +303,7 @@ impl App {
             items,
             selected: 0,
             many: false,
-            no: false,
+            no: None,
         });
     }
 
@@ -360,7 +360,7 @@ impl App {
             ],
             selected: 0,
             many: false,
-            no: false,
+            no: None,
         });
     }
 
@@ -390,8 +390,8 @@ impl App {
             self.mode = Mode::Actions(m);
             return Action::None;
         }
-        if m.no {
-            return self.answer_no(c);
+        if let Some(link) = m.no {
+            return self.answer_no(c, &link);
         }
         if m.many {
             match c {

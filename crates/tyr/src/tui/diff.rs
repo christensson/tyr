@@ -278,6 +278,15 @@ pub fn heading(text: &str) -> Line<'static> {
     Line::styled(text.to_string(), Style::new().add_modifier(Modifier::BOLD))
 }
 
+/// In Review, wrap the lines from row `from` on, a long title among them, before the rows of
+/// the changes below are counted (`n` `N`). The Log cuts them.
+fn fold(out: &mut Vec<Line<'static>>, from: usize, v: &DiffView, width: u16) {
+    if v.in_review {
+        let lines = out.split_off(from);
+        out.extend((lines.into_iter()).flat_map(|l| super::ui::wrap_line(l, width as usize)));
+    }
+}
+
 /// Lay the view out for `width` columns.
 pub fn lines(v: &DiffView, width: u16) -> Drawn {
     let mut out: Vec<Line<'static>> = Vec::new();
@@ -320,6 +329,7 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
             (false, false) => "No item changed.",
         }));
     }
+    fold(&mut out, 0, v, width);
     for (n, d) in r.items.iter().enumerate() {
         // Between items, a rule: where one ends and the next begins.
         if n > 0 {
@@ -369,6 +379,7 @@ fn item_lines(
         ItemChange::Removed => ("removed", Color::Red),
         ItemChange::Unchanged => ("unchanged", Color::DarkGray),
     };
+    let from = out.len();
     if v.in_review {
         out.push(typed_title(&d.item));
     } else {
@@ -400,6 +411,7 @@ fn item_lines(
         out.push(Line::raw(""));
         out.push(Line::raw("No change between these versions."));
     }
+    fold(out, from, v, width);
 
     let opts = Options {
         context: v.text_context(),

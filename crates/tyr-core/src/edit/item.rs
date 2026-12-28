@@ -994,10 +994,21 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     Ok(code_after(&doc, &comments, close).map(|ls| code_name(line_at(&doc.text, ls))))
 }
 
-/// The text of a source file below the comment of its item `id` (and the items' comments
-/// right after it), with the 1-based line it starts on; `None` in Markdown and at the
-/// file's end. What of it is the item's code: [`crate::api::review::card::code`].
-pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<(usize, String)>> {
+/// The text of a source file below an item's comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Below {
+    /// The 1-based line it starts on.
+    pub line: usize,
+    pub text: String,
+    /// Where its comments and its string literals stand, in bytes of `text`.
+    pub comments: Vec<Range<usize>>,
+    pub strings: Vec<Range<usize>>,
+}
+
+/// The text below the comment of item `id` (and the items' comments right after it); `None`
+/// in Markdown and at the file's end. What of it is the item's code:
+/// [`crate::api::review::card::code`].
+pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<Below>> {
     if model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
         return Ok(None);
     }
@@ -1006,7 +1017,7 @@ pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<(usize,
     let Some(close) = &it.close else {
         return Ok(None);
     };
-    let (comments, _) = doc.comments();
+    let (comments, strings) = doc.comments();
     let mut ls = doc.line_end(comment_end(&comments, close)) + 1;
     while ls < doc.text.len() && comment_line(&doc.text, &comments, ls) {
         ls = doc.line_end(ls) + 1;
@@ -1014,8 +1025,17 @@ pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<(usize,
     let Some(below) = doc.text.get(ls..).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
-    let line = doc.text[..ls].matches('\n').count() + 1;
-    Ok(Some((line, below.to_string())))
+    let from_here = |ranges: Vec<Range<usize>>| {
+        (ranges.into_iter().filter(|r| r.start >= ls))
+            .map(|r| r.start - ls..r.end - ls)
+            .collect()
+    };
+    Ok(Some(Below {
+        line: doc.text[..ls].matches('\n').count() + 1,
+        text: below.to_string(),
+        comments: from_here(comments),
+        strings: from_here(strings),
+    }))
 }
 
 /// Where the comment ends that holds an item's closing tag `close`; the tag's own end when

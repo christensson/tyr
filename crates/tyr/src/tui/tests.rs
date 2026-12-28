@@ -2769,7 +2769,7 @@ fn actions_menu() {
     app.handle_key(key(KeyCode::Enter));
     let s = screen(&app, 120, 40);
     assert!(
-        s.contains("Remove which link?") && s.contains("refines → SYS-BRK-1"),
+        s.contains("Remove which link of SW-BRK-1?") && s.contains("refines → SYS-BRK-1"),
         "{s}"
     );
     app.handle_key(key(KeyCode::Enter));
