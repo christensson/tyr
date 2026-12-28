@@ -621,7 +621,7 @@ pre-release and builds from source.
 - A change in a linked project is listed once in the web UI's activity: it gave a row for every
   project that uses the changed one too, so that with 20 of them five changes filled the list. A
   window that shows another project names the changed one and its files in that row, and a click
-  goes to the item there. A change elsewhere that made the check of the project shown worse is said
+  opens the first item it changed there. A change elsewhere that made the check of the project shown worse is said
   in both UIs: "A change in Pump: check finds 2 more warnings". In a server's `changed` event
   `files` holds the project's own files only; `externals` names the projects it uses that changed,
   and `model` says that its model reads otherwise.

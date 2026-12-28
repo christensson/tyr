@@ -9206,7 +9206,8 @@ fn activity_names_the_agent_with_mcp() {
 /// <tyr-item id="849bf326-9220-41f1-a384-7c10f09eeaf8" type="unittest">
 /// A change in a project this one uses makes no row in the activity and marks nothing; that it
 /// made the check worse is said in the status line with the project's name, and a change
-/// there that the check does not mind only as a rescan.
+/// there that the check does not mind only as a rescan. A change of its own prose or model
+/// that makes the check worse is not put down to another project.
 /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -9227,6 +9228,19 @@ fn a_change_in_a_project_used_here_is_no_activity() {
     assert!(app.files_changed());
     assert_eq!(app.status, "files changed on disk: rescanned");
     assert!(app.activity.feed.rows.is_empty());
+    // A reference to nothing in its own prose, also with a change there.
+    let before = app.check.found();
+    let file = d.path().join("requirements/overview.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let broken = "\n<tyr-ref target=\"0a1b2c3d-0000-4000-8000-000000000001\">X</tyr-ref>\n";
+    write_later(&file, &format!("{text}{broken}"));
+    assert!(app.files_changed());
+    assert!(app.check.found().more_than(&before).is_some());
+    assert_eq!(app.status, "files changed on disk: rescanned");
+    edit_later(&d, customer, "150 ms", "120 ms");
+    write_later(&file, &format!("{text}{broken}{broken}"));
+    assert!(app.files_changed());
+    assert_eq!(app.status, "files changed on disk: rescanned");
 }
 
 /// A field edit of SW-BRK-2's status, made as the editor's would be.

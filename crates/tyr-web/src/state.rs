@@ -1080,6 +1080,8 @@ impl Store {
             let row = (self.index).with_untracked(|i| i.find(&k).map(|r| (r.id.clone(), r.name())));
             if let Some((id, name)) = row
                 && !own.contains(&id)
+                // An address by id (a row of Activity from another project) gets the key.
+                && !id.starts_with(&n)
             {
                 self.toast(format!("{n} is now {name}"), false);
             }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{ExternalState, Snapshot};
-use crate::scan::Project;
+use crate::scan::{Document, Project};
 
 /// Items by id (hash, file, line), and the hashes of items without an id by file.
 type Index<'a> = (
@@ -138,7 +138,8 @@ pub fn externals_changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     ids
 }
 
-/// Whether a project that uses `a` finds the same in `b`.
+/// Whether a project that uses `a` finds the same in `b`. A document's fields count too: an
+/// item's derived fields may read them.
 fn reads_the_same(a: &std::sync::Arc<Project>, b: &std::sync::Arc<Project>) -> bool {
     std::sync::Arc::ptr_eq(a, b)
         || (a.model.reads_as(&b.model)
@@ -146,8 +147,10 @@ fn reads_the_same(a: &std::sync::Arc<Project>, b: &std::sync::Arc<Project>) -> b
             && a.docs.len() == b.docs.len()
             && (a.items.iter().zip(&b.items))
                 .all(|(x, y)| x.id == y.id && x.file == y.file && x.hash() == y.hash())
-            && (a.docs.iter().zip(&b.docs))
-                .all(|(x, y)| x.key == y.key && x.id == y.id && x.title == y.title))
+            && (a.docs.iter().zip(&b.docs)).all(|(x, y)| {
+                let attrs = |d: &Document| d.tag.as_ref().map(|t| t.attrs.clone());
+                x.key == y.key && x.id == y.id && x.title == y.title && attrs(x) == attrs(y)
+            }))
 }
 
 #[cfg(test)]
@@ -224,6 +227,61 @@ mod tests {
         );
         let back = Delta::between(ws.snapshot(), &before);
         assert_eq!(back.removed, vec![new_id]);
+    }
+
+    /// <tyr-item id="e831f0b1-4585-4e76-81f5-cabb1c2ca5fa" type="unittest">
+    /// An external project counts as read otherwise when an item, a document's field or its
+    /// model changed, and when it goes and comes back; not for prose alone, nor when it is
+    /// read again the same.
+    /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn externals_changed_by_what_they_say() {
+        let d = tempfile::tempdir().unwrap();
+        let (own, lib) = (d.path().join("own"), d.path().join("lib"));
+        let write = |f: &std::path::Path, text: &str| {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        };
+        let items = "items:\n  - {name: req, files: [markdown]}\n";
+        write(
+            &own.join("tyr-model.yaml"),
+            &format!("id: x/own\n{items}externals:\n  - {{id: x/lib, path: ../lib}}\n"),
+        );
+        let model = format!("id: x/lib\n{items}");
+        write(&lib.join("tyr-model.yaml"), &model);
+        let doc = |domain: &str, title: &str, prose: &str| {
+            let id = "0a1b2c3d-0000-4000-8000-000000000001";
+            let text = format!(
+                "# Lib\n\n<tyr-doc domain=\"{domain}\"/>\n\n{prose}\n\n\
+                 <tyr-item id=\"{id}\" type=\"req\">\n\n## {title}\n\n</tyr-item>\n"
+            );
+            write(&lib.join("a.md"), &text);
+        };
+        doc("pump", "One", "Some prose.");
+        let mut ws = Workspace::open(&own, Access::ReadOnly).unwrap();
+        let mut changed = |what: &str| {
+            let before = ws.snapshot().clone();
+            ws.refresh().unwrap();
+            let ids = externals_changed(&before, ws.snapshot());
+            assert!(ids.is_empty() || ids == ["x/lib"], "{what}: {ids:?}");
+            !ids.is_empty()
+        };
+        assert!(!changed("read again"));
+        doc("pump", "One", "Other prose.");
+        assert!(!changed("prose"));
+        doc("valve", "One", "Other prose.");
+        assert!(changed("a document's field"));
+        doc("valve", "Two", "Other prose.");
+        assert!(changed("an item"));
+        write(&lib.join("tyr-model.yaml"), &format!("name: Lib\n{model}"));
+        assert!(changed("the model"));
+        let away = d.path().join("away");
+        std::fs::rename(&lib, &away).unwrap();
+        assert!(changed("gone"));
+        assert!(!changed("still gone"));
+        std::fs::rename(&away, &lib).unwrap();
+        assert!(changed("back"));
     }
 
     /// <tyr-item id="f3dd3994-2a38-4082-9a44-3575f45cf3ee" type="unittest">

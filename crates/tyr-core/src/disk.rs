@@ -453,6 +453,18 @@ impl DiskState {
             && self.unreadable == other.unreadable
     }
 
+    /// Whether the opened project's own model and files stand as in `other`: what differs, if
+    /// anything, is in another project.
+    pub fn same_own(&self, other: &DiskState) -> bool {
+        let own = |s: &'_ DiskState| {
+            (s.entries.iter())
+                .filter(|e| e.member == 0 && !matches!(e.kind, Kind::Dir | Kind::Ignore))
+                .map(|e| (e.path.clone(), e.stamp))
+                .collect::<Vec<_>>()
+        };
+        own(self) == own(other)
+    }
+
     /// The state after a write that started from this one, the files `written` (written or
     /// removed, [`crate::edit::written_since`]) read again into `snap`: each written file
     /// is taken as read now (a removed one left out), and so is a directory it was written

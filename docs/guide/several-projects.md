@@ -423,7 +423,8 @@ which loads the opened project alone and checks no links into others.
 
 A change is listed once in the web UI's activity (`A`), in the project that changed, however
 many projects use it. A window that shows another project names the changed one, and its files:
-"Pump: changed reqs/pump.md"; click it to go there. When the change made that window's own check
+"Pump: changed reqs/pump.md"; where it changed items, a click opens the first. A second copy of a
+project that only one of the others uses is not served itself: a change there makes no row. When the change made that window's own check
 worse, a notice says so: "A change in Pump: check finds 2 more warnings"; Check and Review then
 list the links. The terminal UI shows one project: it lists that project's changes alone, and
 says the same of its check in the status line.

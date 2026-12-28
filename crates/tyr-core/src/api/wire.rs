@@ -238,21 +238,24 @@ impl CheckCounts {
         self.errors + self.gaps + self.warnings
     }
 
-    /// What there is more of than in `was`: "1 more error, 2 more warnings".
+    /// What there is more of than in `was`, and then less of: "1 more error, 2 fewer
+    /// warnings". None where there is more of nothing.
     pub fn more_than(&self, was: &CheckCounts) -> Option<String> {
         let kinds = [
             (self.errors, was.errors, "error"),
             (self.gaps, was.gaps, "gap"),
             (self.warnings, was.warnings, "warning"),
         ];
-        let more: Vec<String> = (kinds.into_iter())
-            .filter(|(now, was, _)| now > was)
-            .map(|(now, was, word)| {
-                let n = now - was;
-                format!("{n} more {word}{}", if n == 1 { "" } else { "s" })
-            })
-            .collect();
-        (!more.is_empty()).then(|| more.join(", "))
+        let say = |(a, b, word): (usize, usize, &str), how: &str| {
+            let n = a.checked_sub(b).filter(|n| *n > 0)?;
+            Some(format!("{n} {how} {word}{}", if n == 1 { "" } else { "s" }))
+        };
+        let mut said: Vec<String> = kinds.iter().filter_map(|k| say(*k, "more")).collect();
+        if said.is_empty() {
+            return None;
+        }
+        said.extend((kinds.iter()).filter_map(|&(now, was, w)| say((was, now, w), "fewer")));
+        Some(said.join(", "))
     }
 }
 

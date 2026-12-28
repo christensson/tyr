@@ -1612,9 +1612,10 @@ impl App {
         }
         self.tree.rebuild(&self.ws);
         self.recheck();
-        // Nothing changed here, but a project it uses may have made the check worse.
+        // No file changed here, but a project it uses may have made the check worse.
+        let elsewhere = outside && now.same_own(&self.disk);
         let said = said.or_else(|| {
-            let more = outside.then(|| self.check.found())?;
+            let more = elsewhere.then(|| self.check.found())?;
             tyr_core::api::activity::made_worse(&self.externals_changed(&was), &found, &more)
         });
         self.to_review = self.count_to_review();

@@ -113,7 +113,17 @@ impl Activity {
         let added: Vec<String> = (self.added.iter())
             .map(|id| name(id).unwrap_or_else(|| "a new item".to_string()))
             .collect();
-        describe(&added, &self.changed, &self.removed, &self.files)
+        // Named by a short id when it came (another project was shown): by its key now.
+        let changed: Vec<String> = (self.changed.iter())
+            .enumerate()
+            .map(|(k, was)| {
+                let id = self.items.get(self.added.len() + k);
+                (id.filter(|id| id.starts_with(was.as_str())))
+                    .and_then(|id| name(id))
+                    .unwrap_or_else(|| was.clone())
+            })
+            .collect();
+        describe(&added, &changed, &self.removed, &self.files)
     }
 
     /// What it did, for a UI that shows another project than this change's, called `name`:
@@ -430,8 +440,9 @@ mod tests {
     /// <tyr-item id="10c16e58-1803-4162-817a-288914687994" type="unittest">
     /// A change of another project that the one shown uses, with no items and no files, makes
     /// no row and marks nothing; that it made the check worse is said, naming the project and
-    /// what there is more of, and nothing where the check is as good as before. In a UI that
-    /// shows another project, a row names its project and files.
+    /// what there is more and fewer of, and nothing where there is more of nothing. In a UI that
+    /// shows another project, a row names its project and files, and its items by key once
+    /// its project is shown.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
@@ -459,7 +470,7 @@ mod tests {
         };
         assert_eq!(
             said(&["Pump"], counts(0, 3, 1), counts(1, 0, 3)).as_deref(),
-            Some("A change in Pump: check finds 1 more error, 2 more warnings")
+            Some("A change in Pump: check finds 1 more error, 2 more warnings, 3 fewer gaps")
         );
         assert_eq!(
             said(&["Pump", "Valve"], counts(0, 0, 0), counts(0, 2, 0)).as_deref(),
@@ -473,5 +484,14 @@ mod tests {
 
         let other = activity(By::Disk, "q", &["a"], false);
         assert_eq!(other.summary_elsewhere("Pump"), "Pump: changed a.md");
+        // Once its project is shown, its items have names.
+        let delta = Delta {
+            changed: vec!["0a1b2c3d-1".into()],
+            ..Default::default()
+        };
+        let short = |id: &str| id[..8].to_string();
+        let row = Activity::from_delta(0, By::Disk, "", "q", &delta, &[], short);
+        assert_eq!(row.summary(|_| None), "changed 0a1b2c3d");
+        assert_eq!(row.summary(|_| Some("SW-1".into())), "changed SW-1");
     }
 }
