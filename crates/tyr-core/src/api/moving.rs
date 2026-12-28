@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::place::{self, At, Place};
 use super::{ItemSummary, Workspace};
 use crate::edit::MoveTo;
+use crate::scan::{Link, RawFieldValue};
 use crate::{Result, bail};
 
 /// How many of the items a query found the answer lists.
@@ -373,13 +374,18 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
         crate::edit::written();
         ws.refresh_written()?;
-        // Each item reads where it lands as it did: text, fields, links, fingerprint.
+        // Each item reads where it lands as it did: text, fields, links, fingerprint, and
+        // the attributes tyr does not know.
         for (id, was) in ids.iter().zip(&before) {
             let now = ws.graph().by_id.get(id).copied();
-            if now.map(|i| shape(ws, i)).as_ref() != Some(was) {
+            let changed = match now {
+                Some(i) => was.differs(&shape(ws, i)),
+                None => Some("its tags".to_string()),
+            };
+            if let Some(changed) = changed {
                 bail!(
                     NotAllowed,
-                    "{} would not read the same in {rel} (its text, fields or links would change); move it by editing the files",
+                    "{} would not read the same in {rel} ({changed} would change); move it by editing the files",
                     was.name
                 );
             }
@@ -493,30 +499,89 @@ pub fn type_allowed_in(
 }
 
 /// What must not change when an item moves.
-#[derive(Debug, PartialEq)]
 struct Shape {
     name: String,
+    obsolete: bool,
     fingerprint: String,
     fields: std::collections::BTreeMap<String, serde_json::Value>,
-    links: Vec<(String, String, Option<String>, Option<String>)>,
+    /// Each field as written, one given twice too.
+    raw_fields: Vec<RawFieldValue>,
+    links: Vec<Link>,
 }
 
 fn shape(ws: &Workspace, i: usize) -> Shape {
     let it = ws.item(i);
     Shape {
         name: name(ws.summary(i)),
+        obsolete: it.obsolete,
         fingerprint: crate::review::fingerprint(&ws.project().model, it),
         fields: it.fields.clone(),
-        links: (it.links.iter())
-            .map(|l| {
-                (
-                    l.link_type.clone(),
-                    l.target.clone(),
-                    l.project.clone(),
-                    l.reviewed.clone(),
-                )
-            })
-            .collect(),
+        raw_fields: it.raw_fields.clone(),
+        links: it.links.clone(),
+    }
+}
+
+impl Shape {
+    /// What of the item reads otherwise in `now`, in words; `None` when nothing does.
+    /// Taken apart by name, without `..`: a new part does not compile until it is decided
+    /// here whether a move must keep it.
+    fn differs(&self, now: &Shape) -> Option<String> {
+        let Shape {
+            name,
+            obsolete,
+            fingerprint,
+            fields,
+            raw_fields,
+            links,
+        } = self;
+        let field = |f: &RawFieldValue| {
+            let RawFieldValue {
+                name,
+                value,
+                unknown,
+                // A value in an attribute of `<tyr-field>` is written as its text.
+                node: _,
+                line: _,
+                col: _,
+            } = f;
+            (name.clone(), value.clone(), unknown.clone())
+        };
+        let link = |l: &Link| {
+            let Link {
+                link_type,
+                target,
+                project,
+                reviewed,
+                text,
+                unknown,
+                nth: _,
+                line: _,
+                col: _,
+            } = l;
+            let whole = (target, project, reviewed, text, unknown);
+            (link_type.clone(), format!("{whole:?}"))
+        };
+        for (n, f) in raw_fields.iter().enumerate() {
+            if now.raw_fields.get(n).map(field) != Some(field(f)) {
+                return Some(format!("its field `{}`", f.name));
+            }
+        }
+        for (n, l) in links.iter().enumerate() {
+            if now.links.get(n).map(link) != Some(link(l)) {
+                let to = crate::scan::short_id(&l.target);
+                return Some(format!("its `{}` link to {to}", l.link_type));
+            }
+        }
+        if raw_fields.len() != now.raw_fields.len() || *fields != now.fields {
+            return Some("its fields".into());
+        }
+        if links.len() != now.links.len() {
+            return Some("its links".into());
+        }
+        if *obsolete != now.obsolete {
+            return Some("whether it is obsolete".into());
+        }
+        (*name != now.name || *fingerprint != now.fingerprint).then(|| "its text".into())
     }
 }
 

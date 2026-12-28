@@ -407,6 +407,7 @@ mod tests {
             project: None,
             reviewed: reviewed.map(String::from),
             text: None,
+            unknown: Vec::new(),
             nth: 0,
             line: 1,
             col: 1,
@@ -539,7 +540,8 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// references' targets change it; trailing spaces, blank lines, indentation, CRLF, a
         /// byte-order mark, the tag style, comment markers, another file, attribute order or
         /// form, the order of several values, fields marked `suspect: false`, derived
-        /// fields, a reference's text, its own links and obsolete do not; the item's type
+        /// fields, a reference's text, its own links, attributes tyr does not know and
+        /// obsolete do not; the item's type
         /// does (the current form, `v2:`). Three fingerprints are pinned by value.
         /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
         /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
@@ -670,6 +672,18 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     "more blank lines",
                     Same,
                     vec![("a.md", text("\n\n- at", "\n\n\n\n- at"))],
+                ),
+                (
+                    "attributes tyr does not know on a field and a link",
+                    Same,
+                    vec![(
+                        "a.md",
+                        md(
+                            "",
+                            &format!("<tyr-field name=\"asil\" x-by=\"tool\">B</tyr-field>\n{TEXT}\n<tyr-link type=\"refines\" target=\"{R2}\" x-seen=\"1\"/>"),
+                        )
+                        .into_bytes(),
+                    )],
                 ),
                 (
                     "blank lines at the ends",
@@ -835,6 +849,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                 project: None,
                 reviewed: Some(OLD.into()),
                 text: None,
+                unknown: Vec::new(),
                 nth: 0,
                 line: 1,
                 col: 1,

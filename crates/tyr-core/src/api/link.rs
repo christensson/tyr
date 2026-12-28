@@ -412,6 +412,7 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
                 project: to.project.clone(),
                 reviewed,
                 text,
+                unknown: Vec::new(),
             },
         )?;
     }

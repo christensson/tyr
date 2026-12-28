@@ -20,6 +20,7 @@ pub fn add_link(
             project: None,
             reviewed: None,
             text: None,
+            unknown: Vec::new(),
         },
     )
 }
@@ -44,13 +45,7 @@ pub(super) fn link_edit(doc: &Doc, it: &RawItem, link: &NewLink) -> Result<ItemE
             id()
         );
     }
-    let tag = link_tag_to(
-        &link.link_type,
-        &link.target,
-        link.project.as_deref(),
-        link.reviewed.as_deref(),
-        link.text.as_deref(),
-    );
+    let tag = link.tag();
     // In a Markdown tag block, into the close tag's block; elsewhere after the last link.
     let fenced = doc.layout.markdown && doc.block_at(close.start).is_some();
     let place = match it.links.iter().max_by_key(|l| l.span.end) {

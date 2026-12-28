@@ -33,13 +33,19 @@ pub struct RawLink {
     pub content: Option<Range<usize>>,
     /// That text, cleaned as a field's value is; `None` when self-closing or empty.
     pub text: Option<String>,
+    /// The attributes tyr does not know, as [`RawItem::attrs`]: every edit keeps them.
+    pub unknown: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawField {
     pub name: Option<String>,
     pub value: String,
+    /// Written with a `value` attribute and with text, which is reported and not read.
+    pub unread_text: bool,
     pub span: Range<usize>,
+    /// The attributes tyr does not know, as [`RawItem::attrs`]: every edit keeps them.
+    pub unknown: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -703,6 +709,10 @@ pub fn parse(views: &Views) -> Parsed {
                 };
                 // Each attribute is asked for once: its value is taken, not copied.
                 let mut attrs = tag.attrs;
+                let known = known_attributes(tag.name).map_or(&[][..], |(_, known)| known);
+                let unknown = attrs
+                    .extract_if(.., |(k, _)| !known.contains(&k.as_str()))
+                    .collect();
                 let mut get = |k: &str| {
                     attrs
                         .iter_mut()
@@ -723,12 +733,15 @@ pub fn parse(views: &Views) -> Parsed {
                         open: tag.span.clone(),
                         content: inner,
                         text,
+                        unknown,
                     });
                 } else {
+                    let mut unread_text = false;
                     let value = match (get("value"), inner) {
                         (Some(v), None) => v,
                         (Some(v), Some(r)) => {
                             if !clean_block(&views.data[r]).is_empty() {
+                                unread_text = true;
                                 issue(
                                     &mut out,
                                     tag.span.start,
@@ -744,7 +757,9 @@ pub fn parse(views: &Views) -> Parsed {
                     it.fields.push(RawField {
                         name: get("name"),
                         value,
+                        unread_text,
                         span: tag.span.start..end,
+                        unknown,
                     });
                 }
             }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::lock::cut_off::{self, Planned};
+use crate::parse::{RawField, RawLink};
 
 /// Remove an item from its Markdown file: its tags, its text and one blank line. An item
 /// that shares a tag block with another gets blocks of its own first, so that the other
@@ -397,32 +398,147 @@ fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result
     Ok(out)
 }
 
-/// The item `raw` as a new item to render in another file type: its text as the data view
-/// reads it, its attributes and field nodes, its links with their fingerprints and text.
-fn as_new_item(raw: &RawItem) -> NewItem<'_> {
-    NewItem {
+/// The item `raw` of `doc` as a new item to render in another file type: its text as the
+/// data view reads it, its attributes and field nodes, its links with their fingerprints and
+/// text, and what attributes of these tyr does not know. Refused where a part of it is
+/// none that a new item has. Taken apart by name, without `..`: a new part of an item does
+/// not compile until it is decided here how it moves.
+fn as_new_item<'a>(model: &Model, doc: &Doc, raw: &'a RawItem) -> Result<NewItem<'a>> {
+    let RawItem {
+        attrs,
+        links,
+        fields,
+        data,
+        open: _,
+        body: _,
+        close: _,
+    } = raw;
+    let refuse = |at: usize, what: &str| {
+        let line = doc.text[..at].matches('\n').count() + 1;
+        err!(
+            NotAllowed,
+            "{} would lose a tag in the move: {what} ({}:{line}); correct it first",
+            name_in(model, doc, raw),
+            model.rel_path(&doc.path)
+        )
+    };
+    let node = |f: &RawField| {
+        let RawField {
+            name,
+            value,
+            unread_text,
+            span,
+            unknown,
+        } = f;
+        let Some(name) = name else {
+            return Err(refuse(span.start, "a <tyr-field> without a name"));
+        };
+        if *unread_text {
+            let both = "a <tyr-field> with both a value attribute and text";
+            return Err(refuse(span.start, both));
+        }
+        Ok(NewField {
+            name: name.clone(),
+            value: value.clone(),
+            unknown: unknown.clone(),
+        })
+    };
+    let link = |l: &RawLink| {
+        let RawLink {
+            link_type,
+            target,
+            project,
+            reviewed,
+            text,
+            unknown,
+            span,
+            open: _,
+            content: _,
+        } = l;
+        let (Some(link_type), Some(target)) = (link_type, target) else {
+            return Err(refuse(
+                span.start,
+                "a <tyr-link> without a type or a target",
+            ));
+        };
+        Ok(NewLink {
+            link_type: link_type.clone(),
+            target: target.clone(),
+            project: project.clone(),
+            reviewed: reviewed.clone(),
+            text: text.clone(),
+            unknown: unknown.clone(),
+        })
+    };
+    Ok(NewItem {
         id: raw.attr("id").unwrap_or_default().to_string(),
         item_type: raw.attr("type").unwrap_or_default(),
-        body: raw.data.clone(),
-        attr_fields: (raw.attrs.iter())
+        body: data.clone(),
+        attr_fields: (attrs.iter())
             .filter(|(k, _)| k != "id" && k != "type")
             .cloned()
             .collect(),
-        node_fields: (raw.fields.iter())
-            .filter_map(|f| Some((f.name.clone()?, f.value.clone())))
-            .collect(),
-        links: (raw.links.iter())
-            .filter_map(|l| {
-                Some(NewLink {
-                    link_type: l.link_type.clone()?,
-                    target: l.target.clone()?,
-                    project: l.project.clone(),
-                    reviewed: l.reviewed.clone(),
-                    text: l.text.clone(),
-                })
-            })
-            .collect(),
+        node_fields: fields.iter().map(node).collect::<Result<_>>()?,
+        links: links.iter().map(link).collect::<Result<_>>()?,
+    })
+}
+
+/// How messages name the item `raw` of `doc`: its key, else its short id.
+fn name_in(model: &Model, doc: &Doc, raw: &RawItem) -> String {
+    let id = raw.attr("id").unwrap_or_default();
+    (doc.position(id).ok())
+        .and_then(|k| crate::graph::key_in(model, &doc.parsed.items[k]))
+        .unwrap_or_else(|| crate::scan::short_id(id).to_string())
+}
+
+/// Why the source file at `to` did not take the item `name`, when a value in its tags is why: it is of several lines, of which only the first would get the comment's marker,
+/// or it holds what opens or closes a comment there. The value is named by its tag.
+fn cannot_hold(model: &Model, to: &Path, name: &str, item: &NewItem) -> Option<crate::Error> {
+    let ft = model.file_type_for(to).filter(|ft| !ft.is_markdown())?;
+    // An item there without an end takes any new one for a part of itself.
+    let open_there = |d: &Doc| d.parsed.raw.iter().any(|r| r.close.is_none());
+    if crate::store::exists(to) && Doc::load(model, to).is_ok_and(|d| open_there(&d)) {
+        return None;
     }
+    let mut marks: Vec<String> = Vec::new();
+    for style in ft.format.comment_styles() {
+        if let CommentStyle::Block { open, close, .. } = style {
+            marks.extend([close, open]);
+        }
+    }
+    let why = |v: &str| match v.contains('\n') {
+        true => Some("several lines".to_string()),
+        false => (marks.iter().find(|m| v.contains(m.as_str()))).map(|m| format!("`{m}` in it")),
+    };
+    let mut values: Vec<(String, &str)> = Vec::new();
+    for (k, v) in &item.attr_fields {
+        values.push((format!("the attribute `{k}`"), v));
+    }
+    for f in &item.node_fields {
+        values.push((format!("the field `{}`", f.name), &f.value));
+        for (k, v) in &f.unknown {
+            values.push((format!("the attribute `{k}` of the field `{}`", f.name), v));
+        }
+    }
+    for l in &item.links {
+        let link = format!(
+            "`{}` link to {}",
+            l.link_type,
+            crate::scan::short_id(&l.target)
+        );
+        if let Some(t) = &l.text {
+            values.push((format!("the text of the {link}"), t));
+        }
+        for (k, v) in &l.unknown {
+            values.push((format!("the attribute `{k}` of the {link}"), v));
+        }
+    }
+    let (what, why) = (values.into_iter()).find_map(|(what, v)| Some((what, why(v)?)))?;
+    Some(err!(
+        NotAllowed,
+        "{name} cannot be written in {}: {what} has {why}, which its comments cannot hold; change that first",
+        model.rel_path(to)
+    ))
 }
 
 /// `doc` with the Markdown item `id` in tag blocks of its own, where it shares one with
@@ -526,9 +642,10 @@ pub(super) fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
 
 /// Why an item whose tags share a line, or a block that cannot be taken apart, stays.
 pub(super) fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
-    let name = (doc.position(id).ok())
-        .and_then(|k| crate::graph::key_in(model, &doc.parsed.items[k]))
-        .unwrap_or_else(|| crate::scan::short_id(id).to_string());
+    let name = (doc.item(id)).map_or_else(
+        |_| crate::scan::short_id(id).to_string(),
+        |raw| name_in(model, doc, raw),
+    );
     err!(
         NotAllowed,
         "the tags of item {name} share a line with other tags in {}; put them on lines of their own in the file first",
@@ -613,6 +730,12 @@ fn terminated(raw: &RawItem, id: &str) -> Result<()> {
 pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo) -> Result<()> {
     let mut src = Doc::load(model, from)?;
     let mut place = place.clone();
+    let rewritten =
+        !(src.layout.markdown && model.file_type_for(to).is_some_and(FileType::is_markdown));
+    if rewritten {
+        // What cannot be written again, by its line in the file as it stands.
+        as_new_item(model, &src, src.item(id)?)?;
+    }
     if let Some((apart, cuts)) = in_own_blocks(model, &src, id)? {
         src = apart;
         if let MoveTo::Under { line, .. } = &mut place
@@ -661,7 +784,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     }
     // The problems the item brings along, such as a comment in its tag block.
     let taken = parse_problems(&src).saturating_sub(parse_problems(&left));
-    if src.layout.markdown && to_markdown {
+    if !rewritten {
         let block = src.text[src.item_span(&raw)].to_string();
         let block = if block.ends_with('\n') {
             block
@@ -717,7 +840,16 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         return Ok(());
     }
     // Written again in the destination's style.
-    let item = as_new_item(&raw);
+    let item = as_new_item(model, &src, &raw)?;
+    let insert = |placement: &Placement| {
+        let name = || name_in(model, &src, &raw);
+        insert_item(model, placement, &item).map_err(|e| match e.kind {
+            crate::ErrorKind::NotAllowed | crate::ErrorKind::InvalidInput => {
+                cannot_hold(model, to, &name(), &item).unwrap_or(e)
+            }
+            _ => e,
+        })
+    };
     let placement = match &place {
         MoveTo::Line(line) => Placement::AtLine {
             path: to.to_path_buf(),
@@ -753,13 +885,13 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     }
     if from == to {
         write_source(&src, &rest, model, Some(left))?;
-        insert_item(model, &placement, &item)?;
+        insert(&placement)?;
         return Ok(());
     }
     let there = crate::store::read(to).ok();
     let was = there.as_deref().map_or(Was::Absent, Was::Text);
     both_files(model, to, was, &src)?;
-    insert_item(model, &placement, &item)?;
+    insert(&placement)?;
     write_source(&src, &rest, model, Some(left))
 }
 

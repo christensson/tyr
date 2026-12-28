@@ -23,6 +23,7 @@ mod list;
 mod many;
 mod merges;
 mod model;
+mod moves;
 mod outdated;
 mod pins;
 mod project;

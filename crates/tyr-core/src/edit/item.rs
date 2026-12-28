@@ -11,9 +11,48 @@ pub struct NewItem<'a> {
     /// Fields written as attributes on the item tag.
     pub attr_fields: Vec<(String, String)>,
     /// Fields written as visible `<tyr-field>` lines.
-    pub node_fields: Vec<(String, String)>,
-    /// Links, local and into other projects.
+    pub node_fields: Vec<NewField>,
+    /// Links, local and into other projects, in the order they are written.
     pub links: Vec<NewLink>,
+}
+
+/// A visible field of a new item.
+#[derive(Debug, Clone)]
+pub struct NewField {
+    pub name: String,
+    pub value: String,
+    /// The attributes tyr does not know that the field had where the item was.
+    pub unknown: Vec<(String, String)>,
+}
+
+impl NewField {
+    pub fn new(name: impl Into<String>, value: impl Into<String>) -> NewField {
+        NewField {
+            name: name.into(),
+            value: value.into(),
+            unknown: Vec::new(),
+        }
+    }
+
+    fn tag(&self) -> String {
+        let NewField {
+            name,
+            value,
+            unknown,
+        } = self;
+        format!(
+            "<tyr-field name=\"{}\"{}>{value}</tyr-field>",
+            escape_attr(name),
+            attributes(unknown)
+        )
+    }
+}
+
+/// `attrs` as they follow others in a tag: each after a space.
+fn attributes(attrs: &[(String, String)]) -> String {
+    (attrs.iter())
+        .map(|(k, v)| format!(" {k}=\"{}\"", escape_attr(v)))
+        .collect()
 }
 
 /// A link of a new item, or one to add.
@@ -28,6 +67,33 @@ pub struct NewLink {
     pub reviewed: Option<String>,
     /// The target's key, written between the tags with `link_text: true` (ADR 0016).
     pub text: Option<String>,
+    /// The attributes tyr does not know that the link had where the item was.
+    pub unknown: Vec<(String, String)>,
+}
+
+impl NewLink {
+    pub(super) fn tag(&self) -> String {
+        let NewLink {
+            link_type,
+            target,
+            project,
+            reviewed,
+            text,
+            unknown,
+        } = self;
+        let mut attrs = vec![
+            ("type".to_string(), link_type.clone()),
+            ("target".to_string(), target.clone()),
+        ];
+        attrs.extend(project.iter().map(|p| ("project".to_string(), p.clone())));
+        attrs.extend(reviewed.iter().map(|r| ("reviewed".to_string(), r.clone())));
+        attrs.extend(unknown.iter().cloned());
+        let end = match text {
+            Some(t) => format!(">{t}</tyr-link>"),
+            None => "/>".to_string(),
+        };
+        format!("<tyr-link{}{end}", attributes(&attrs))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -70,39 +136,6 @@ pub fn code_span(tag: &str) -> String {
     }
 }
 
-pub fn link_tag(link_type: &str, target: &str) -> String {
-    link_tag_to(link_type, target, None, None, None)
-}
-
-/// A link tag; `project` is the id of the target's project when it is another one,
-/// `reviewed` the target's fingerprint for a link of a reviewed type, and `text` what goes
-/// between the tags (the target's key, with `link_text: true`).
-pub fn link_tag_to(
-    link_type: &str,
-    target: &str,
-    project: Option<&str>,
-    reviewed: Option<&str>,
-    text: Option<&str>,
-) -> String {
-    let project = match project {
-        Some(p) => format!(" project=\"{}\"", escape_attr(p)),
-        None => String::new(),
-    };
-    let reviewed = match reviewed {
-        Some(r) => format!(" reviewed=\"{}\"", escape_attr(r)),
-        None => String::new(),
-    };
-    let end = match text {
-        Some(t) => format!(">{t}</tyr-link>"),
-        None => "/>".to_string(),
-    };
-    format!(
-        "<tyr-link type=\"{}\" target=\"{}\"{project}{reviewed}{end}",
-        escape_attr(link_type),
-        escape_attr(target)
-    )
-}
-
 /// The lines of a new item, without prefix or line endings. The opening tag is wrapped when
 /// it is longer than `first_avail` (the line width less the prefix the caller adds).
 pub fn item_lines(
@@ -127,23 +160,8 @@ pub fn item_lines(
     let open = wrap_open_tag("<tyr-item", &attrs, ">", first_avail);
 
     let md = layout.markdown;
-    let mut nodes: Vec<String> = item
-        .node_fields
-        .iter()
-        .map(|(k, v)| format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(k)))
-        .collect();
-    // Local links first, then links into other projects.
-    let (local, external): (Vec<&NewLink>, Vec<&NewLink>) =
-        item.links.iter().partition(|l| l.project.is_none());
-    nodes.extend(local.into_iter().chain(external).map(|l| {
-        link_tag_to(
-            &l.link_type,
-            &l.target,
-            l.project.as_deref(),
-            l.reviewed.as_deref(),
-            l.text.as_deref(),
-        )
-    }));
+    let mut nodes: Vec<String> = item.node_fields.iter().map(NewField::tag).collect();
+    nodes.extend(item.links.iter().map(NewLink::tag));
     nodes.push("</tyr-item>".into());
     let body = item.body.trim_end().lines().map(str::to_string);
     if md && tags == TagStyle::Fenced {
@@ -1101,6 +1119,10 @@ fn written<'a>(
             "the item's text holds a <tyr-link> tag; give links with `link`, or write the tag as code, between backticks"
         );
     }
+    // Each attribute tyr does not know that came with the item, and is read, is one more.
+    let unknown = |n: usize, attrs: &Vec<_>| n + attrs.len();
+    let before = it.fields.iter().map(|f| &f.unknown).fold(before, unknown);
+    let before = it.links.iter().map(|l| &l.unknown).fold(before, unknown);
     if parse_problems(check) > before
         && let Some(message) = crate::parse::unknown_in_text(&item.body)
     {

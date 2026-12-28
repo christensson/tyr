@@ -874,6 +874,7 @@ fn many_changes_write_what_one_by_one_does() {
                     project: None,
                     reviewed: Some("v2:sha256:0123456789abcdef".into()),
                     text: None,
+                    unknown: Vec::new(),
                 })
             };
             let unlink = || Change::Unlink {

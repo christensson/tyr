@@ -537,10 +537,12 @@ pub enum Command {
     /// fingerprints stay as they were. Between Markdown files its bytes move as they are;
     /// into or out of a source file it is written again in that file's comment style, there
     /// also above the function on a line (--line); the code itself stays where it is.
+    /// Attributes tyr does not know move with it.
     /// A moved title keeps its level; the answer says when the item beside it has another.
     /// Several items keep the order given. Refused where the model does not allow the
     /// item's type, when the item shares its comment with other text or a line with
-    /// another's tags, and when it would not read the same where it lands; all or nothing. A
+    /// another's tags, and when it would not read the same where it lands, naming what the
+    /// file cannot hold; all or nothing. A
     /// chapter (a heading with its prose and items) moves with `tyr doc FILE --move HEADING`.
     #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "under", "line", "to"])))]
     Move(MoveCli),

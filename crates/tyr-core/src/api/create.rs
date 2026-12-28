@@ -164,7 +164,9 @@ impl<'w> Prepared<'w> {
                 item_type: &def.name,
                 body,
                 attr_fields,
-                node_fields,
+                node_fields: (node_fields.into_iter())
+                    .map(|(name, value)| edit::NewField::new(name, value))
+                    .collect(),
                 links: self.links,
             },
         )
@@ -756,8 +758,12 @@ pub(crate) fn prepare<'w>(
             project: target.project,
             reviewed,
             text,
+            unknown: Vec::new(),
         });
     }
+
+    // Those into other projects last.
+    links.sort_by_key(|l: &edit::NewLink| l.project.is_some());
 
     Ok(Prepared {
         def,

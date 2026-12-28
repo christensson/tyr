@@ -289,17 +289,7 @@ fn around_text(doc: &Doc, item: &NewItem, heading: Option<&str>) -> (String, Str
         body: MARK.to_string(),
         attr_fields: item.attr_fields.clone(),
         node_fields: item.node_fields.clone(),
-        links: item
-            .links
-            .iter()
-            .map(|l| NewLink {
-                link_type: l.link_type.clone(),
-                target: l.target.clone(),
-                project: l.project.clone(),
-                reviewed: l.reviewed.clone(),
-                text: l.text.clone(),
-            })
-            .collect(),
+        links: item.links.clone(),
     };
     let lines = item_lines(
         &doc.layout,
@@ -619,7 +609,7 @@ mod tests {
                     continue;
                 };
                 let field = |r: &crate::parse::RawField| {
-                    (r.name.clone().unwrap_or_default(), r.value.clone())
+                    NewField::new(r.name.clone().unwrap_or_default(), r.value.clone())
                 };
                 let item = NewItem {
                     id: id.clone(),
@@ -637,6 +627,7 @@ mod tests {
                             project: l.project.clone(),
                             reviewed: l.reviewed.clone(),
                             text: None,
+                            unknown: Vec::new(),
                         })
                         .collect(),
                 };
@@ -685,7 +676,7 @@ mod tests {
                     item_type: "x",
                     body: String::new(),
                     attr_fields: vec![("status".into(), "draft".into())],
-                    node_fields: vec![("key".into(), "X-1".into())],
+                    node_fields: vec![NewField::new("key", "X-1")],
                     links: Vec::new(),
                 };
                 let at = spots[0].range.clone();

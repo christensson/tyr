@@ -35,6 +35,10 @@ pub struct Link {
     /// by tyr (ADR 0016).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Its attributes tyr does not know, as written: `check` warns of them and every edit
+    /// keeps them.
+    #[serde(skip)]
+    pub unknown: Vec<(String, String)>,
     /// Its index among the item's `<tyr-link>` tags as written (`RawItem::links`).
     #[serde(skip)]
     pub nth: usize,
@@ -53,6 +57,8 @@ pub struct RawFieldValue {
     pub col: usize,
     /// True if written as `<tyr-field>`, false if as an attribute.
     pub node: bool,
+    /// The attributes of its `<tyr-field>` tyr does not know, as [`Link::unknown`].
+    pub unknown: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -790,6 +796,7 @@ pub(crate) fn scan_text_views(
                     line,
                     col,
                     node: false,
+                    unknown: Vec::new(),
                 });
             }
         }
@@ -802,6 +809,7 @@ pub(crate) fn scan_text_views(
                     line: fl,
                     col: fc,
                     node: true,
+                    unknown: f.unknown.clone(),
                 }),
                 None => diagnostics.push(Diagnostic {
                     item: None,
@@ -828,6 +836,7 @@ pub(crate) fn scan_text_views(
                         .filter(|p| !p.is_empty()),
                     reviewed: l.reviewed.as_ref().map(|r| r.trim().to_string()),
                     text: l.text.clone(),
+                    unknown: l.unknown.clone(),
                     nth,
                     line: ll,
                     col: lc,
@@ -1090,6 +1099,7 @@ pub(crate) fn scan_text_views(
                 line,
                 col,
                 node: false,
+                unknown: Vec::new(),
             })
             .collect()
     });

@@ -1079,13 +1079,25 @@ mod tests {
         Model::from_str(&yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
     }
 
+    /// A `refines` link to `B`, in the project `project`.
+    fn to_b(project: Option<&str>) -> NewLink {
+        NewLink {
+            link_type: "refines".into(),
+            target: B.into(),
+            project: project.map(str::to_string),
+            reviewed: None,
+            text: None,
+            unknown: Vec::new(),
+        }
+    }
+
     fn item<'a>(id: &str, t: &'a str, links: Vec<(String, String)>) -> NewItem<'a> {
         NewItem {
             id: id.into(),
             item_type: t,
             body: "Title\n\nText.".into(),
             attr_fields: vec![("asil".into(), "B".into())],
-            node_fields: vec![("key".into(), "REQ-A-1".into())],
+            node_fields: vec![NewField::new("key", "REQ-A-1")],
             links: links
                 .into_iter()
                 .map(|(link_type, target)| NewLink {
@@ -1094,6 +1106,7 @@ mod tests {
                     project: None,
                     reviewed: None,
                     text: None,
+                    unknown: Vec::new(),
                 })
                 .collect(),
         }
@@ -1198,7 +1211,11 @@ mod tests {
     #[test]
     fn link_text_written_raw() {
         assert_eq!(
-            link_tag_to("refines", B, None, None, Some("R&1")),
+            NewLink {
+                text: Some("R&1".into()),
+                ..to_b(None)
+            }
+            .tag(),
             format!("<tyr-link type=\"refines\" target=\"{B}\">R&1</tyr-link>")
         );
     }
@@ -1216,14 +1233,7 @@ mod tests {
         let m = model(d.path());
         let external =
             format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
-        assert_eq!(
-            link_tag_to("refines", B, Some("org/up-stream"), None, None),
-            external
-        );
-        assert_eq!(
-            link_tag_to("refines", B, None, None, None),
-            link_tag("refines", B)
-        );
+        assert_eq!(to_b(Some("org/up-stream")).tag(), external);
         for (file, new_file) in [("r.md", "n.md"), ("t.py", "n.py")] {
             let p = d.path().join(file);
             insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
@@ -1233,6 +1243,7 @@ mod tests {
                 project: Some("org/up-stream".into()),
                 reviewed: None,
                 text: None,
+                unknown: Vec::new(),
             };
             add_link_to(&m, &p, A, &up).unwrap();
             add_link(&m, &p, A, "verifies", C).unwrap();
@@ -1282,6 +1293,7 @@ mod tests {
                 project: Some("org/up-stream".into()),
                 reviewed: None,
                 text: None,
+                unknown: Vec::new(),
             });
             insert_item(&m, &Placement::Append(n.clone()), &new).unwrap();
             assert_eq!(

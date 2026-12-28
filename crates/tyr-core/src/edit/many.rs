@@ -528,6 +528,7 @@ mod tests {
             project: None,
             reviewed: None,
             text: None,
+            unknown: Vec::new(),
         };
         ItemChanges {
             id: id(n),

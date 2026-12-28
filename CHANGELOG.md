@@ -814,6 +814,11 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr move` into or out of a source file lost the attributes tyr does not know on an item's fields
+  and links (another tool's `<tyr-link … x-seen="1"/>`), and a link without a target or a field
+  without a name, without a word. The attributes now move along, and what the file cannot hold,
+  such as a value of several lines in `//` comments, is named and the move refused. An item whose
+  link into another project stands before one into its own can be moved too: it was refused.
 - The web UI followed a change of a definition that the project shown takes from another project's
   model only after a reload of the page: its forms offered the values from before. A document that
   shows a linked project's items stayed as it was read, too.

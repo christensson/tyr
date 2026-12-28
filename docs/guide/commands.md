@@ -439,8 +439,11 @@ fields and links go (it turns an item made with `--prose` back into text).
 
 Several keep the order given; items there already are left, saying so. The title's level
 stays too, so links to them and review fingerprints stay current. Into or out of a source
-file an item is written in that file's comment style; in a source file it goes after an item,
-above code or at the end, not before one, and the answer names the code (`above fn a`). A
+file an item is written in that file's comment style, with all that its tags hold, also
+attributes tyr does not know (another tool's). What the file's comments cannot hold, such as a
+value of several lines in `//` comments, is named and the move refused. In a source file an item
+goes after another, above code or at the end, not before one, and the answer names the code
+(`above fn a`). A
 comment left with nothing in it goes too: moved back, a file laid out as tyr does is as it was (another may differ in blank lines or in the comment's style). It is refused where the item type's files or paths forbid the
 destination; all or nothing; a file left empty is removed. References now out of date are
 reported (`tyr check --fix` rewrites them). In the terminal UI: `m` in the actions menu.

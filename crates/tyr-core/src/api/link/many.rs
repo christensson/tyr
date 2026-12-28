@@ -214,6 +214,7 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
                 project: t.project.clone(),
                 reviewed: print,
                 text: text.clone(),
+                unknown: Vec::new(),
             }));
         }
         if !changes.is_empty() {
