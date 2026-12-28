@@ -28,8 +28,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
-    ChapterSays, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs, NarrowArgs,
-    OpAnswer, PlacesArgs, Source,
+    ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs,
+    NarrowArgs, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -235,6 +235,7 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
+                .route("/api/v1/projects/{project}/ops/deleting", post(deleting))
                 .route("/api/v1/projects/{project}/ops/groups", post(groups))
                 .route("/api/v1/projects/{project}/ops/narrow", post(narrow))
                 .route("/api/v1/projects/{project}/ops/shown", post(shown))
@@ -541,6 +542,27 @@ async fn downstream(
             .map_err(|e| tyr_core::err!(InvalidInput, "downstream: {e}"))?;
         let ways = tyr_core::api::downstream::likely(ws, &args.item)?;
         serde_json::to_value(ways).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/deleting`: what deleting an item would do ([`DeletingArgs`]), for the question
+/// the web UI asks first.
+async fn deleting(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: DeletingArgs = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "deleting: {e}"))?;
+        let look = tyr_core::api::delete::look(ws, &args.item)?;
+        serde_json::to_value(look).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

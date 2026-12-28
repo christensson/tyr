@@ -620,6 +620,52 @@ async fn a_link_is_read_as_it_is_judged() {
     assert!(tyr_core::api::ops::find("judged").is_err());
 }
 
+/// <tyr-item id="0a87c86c-19cf-4c5b-94ea-65d23ded0976" type="unittest">
+/// The web UI asks what a delete would do before it asks the user: what goes of a test, the
+/// function that stays, the target that loses its last test and the item's hash. An item that
+/// others link to is refused there already, and an argument it does not know. It is no operation
+/// of the registry.
+/// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_delete_would_do_is_asked_first() {
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/deleting",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let r = ask(r#"{"item":"a40ea637"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let says: Vec<&str> = (v["result"]["says"].as_array().unwrap().iter())
+        .map(|s| s["text"].as_str().unwrap())
+        .collect();
+    let all = [
+        "Its comment goes from src/lib.rs:10-13.",
+        "fn light_on_while_braking stays, without a test item.",
+        "No other item verifies SYS-BRK-2.",
+    ];
+    assert_eq!(says, all);
+    assert!(v["result"]["hash"].as_str().is_some_and(|h| !h.is_empty()));
+    let r = ask(r#"{"item":"SW-BRK-2"}"#).await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.body.contains("SW-BRK-2 is linked from"), "{}", r.body);
+    let r = ask(r#"{"items":["a40ea637"]}"#).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("deleting").is_err());
+}
+
 /// <tyr-item id="b87cebad-309e-4f42-baf3-975d0ef71b8c" type="unittest">
 /// The web UI finds an item to link to as an operation, in the project and those its model
 /// lists; words of no item find none, and arguments it does not know are refused. It is in

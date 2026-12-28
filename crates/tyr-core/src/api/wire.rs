@@ -43,6 +43,16 @@ pub struct DownstreamArgs {
     pub item: String,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/deleting` takes: a read for the web UI alone as
+/// `places` is. It answers with what deleting the item would do, or why it cannot be deleted
+/// ([`super::delete::look`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeletingArgs {
+    /// The item's id or key.
+    pub item: String,
+}
+
 /// What `POST /api/v1/projects/{project}/ops/judged` takes: a read for the web UI alone as
 /// `places` is. It answers with what Review shows of a link beside its item and what changed
 /// ([`Judged`](super::review::card::Judged)).

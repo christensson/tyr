@@ -547,8 +547,9 @@ In the item pane, or in Browse:
 - **New after** and **New downstream** make an item ([Add an item](#add-an-item)), and
   **Move…** moves one ([Move an item](#move-an-item));
 - **Mark obsolete** asks first when active items still link to the item, and names them;
-- **Delete…** deletes it: the confirm lists the references, lists and
-  tables that name the item, which then dangle;
+- **Delete…** deletes it: the confirm says what goes, a requirement left without a test, and the
+  references, lists and tables that name the item, which then dangle. Of a test only the comment
+  goes, and the function that stays is named. An item that cannot be deleted says why at once;
 - a changed link is reviewed ([Review changed links](#review-changed-links)).
 
 In the Document perspective, **Edit** in an item's margin edits its text in place, as **Edit

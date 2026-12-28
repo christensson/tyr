@@ -48,6 +48,10 @@ CodeCount@set.code
 CodeCount@set.count
 CodeCount@set.message
 CodeCount@set.severity
+CodeLeft.file
+CodeLeft.item
+CodeLeft.line
+CodeLeft.name
 Commit.author
 Commit.date
 Commit.id
@@ -80,7 +84,12 @@ CreateResult.key
 CreateResult.line
 CreateResult.place
 CreateResult.text
+DeleteLook.hash
+DeleteLook.named
+DeleteLook.says
+DeleteResult.code_left
 DeleteResult.deleted
+DeleteResult.files_empty
 DeleteResult.files_removed
 DeleteResult.findings
 DeleteResult.stays
@@ -303,6 +312,10 @@ LinkDiff.type
 LinkException.count
 LinkException.items
 LinkException.reason
+LinkGone.item
+LinkGone.left
+LinkGone.target
+LinkGone.type
 LinkManyResult.changed
 LinkManyResult.files
 LinkManyResult.findings
@@ -809,6 +822,7 @@ model.require_incoming.severity
 model.require_outgoing.any_of
 model.require_outgoing.except
 model.require_outgoing.severity
+model.says[].text
 model.takes.event_sources
 model.takes.events
 model.takes.field_types

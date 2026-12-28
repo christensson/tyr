@@ -244,6 +244,10 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     if let Some(p) = project {
         t.push_str(&format!(" in {p}"));
     }
+    // `delete`: the test that has no item any more.
+    if let Some(c) = v["code_left"][0]["name"].as_str() {
+        t.push_str(&format!("; {c} stays, without a test item"));
+    }
     match findings.as_slice() {
         [] => {}
         [one] => t.push_str(&format!(" — check: {one}")),
@@ -1750,22 +1754,49 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     let obsolete = s
         .index
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
-    let Asking { confirm, retiring } = asking;
+    let Asking {
+        confirm,
+        retiring,
+        look,
+    } = asking;
     if untrack(|| confirm.get() || retiring.get()) {
         crate::keyboard::if_nowhere(&["[data-keep]"]);
     }
-    // The references that name it dangle once it is deleted: the confirm says where, and
-    // the delete then goes through (`force`).
-    let (ask, force) = delete_question(v);
+    // What the delete takes along is the server's to say, which refuses here what it would
+    // then; the delete is of what was shown.
+    let asked = crate::latest::Latest::of_view();
+    let to_delete = id.clone();
+    let ask_delete = move |then: Box<dyn FnOnce()>| {
+        let args = json!({"item": to_delete});
+        asked.read(0, "deleting", Some(args), move |r| match r {
+            Ok(v) => {
+                if look.with_untracked(|l| *l != v) {
+                    look.set(v);
+                }
+                then();
+            }
+            Err(e) => {
+                confirm.set(false);
+                store().toast(e.message, true);
+            }
+        });
+    };
+    if confirm.get_untracked() {
+        ask_delete(Box::new(|| crate::keyboard::if_nowhere(&["[data-keep]"])));
+    }
+    let ask_delete = StoredValue::new_local(ask_delete);
     // The form stands where the item will be, not here (`itemize`): this pane is drawn again
     // with every change.
-    let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
+    let (id1, id2, h1) = (id.clone(), id.clone(), hash.clone());
     let delete = Callback::new(move |()| {
         // The focus goes beside the item, not to an address that names nothing.
         let next = s.index.with_untracked(|i| i.beside(&id2));
         write(
             "delete",
-            json!({"items": [id2], "expected": [h2], "force": force}),
+            look.with_untracked(|l| {
+                let force = l["named"][0].is_string();
+                json!({"items": [id2], "expected": [l["hash"]], "force": force})
+            }),
             "Deleted",
             move |r| {
                 if r.is_ok() {
@@ -1825,11 +1856,17 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             <button class="sm" prop:disabled=back.is_some()
                 title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
                 on:click=move |_| crate::itemize::turn_back(vec![id3.clone()])>{icon(Icon::Undo)}"Turn back into text"</button>
-            {move || if confirm.get() {
-                confirm_view(ask.clone(), "Delete", confirm, "[data-ask='delete']", delete)
+            {crate::effects::part(move || if confirm.get() {
+                confirm_view(look.with(delete_question), "Delete", confirm, "[data-ask='delete']", delete)
             } else {
-                view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| open_confirm(&ev, confirm) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
-            }}
+                view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| {
+                    let around = crate::shell::around(&ev, ".actions");
+                    ask_delete.with_value(|ask| ask(Box::new(move || {
+                        confirm.set(true);
+                        crate::keyboard::within(around, "[data-keep]");
+                    })));
+                } title="tyr delete: only an item nothing links to; in a source file its comment, never code">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
+            })}
         </div>
         {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone()))))}
     }
@@ -1842,6 +1879,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
 pub struct Asking {
     confirm: RwSignal<bool>,
     retiring: RwSignal<bool>,
+    /// What the delete asked about would do, as the server says it.
+    look: RwSignal<Value>,
 }
 
 impl Asking {
@@ -1849,6 +1888,7 @@ impl Asking {
         Asking {
             confirm: RwSignal::new(false),
             retiring: RwSignal::new(false),
+            look: RwSignal::new(Value::Null),
         }
     }
 }
@@ -1924,53 +1964,14 @@ pub fn obsolete_question(v: &Value) -> Option<String> {
     })
 }
 
-/// The delete confirm's question for the item `show` gave as `v`, and whether the delete
-/// must be forced: the places of the references, lists and tables that name it, which then
-/// dangle, and the queries whose lists show it, which then leave it out.
-pub fn delete_question(v: &Value) -> (String, bool) {
-    let place = |x: &Value| {
-        let at = format!(
-            "{}:{}",
-            x["file"].as_str().unwrap_or(""),
-            x["line"].as_u64().unwrap_or(0)
-        );
-        match x["item"]["key"].as_str().or(x["item"]["short_id"].as_str()) {
-            Some(k) => format!("{at} ({k})"),
-            None => at,
-        }
-    };
-    let mut named: Vec<String> = Vec::new();
-    for x in v["referenced_by"].as_array().into_iter().flatten() {
-        let p = place(x);
-        if !named.contains(&p) {
-            named.push(p);
-        }
-    }
-    let listed: Vec<String> = (v["listed_by"].as_array().into_iter().flatten())
-        .map(place)
-        .collect();
-    let mut q = if named.is_empty() {
-        "Delete it from its file?".to_string()
-    } else {
-        format!(
-            "Delete it? Named at {}; {} then dangle.",
-            named.join(", "),
-            if named.len() == 1 {
-                "that reference would"
-            } else {
-                "those references would"
-            }
-        )
-    };
-    if !listed.is_empty() {
-        q.push_str(&format!(
-            " The quer{} at {} then leave{} it out.",
-            if listed.len() == 1 { "y" } else { "ies" },
-            listed.join(", "),
-            if listed.len() == 1 { "s" } else { "" }
-        ));
-    }
-    (q, !named.is_empty())
+/// The delete confirm's question: what the server says the delete would do (`look`).
+pub fn delete_question(look: &Value) -> String {
+    let says = look["says"].as_array().into_iter().flatten();
+    let says = says.filter_map(|s| s["text"].as_str());
+    std::iter::once("Delete it?")
+        .chain(says)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The choices of a new item downstream of an item of type `ty`: each type with a link
@@ -2805,6 +2806,12 @@ mod tests {
                 true
             )
         );
+        let of_a_test = json!({"deleted": [{"short_id": "1cb97a70"}],
+            "code_left": [{"name": "fn too_hot"}]});
+        assert_eq!(
+            told(&of_a_test, "Deleted", None).0,
+            "Deleted: 1cb97a70; fn too_hot stays, without a test item"
+        );
         let reviewed = json!({"links": [{"item": {"short_id": "1cb97a70"}, "type": "verifies",
             "target": {"key": "SW-1", "short_id": "8b8e"}}], "reviewed": true});
         assert_eq!(
@@ -2901,29 +2908,19 @@ mod tests {
     }
 
     /// <tyr-item id="a6ff38f8-1545-4814-8caf-2186b0ea9f56" type="unittest">
-    /// The delete confirm names the places of the references that name the item, which
-    /// then dangle (the delete is then forced), and the queries that leave it out; an item
-    /// nothing names is asked about plainly and not forced.
+    /// The delete confirm asks in the core's sentences, one after the other: what goes, what
+    /// stays without an item, and what is then missing or dangles.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn delete_confirm_names_references() {
+    fn delete_confirm_says_what_goes() {
+        let look = json!({"hash": "x", "named": [], "says": [
+            {"text": "Its comment goes from t.c:3-6.", "warns": false},
+            {"text": "No other item verifies SW-1.", "warns": true}
+        ]});
         assert_eq!(
-            delete_question(&json!({"key": "SW-1"})),
-            ("Delete it from its file?".to_string(), false)
-        );
-        let v = json!({"referenced_by": [
-            {"file": "a.md", "line": 3, "item": null},
-            {"file": "b.md", "line": 9, "item": {"key": "SW-2"}}
-        ], "listed_by": [{"file": "a.md", "line": 12, "item": null, "q": "true"}]});
-        assert_eq!(
-            delete_question(&v),
-            (
-                "Delete it? Named at a.md:3, b.md:9 (SW-2); those references would then \
-                 dangle. The query at a.md:12 then leaves it out."
-                    .to_string(),
-                true
-            )
+            delete_question(&look),
+            "Delete it? Its comment goes from t.c:3-6. No other item verifies SW-1."
         );
     }
 

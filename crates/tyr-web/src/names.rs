@@ -490,6 +490,16 @@ fn core(app: &Source) -> Results {
     };
     let look = serde_json::to_value(look).unwrap();
     core.sample(&look, "ChapterSays", "`chapter`");
+    let look = tyr_core::api::delete::DeleteLook {
+        hash: String::new(),
+        says: vec![tyr_core::api::delete::Say {
+            text: String::new(),
+            warns: false,
+        }],
+        named: vec![String::new()],
+    };
+    let look = serde_json::to_value(look).unwrap();
+    core.sample(&look, "DeleteLook", "`deleting`");
     let link = LinkIs::default();
     let shown = Shown {
         groups: vec![GroupShown {
