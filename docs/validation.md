@@ -27,7 +27,7 @@ before citing it: this document does not replace it.
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui` (also of a test run: `events --tui`), `webui` (also of a test run: `--events`), `mcp` | no |
-| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events` | yes |
+| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events`, `info --events` | yes |
 
 U3 in detail:
 
@@ -119,7 +119,7 @@ usually a near miss beside it that must not be reported. Its `expected.json` hol
 arguments (`args`, written by hand), the diagnostic codes its check must give (`codes`, by
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
-(`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone;
+(`--events PATH`, also given to `report` and `info`; `--query QUERY`, to `events` alone;
 `--group-by FIELD` and `--head REV`, to both). The reports are compared whole: a diagnostic added, lost,
 moved or reworded, a count changed, a field of the JSON renamed, each fails the case. A
 changed expected report is a changed decision: it is reviewed as a diff, and named in the

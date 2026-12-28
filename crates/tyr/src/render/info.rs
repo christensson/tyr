@@ -78,9 +78,10 @@ impl Text for InfoResult {
             // The command that lists what the line counts.
             let command = match line.kind {
                 Kind::Decided => None,
-                Kind::Linked => Some("(`tyr coverage`)"),
-                Kind::ToReview => Some("(`tyr review`)").filter(|_| waits),
-                Kind::ToRepair => Some("(`tyr check`)"),
+                Kind::Linked => Some("(`tyr coverage`)".to_string()),
+                Kind::Tested => (self.tested.as_ref()).map(|t| format!("(`{}`)", t.command)),
+                Kind::ToReview => Some("(`tyr review`)".to_string()).filter(|_| waits),
+                Kind::ToRepair => Some("(`tyr check`)".to_string()),
             };
             for (k, row) in line.rows.iter().enumerate() {
                 out.push_str(&match k {
@@ -89,7 +90,7 @@ impl Text for InfoResult {
                 });
                 let parts: Vec<String> = (row.parts.iter()).map(|p| in_tone(s, p)).collect();
                 out.push_str(&parts.join(", "));
-                if let Some(c) = command.filter(|_| k == 0) {
+                if let Some(c) = command.as_ref().filter(|_| k == 0) {
                     out.push_str(&format!("  {}", s.dim(&s.cmd(c))));
                 }
                 out.push('\n');

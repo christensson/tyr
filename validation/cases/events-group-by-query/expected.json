@@ -179,6 +179,46 @@
       "stale_queries": 0,
       "tables": 1,
       "total": 0
+    },
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "165afbe3ee3738dfb52c6a1cfb2b30c7eb658a661b69480bbb802e7acdcf0c2a"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 4,
+          "label": "Test results",
+          "outcomes": {
+            "fail": 1,
+            "pass": 3
+          },
+          "targets": 4,
+          "through": {
+            "product:verifies": {
+              "fail": 1,
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 3
+            }
+          },
+          "type": "result",
+          "without_result": 2
+        }
+      ],
+      "warnings": 0
     }
   },
   "report": {

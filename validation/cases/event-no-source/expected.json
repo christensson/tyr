@@ -163,7 +163,44 @@
     "links_by_type": {
       "verifies": 2
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 1,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "79e6f485d15645449fdc3ca5d2aeb55172ce6498de8ee0c2a1ee2208551ceb7b"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "commit": "0123abc",
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "partly": 1
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

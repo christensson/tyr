@@ -551,12 +551,13 @@
     },
     {
       "case": "event-target-obsolete",
-      "hash": "a49c5db0b0085d04",
+      "hash": "a2b0f0048dc35626",
       "id": "489b7446-5c7d-4f2f-a36f-d6c10c3fbc5b",
       "title": "An event for an obsolete item is a warning and judges nothing",
       "verifies": [
         "SW-EVT-4",
-        "SW-EVT-5"
+        "SW-EVT-5",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -651,12 +652,13 @@
     },
     {
       "case": "events-change-reworded",
-      "hash": "dcaf53f3ccbb96d0",
+      "hash": "929723b9d1ab1339",
       "id": "3e436f8d-316e-46e4-abf2-8ec319c4603b",
       "title": "A requirement or a test reworded since the run",
       "verifies": [
         "SW-EVT-15",
-        "SW-EVT-5"
+        "SW-EVT-5",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -670,12 +672,13 @@
     },
     {
       "case": "events-except-failing",
-      "hash": "3ca85fe6db9e12f6",
+      "hash": "b9e932ae6e9acb4d",
       "id": "da80d2fa-d6f1-4c72-a9d2-a7bf36593716",
       "title": "An exception that fails on some items",
       "verifies": [
         "SW-CHECK-28",
-        "SW-EVT-12"
+        "SW-EVT-12",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -719,11 +722,12 @@
     },
     {
       "case": "events-external",
-      "hash": "540a36cc9dc4eda1",
+      "hash": "389544d485e94171",
       "id": "29fed57e-5901-4234-b1b9-f8d74f0ca7b3",
       "title": "Events judge an external project's items by its own links",
       "verifies": [
-        "SW-EVT-10"
+        "SW-EVT-10",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -739,12 +743,13 @@
     },
     {
       "case": "events-from-users",
-      "hash": "9dc4d4309bb959ff",
+      "hash": "84b1a240e529de71",
       "id": "6c591300-fea2-4433-9df6-4bd742037d34",
       "title": "A test of a project that uses this one gives no result in a run here",
       "verifies": [
         "SW-EVT-4",
-        "SW-PROJ-11"
+        "SW-PROJ-11",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -786,12 +791,13 @@
     },
     {
       "case": "events-out-of-scope",
-      "hash": "795a74f112617426",
+      "hash": "9566459aea338f38",
       "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
       "title": "A rule puts a test out of scope of a run, never a failure",
       "verifies": [
         "SW-EVT-9",
-        "SW-EVT-4"
+        "SW-EVT-4",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -806,12 +812,13 @@
     },
     {
       "case": "events-out-of-scope-tests",
-      "hash": "6330c0104c25e6d4",
+      "hash": "3391b37be498eaa0",
       "id": "c7dfaa40-1e8d-4f0d-bad8-45517adbeacc",
       "title": "A rule on tests excuses the requirements only they verify",
       "verifies": [
         "SW-EVT-9",
-        "SW-EVT-4"
+        "SW-EVT-4",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -825,16 +832,17 @@
     },
     {
       "case": "events-out-of-scope-unset",
-      "hash": "c61a1c0d946f4973",
+      "hash": "8a913811333079d3",
       "id": "1b9dfc16-fac1-472f-987b-7dc61abe0a15",
       "title": "A rule excuses no item without a value for the field it reads",
       "verifies": [
-        "SW-EVT-9"
+        "SW-EVT-9",
+        "SW-CHECK-36"
       ]
     },
     {
       "case": "events-outcomes",
-      "hash": "db74fef9ea117d1d",
+      "hash": "293278881b319144",
       "id": "81e84eea-3769-4ea9-9fc5-a74223a550b1",
       "title": "Each target's outcome, and each item's status through its links",
       "verifies": [
@@ -842,27 +850,30 @@
         "SW-EVT-3",
         "SW-EVT-4",
         "SW-EVT-6",
-        "SW-EVT-7"
+        "SW-EVT-7",
+        "SW-CHECK-36"
       ]
     },
     {
       "case": "events-outdated",
-      "hash": "3643a9cb93707373",
+      "hash": "497cc8bbaab2333c",
       "id": "f92c706c-2fd3-4d53-8199-69631681f8d3",
       "title": "A pass over a suspect link is no pass",
       "verifies": [
         "SW-EVT-15",
-        "SW-EVT-4"
+        "SW-EVT-4",
+        "SW-CHECK-36"
       ]
     },
     {
       "case": "events-outdated-strict",
-      "hash": "b200b8d77b8e7efc",
+      "hash": "84787a4699cab198",
       "id": "dd7c4c97-f76f-470a-bdae-5c90a0f4f80a",
       "title": "The gate (`--strict`) refuses a pass over a suspect link",
       "verifies": [
         "SW-EVT-15",
-        "SW-EVT-6"
+        "SW-EVT-6",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -933,12 +944,13 @@
     },
     {
       "case": "events-runs-missing",
-      "hash": "a9e3bea331d0821c",
+      "hash": "61e635c9fd312f1c",
       "id": "2a334335-6e61-4b1f-812c-bc68db199dc9",
       "title": "A machine whose file is empty, or never came",
       "verifies": [
         "SW-EVT-16",
-        "SW-EVT-6"
+        "SW-EVT-6",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -983,12 +995,13 @@
     },
     {
       "case": "events-runs-unlinked",
-      "hash": "142aa56dd35d615d",
+      "hash": "a318105d6639dc0a",
       "id": "9474ed61-f417-435e-8fcb-6646fd912b28",
       "title": "A test without any result that verifies nothing",
       "verifies": [
         "SW-EVT-16",
-        "SW-EVT-6"
+        "SW-EVT-6",
+        "SW-CHECK-36"
       ]
     },
     {
@@ -2773,6 +2786,31 @@
     },
     {
       "cases": [
+        "event-target-obsolete",
+        "events-change-reworded",
+        "events-except-failing",
+        "events-external",
+        "events-from-users",
+        "events-out-of-scope",
+        "events-out-of-scope-tests",
+        "events-out-of-scope-unset",
+        "events-outcomes",
+        "events-outdated",
+        "events-outdated-strict",
+        "events-runs-missing",
+        "events-runs-unlinked"
+      ],
+      "hash": "b9379c950e895449",
+      "id": "027891f4-2171-4752-b2bc-eaa976262ea7",
+      "key": "SW-CHECK-36",
+      "title": "What a run says of the project",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "wording"
       ],
       "hash": "57c475ec7ea83b94",
@@ -4183,6 +4221,7 @@
         "SW-ARCH-6",
         "SW-CHECK-13",
         "SW-CHECK-35",
+        "SW-CHECK-36",
         "SW-CLI-1",
         "SW-EVT-14",
         "SW-EVT-19",
@@ -4204,6 +4243,7 @@
     {
       "name": "U7 outcomes from events",
       "requirements": [
+        "SW-CHECK-36",
         "SW-EVT-1",
         "SW-EVT-2",
         "SW-EVT-3",

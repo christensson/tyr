@@ -795,6 +795,9 @@ Each is reported as `check` reports, with the file and line (codes in
 Fields of sources and events give `unknown-field`, `invalid-field-value` and
 `missing-field`, as items do.
 
+`tyr info --events PATH` counts the same run in one line, beside how many requirements are decided
+and linked ([`tyr info`](commands.md#tyr-info)).
+
 ## In the terminal UI
 
 ```sh

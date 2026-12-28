@@ -187,7 +187,9 @@ async fn a_browser_gets_what_the_core_judged() {
         paths: vec![RUN.into()],
         head: None,
     };
-    let want = core::results(&ws, &args, &Kept::default());
+    let mut want = core::results(&ws, &args, &Kept::default());
+    // The counts for the first page stay in the server.
+    assert!(want.tested.take().is_some());
     assert_eq!(got.results, want);
     assert!(got.at > 0 && got.stale.is_none() && got.none.is_none());
     assert!(want.failed, "{}", want.verdict);

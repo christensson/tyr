@@ -1,0 +1,244 @@
+use super::super::{HowFar, lines};
+use super::*;
+use crate::api::cases;
+use crate::api::events::results::{
+    FILES_CHANGED, Kept, NONE_NAMED, PROJECT_UNREAD, Results, ResultsArgs, results,
+};
+use crate::api::events::{EventsArgs, run};
+use crate::api::{Access, info};
+
+/// The case `name`, opened, and `tyr info` of it with the files of a run.
+fn case(
+    name: &str,
+    paths: &[&str],
+    events: &[&str],
+) -> (Workspace, crate::Result<info::InfoResult>) {
+    let ws = Workspace::open(&cases::cases_dir().join(name), Access::ReadOnly).unwrap();
+    let texts = |l: &[&str]| l.iter().map(|s| s.to_string()).collect();
+    let args = info::InfoArgs {
+        paths: texts(paths),
+        events: texts(events),
+        ..Default::default()
+    };
+    let r = info::run(&ws, &args);
+    (ws, r)
+}
+
+/// The rows of the Tested line, each part in the tones that are not plain marked: `!` failed,
+/// `?` a warning, `-` muted.
+fn said(h: &HowFar) -> Vec<String> {
+    let part = |p: &Part| {
+        assert_eq!(p.open, Some(Open::Results));
+        let mark = match p.tone {
+            Tone::Plain => "",
+            Tone::Muted => "-",
+            Tone::Warn => "?",
+            Tone::Failed => "!",
+            Tone::Strong => panic!("no part says that all is well: {p:?}"),
+        };
+        format!("{mark}{}", p.text)
+    };
+    (h.lines
+        .iter()
+        .filter(|l| l.kind == super::super::Kind::Tested))
+    .flat_map(|l| &l.rows)
+    .map(|r| r.parts.iter().map(part).collect::<Vec<_>>().join(", "))
+    .collect()
+}
+
+/// <tyr-item id="a2e38e4f-2d9b-4d50-875a-691307cb0b63" type="unittest">
+/// The Tested line counts each status of the items apart, the pass first and also when there is
+/// none, in the words of `tyr events` but for `not run`: an outdated pass, one that is partly
+/// or not concluded and an item without a link are no pass; items out of scope or that need no
+/// link stand beside them unmarked. A type without `through` counts its targets, those without a
+/// result too; several types or links have a row each, named; a type without an outcome has
+/// none; a run whose items pass while another result does not says so.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_words_of_what_a_run_says() {
+    for (name, files, want) in [
+        (
+            "events-outcomes",
+            "*.log",
+            &["6 req: 1 pass, !1 fail, ?1 not concluded, ?1 partly, ?1 not run, ?1 no link"][..],
+        ),
+        (
+            "events-outdated",
+            "run.log",
+            &["5 req: 2 pass, !1 fail, ?1 outdated pass, 1 out of scope"],
+        ),
+        (
+            "events-except-strict",
+            "run.log",
+            &["2 req: 1 pass, 1 no link needed"],
+        ),
+        (
+            "events-group-by-targets",
+            "run.log",
+            &["5 part: 2 pass, !1 fail, ?1 not concluded, ?1 not run"],
+        ),
+        (
+            "events-runs-missing",
+            "*.log",
+            &[
+                "Test results: 1 req: 0 pass, ?1 partly",
+                "Audits: 1 req: 1 pass",
+            ],
+        ),
+        (
+            "events-query-fails",
+            "run.log",
+            &[
+                "through product:verifies: 1 product:req: 1 pass",
+                "through verifies: 2 items: 1 pass, !1 fail",
+            ],
+        ),
+        (
+            "event-no-type",
+            "bench.log",
+            &["?no event type has an outcome"],
+        ),
+        (
+            "events-runs-unlinked",
+            "*.log",
+            &["1 req: 1 pass, ?not all of the run passes"],
+        ),
+    ] {
+        let (_, r) = case(name, &[], &[files]);
+        let rows = said(&r.unwrap().how_far);
+        assert_eq!(rows[..rows.len() - 1], *want, "{name}");
+    }
+    // What the counts were made of.
+    let last = |name: &str, paths: &[&str]| {
+        let (_, r) = case(name, paths, &["run.log"]);
+        said(&r.unwrap().how_far).pop().unwrap()
+    };
+    assert_eq!(
+        last("event-target-missing", &[]),
+        "commit 0123abc, !3 errors in the events"
+    );
+    assert_eq!(
+        last("event-target-obsolete", &["r.md"]),
+        "commit 0123abc, ?1 warning in the events, ?the whole run, also outside the paths given"
+    );
+    assert_eq!(last("events-outdated", &[]), "-commit not named");
+}
+
+/// <tyr-item id="8c7947e6-48e4-45c5-8f2f-02bd1a1231d8" type="unittest">
+/// `tyr info --events` refuses what `tyr events` refuses, with its words: files that are not
+/// there and a model without event types; and a result file a shell put among its paths. An
+/// empty file has no pass. Without files the run is left out.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn files_no_run_is_read_from() {
+    for (name, file) in [("events-outcomes", "gone.log"), ("missing-links", "r.md")] {
+        let (ws, r) = case(name, &[], &[file]);
+        let args = EventsArgs {
+            paths: vec![file.into()],
+            ..Default::default()
+        };
+        let why = run(&ws, &args).unwrap_err().message;
+        assert_eq!(r.unwrap_err().message, why, "{name}");
+    }
+    let (_, r) = case("events-outcomes", &["rerun.log"], &["run.log"]);
+    let why = r.unwrap_err().message;
+    assert!(why.contains("tyr info --events"), "{why}");
+    let (_, r) = case("events-outcomes", &[], &[]);
+    let r = r.unwrap();
+    assert!(r.tested.is_none() && said(&r.how_far).is_empty());
+    let (_, r) = case("events-outcomes", &[], &["r.md"]);
+    let rows = said(&r.unwrap().how_far);
+    assert_eq!(rows[0], "?no events in the files");
+}
+
+/// <tyr-item id="45825d0c-aa7a-4188-b825-d0c198464b84" type="unittest">
+/// The commits of a run are named in short, at most three, with those of sources that name none
+/// and those made on another commit than the project's counted.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_commits_of_a_run() {
+    let (_, r) = case("events-outcomes", &[], &["run.log"]);
+    let tested = r.unwrap().tested.unwrap();
+    let of = |sources: &[(Option<&str>, bool, usize)]| {
+        let t = Tested {
+            sources: (sources.iter())
+                .map(|(commit, other_commit, count)| TestedSources {
+                    source_type: "run".into(),
+                    commit: commit.map(str::to_string),
+                    other_commit: *other_commit,
+                    count: *count,
+                })
+                .collect(),
+            ..tested.clone()
+        };
+        let parts = made_of(&t, false);
+        Row { parts }.text()
+    };
+    let (a, b) = (Some("aaaaaaaaaaaa"), Some("bbbbbbbbbbbb"));
+    let (c, d) = (Some("cccccccccccc"), Some("release-2.0"));
+    assert_eq!(
+        of(&[(a, true, 1)]),
+        "commit aaaaaaa, made on another commit"
+    );
+    assert_eq!(
+        of(&[(a, false, 2), (b, true, 1), (d, false, 1), (c, false, 1)]),
+        "commits aaaaaaa, bbbbbbb, release-2.0 and 1 more, 1 of 5 sources made on another commit"
+    );
+    assert_eq!(
+        of(&[(a, false, 2), (None, false, 1)]),
+        "commit aaaaaaa, 1 of 3 sources name no commit"
+    );
+}
+
+/// <tyr-item id="27d925d8-0e7c-4646-b223-1c9de3160452" type="unittest">
+/// A run that a UI keeps has the same counts as one judged for the answer; it says first that
+/// they may be out of date and why, and last when it was judged and that the view is not the
+/// evidence. A refusal, a project that can't be read and a run not judged yet show no number;
+/// where nobody named files there is no line.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_run_a_ui_keeps() {
+    let (ws, r) = case("events-outcomes", &[], &["*.log"]);
+    let r = r.unwrap();
+    let kept = |files: &str| {
+        let args = ResultsArgs {
+            paths: vec![files.into()],
+            head: None,
+        };
+        results(&ws, &args, &Kept::default())
+    };
+    let of = |none: Option<&str>, at: u64, stale: Option<&str>, results: Results| {
+        let shown = Shown {
+            none: none.map(str::to_string),
+            at,
+            stale: stale.map(str::to_string),
+            results,
+        };
+        let run = Run::Kept {
+            shown: &shown,
+            now: 1180,
+        };
+        said(&lines(&ws, &r, run))
+    };
+    let judged = said(&r.how_far);
+    let end = "-judged 3 min ago; this view is not the evidence".to_string();
+    let all = [&judged[..], std::slice::from_ref(&end)].concat();
+    assert_eq!(of(None, 1000, None, kept("*.log")), all);
+    let doubt = vec!["?may be out of date: the result files changed".to_string()];
+    let stale = of(None, 1000, Some(FILES_CHANGED), kept("*.log"));
+    assert_eq!(stale, [&doubt[..], &all].concat());
+    let gone = kept("gone.log");
+    let why = format!("?{}", gone.refused.clone().unwrap());
+    assert_eq!(of(None, 1000, Some(FILES_CHANGED), gone), [why]);
+    assert_eq!(of(None, 0, None, Results::default()), ["-judging…"]);
+    assert_eq!(
+        of(None, 0, Some(PROJECT_UNREAD), kept("*.log")),
+        [format!("?{PROJECT_UNREAD}")]
+    );
+    assert!(of(Some(NONE_NAMED), 0, None, Results::default()).is_empty());
+}

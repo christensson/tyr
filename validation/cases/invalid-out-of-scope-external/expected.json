@@ -269,7 +269,45 @@
     },
     "links": 0,
     "links_by_type": {},
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 2,
+      "files": [
+        {
+          "file": "windows.log",
+          "sha256": "6b3bb541cd3b40a510289557e24b2a8373753271ad5d0f9f4e97f2692f52cd5d"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "product:verifies": {
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result",
+          "without_result": 2
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

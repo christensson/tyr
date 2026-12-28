@@ -283,7 +283,69 @@
     "links_by_type": {
       "verifies": 1
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "audit.log",
+          "sha256": "9f10838d036674321fbeacee3d39a796d8eb0d6c1b1ab7767ffcb8b001c71304"
+        },
+        {
+          "file": "bench-1.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "file": "build-1.log",
+          "sha256": "703c6235f9b963a85657d7dd487f828de832b4b66969df2549fcca0d31a37109"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "desk"
+        },
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "partly": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "partly": 1
+            }
+          },
+          "type": "result"
+        },
+        {
+          "events": 1,
+          "label": "Audits",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "pass": 1
+            }
+          },
+          "type": "audit"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

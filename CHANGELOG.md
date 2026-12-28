@@ -489,6 +489,23 @@ pre-release and builds from source.
   values mean that an item is decided; obsolete items and those of other projects are not counted, and
   a missing or unknown value never counts as done. Without `done` nothing changes. New cases
   `info-done` and `info-done-shared`; no other case changed.
+- U5, U7: `tyr info --events` counts the items and targets of a run per status, from the judgement
+  of `tyr events` and with the counts of `tyr report --events`. No verdict changed; the `info`
+  report of the cases with a run has them now, as `tested`, and nothing else changed in them:
+  `event-no-source`, `event-no-type`, `event-out-of-scope`, `event-source-nested`,
+  `event-source-unclosed`, `event-target-missing`, `event-target-obsolete`, `event-target-type`,
+  `event-unknown-source`, `event-unknown-type`, `event-wrong-source`, `events-except`,
+  `events-except-failing`, `events-except-off`, `events-except-shared`, `events-except-strict`,
+  `events-except-two-rules`, `events-external`, `events-fields`, `events-from-users`,
+  `events-group-by`, `events-group-by-external`, `events-group-by-query`, `events-group-by-targets`,
+  `events-out-of-scope`, `events-out-of-scope-strict`, `events-out-of-scope-tests`,
+  `events-out-of-scope-union`, `events-out-of-scope-unset`, `events-outcomes`, `events-outdated`,
+  `events-outdated-strict`, `events-query`, `events-query-external`, `events-query-fails`,
+  `events-query-strict`, `events-query-tests`, `events-query-value`, `events-runs`,
+  `events-runs-missing`, `events-runs-query`, `events-runs-scope`, `events-runs-shared`,
+  `events-runs-strict`, `events-runs-unlinked`, `events-selection`, `events-selection-stale`,
+  `events-shared`, `events-shared-own`, `events-strict`, `events-xml-forms` and
+  `invalid-out-of-scope-external`.
 
 ### Added
 
@@ -696,6 +713,8 @@ pre-release and builds from source.
   without a status`), `Linked` (`38 of 41 sw_req have a test`), `To review` and `To repair`. The last
   two take the place of its lines `Review` and `Check`; in JSON those stay as they are, and `progress`
   is new.
+- `tyr info --events PATH` (MCP `events`) adds what a run says: `Tested 41 sw_req: 35 pass, 4 fail, 2
+  not run`, with the run's commit and the command that lists them.
 
 ### Changed
 

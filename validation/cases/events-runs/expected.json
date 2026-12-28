@@ -445,7 +445,56 @@
     "links_by_type": {
       "verifies": 5
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "bench-1-again.log",
+          "sha256": "2d0b5389580a07af7e1e990dd134d39886a6490f7d884e3a8e74a1b3e9f04b59"
+        },
+        {
+          "file": "bench-1.log",
+          "sha256": "93b7dc33de4f7e4a3364a59efd6b10e38aab4e628281cce1078fe5e13ccc7f45"
+        },
+        {
+          "file": "build-1.log",
+          "sha256": "742a37d60b9ba84e23ba43cc332140ce91d42e6054f1281dc6d226b1ed712ba5"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 3,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 10,
+          "label": "Test results",
+          "outcomes": {
+            "fail": 1,
+            "not_concluded": 1,
+            "partly": 1,
+            "pass": 2
+          },
+          "targets": 5,
+          "through": {
+            "verifies": {
+              "fail": 1,
+              "not_concluded": 1,
+              "partly": 1,
+              "pass": 2
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

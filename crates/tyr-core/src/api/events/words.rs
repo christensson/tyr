@@ -14,6 +14,26 @@ pub fn count_of(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
+/// That `other` of a run's `all` sources name another commit than the project's; `None` when
+/// none does.
+pub fn made_elsewhere(other: usize, all: usize) -> Option<String> {
+    (other > 0).then(|| match all {
+        1 => "made on another commit".to_string(),
+        n => format!("{other} of {n} sources made on another commit"),
+    })
+}
+
+impl Status {
+    /// As the line that says how far a project is writes it: beside a count of requirements
+    /// "none" would read as a number.
+    pub fn of_a_project(self) -> &'static str {
+        match self {
+            Status::None => "not run",
+            s => s.word(),
+        }
+    }
+}
+
 /// A target linking to an item, with its outcome, the expected runs it has no result in, and
 /// why its pass is outdated: "T-1 pass (link suspect)"; `name` as the output writes it.
 pub fn linking_words(l: &Linking, name: &str) -> String {

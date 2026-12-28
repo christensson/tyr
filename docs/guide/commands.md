@@ -79,7 +79,7 @@ may come next. The terminal UI's status line shows the first of them.
 
 | Command | Does |
 |---|---|
-| `tyr info [--stamp] [PATH]…` | Show how far the project is, then what it holds: how many items are decided and linked, what is left to review and to repair; its documents, items, links, coverage and load time ([more](#tyr-info)). |
+| `tyr info [--events PATH]… [--stamp] [PATH]…` | Show how far the project is, then what it holds: how many items are decided and linked, what is left to review and to repair, and with `--events` what a run says; its documents, items, links, coverage and load time ([more](#tyr-info)). |
 | `tyr projects [--all]` | Show this project and the projects it links into, with where each was found, at which version (its tag or commit), or why it is unavailable; also where this project cannot be read without one that is missing. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](several-projects.md). |
 
 **For tools**
@@ -627,6 +627,18 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   one. An item without a value, or with one the model doesn't have, stands apart.
 - **Linked**: each coverage rule, in numbers. A link is no test result: `38 of 41 have a test` says
   that somebody wrote one. Of more than four rules, those every item meets share a line.
+- **Tested**: only with `--events PATH`, a run's files or globs, in quotes. How many requirements
+  pass and how many don't, counted as [`tyr events`](events.md) judges them, an outdated pass and
+  one without a result apart, with the run's commit:
+
+  ```text
+  $ tyr info --events 'build/logs/*.log'
+  Tested      41 sw_req: 35 pass, 4 fail, 2 not run  (`tyr events "build/logs/*.log" --strict`)
+              commit 3f9a1c2, made on another commit
+  ```
+
+  It is the whole run, also with paths, and ends with status 0 whatever the run says: the gate is
+  `tyr events --strict`.
 - **To review**: with `review: true`, the links whose target changed since their review (suspect),
   and those never reviewed.
 - **To repair**: what `tyr check` finds for the same paths; there also with nothing to repair.

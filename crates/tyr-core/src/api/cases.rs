@@ -77,6 +77,7 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
         coverage,
         InfoArgs {
             paths,
+            events: event_paths(args),
             ..Default::default()
         },
     )
@@ -195,6 +196,7 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         v["review"] = as_value(super::review::run(&mut ws, &list).map(|r| json!(r)));
     }
     v["report"] = baseline_report(&ws, args);
+    assert_same_run(&v, args);
     normalised(&mut v, &roots);
     v
 }
@@ -234,6 +236,33 @@ fn assert_same_numbers(ws: &mut Workspace, paths: &[String], r: &super::info::In
         json!({"suspect": count("suspect"), "unreviewed": count("unreviewed")}),
         "info and review --list in {paths:?}"
     );
+}
+
+/// A run counts in `info` as it does in `events` and `report` (SW-CHECK-36): `v` are the
+/// reports of a case. Not with `--head`, which `info` does not take.
+fn assert_same_run(v: &Value, args: &[String]) {
+    if event_paths(args).is_empty() || judged_at(args).is_some() {
+        return;
+    }
+    let (tested, said) = (&v["info"]["tested"], &v["report"]["verdict"]["events"]);
+    if v["info"].get("error").is_some() {
+        assert!(v["report"].get("error").is_some(), "only info refuses");
+        return;
+    }
+    // `events` alone takes a query, which a case may have refused.
+    let events = Some(&v["events"]).filter(|e| e.get("error").is_none());
+    for name in ["errors", "warnings", "all_pass"] {
+        assert_eq!(tested[name], said[name], "{name}");
+        assert!(events.is_none_or(|e| e[name] == tested[name]), "{name}");
+    }
+    let mut types = tested["types"].clone();
+    for (k, t) in types.as_array_mut().unwrap().iter_mut().enumerate() {
+        // Beside the report's counts; as `events` gives it.
+        let without = t.as_object_mut().unwrap().remove("without_result");
+        let of = |e: &Value| e["types"][k]["without_result"].get("count").cloned();
+        assert!(events.is_none_or(|e| of(e) == without), "{t}");
+    }
+    assert_eq!(types, said["types"]);
 }
 
 /// The items counted as decided are those `tyr list` finds: each number of the `Decided` line

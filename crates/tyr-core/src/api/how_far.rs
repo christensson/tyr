@@ -10,6 +10,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod tested;
+
+pub use tested::{Run, Tested, TestedSources, TestedType};
+
 use super::Workspace;
 use super::coverage::RuleCoverage;
 use super::events::results::Tone;
@@ -113,18 +117,26 @@ pub struct HowFar {
 pub enum Kind {
     Decided,
     Linked,
+    Tested,
     ToReview,
     ToRepair,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Decided, Kind::Linked, Kind::ToReview, Kind::ToRepair];
+    pub const ALL: [Kind; 5] = [
+        Kind::Decided,
+        Kind::Linked,
+        Kind::Tested,
+        Kind::ToReview,
+        Kind::ToRepair,
+    ];
 
     /// The line's name, as every front end writes it.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Decided => "Decided",
             Kind::Linked => "Linked",
+            Kind::Tested => "Tested",
             Kind::ToReview => "To review",
             Kind::ToRepair => "To repair",
         }
@@ -172,15 +184,19 @@ pub enum Open {
     Problems,
     /// Check's coverage.
     Coverage,
+    /// Check's results of a run.
+    Results,
     Review,
 }
 
-/// The lines for `info`, a result for `ws`.
-pub fn lines(ws: &Workspace, info: &InfoResult) -> HowFar {
+/// The lines for `info`, a result for `ws`, with the run a front end has: what a run says
+/// stands there only for files that somebody named.
+pub fn lines(ws: &Workspace, info: &InfoResult, run: Run) -> HowFar {
     let decided = decided(&ws.project().model, &info.progress);
     let all = [
         (Kind::Decided, decided),
         (Kind::Linked, linked(&info.coverage)),
+        (Kind::Tested, tested::rows_of(&run, info.scope.is_some())),
         (Kind::ToReview, to_review(info)),
         (Kind::ToRepair, to_repair(info)),
     ];
@@ -530,6 +546,7 @@ impl HowFar {
                 }
                 Some(Open::Problems) => "problems",
                 Some(Open::Coverage) => "coverage",
+                Some(Open::Results) => "results",
                 Some(Open::Review) => "review",
             };
             v["open"] = json!(open);
@@ -555,6 +572,7 @@ impl HowFar {
                     Some(Some("search")) => Some(Open::Search(v["query"].as_str()?.to_string())),
                     Some(Some("problems")) => Some(Open::Problems),
                     Some(Some("coverage")) => Some(Open::Coverage),
+                    Some(Some("results")) => Some(Open::Results),
                     Some(Some("review")) => Some(Open::Review),
                     Some(_) => return None,
                 },

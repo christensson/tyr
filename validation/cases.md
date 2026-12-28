@@ -1072,6 +1072,7 @@ Malfunction it reveals: A retired test failing its requirement, or its result dr
 <tyr-field name="case">event-target-obsolete</tyr-field>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1203,6 +1204,7 @@ Malfunction it reveals: A pass that hides a failure, a skip taken as a pass or a
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
 <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1468,6 +1470,7 @@ Malfunction it reveals: A scope that hides a failure, or excuses an item the rul
 <tyr-field name="case">events-out-of-scope</tyr-field>
 <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1509,6 +1512,7 @@ Malfunction it reveals: Readers that judge an item differently since a query fai
 <tyr-field name="case">events-except-failing</tyr-field>
 <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
 <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1654,6 +1658,7 @@ Malfunction it reveals: A rule that excuses more requirements than it names with
 <tyr-field name="case">events-out-of-scope-tests</tyr-field>
 <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1674,6 +1679,7 @@ Malfunction it reveals: A list that is not set read as an empty one, so that a t
 ```xml tyr
 <tyr-field name="case">events-out-of-scope-unset</tyr-field>
 <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1695,6 +1701,7 @@ Malfunction it reveals: a requirement that counts as passed though it was reword
 <tyr-field name="case">events-outdated</tyr-field>
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1716,6 +1723,7 @@ Malfunction it reveals: a release gate that passes on results from before a requ
 <tyr-field name="case">events-outdated-strict</tyr-field>
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1737,6 +1745,7 @@ Malfunction it reveals: a pass of an earlier wording shown as a pass of the pres
 <tyr-field name="case">events-change-reworded</tyr-field>
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -1859,6 +1868,7 @@ Malfunction it reveals: An external requirement judged from the wrong links, or 
 ```xml tyr
 <tyr-field name="case">events-external</tyr-field>
 <tyr-link type="verifies" target="535a76ff-a8bd-4a13-b79b-d7f964efd213"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -2060,6 +2070,7 @@ Malfunction it reveals: a requirement passed or excused by a test whose result n
 <tyr-field name="case">events-from-users</tyr-field>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -4070,6 +4081,7 @@ Malfunction it reveals: A gate that passes with an empty result file, or without
 <tyr-field name="case">events-runs-missing</tyr-field>
 <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 
@@ -4133,6 +4145,7 @@ Malfunction it reveals: A test expected on every machine that ran on none, and a
 <tyr-field name="case">events-runs-unlinked</tyr-field>
 <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+<tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
 </tyr-item>
 ```
 

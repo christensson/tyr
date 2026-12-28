@@ -793,6 +793,10 @@ pub struct InfoCli {
     /// directory; globs allowed).
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
+    /// Files or globs of a run's results: also count what `tyr events` says of them
+    /// (repeatable).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub events: Vec<String>,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
     /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).

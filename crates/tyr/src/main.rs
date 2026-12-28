@@ -2040,9 +2040,20 @@ fn run_project(
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
-        Command::Info(InfoCli { paths, stamp }) => {
+        Command::Info(InfoCli {
+            paths,
+            events,
+            stamp,
+        }) => {
             query_hint(ws, &paths)?;
-            let r = info::run(ws, &info::InfoArgs { paths, stamp })?;
+            let r = info::run(
+                ws,
+                &info::InfoArgs {
+                    paths,
+                    events,
+                    stamp,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Coverage(a) => {

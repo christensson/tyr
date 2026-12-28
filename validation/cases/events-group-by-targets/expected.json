@@ -125,7 +125,40 @@
     },
     "links": 0,
     "links_by_type": {},
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "c99483674f9bc9ad88345dea075150959568d855f3f1c5e70cccc3393d57cc5b"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "tool"
+        }
+      ],
+      "types": [
+        {
+          "events": 4,
+          "label": "Findings",
+          "outcomes": {
+            "fail": 1,
+            "not_concluded": 1,
+            "pass": 2
+          },
+          "targets": 4,
+          "type": "finding",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

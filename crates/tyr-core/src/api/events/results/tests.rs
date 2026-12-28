@@ -474,7 +474,7 @@ fn a_browser_reads_what_the_server_wrote() {
         if paths.is_empty() {
             continue;
         }
-        let shown = Shown {
+        let mut shown = Shown {
             none: None,
             at: 1_800_000_000,
             stale: Some(FILES_CHANGED.into()),
@@ -482,6 +482,8 @@ fn a_browser_reads_what_the_server_wrote() {
         };
         let wire = serde_json::to_string(&shown.to_json()).unwrap();
         let wire: Value = serde_json::from_str(&wire).unwrap();
+        // The counts for the first page stay in the server.
+        shown.results.tested = None;
         assert_eq!(Shown::read(&wire), Some(shown), "{name}");
         rows += wire["rows"].as_array().unwrap().len();
         let row_fields = wire["rows"].as_array().into_iter().flatten().flat_map(|r| {

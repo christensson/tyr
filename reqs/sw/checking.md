@@ -202,12 +202,28 @@ For every item type and each of its fields that holds one value of a type with `
 ```
 
 ```xml tyr
+<tyr-item id="027891f4-2171-4752-b2bc-eaa976262ea7" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### What a run says of the project
+
+`tyr info --events PATH…` (MCP `events`) shall count the items and targets of a run per status and outcome exactly as `tyr events` judges them, from one judgement and with the counts of `tyr report --events`; shall count no status but pass as pass, and say so where the items pass and another result of the run does not; and shall name the errors and warnings in the events, the files, and the runs' commits and whether they are another than the project's. Limited to paths it shall still count the whole run, and say so. It shall refuse the files that `tyr events` refuses, and end as without a run whatever the run says.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-36</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b7db494a-6c49-43a6-a53b-d7472e08b1c4" type="sw-req" status="implemented">
 ```
 
 ### How far the project is
 
-The core shall put how far a project is into lines, one source for every front end, in this order: Decided, how many items have which value (SW-CHECK-35); Linked, how many of each coverage rule's items have the link it asks for; To review, the links changed since their review and those never reviewed, where the model reviews a link type; To repair, the errors and warnings, there also with none. Each number shall come with the place where a UI opens what it counts: Search with a query that finds as many items, or Check's coverage, Check's problems or Review. Values, names and what a rule asks for shall read as the model names them. A line shall not call an item covered, and shall mark only what is wrong, never a full count as good. Of more than four coverage rules, those that every item meets may share a row.
+The core shall put how far a project is into lines, one source for every front end, in this order: Decided, how many items have which value (SW-CHECK-35); Linked, how many of each coverage rule's items have the link it asks for; Tested, what a run says (SW-CHECK-36), only for files somebody named, in a UI with when it was judged, whether it may be out of date and that the view is not the evidence; To review, the links changed since their review and those never reviewed, where the model reviews a link type; To repair, the errors and warnings, there also with none. Each number shall come with the place where a UI opens what it counts: Search with a query that finds as many items, or Check's coverage, results or problems, or Review. Values, names and what a rule asks for shall read as the model names them. A line shall not call an item covered, and shall mark only what is wrong, never a full count as good. Of more than four coverage rules, those that every item meets may share a row.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-37</tyr-field>

@@ -201,7 +201,49 @@
     "links_by_type": {
       "verifies": 2
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 1,
+      "files": [
+        {
+          "file": "bench.log",
+          "sha256": "206082b34fd304a0ad0300565bfcf29f5708f72b10ae8caac77159c5b0de4c85"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "bench"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "not_concluded": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "not_concluded": 1
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        },
+        {
+          "events": 1,
+          "label": "Timing",
+          "targets": 1,
+          "type": "timing"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

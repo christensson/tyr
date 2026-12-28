@@ -348,7 +348,50 @@
     "links_by_type": {
       "verifies": 5
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "linux.log",
+          "sha256": "fbed9445b5dc145241eb046e0823400e7436fcbb24d017df85282cb473390af6"
+        },
+        {
+          "file": "windows.log",
+          "sha256": "9ed0ae12bf58b7757f6b06f117c9cf381fcd6d70ac57d8f93a798ba18ce739fc"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 2,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 6,
+          "label": "Test results",
+          "outcomes": {
+            "fail": 1,
+            "pass": 3
+          },
+          "targets": 4,
+          "through": {
+            "verifies": {
+              "fail": 1,
+              "none": 1,
+              "pass": 2
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 1
+    }
   },
   "report": {
     "events": {

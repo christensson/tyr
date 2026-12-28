@@ -105,7 +105,34 @@
     "links_by_type": {
       "verifies": 2
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 1,
+      "files": [
+        {
+          "file": "bench.log",
+          "sha256": "cc52054ae797097290919f6585725578d68fa1959d171e49aa41948571c87065"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "bench"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Timing",
+          "targets": 1,
+          "type": "timing"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

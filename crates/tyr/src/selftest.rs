@@ -338,6 +338,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
                     .next()
                     .with_context(|| format!("args: {a} needs a value"))?;
                 events.push(value.clone());
+                info.extend([a.clone(), value.clone()]);
                 run = true;
             }
             "--query" | "--group-by" | "--head" => {

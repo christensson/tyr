@@ -228,7 +228,45 @@
     },
     "links": 0,
     "links_by_type": {},
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "3921c548c6449eba0674ce3e1f28ef4d2b9cac6dc1e02aa9193d85ab3095695f"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Test results",
+          "outcomes": {
+            "fail": 1,
+            "pass": 1
+          },
+          "targets": 2,
+          "through": {
+            "product:verifies": {
+              "fail": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

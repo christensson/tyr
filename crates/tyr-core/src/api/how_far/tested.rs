@@ -1,0 +1,358 @@
+//! What a run says of the project (ADR 0063): the counts of the one judgement `tyr events`
+//! makes of the files somebody named, and the lines a front end shows of them. Nothing here
+//! looks at an event: what a status or an outcome is stands in the judgement.
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::{Open, Part, Row};
+use crate::api::ItemSummary;
+use crate::api::Workspace;
+use crate::api::events::results::{NOT_THE_EVIDENCE, Shown, Tone, WHOLE_RUN, judged_ago};
+use crate::api::events::words::{count_of, made_elsewhere};
+use crate::api::events::{EventsResult, Status, Verdict};
+use crate::api::report::{EventTypeVerdict, event_type_verdicts};
+use crate::api::stamp::FileStamp;
+
+/// The counts of a run, as `tyr events` judges it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Tested {
+    /// As `tyr events` ends: no error in the events. Not that all pass.
+    pub ok: bool,
+    /// There are results, and every outcome and status of the run is pass or excused by a model rule.
+    pub all_pass: bool,
+    pub errors: usize,
+    pub warnings: usize,
+    pub files: Vec<FileStamp>,
+    /// The sources of the run by their type and commit.
+    pub sources: Vec<TestedSources>,
+    pub types: Vec<TestedType>,
+    /// The command that lists what is counted.
+    #[serde(skip)]
+    pub command: String,
+}
+
+/// The sources of a run of one type that name the same commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct TestedSources {
+    #[serde(rename = "type")]
+    pub source_type: String,
+    /// As written; absent: they name none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// It is another commit than the project's last one.
+    pub other_commit: bool,
+    pub count: usize,
+}
+
+/// An event type's counts, as `tyr report --events` gives them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct TestedType {
+    #[serde(flatten)]
+    pub counts: EventTypeVerdict,
+    /// The targets without an event, but for obsolete ones and those out of scope.
+    #[serde(skip_serializing_if = "crate::api::set::is_zero")]
+    pub without_result: usize,
+    /// The model says which of its events pass; else they are only listed.
+    #[serde(skip)]
+    judged: bool,
+    /// Every outcome and status of it is pass or excused.
+    #[serde(skip)]
+    all_pass: bool,
+    /// The item type of the targets, and of the items through each link; `None`: several.
+    #[serde(skip)]
+    target_type: Option<String>,
+    #[serde(skip)]
+    item_types: BTreeMap<String, Option<String>>,
+}
+
+/// The one type of `items`, with its project's id where that is another; `None`: several.
+fn one_type<'a>(mut items: impl Iterator<Item = &'a ItemSummary>) -> Option<String> {
+    let of = |it: &ItemSummary| match &it.project {
+        Some(p) => format!("{p}:{}", it.item_type),
+        None => it.item_type.clone(),
+    };
+    let first = of(items.next()?);
+    items.all(|it| of(it) == first).then_some(first)
+}
+
+impl Tested {
+    /// The counts of `r`, a run judged whole for `ws` (no query, nothing left out);
+    /// `command` lists them.
+    pub(crate) fn of(ws: &Workspace, r: &EventsResult, command: String) -> Tested {
+        let model = &ws.project().model;
+        // A source stands in the section of each event type it holds.
+        let mut places: BTreeMap<(&str, usize), TestedSources> = BTreeMap::new();
+        for s in r.types.iter().flat_map(|t| &t.sources) {
+            let field = (model.event_source(&s.source_type)).and_then(|d| d.commit.as_ref());
+            let commit = field.and_then(|f| s.fields.get(f)?.as_str());
+            let one = (places.entry((&s.file, s.line))).or_insert_with(|| TestedSources {
+                source_type: s.source_type.clone(),
+                commit: commit.map(str::to_string),
+                other_commit: false,
+                count: 1,
+            });
+            one.other_commit |= s.other_commit;
+        }
+        let mut sources: Vec<TestedSources> = Vec::new();
+        for s in places.into_values() {
+            let same = |o: &&mut TestedSources| {
+                (&o.source_type, &o.commit, o.other_commit)
+                    == (&s.source_type, &s.commit, s.other_commit)
+            };
+            match sources.iter_mut().find(same) {
+                Some(o) => o.count += 1,
+                None => sources.push(s),
+            }
+        }
+        Tested {
+            ok: r.ok,
+            all_pass: r.all_pass,
+            errors: r.errors,
+            warnings: r.warnings,
+            files: (r.files.iter())
+                .map(|f| FileStamp {
+                    file: f.file.clone(),
+                    sha256: f.sha256.clone(),
+                })
+                .collect(),
+            sources,
+            types: (r.types.iter().zip(event_type_verdicts(r)))
+                .map(|(t, counts)| TestedType {
+                    counts,
+                    without_result: t.without_result.as_ref().map_or(0, |w| w.count),
+                    judged: t.outcome.is_some(),
+                    all_pass: t.all_pass(),
+                    // Also of those without an event, which are only counted.
+                    target_type: (model.event_type(&t.event_type))
+                        .and_then(|e| <[String; 1]>::try_from(e.targets.clone()).ok())
+                        .map(|[one]| one),
+                    item_types: (t.through.iter())
+                        .map(|x| (x.link.clone(), one_type(x.items.iter().map(|i| &i.item))))
+                        .collect(),
+                })
+                .collect(),
+            command,
+        }
+    }
+}
+
+/// The run a front end has.
+pub enum Run<'a> {
+    /// Nobody named files.
+    None,
+    /// One judged for this answer.
+    Judged(&'a Tested),
+    /// One a UI keeps, as it shows it at `now` (seconds since 1970).
+    Kept { shown: &'a Shown, now: u64 },
+}
+
+/// The rows of `run`, none without one; `in_part`: only a part of the project is shown.
+pub(super) fn rows_of(run: &Run, in_part: bool) -> Vec<Row> {
+    match run {
+        Run::None => Vec::new(),
+        Run::Judged(t) => rows(t, in_part),
+        Run::Kept { shown, now } => kept(shown, *now, in_part),
+    }
+}
+
+fn part(tone: Tone, text: impl Into<String>) -> Part {
+    Part {
+        text: text.into(),
+        tone,
+        open: Some(Open::Results),
+    }
+}
+
+fn row(tone: Tone, text: impl Into<String>) -> Row {
+    Row {
+        parts: vec![part(tone, text)],
+    }
+}
+
+fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
+    if shown.none.is_some() {
+        return Vec::new();
+    }
+    let r = &shown.results;
+    if let Some(why) = &r.refused {
+        return vec![row(Tone::Warn, why)];
+    }
+    if shown.at == 0 {
+        return vec![match &shown.stale {
+            Some(why) => row(Tone::Warn, why),
+            None => row(Tone::Muted, "judging…"),
+        }];
+    }
+    // First, before a number that may be wrong by now.
+    let doubt = (shown.stale.as_ref()).map(|why| format!("may be out of date: {why}"));
+    let mut out: Vec<Row> = doubt.map(|d| row(Tone::Warn, d)).into_iter().collect();
+    out.extend(r.tested.iter().flat_map(|t| rows(t, in_part)));
+    if r.at_version {
+        out.push(row(Tone::Muted, format!("judged {}", r.against)));
+    }
+    let when = judged_ago(shown.at, now);
+    out.push(row(Tone::Muted, format!("{when}; {NOT_THE_EVIDENCE}")));
+    out
+}
+
+/// The counts of each event type, a row each, then what they were made of.
+fn rows(t: &Tested, in_part: bool) -> Vec<Row> {
+    let judged: Vec<&TestedType> = t.types.iter().filter(|x| x.judged).collect();
+    let mut out: Vec<Row> = Vec::new();
+    for x in &judged {
+        let label = match judged.len() {
+            1 => String::new(),
+            _ => format!("{}: ", x.counts.label),
+        };
+        out.extend(type_rows(x, &label));
+    }
+    if judged.is_empty() {
+        let why = match t.types.iter().map(|x| x.counts.events).sum::<usize>() {
+            0 => "no events in the files",
+            _ => "no event type has an outcome",
+        };
+        out.push(row(Tone::Warn, why));
+    }
+    out.push(Row {
+        parts: made_of(t, in_part),
+    });
+    out
+}
+
+/// The statuses and outcomes in the order they are said; the pass comes before them.
+const AFTER_PASS: [Status; 8] = [
+    Status::Fail,
+    Status::NotConcluded,
+    Status::Partly,
+    Status::None,
+    Status::NoLink,
+    Status::OutdatedPass,
+    Status::OutOfScope,
+    Status::NoLinkNeeded,
+];
+
+/// What `n` counted things of one type, or of several, are called.
+fn called(n: usize, of: &Option<String>, several: &str) -> String {
+    match of {
+        Some(t) => format!("{n} {t}"),
+        None => count_of(n, several),
+    }
+}
+
+fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for (link, counts) in &x.counts.through {
+        let through = match x.counts.through.len() {
+            1 => String::new(),
+            _ => format!("through {link}: "),
+        };
+        let of = x.item_types.get(link).cloned().flatten();
+        let what = called(counts.values().sum(), &of, "item");
+        out.push(counts_row(&format!("{label}{through}{what}"), &|s| {
+            counts.get(&s).copied().unwrap_or(0)
+        }));
+    }
+    if x.counts.through.is_empty() {
+        let c = |v: Verdict| x.counts.outcomes.get(&v).copied().unwrap_or(0);
+        let all = x.counts.targets + x.without_result;
+        let what = called(all, &x.target_type, "item");
+        out.push(counts_row(&format!("{label}{what}"), &|s| match s {
+            Status::Pass => c(Verdict::Pass),
+            Status::Fail => c(Verdict::Fail),
+            Status::NotConcluded => c(Verdict::NotConcluded),
+            Status::Partly => c(Verdict::Partly),
+            Status::None => c(Verdict::None) + x.without_result,
+            _ => 0,
+        }));
+    }
+    // A test that fails and links to nothing is in no status of an item.
+    let says_so = |r: &Row| r.parts.iter().any(|p| p.tone != Tone::Plain);
+    if !x.all_pass
+        && !out.iter().any(says_so)
+        && let Some(last) = out.last_mut()
+    {
+        last.parts
+            .push(part(Tone::Warn, "not all of the run passes"));
+    }
+    out
+}
+
+/// `41 sw_req: 35 pass, 4 fail, 2 not run`: how many are of each status, the pass first, also
+/// when there is none.
+fn counts_row(what: &str, count: &dyn Fn(Status) -> usize) -> Row {
+    let pass = count(Status::Pass);
+    let mut parts = vec![part(Tone::Plain, format!("{what}: {pass} pass"))];
+    for s in AFTER_PASS {
+        let n = count(s);
+        if n == 0 {
+            continue;
+        }
+        let tone = match s {
+            Status::Fail => Tone::Failed,
+            s if s.accepted() => Tone::Plain,
+            _ => Tone::Warn,
+        };
+        parts.push(part(tone, format!("{n} {}", s.of_a_project())));
+    }
+    Row { parts }
+}
+
+/// The run's commits, and what makes its counts less sure than they look.
+fn made_of(t: &Tested, in_part: bool) -> Vec<Part> {
+    const SHOWN: usize = 3;
+    let mut parts = Vec::new();
+    let mut commits: Vec<&str> = Vec::new();
+    for c in t.sources.iter().filter_map(|s| s.commit.as_deref()) {
+        // A commit in short; anything else as it is written.
+        let is_id = c.bytes().all(|b| b.is_ascii_hexdigit());
+        let short = c.get(..7).filter(|_| is_id).unwrap_or(c);
+        if !commits.contains(&short) {
+            commits.push(short);
+        }
+    }
+    if !commits.is_empty() {
+        let more = match commits.len().saturating_sub(SHOWN) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let word = if commits.len() == 1 {
+            "commit"
+        } else {
+            "commits"
+        };
+        commits.truncate(SHOWN);
+        let said = format!("{word} {}{more}", commits.join(", "));
+        parts.push(part(Tone::Plain, said));
+    }
+    let of = |f: &dyn Fn(&TestedSources) -> bool| -> usize {
+        t.sources.iter().filter(|s| f(s)).map(|s| s.count).sum()
+    };
+    let all = of(&|_| true);
+    match of(&|s| s.commit.is_none()) {
+        0 if all > 0 => {}
+        n if n == all => parts.push(part(Tone::Muted, "commit not named")),
+        n => parts.push(part(
+            Tone::Muted,
+            format!("{n} of {all} sources name no commit"),
+        )),
+    }
+    parts.extend(made_elsewhere(of(&|s| s.other_commit), all).map(|w| part(Tone::Warn, w)));
+    for (n, what, tone) in [
+        (t.errors, "error", Tone::Failed),
+        (t.warnings, "warning", Tone::Warn),
+    ] {
+        if n > 0 {
+            parts.push(part(tone, format!("{} in the events", count_of(n, what))));
+        }
+    }
+    if in_part {
+        parts.push(part(Tone::Warn, WHOLE_RUN));
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests;

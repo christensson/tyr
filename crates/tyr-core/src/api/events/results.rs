@@ -12,13 +12,14 @@ use serde_json::{Map, Value, json};
 
 use super::outdated::Versions;
 use super::words::{
-    count_of, judged_line, outdated_lines, qualified, section_counts, verdict_words,
+    count_of, judged_line, made_elsewhere, outdated_lines, qualified, section_counts, verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
 };
 use crate::api::activity::ago;
 use crate::api::coverage::may_be_in_line;
+use crate::api::how_far::Tested;
 use crate::api::{Workspace, command_word};
 use crate::diagnostic::{Code, Severity};
 use crate::disk::{Stamp, racy};
@@ -56,6 +57,11 @@ pub struct Results {
     pub rows: Vec<OpenRow>,
     /// How many of the rows, the first ones, are of what is open.
     pub open: usize,
+    /// The counts of the whole run, for the line that says how far the project is
+    /// (`how_far.rs`); not in [`Shown`]'s JSON.
+    pub tested: Option<Tested>,
+    /// It is judged at a version, not by the project as it is now.
+    pub at_version: bool,
     /// Where each file named in the rows is.
     files: Vec<(String, PathBuf)>,
 }
@@ -87,6 +93,17 @@ pub const NONE_NAMED_WEB: &str = "no result files named: tyr reads results only 
 /// In the browser with another project chosen than `named`, the one the files were named for.
 pub fn named_elsewhere(named: &str) -> String {
     format!("the result files were named for {named}: choose it in the top bar to see them")
+}
+
+/// Beside a run's counts where the rest shown is a part of the project.
+pub const WHOLE_RUN: &str = "the whole run, also outside the paths given";
+
+/// "judged 3 min ago": when an answer judged `at` was, both in seconds since 1970.
+pub fn judged_ago(at: u64, now: u64) -> String {
+    match ago(at, now) {
+        now if now == "now" => format!("judged {now}"),
+        t => format!("judged {t} ago"),
+    }
 }
 
 /// How a line or a word is to stand out, in the colours of each UI.
@@ -193,11 +210,8 @@ impl Results {
             return out;
         }
         // Before what a small screen has no room for.
-        let when = match ago(at, now) {
-            now if now == "now" => now,
-            t => format!("{t} ago"),
-        };
-        out.push((Tone::Muted, format!("judged {when}; {NOT_THE_EVIDENCE}")));
+        let when = judged_ago(at, now);
+        out.push((Tone::Muted, format!("{when}; {NOT_THE_EVIDENCE}")));
         if let Some(why) = &self.refused {
             out.push((Tone::Warn, why.clone()));
             return out;
@@ -211,8 +225,7 @@ impl Results {
         out.extend(self.counts.iter().map(|c| (Tone::Plain, c.clone())));
         out.push((Tone::Muted, self.against.clone()));
         if part {
-            let whole = "the whole run, also outside the paths given";
-            out.push((Tone::Warn, whole.to_string()));
+            out.push((Tone::Warn, WHOLE_RUN.to_string()));
         }
         out.push((Tone::Muted, format!("{THE_EVIDENCE} `{}`", self.command)));
         out
@@ -336,6 +349,7 @@ impl Shown {
                     .map(row_of_json)
                     .collect::<Option<_>>()?,
                 files: list("files")?.iter().map(file).collect::<Option<_>>()?,
+                ..Results::default()
             },
         })
     }
@@ -511,6 +525,8 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Resul
             None => "against the project as it is now".to_string(),
         },
         command: String::new(),
+        tested: Some(Tested::of(judged, &r, String::new())),
+        at_version: r.head.is_some(),
         rows,
         open,
         files,
@@ -518,7 +534,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Resul
 }
 
 /// `tyr events PATH… --strict`, from the directory the UI was started in.
-fn command(ws: &Workspace, args: &ResultsArgs) -> String {
+pub(crate) fn command(ws: &Workspace, args: &ResultsArgs) -> String {
     let named: Vec<String> = (args.paths.iter())
         .map(|p| p.trim())
         .filter(|p| !p.is_empty())
@@ -546,12 +562,7 @@ fn alert(r: &EventsResult, notes: usize) -> Option<String> {
         }
     }
     let mut said = Vec::new();
-    if !other.is_empty() {
-        said.push(match places.len() {
-            1 => "made on another commit".to_string(),
-            n => format!("{} of {n} sources made on another commit", other.len()),
-        });
-    }
+    said.extend(made_elsewhere(other.len(), places.len()));
     if (r.diagnostics.iter()).any(|d| d.code == Code::ExternalVersionUnnamed) {
         said.push("not every project is judged at its version then".to_string());
     }

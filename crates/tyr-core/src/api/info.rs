@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Workspace;
 use super::coverage::RuleCoverage;
-use super::how_far::{HowFar, Progress};
+use super::how_far::{HowFar, Progress, Run, Tested};
 use super::scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -19,6 +19,10 @@ pub struct InfoArgs {
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
+    /// Also count a run: its files or globs, judged as by `tyr_events`.
+    #[serde(default, deserialize_with = "super::one_or_many")]
+    #[schemars(with = "Vec<String>")]
+    pub events: Vec<String>,
     /// Add the versions of tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
@@ -127,6 +131,10 @@ pub struct InfoResult {
     /// values that mean so; left out when no field is counted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub progress: Vec<Progress>,
+    /// With `events`: what the run says of the items, as `tyr events` counts them, of the whole
+    /// project also when paths limit the rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tested: Option<Tested>,
     /// The same numbers and those of `coverage`, `review` and `check` in the words every front
     /// end shows, for text output.
     #[serde(skip)]
@@ -207,6 +215,25 @@ impl Timing {
             bytes_scanned,
         }
     }
+}
+
+/// The run of the files `args` names, judged as `tyr events` judges them.
+fn tested(ws: &Workspace, args: &InfoArgs) -> Result<Option<Tested>> {
+    use super::events::{EventsArgs, judge_at, results};
+    if args.events.is_empty() {
+        return Ok(None);
+    }
+    super::report::refuse_left_out(ws, &args.paths, &args.events, "info")?;
+    let run = EventsArgs {
+        paths: args.events.clone(),
+        ..Default::default()
+    };
+    let r = judge_at(ws, None, &run, &mut Default::default())?;
+    let named = results::ResultsArgs {
+        paths: args.events.clone(),
+        head: None,
+    };
+    Ok(Some(Tested::of(ws, &r, results::command(ws, &named))))
 }
 
 pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
@@ -316,6 +343,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         links: links_by_type.values().sum(),
         links_by_type,
         progress: super::how_far::progress(p, &scope),
+        tested: tested(ws, args)?,
         how_far: HowFar::default(),
         coverage,
         timing: Timing::new(&ws.snapshot().timing, p.bytes_scanned),
@@ -326,7 +354,8 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         }),
         stamp: super::stamp::if_asked(ws, args.stamp)?,
     };
-    result.how_far = super::how_far::lines(ws, &result);
+    let run = result.tested.as_ref().map_or(Run::None, Run::Judged);
+    result.how_far = super::how_far::lines(ws, &result, run);
     Ok(result)
 }
 

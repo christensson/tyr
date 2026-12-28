@@ -2639,6 +2639,42 @@ fn set_many_over_mcp() {
     }
 }
 
+/// <tyr-item id="f8d5e890-3818-4f2a-b1aa-0fc19722a6c4" type="integrationtest">
+/// `tyr_info` with `events`, a text or a list of them, gives what `tyr info --events --format
+/// json` gives, and its text says how far the project is; a result file given as a path is
+/// refused with the arguments that read it.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn info_of_a_run_over_mcp() {
+    let d = example();
+    let mut c = Client::start(d.path(), true);
+    let run = "test-results/*";
+    let mut cli = tyr(d.path(), &["info", "--events", run, "--format", "json"]).json();
+    cli["timing"].take();
+    for events in [json!(run), json!([run])] {
+        let mut r = c.call("tyr_info", json!({"events": events}));
+        assert_ne!(r["isError"], true, "{r}");
+        r["structuredContent"]["timing"].take();
+        assert_eq!(r["structuredContent"], cli);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("\nTested      4 items: 3 pass, 1 fail  ("),
+            "{text}"
+        );
+    }
+    let left = c.call(
+        "tyr_info",
+        json!({"events": ["test-results/run.log"], "paths": ["test-results/hil.xml"]}),
+    );
+    assert_eq!(left["isError"], true, "{left}");
+    let text = left["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("`tyr_info (events: test-results/run.log, events: test-results/hil.xml)`"),
+        "{text}"
+    );
+}
+
 /// <tyr-item id="2712a3a8-0ccc-4c66-9d02-27a75bacfa37" type="integrationtest">
 /// `tyr_report` gives what `tyr report --format json` gives, and its text is the Markdown
 /// report; `summary` keeps the answer small. A result file given as a path beside `events`

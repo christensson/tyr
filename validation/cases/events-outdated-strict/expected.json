@@ -381,6 +381,44 @@
     "review": {
       "suspect": 2,
       "unreviewed": 1
+    },
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "6178c05cdca1881b794728ef5dbd975b183c5b7d55805d32772fd9952516ba53"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 5,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 5
+          },
+          "targets": 5,
+          "through": {
+            "verifies": {
+              "out_of_scope": 1,
+              "outdated_pass": 1,
+              "pass": 3
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
     }
   },
   "report": {

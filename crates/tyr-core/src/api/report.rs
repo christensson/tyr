@@ -374,7 +374,7 @@ pub struct EventsVerdict {
 
 /// One event type's counts: its targets per outcome, and per link of `through` its items
 /// per status.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct EventTypeVerdict {
     #[serde(rename = "type")]
     pub event_type: String,
@@ -950,10 +950,10 @@ fn take_as_events(events: &[String], left: &str, name: &str) -> String {
     format!(
         "{left} holds no item to {}. To read it as events too, {pattern}give each file \
          by itself ({})",
-        if name == "report" {
-            "report on"
-        } else {
-            "show"
+        match name {
+            "report" => "report on",
+            "info" => "count",
+            _ => "show",
         },
         command(&files)
     )
@@ -1074,6 +1074,23 @@ fn verdict(s: &State) -> Verdict {
     }
 }
 
+/// The counts of each event type of a run: the only place that makes them, for the report's
+/// verdict and for `tyr info` (`how_far.rs`).
+pub(crate) fn event_type_verdicts(e: &super::events::EventsResult) -> Vec<EventTypeVerdict> {
+    (e.types.iter())
+        .map(|t| EventTypeVerdict {
+            event_type: t.event_type.clone(),
+            label: t.label.clone(),
+            events: t.events,
+            targets: t.targets.len(),
+            outcomes: t.counts.clone(),
+            through: (t.through.iter())
+                .map(|x| (x.link.clone(), x.counts.clone()))
+                .collect(),
+        })
+        .collect()
+}
+
 /// The counts of what the events say.
 fn events_verdict(ws: &Workspace, e: &super::events::EventsResult) -> EventsVerdict {
     EventsVerdict {
@@ -1086,18 +1103,7 @@ fn events_verdict(ws: &Workspace, e: &super::events::EventsResult) -> EventsVerd
         events: e.event_count(),
         errors: e.errors,
         warnings: e.warnings,
-        types: (e.types.iter())
-            .map(|t| EventTypeVerdict {
-                event_type: t.event_type.clone(),
-                label: t.label.clone(),
-                events: t.events,
-                targets: t.targets.len(),
-                outcomes: t.counts.clone(),
-                through: (t.through.iter())
-                    .map(|x| (x.link.clone(), x.counts.clone()))
-                    .collect(),
-            })
-            .collect(),
+        types: event_type_verdicts(e),
     }
 }
 

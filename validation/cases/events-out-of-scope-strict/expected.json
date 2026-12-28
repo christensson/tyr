@@ -255,7 +255,43 @@
     "links_by_type": {
       "verifies": 5
     },
-    "obsolete": 0
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 0,
+      "files": [
+        {
+          "file": "windows.log",
+          "sha256": "37f519a0ff951a3a746c9060032b05bf982d330948c854abb73a9572780277ae"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 2
+          },
+          "targets": 2,
+          "through": {
+            "verifies": {
+              "out_of_scope": 2,
+              "pass": 2
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
   },
   "report": {
     "events": {

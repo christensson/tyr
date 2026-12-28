@@ -1,8 +1,8 @@
-f889717312d92652 74e113dabdf8a6d3 README.md
+aa01f711f8cf2b31 d00b63024c1445dd README.md
 e5e5e62de6b2a4af 79a84059b2eb3506 docs/guide/README.md
-4e285d557ce5d438 ff35e3a9a957aa83 docs/guide/commands.md
+226ad445e52b7dca 8234b7ded6700f59 docs/guide/commands.md
 2a210b156541152a 4c4073f740169da2 docs/guide/configuration.md
-2ab0998bf66d4d5e dedf62d2a91ac3dc docs/guide/events.md
+67ee81a16e1a5838 d49c01344ef24686 docs/guide/events.md
 eff4e6fb50f96057 7367925b6bdbd59d docs/guide/items.md
 3b7c914b5ff28894 de66caf8a7591534 docs/guide/mcp-server.md
 1e717f4c322623d3 fbb22e255db21f0a docs/guide/model.md
@@ -43,11 +43,11 @@ dc6bff5580a9c56e 9f82c9c13f8a0986 examples/wiper-vehicle/requirements/scope.md
 88b0eb3180fd9ffa 06c3630dabd3e2c7 examples/wiper-vehicle/requirements/vehicle.md
 a48f660fdfdc3ebd 0e4f4294e1b1f0f7 reqs/stakeholder/stakeholder-requirements.md
 3ef89e75665a7f87 38d58c61505cc4f7 reqs/sw/architecture.md
-db3c1ac235297ae2 d1f60cca70740976 reqs/sw/checking.md
+4f3d0eee2f27dad3 f7b5fc07bd7695fe reqs/sw/checking.md
 5ffaa6e6d4828626 fd60bb50de1cbc15 reqs/sw/cli.md
 8fec9279fe80766d e8016f9b6ec935ec reqs/sw/docs.md
 ebb6fee7600e333c a5be546a4db0b34c reqs/sw/editing.md
-2f350172f7423ac4 2fce72ae84bd5155 reqs/sw/events.md
+0daf9c0807aae3d3 2f78ec7c84dbe2e1 reqs/sw/events.md
 8dd4aed48ab2e37a 77f8d51582b4e3f4 reqs/sw/formats.md
 11bc6227e8979cba 347c5215dd6a4575 reqs/sw/mcp.md
 09f67dd24e53d5bb ed10c807362446f1 reqs/sw/model.md

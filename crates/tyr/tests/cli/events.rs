@@ -172,6 +172,53 @@ fn report_with_events() {
     );
 }
 
+/// <tyr-item id="84b8ed3d-520b-45a9-b2ef-6e5f9aaa5eac" type="integrationtest">
+/// `tyr info --events` says how far the project is with what the run says of it, the command that
+/// lists it, and the same counts as `tyr report --events`; it ends with status 0 though a test
+/// failed, also limited to a path, where it says that the whole run is counted. Files that are
+/// not there it refuses as `tyr events` does, with its exit status.
+/// <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn info_with_events() {
+    let d = example();
+    let p = d.path();
+    let run = [
+        "--events",
+        "test-results/run.log",
+        "--events",
+        "test-results/hil.xml",
+    ];
+    let info = |more: &[&str]| tyr(p, &[&["info"], &run[..], more].concat());
+    let r = info(&[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let want = concat!(
+        "Tested      4 items: 3 pass, 1 fail  (`tyr events test-results/run.log test-results/hil.xml --strict`)\n",
+        "            commit 3f9a1c2\n",
+        "To review ",
+    );
+    assert!(r.stdout.contains(want), "{}", r.stdout);
+    let r = info(&["requirements"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let whole = "commit 3f9a1c2, the whole run, also outside the paths given\n";
+    assert!(r.stdout.contains(whole), "{}", r.stdout);
+    let j = info(&["--format", "json"]).json();
+    let report = tyr(p, &[&["report"], &run[..], &["--format", "json"]].concat()).json();
+    assert_eq!(j["tested"]["types"], report["verdict"]["events"]["types"]);
+    assert_eq!(j["tested"]["files"], report["manifest"]["event_files"]);
+    assert_eq!(
+        j["tested"]["types"][0]["through"],
+        json!({"verifies": {"fail": 1, "pass": 3}})
+    );
+    let gone = |command: &[&str]| {
+        let r = tyr(p, command);
+        (r.code, r.stderr)
+    };
+    let (code, why) = gone(&["info", "--events", "gone.log"]);
+    assert_ne!(code, 0);
+    assert_eq!((code, why), gone(&["events", "gone.log"]));
+}
+
 /// <tyr-item id="852f0aa9-36e3-40ca-a2c6-c3eac6cec3cc" type="integrationtest">
 /// Of two result files that a shell made of an unquoted pattern after `--events`, `tyr
 /// report` refuses the second, which holds no item, with exit status 2 and commands that
