@@ -411,6 +411,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `ops/places` answers likewise with a document's places for an item
   (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)),
+  with `new` also where such an item starts in a source file,
+  `ops/files` with the files a new item may go in, the likeliest first (`api::downstream::offered`),
   `ops/chapter` with what `edit_doc` would do to a chapter, nothing written
   (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)),
   `ops/downstream` with what a new item downstream of one may be, the likeliest first

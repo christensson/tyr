@@ -29,8 +29,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
-    ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FindArgs, Hello, JudgedArgs,
-    NarrowArgs, OpAnswer, PlacesArgs, Source,
+    ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
+    JudgedArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -238,6 +238,7 @@ impl Server {
                 .route("/api/v1/codes", post(new_code))
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
                 .route("/api/v1/projects/{project}/ops/places", post(places))
+                .route("/api/v1/projects/{project}/ops/files", post(files))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
                 .route("/api/v1/projects/{project}/ops/deleting", post(deleting))
@@ -531,8 +532,33 @@ async fn places(
     let read = |ws: &tyr_core::api::Workspace| {
         let args: PlacesArgs = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "places: {e}"))?;
-        let outline = tyr_core::api::place::outline(ws, &args.file)?;
+        let mut outline = tyr_core::api::place::outline(ws, &args.file)?;
+        outline.start =
+            (args.new.as_ref()).and_then(|new| tyr_core::api::place::start(ws, &outline, new));
         serde_json::to_value(outline).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/files`: the files a new item may go in, the likeliest first ([`FilesArgs`]),
+/// for the web UI's form.
+async fn files(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: FilesArgs =
+            serde_json::from_value(args).map_err(|e| tyr_core::err!(InvalidInput, "files: {e}"))?;
+        let down = args.down.map(|d| ws.resolve(&d)).transpose()?;
+        let files = tyr_core::api::downstream::offered(ws, &args.item_type, down, false);
+        let files: Vec<String> = files.into_iter().map(|f| f.file).collect();
+        serde_json::to_value(files).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

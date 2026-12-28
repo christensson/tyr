@@ -517,6 +517,11 @@ pre-release and builds from source.
 - Everything in the [user guide](docs/guide/README.md): this is the first release. The rest
   of this section is what changed since 13 December 2026, for users of the development
   builds.
+- Both UIs start a new item in a source file above the next test function that has no item yet, say
+  which one it is and offer the others: `n`, `c` and `n` on the file in the terminal UI (`New test:
+  place in test_probe.c`), **New after**, **New downstream** and **New item** in the web UI. A
+  function that is gone or got an item meanwhile is asked for again, nothing written. Source files
+  without any items are offered too, after the others.
 - `tyr delete FILE:LINE` (MCP `tyr_delete`) deletes the one of two items with the same id
   that is there, such as a merge leaves of an item both branches moved; the other keeps the
   links to it.

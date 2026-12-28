@@ -658,9 +658,10 @@ shows its error and a link to the Source.
   `hover: none`. Its accessible name is `New item under Limits`. The document bar has New
   item (`sm`), and an empty document "Nothing here yet." with the button.
   New after and New downstream (the item pane) open the same form. The form is the one
-  above with its title, the file (downstream or without a document: a text field with the project's files,
-  those that hold the type first), the
-  place (a select of the core's words; plain text when there is one), type (when there is a
+  above with its title, the file (downstream or without a document: a text field with the files the type may be in, in the
+  core's order, `ops/files`, asked for once for each type and never while typing), the
+  place (a select of the core's words; plain text when there is one; in a source file every
+  place, opened on the one the core says, `Outline::start`), type (when there is a
   choice), title and text, which are set once, so that another type keeps them, then the key,
   the required fields in the model's order and the links, and last **More fields (3)**, a
   `details` with the optional ones in the same rows (`field_row`): a select starting on

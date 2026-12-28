@@ -351,8 +351,10 @@ async fn a_look_at_a_chapters_move() {
 /// lines and what stands under each, from which the browser offers the core's words and
 /// `create`'s arguments. A file that is not there and arguments without one are refused
 /// with the operations' kinds, a link out of the project too; a source file gives its code
-/// in place of headings; and it is in no registry.
+/// in place of headings, and with a new item's type where that starts; the files such an item
+/// may go in are read as well, those without items last; and neither is in a registry.
 /// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn a_documents_places_are_read() {
@@ -377,18 +379,19 @@ async fn a_documents_places_are_read() {
     .unwrap();
     let (port, token, _, hub) = serve(&root).await;
     let bearer = format!("Bearer {token}");
-    let places = move |body: &'static str| {
+    let ask = move |op: &'static str, body: &'static str| {
         let b = bearer.clone();
         blocking(move || {
             http(
                 port,
                 "POST",
-                "/api/v1/projects/_/ops/places",
+                &format!("/api/v1/projects/_/ops/{op}"),
                 &[("Authorization", &b), ("Content-Type", "application/json")],
                 body,
             )
         })
     };
+    let places = |body: &'static str| ask("places", body);
     let r = places(r#"{"file":"requirements/software/lamp.md"}"#).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
@@ -421,6 +424,20 @@ async fn a_documents_places_are_read() {
     let said: Vec<String> = o.places_down().into_iter().map(|(_, p)| p.text).collect();
     assert_eq!(said, ["above def test_lamp", "at the end of lamp.py"]);
     assert_eq!(o.args(&At::Line(5)).unwrap().line, Some(5));
+    // For a new item: where it starts; and the files one may go in, that one with them.
+    assert_eq!(o.start, None);
+    let r = places(r#"{"file":"src/lamp.py","new":{"type":"test"}}"#).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let o: Outline = serde_json::from_value(v["result"].clone()).unwrap();
+    assert_eq!(o.start, Some(At::Line(5)), "{}", r.body);
+    let r = ask("files", r#"{"type":"test","down":"SYS-BRK-1"}"#).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let files: Vec<String> = serde_json::from_value(v["result"].clone()).unwrap();
+    let held = files.iter().position(|f| f == "tests/test_light.py");
+    let empty = files.iter().position(|f| f == "src/lamp.py");
+    assert!(held < empty && held.is_some(), "{files:?}");
+    let r = ask("files", r#"{"type":"test","down":"NONE-1"}"#).await;
+    assert_eq!(r.status, 404, "{}", r.body);
     let r = places("{}").await;
     assert_eq!(r.status, 400, "{}", r.body);
     // Nothing of a file outside the project, though a link in it leads there.
@@ -436,6 +453,7 @@ async fn a_documents_places_are_read() {
         );
     }
     assert!(tyr_core::api::ops::find("places").is_err());
+    assert!(tyr_core::api::ops::find("files").is_err());
 }
 
 /// <tyr-item id="6b59f5a2-05dc-464e-8a60-38eb877ad00b" type="unittest">

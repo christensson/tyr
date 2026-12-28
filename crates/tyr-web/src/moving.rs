@@ -221,7 +221,7 @@ impl Moving {
                 if let Some(o) = &self.to.outline {
                     new_item::under_args(o, at, &mut a);
                     // Refused when the file changed and other code stands there.
-                    if let Some(code) = new_item::code_at(o, at) {
+                    if let Some(code) = o.code_at(at) {
                         a["expected_line"] = json!(code);
                     }
                 }

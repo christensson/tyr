@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tyr_core::api::ItemSummary;
 pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, is_title, told_apart};
-use tyr_core::api::wire::{DownstreamArgs, PlacesArgs, Way};
+use tyr_core::api::wire::{DownstreamArgs, FilesArgs, ForNew, PlacesArgs, Way};
 
 /// A heading of the document drawn, of any level.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,6 +132,16 @@ pub(crate) struct Places {
     /// Why the server does not read it, such as a link to a file outside the project.
     #[serde(default)]
     pub refused: Option<String>,
+    /// The type of the new item it was read for, which its start depends on; empty: any.
+    #[serde(default)]
+    pub ty: String,
+}
+
+impl Places {
+    /// Where a new item starts in it, as the server said.
+    fn start(&self) -> Option<&Spot> {
+        self.outline.as_ref()?.start.as_ref()
+    }
 }
 
 /// A new item asked for: the places of its file as last read, and the one chosen.
@@ -151,10 +161,12 @@ pub(super) struct New {
 
 impl New {
     pub fn open(file: Places, ask: Ask) -> New {
+        let start = || file.start().cloned();
         let at = Some(match &ask {
             Ask::Under(h) => under_line(h.line, false),
-            Ask::After { id, .. } => Spot::After(id.clone()),
-            Ask::End | Ask::Down { .. } | Ask::File => Spot::End,
+            Ask::After { id, .. } => start().unwrap_or_else(|| Spot::After(id.clone())),
+            Ask::Down { .. } | Ask::File => start().unwrap_or(Spot::End),
+            Ask::End => Spot::End,
         });
         New {
             ask,
@@ -188,10 +200,21 @@ impl New {
         match &self.ask {
             Ask::Under(h) => format!("New item under {}", h.label()),
             Ask::End => "New item".to_string(),
+            // Where it goes there is a choice of its own.
+            Ask::After { .. } if self.in_source() => format!("New item in {}", self.file_name()),
             Ask::After { name, .. } => format!("New item after {name}"),
             Ask::Down { name, .. } => format!("New item downstream of {name}"),
             Ask::File => "New item in a document".to_string(),
         }
+    }
+
+    /// Whether its file is a source file, as read.
+    fn in_source(&self) -> bool {
+        (self.file.outline.as_ref()).is_some_and(|o| o.source)
+    }
+
+    fn file_name(&self) -> &str {
+        self.file.file.rsplit('/').next().unwrap_or_default()
     }
 
     /// Whether the form asks for the file.
@@ -221,7 +244,7 @@ impl New {
     /// The end of the file, in the core's words where it can say them.
     fn end(&self) -> (Spot, String) {
         let known = (self.file.outline.as_ref()).and_then(|o| o.place(&Spot::End));
-        let name = self.file.file.rsplit('/').next().unwrap_or_default();
+        let name = self.file_name();
         let words = match known {
             Some(p) => p.text,
             None if self.file.fresh => format!("in {name}, a new file"),
@@ -232,11 +255,15 @@ impl New {
 
     /// The places offered, with their words: under the heading, first under it above its
     /// text, before its first item; after the item, before it, and under the heading around
-    /// it; the file's end where no other was asked for; under every heading once what
-    /// was asked for is gone.
+    /// it; every place of a source file; the file's end where no other was asked for; under
+    /// every heading once what was asked for is gone.
     pub fn offered(&self) -> Vec<(Spot, String)> {
         let outline = self.file.outline.as_ref();
         match (&self.ask, outline) {
+            (Ask::After { .. } | Ask::Down { .. } | Ask::File, Some(o)) if o.source => {
+                let all = o.places_down().into_iter();
+                all.map(|(at, p)| (at, p.text)).collect()
+            }
             (_, Some(o)) if self.gone.is_some() => {
                 // The last of them is the file's end.
                 let under: Vec<_> = (o.places().into_iter())
@@ -283,16 +310,15 @@ impl New {
                     .map(|(at, p)| (at, p.text));
                 beside.into_iter().chain(around).collect()
             }
-            (Ask::Down { .. } | Ask::File, Some(o)) if o.source => (o.places_down().into_iter())
-                .map(|(at, p)| (at, p.text))
-                .collect(),
             _ => vec![self.end()],
         }
     }
 
     /// The same request in the file as it is `now`: under the same heading wherever it
     /// went, beside the item (`there`: its name now, where the project still has it), at the
-    /// place chosen while that is offered; no place once the heading or the item is gone.
+    /// place chosen while that is offered (another file, or another type while the place is
+    /// the one it started at: where it starts there); no place once the heading or the item
+    /// is gone.
     /// While the document itself is missing nothing changes: its headings are what tells
     /// the place when it is back (**Create** is refused meanwhile).
     pub fn follow(&self, now: Places, there: Option<&str>) -> New {
@@ -327,6 +353,9 @@ impl New {
             }
             (ask, ..) => (ask.clone(), self.gone.clone()),
         };
+        let started = self.at.as_ref() == self.file.start().or(Some(&Spot::End));
+        let other_type = now.ty != self.file.ty && started;
+        let anew = self.at.is_some() && (self.file.outline.is_none() || other_type);
         let mut new = New {
             gone,
             ways: self.ways.clone(),
@@ -334,6 +363,7 @@ impl New {
         };
         let first = new.at.take();
         new.at = match (&self.at, &new.ask) {
+            _ if anew && new.asks_file() => first.clone(),
             (Some(Spot::Under { first, .. }), Ask::Under(h)) => Some(under_line(h.line, *first)),
             (Some(Spot::Under { line, first }), _) if same_file => {
                 let h = (self.file.outline.as_ref())
@@ -408,6 +438,28 @@ impl New {
         }
     }
 
+    /// The new item, of type `ty`, as the server is asked where it starts.
+    pub fn wanted(&self, ty: &str) -> Option<ForNew> {
+        let mut new = ForNew::default();
+        match &self.ask {
+            Ask::After { id, .. } => new.after = Some(id.clone()),
+            Ask::Down { id, .. } => new.down = Some(id.clone()),
+            Ask::File => {}
+            Ask::Under(_) | Ask::End => return None,
+        }
+        // After an item it starts by that one alone.
+        if self.asks_file() {
+            new.item_type = ty.to_string();
+        }
+        Some(new)
+    }
+
+    /// `file` in place of its own, not read yet.
+    pub fn go_to(&mut self, file: Places) {
+        self.file = file;
+        self.at = Some(Spot::End);
+    }
+
     /// The heading's line.
     pub fn line(&self) -> Option<usize> {
         match &self.ask {
@@ -429,7 +481,7 @@ impl New {
                 if let Some(o) = &self.file.outline {
                     under_args(o, at, &mut a);
                     // Above code: refused when the file changed and other code stands there.
-                    if let Some(code) = code_at(o, at) {
+                    if let Some(code) = o.code_at(at) {
                         a["expected"] = json!(code);
                     }
                 }
@@ -437,14 +489,6 @@ impl New {
         }
         a
     }
-}
-
-/// The line of code that the place `at` of `o` is above, as it was read.
-pub(crate) fn code_at<'a>(o: &'a Outline, at: &Spot) -> Option<&'a str> {
-    let mut codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
-    let code = codes.find(|c| *at == Spot::Line(c.line))?;
-    // A draft from before the text was kept has none.
-    Some(code.text.as_str()).filter(|t| !t.is_empty())
 }
 
 /// The arguments of `create` and `move` for a place under a heading of `o`, put into `a`:
@@ -721,7 +765,8 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
         false => {
             let id = row.id.clone();
             let ask = Ask::After { id, name };
-            places(&row.file).map(|r| r.map(|file| New::open(file, ask)))
+            let wanted = New::open(Places::default(), ask.clone()).wanted("");
+            places_for(&row.file, wanted).map(|r| r.map(|file| New::open(file, ask)))
         }
     };
     OPENS.with(Clone::clone).ask(0, read, move |new| {
@@ -774,7 +819,12 @@ fn below(
         if let Ask::Down { link, .. } = &mut new.ask {
             *link = first;
         }
-        places(&new.down_file(&ty)).map(|r| r.map(|file| New { file, ..new }))
+        places_for(&new.down_file(&ty), new.wanted(&ty)).map(|r| {
+            r.map(|file| New {
+                ways: new.ways,
+                ..New::open(file, new.ask)
+            })
+        })
     })
 }
 
@@ -1116,7 +1166,8 @@ fn go_on(name: String) {
         _ => k.new.file.file.clone(),
     };
     let host = (k.page.is_none() && k.host != file).then(|| places(&k.host));
-    let read = places(&file).and(host);
+    // Asked as it was read last: another type would start anew.
+    let read = places_for(&file, k.new.wanted(&k.new.file.ty)).and(host);
     OPENS.with(Clone::clone).ask(0, read, move |(now, host)| {
         let host = host.unwrap_or_else(|| now.clone());
         // Dropped meanwhile.
@@ -1263,26 +1314,16 @@ pub fn ways(ty: &str) -> Vec<(String, String)> {
     (store().model).with_untracked(|m| crate::edit::downstream_choices(m, ty))
 }
 
-/// The files to offer a new item of type `t`: `first`, those that hold items of it and may
-/// by the model `m`, most first, then the project's others and `more`, which hold none.
-pub(super) fn files_for(
-    i: &crate::state::Index,
-    m: &Value,
-    t: &str,
-    first: &str,
-    more: &[String],
-) -> Vec<String> {
-    let held = i.rows.iter().filter(|r| r.ty == t && !r.obsolete);
-    let held = held.map(|r| r.file.as_str());
-    let mut files: Vec<String> = tyr_core::api::downstream::by_most(held, Some(first))
-        .into_iter()
-        .filter(|f| types_for(m, f).iter().any(|(x, _)| x == t))
-        .map(str::to_string)
-        .collect();
-    let listed: std::collections::HashSet<String> = files.iter().cloned().collect();
-    let rest = i.files().into_iter().chain(more.iter().cloned());
-    files.extend(rest.filter(|f| !listed.contains(f)));
-    files
+/// The files a new item of type `ty` may go in, downstream of the item `down`, as the core
+/// offers them.
+pub(super) fn files_for(ty: String, down: Option<String>) -> Question<Vec<String>> {
+    let project = store().project();
+    Question::new(async move {
+        let item_type = ty;
+        let args = serde_json::to_value(FilesArgs { item_type, down }).unwrap_or_default();
+        let files = crate::api::op_as(&project, "files", args).await;
+        files.map(|(f, _)| f).unwrap_or_default()
+    })
 }
 
 /// A Markdown file no `paths` are asked of, to find the types a document may hold.
@@ -1392,8 +1433,17 @@ pub(super) fn file_note(m: &Value, ty: &str, file: &str) -> Option<(String, bool
 
 /// `file` as it is on disk now, for [`Latest`] to ask.
 pub(crate) fn places(file: &str) -> Question<Result<Places, crate::api::ApiError>> {
+    places_for(file, None)
+}
+
+/// [`places`] with where the `new` item starts there.
+fn places_for(file: &str, new: Option<ForNew>) -> Question<Result<Places, crate::api::ApiError>> {
     let mut out = Places {
         file: file.to_string(),
+        ty: new
+            .as_ref()
+            .map(|n| n.item_type.clone())
+            .unwrap_or_default(),
         ..Default::default()
     };
     let project = store().project();
@@ -1403,6 +1453,7 @@ pub(crate) fn places(file: &str) -> Question<Result<Places, crate::api::ApiError
         }
         let args = PlacesArgs {
             file: out.file.clone(),
+            new,
         };
         let args = serde_json::to_value(args).unwrap_or_default();
         match crate::api::op_as(&project, "places", args).await {
@@ -1424,15 +1475,17 @@ pub(super) fn follow_changes() {
     // effect reading the file and one made of it is not run when only the file changes.
     let read = crate::effects::memo(move || {
         let file = st().new.with(|n| n.as_ref().map(|n| n.file.file.clone()));
+        // Another type may start elsewhere in the same file.
+        let ty = st().ty.get();
         let key = crate::state::doc_key(&s.project(), file.as_deref().unwrap_or_default());
         let v = s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0));
         // And again once the server is back.
-        (file, v, s.rev.get(), s.live.get())
+        (file, ty, v, s.rev.get(), s.live.get())
     });
     let follows = Latest::of_view();
     crate::effects::effect(move || {
         // At once too: the file may have changed while the form was not shown.
-        let (Some(mut file), ..) = read.get() else {
+        let (Some(mut file), ty, ..) = read.get() else {
             return;
         };
         // The view of another project is about to take this one's place.
@@ -1449,7 +1502,8 @@ pub(super) fn follow_changes() {
         if let Some((r, true)) = row {
             file = r.file;
         }
-        follows.ask(0, places(&file), move |now| {
+        let wanted = (st().new).with_untracked(|n| n.as_ref().and_then(|n| n.wanted(&ty)));
+        follows.ask(0, places_for(&file, wanted), move |now| {
             let asks = st()
                 .new
                 .with_untracked(|n| n.as_ref().is_some_and(New::asks_file));
@@ -1459,6 +1513,7 @@ pub(super) fn follow_changes() {
                 Err(e) if asks && !matches!(e.kind.as_str(), "io" | "unauthorized") => Places {
                     file,
                     refused: Some(e.message),
+                    ty,
                     ..Default::default()
                 },
                 Err(_) => return,
@@ -2046,8 +2101,8 @@ mod tests {
     }
 
     /// <tyr-item id="fa7a14d0-4097-468b-8392-fbb5d63de3e1" type="unittest">
-    /// New downstream in a source file starts at its end and offers every place there: after
-    /// each item and above the code without one, asked for by its line, which follows the
+    /// New downstream in a source file, with nothing said of its start, starts at its end and
+    /// offers every place there: after each item and above the code without one, asked for by its line, which follows the
     /// code by its name while the file changes, and is sent with the code seen there; once
     /// that is gone, or the write was refused, the place is asked for again. A
     /// place that names an item has that one's
@@ -2066,7 +2121,7 @@ mod tests {
                     line,
                     text: format!("{name}() {{"),
                     twice: false,
-                    test: false,
+                    test: true,
                     inside: false,
                 }),
                 parts: (item.into_iter())
@@ -2258,11 +2313,139 @@ mod tests {
         assert_eq!(n.follow(new, None).at, Some(Spot::End));
     }
 
+    /// <tyr-item id="b4990909-d211-48e2-b79d-e08021015c31" type="unittest">
+    /// The form of a new item in a source file opens where the server says it starts, New after
+    /// as New downstream and New item in a file, with every place of the file to choose from;
+    /// the place sent is the function shown, with its line as read. It follows that function
+    /// when the file changes, wherever a new item would start by then, and is asked for again
+    /// once the function is gone or has an item. Another file, or another type, starts anew,
+    /// but a place the user chose stays with another type, and a draft keeps the one it had.
+    /// <tyr-link type="verifies" target="446b97cf-e71b-4b19-9d94-9b3194a766bb"></tyr-link>
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_test_starts_where_the_server_says() {
+        use tyr_core::api::place::Code;
+        // Functions with their line and item; where a new item starts, for which type.
+        let source = |fns: &[(&str, usize, Option<&str>)], start: usize, ty: &str| {
+            let mut chapters: Vec<Chapter> = (fns.iter())
+                .map(|&(name, line, item)| Chapter {
+                    heading: None,
+                    code: Some(Code {
+                        name: name.to_string(),
+                        from: line,
+                        line,
+                        text: format!("{name}() {{"),
+                        twice: false,
+                        test: true,
+                        inside: false,
+                    }),
+                    parts: (item.into_iter())
+                        .map(|n| Held::Item {
+                            id: format!("id-{n}"),
+                            name: n.to_string(),
+                            level: None,
+                        })
+                        .collect(),
+                })
+                .collect();
+            chapters.push(Chapter {
+                heading: None,
+                code: None,
+                parts: Vec::new(),
+            });
+            Places {
+                ty: ty.into(),
+                ..file(Outline {
+                    file: "tests/a.rs".into(),
+                    source: true,
+                    chapters,
+                    start: Some(match start {
+                        0 => Spot::End,
+                        l => Spot::Line(l),
+                    }),
+                })
+            }
+        };
+        let (id, name) = ("id-T-1".to_string(), "T-1".to_string());
+        let link = "verifies".to_string();
+        let after = Ask::After {
+            id: id.clone(),
+            name: name.clone(),
+        };
+        let down = Ask::Down { id, name, link };
+        let was = [
+            ("fn a", 4, Some("T-1")),
+            ("fn b", 9, None),
+            ("fn c", 14, None),
+        ];
+        for ask in [after.clone(), down.clone(), Ask::File] {
+            let n = New::open(source(&was, 9, ""), ask.clone());
+            assert_eq!(n.at, Some(Spot::Line(9)));
+            let all = [
+                "after T-1",
+                "above fn b",
+                "above fn c",
+                "at the end of a.rs",
+            ];
+            assert_eq!(words(&n), all);
+            let sent = json!({"file": "tests/a.rs", "line": 9, "expected": "fn b() {"});
+            assert_eq!(n.args(), sent);
+            // Another function would come first now.
+            let more = [
+                was[0],
+                ("fn new", 7, None),
+                ("fn b", 12, None),
+                ("fn c", 17, None),
+            ];
+            let later = n.follow(source(&more, 7, ""), Some("T-1"));
+            assert_eq!(later.args()["line"], 12);
+            let taken = [was[0], ("fn b", 12, Some("T-2")), was[2]];
+            for now in [&taken[..], &[was[0], was[2]][..]] {
+                let asked = n.follow(source(now, 14, ""), Some("T-1"));
+                assert_eq!(asked.at, None, "{ask:?}");
+                assert_eq!(asked.follow(source(now, 14, ""), Some("T-1")).at, None);
+            }
+        }
+        // The item it was asked for from gone: the function shown stays.
+        let n = New::open(source(&was, 9, ""), after);
+        let gone = n.follow(source(&[("fn a", 4, None), was[1], was[2]], 4, ""), None);
+        assert_eq!(
+            (gone.at, gone.gone.as_deref()),
+            (Some(Spot::Line(9)), Some("T-1"))
+        );
+        // The file typed, not read yet; then another type.
+        let mut typed = New::open(Places::default(), down);
+        typed.go_to(Places {
+            file: "tests/a.rs".into(),
+            ..Default::default()
+        });
+        let read = typed.follow(source(&was, 9, "test"), Some("T-1"));
+        assert_eq!(read.at, Some(Spot::Line(9)));
+        assert_eq!(
+            read.follow(source(&was, 0, "part"), Some("T-1")).at,
+            Some(Spot::End)
+        );
+        let chosen = New {
+            at: Some(Spot::Line(14)),
+            ..read.clone()
+        };
+        let part = chosen.follow(source(&was, 0, "part"), Some("T-1"));
+        assert_eq!(part.at, Some(Spot::Line(14)));
+        // A draft gone on with has the place it was left with: it is read for the same type.
+        let left: New = serde_json::from_value(json!(read.to_keep())).unwrap();
+        let on = left.follow(source(&was, 14, "test"), Some("T-1"));
+        assert_eq!(on.at, Some(Spot::Line(9)));
+        let code = include_str!("new_item.rs");
+        let go_on = &code[code.find("\nfn go_on(").unwrap()..];
+        let go_on = &go_on[..go_on.find("\n}\n").unwrap()];
+        assert!(go_on.contains("places_for(&file, k.new.wanted(&k.new.file.ty))"));
+    }
+
     /// <tyr-item id="e620ae7e-31c7-46bd-a555-022c4a25663b" type="unittest">
     /// New downstream offers the types in the order the server gave as the form was opened,
     /// also after a change on disk, with those the model got since last; each type starts in
-    /// the file given for it, none without one. The files are offered with that one first,
-    /// then those that hold the type and may, most items first, then the others.
+    /// the file given for it, none without one.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="ba5dc96f-d327-42e0-9e71-14def65a4f72"></tyr-link>
     /// </tyr-item>
@@ -2300,45 +2483,5 @@ mod tests {
         assert_eq!(n.down_file("sw"), "sw.md");
         assert_eq!(n.down_file("record"), "");
         assert_eq!(n.down_file("decision"), "");
-        let rows = [
-            ("sw", "a.md", false),
-            ("sys", "b.md", false),
-            ("sw", "c.md", false),
-            ("sw", "c.md", false),
-            ("sw", "d.md", true),
-            ("sw", "sw.md", false),
-            ("sw", "z.cpp", false),
-            ("sw", "z.cpp", false),
-        ];
-        let rows: Vec<Value> = (rows.iter().enumerate())
-            .map(|(k, (t, f, old))| {
-                json!([
-                    format!("id-{k}"),
-                    null,
-                    t,
-                    "T",
-                    f,
-                    k + 1,
-                    k + 1,
-                    old,
-                    "h",
-                    []
-                ])
-            })
-            .collect();
-        let sel: crate::state::Selected = serde_json::from_value(json!({
-            "columns": ["id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids"],
-            "rows": rows,
-        }))
-        .unwrap();
-        let i = crate::state::Index::new(sel.into_rows(), Default::default(), 1);
-        let m = json!({
-            "files": [{"name": "markdown", "extensions": [".md"]}],
-            "items": [{"name": "sw", "files": [], "paths": []}],
-        });
-        assert_eq!(
-            files_for(&i, &m, "sw", "sw.md", &["new.md".to_string()]),
-            ["sw.md", "c.md", "a.md", "b.md", "d.md", "z.cpp", "new.md"]
-        );
     }
 }

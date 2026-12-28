@@ -31,6 +31,10 @@ pub struct OpAnswer {
 pub struct PlacesArgs {
     /// A Markdown or source file of the project.
     pub file: String,
+    /// The new item its places are for: in a source file the answer says where it
+    /// [starts](super::place::Outline::start).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<ForNew>,
 }
 
 /// A new item that a place in a file is asked for.

@@ -442,9 +442,12 @@ document's bar puts one at the document's end, also in a document without headin
 nothing in it.
 
 **New after** in the item pane puts one after the item, and **New downstream** one linked to
-it, at the end of a file you may change, or name anew. **New downstream** offers the likeliest
+it, at the end of a file you may change, or name anew. In a source file each starts above the
+next test function that has no item yet, as [the terminal UI does](terminal-ui.md): **Place**
+names the function and offers the others, after each item and the file's end. **New downstream** offers the likeliest
 type first: one whose link the item lacks, then the one that most such items have below them.
-Its file starts as the one that holds the item's last item of the type, or its neighbour's.
+Its file starts as the one that holds the item's last item of the type, or its neighbour's;
+the list of files has those with items of the type first and source files without items last.
 
 Where no document is shown, **New item** makes one: in Browse without an item, on Document's
 page without a document, in the empty tree of a new project ("No documents yet."), and in Go

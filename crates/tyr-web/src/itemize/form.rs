@@ -2,6 +2,7 @@
 //! ([`super::new_item`]).
 
 use super::*;
+use crate::latest::Latest;
 use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
 
@@ -388,10 +389,10 @@ fn body() -> AnyView {
                     && to != n.file.file
                     && (named || !to.is_empty())
                 {
-                    n.file = Places {
+                    n.go_to(Places {
                         file: to,
                         ..Default::default()
-                    };
+                    });
                 }
             });
         }
@@ -820,27 +821,23 @@ fn body() -> AnyView {
         // Another item goes in the file of the place chosen.
         let asks_file = named || down.with_value(Option::is_some);
         let file_row = asks_file.then(|| {
-            // Those without items yet come later.
-            let more = RwSignal::new(Vec::<String>::new());
+            let offered = RwSignal::new(Vec::<String>::new());
             let files = move || -> String {
-                let first = (st().new).with_untracked(|n| {
-                    n.as_ref().map(|n| ty.with(|t| n.down_file(t))).unwrap_or_default()
-                });
-                let files = s.index.with_untracked(|i| {
-                    more.with(|more| ty.with(|t| model.with_value(|m| new_item::files_for(i, m, t, &first, more))))
-                });
-                (files.iter())
-                    .map(|f| format!("<option value=\"{}\">", escape(f)))
-                    .collect()
+                offered.with(|f| {
+                    (f.iter())
+                        .map(|f| format!("<option value=\"{}\">", escape(f)))
+                        .collect()
+                })
             };
+            // Asked for once for each type, never while the file is typed.
+            let asks = Latest::of_view();
+            crate::effects::effect(move || {
+                asks.ask(0, new_item::files_for(ty.get(), down.get_value()), move |f| {
+                    offered.try_set(f);
+                });
+            });
             let now = escape(&file_now.get_untracked());
             let row = format!("<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-file list=\"new-item-files\" aria-describedby=\"new-item-file-note\" required placeholder=\"reqs/new.md\" value=\"{now}\"></label>", label("file"));
-            let project = s.project();
-            leptos::task::spawn_local(async move {
-                if let Some(files) = crate::shell::unitemized_files(&project).await {
-                    more.try_set(files);
-                }
-            });
             crate::effects::effect(move || {
                 let wrong = file_note.with(|n| n.as_ref().is_some_and(|n| n.1));
                 let e = doc().and_then(|d| d.query_selector(".make-items [data-file]").ok()?);
@@ -1129,11 +1126,11 @@ fn body() -> AnyView {
                     let file = value.trim().to_string();
                     // Until it is read, as the one before it: nothing comes and goes between
                     // two letters.
-                    n.file = Places {
+                    n.go_to(Places {
                         file,
                         fresh: n.file.fresh,
                         ..Default::default()
-                    };
+                    });
                 }
             });
             return;
