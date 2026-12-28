@@ -1755,6 +1755,14 @@ impl Project {
             })
     }
 
+    /// Whether the parses kept of this project and of `old` were made of the same files read
+    /// at the same times.
+    pub(crate) fn same_times(&self, old: &Project) -> bool {
+        self.parses.len() == old.parses.len()
+            && (self.parses.iter())
+                .all(|(rel, p)| old.parses.get(rel).is_some_and(|q| p.stamp == q.stamp))
+    }
+
     /// What the walk could not read ([`walk_diagnostics`]): the `unreadable` diagnostics
     /// of paths other than the files it found.
     pub(crate) fn walk_unreadable(&self) -> Vec<Diagnostic> {

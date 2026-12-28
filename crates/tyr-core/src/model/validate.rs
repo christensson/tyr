@@ -1465,6 +1465,7 @@ impl Model {
             sha256: crate::model::sha256_hex(text.as_bytes()),
             taken: took.taken,
             taken_notes: took.notes,
+            sources: took.sources,
         })
     }
 }

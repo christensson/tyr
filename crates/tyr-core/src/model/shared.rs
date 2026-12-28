@@ -449,6 +449,8 @@ struct Resolver<'a> {
     checked: std::collections::BTreeSet<(String, PathBuf)>,
     projects: BTreeMap<String, Result<Project, Why>>,
     notes: Vec<String>,
+    /// The model files read, with the SHA-256 of their bytes.
+    read: Vec<(PathBuf, String)>,
     /// What is wrong with an entry that adds to a definition, told beside the rest.
     problems: Vec<Error>,
 }
@@ -504,6 +506,8 @@ impl Resolver<'_> {
             if let Some(n) = s.note {
                 self.notes.push(n);
             }
+            let sha256 = super::sha256_hex(s.text.as_bytes());
+            self.read.push((s.dir.join(&s.file), sha256));
             Ok(Project::of(s.dir, &raw))
         });
         let failed = read.as_ref().err().cloned();
@@ -870,6 +874,8 @@ pub fn as_written(text: &str) -> Option<AsWritten> {
 pub struct Took {
     pub taken: Vec<Taken>,
     pub notes: Vec<String>,
+    /// The model files read, with the SHA-256 of their bytes ([`Model::sources`]).
+    pub sources: Vec<(PathBuf, String)>,
 }
 
 impl Took {
@@ -1082,6 +1088,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         checked: Default::default(),
         projects: BTreeMap::new(),
         notes: Vec::new(),
+        read: Vec::new(),
         problems: Vec::new(),
     };
     r.projects
@@ -1496,7 +1503,11 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     let mut notes = r.notes;
     notes.sort();
     notes.dedup();
-    Ok(Took { taken, notes })
+    Ok(Took {
+        taken,
+        notes,
+        sources: r.read,
+    })
 }
 
 /// Whether note `n` says that definitions were taken from a project as it is now

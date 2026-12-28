@@ -101,3 +101,18 @@ The server shall stop a read whose client is gone (its request dropped, or cance
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102" type="sw-req" status="implemented">
+```
+
+### Linked projects loaded once
+
+The server shall hold one copy of each project directory, however many of the projects it serves use that project, and read a project once each time it opens, looks at or walks the files, so that its memory and the reading grow with the number of projects and not with its square. What it answers for a project shall be what a fresh load of that project answers: a copy shall stand for a read only when it was read in the same look with the same model, the models it takes definitions from included, and of files that had the same times before it was read, or when what was read again is the same; a file changed while the server looks shall be read on the next look. Two directories that hold a project of one id shall stay apart, each answered for the projects that use it, and a project opened through a `tyr-index.yaml`, read at another version or read while an operation tries a change in memory shall not be shared. A write shall be seen at once in the project it was made in. A copy nobody holds any more shall be freed.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-8</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

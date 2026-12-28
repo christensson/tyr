@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::super::{ExternalDecl, MODEL_NAMES};
+use crate::disk::Stamp;
 use crate::resolver::{self, Locations, Source};
 use crate::{Error, err};
 
@@ -30,9 +31,10 @@ pub trait Sources {
 }
 
 /// The model files read in one load, by path, so that a project read for its definitions
-/// and then loaded as an external is read once. Kept for that load only.
+/// and then loaded as an external is read once. Kept for that load only. With each the
+/// file's time from before it was read.
 #[derive(Clone, Default)]
-pub struct Texts(std::rc::Rc<std::cell::RefCell<BTreeMap<PathBuf, String>>>);
+pub struct Texts(std::rc::Rc<std::cell::RefCell<BTreeMap<PathBuf, (String, Stamp)>>>);
 
 #[cfg(test)]
 thread_local! {
@@ -43,14 +45,20 @@ thread_local! {
 impl Texts {
     /// The text of the model file `file`, from disk the first time.
     pub fn read(&self, file: &Path) -> std::io::Result<String> {
-        if let Some(t) = self.0.borrow().get(file) {
+        if let Some((t, _)) = self.0.borrow().get(file) {
             return Ok(t.clone());
         }
         #[cfg(test)]
         READ.with(|r| r.borrow_mut().push(file.to_path_buf()));
+        let stamp = crate::store::stamp(file);
         let text = crate::store::read_string(file)?;
-        self.0.borrow_mut().insert(file.to_path_buf(), text.clone());
+        (self.0.borrow_mut()).insert(file.to_path_buf(), (text.clone(), stamp));
         Ok(text)
+    }
+
+    /// The time and length `file` had before it was read here.
+    pub(crate) fn stamp(&self, file: &Path) -> Stamp {
+        self.0.borrow().get(file).and_then(|(_, s)| *s)
     }
 }
 

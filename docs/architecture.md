@@ -76,6 +76,7 @@ gives a small CLI.
 | Path | Role |
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`; `offer_parses` hands a scan's kept parses to the edits of an operation's run, `leaking` lets a one-shot command exit without freeing its snapshots), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
+| `crates/tyr-core/src/api/shared.rs` | One copy of each project in a server: `Shared` (the copies by model file, held weakly) and `Round` (what one look read, and when it stands for a read) ([ADR 0056](adr/0056-one-copy-of-a-linked-project.md)). |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
 | `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects,pins}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths; `list/sort.rs` is `list`'s `sort`, the comparator the web app shares ([ADR 0042](adr/0042-sorting-list.md)). |
 | `crates/tyr-core/src/api/{wire,delta,point,activity}.rs` | What the web server and its clients share: the HTTP and event types (`wire`), the difference between two snapshots (`delta`), the activity both UIs keep (`activity`: one `Feed` of changes and items marked ●, what is new, `ago`), and the requests to point the user at places with the kinds of places, one list for every front end ([ADR 0023](adr/0023-point-requests.md)). |
@@ -365,6 +366,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Hub.** One `Workspace` per served project (the opened one and each external). Each
   request runs on a clone of the current snapshot (an `Arc`), so reads run in parallel;
   the sync core runs on `spawn_blocking` ([ADR 0005](adr/0005-sync-core-with-snapshots.md)).
+  The workspaces share one copy of each project (`api/shared.rs`,
+  [ADR 0056](adr/0056-one-copy-of-a-linked-project.md)): in one opening, look or walk (a
+  `Round`) a project is read once, and what a write read becomes the copy of all.
   A change is published under the hub's gate but outside the project's lock, which is
   held only to take the last snapshot and to swap in the new one: reads never wait for it.
 - **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside

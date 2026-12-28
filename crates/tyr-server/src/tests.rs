@@ -1,7 +1,10 @@
 use super::*;
 use std::io::{Read, Write};
 use std::path::Path;
+use tyr_core::api::shared::Round;
 use tyr_core::api::wire::Event;
+
+mod family;
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -1291,10 +1294,24 @@ async fn a_write_is_not_read_again() {
             .await;
         out.unwrap();
         let look = crate::hub::Scan::Look(Default::default());
-        hub.rescan_one_by(&home, Source::Disk, "", &look, &|| read.set(true));
+        hub.rescan_one_by(
+            &home,
+            Source::Disk,
+            "",
+            &look,
+            &Round::new(&hub.shared),
+            &|| read.set(true),
+        );
         assert!(!read.get(), "{op}: its write was read again by a look");
         let named = crate::hub::Scan::Look([root.join(file)].into());
-        hub.rescan_one_by(&home, Source::Disk, "", &named, &|| read.set(true));
+        hub.rescan_one_by(
+            &home,
+            Source::Disk,
+            "",
+            &named,
+            &Round::new(&hub.shared),
+            &|| read.set(true),
+        );
         assert!(
             !read.get(),
             "{op}: its write was read again by the watcher's look"
@@ -3093,7 +3110,10 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
     let publish = || {
         let (h, p) = (hub.clone(), home.clone());
         let look = crate::hub::Scan::Look(Default::default());
-        blocking(move || h.rescan_one_by(&p, Source::Mcp, "the agent (MCP)", &look, &|| {}))
+        blocking(move || {
+            let round = Round::new(&h.shared);
+            h.rescan_one_by(&p, Source::Mcp, "the agent (MCP)", &look, &round, &|| {})
+        })
     };
     // A write published; the next one holds the gate. Its temporary file, gone, is still
     // named by the watcher: passed over.

@@ -53,6 +53,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `used.rs` what `obsolete` and `delete` say of those projects' links;
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
+  `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -102,7 +103,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   rescans without echo; `reading` runs a read until nobody waits for it), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
   `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
   (assets gzipped), `address.rs` (where the server is reached), `point.rs` (point requests,
-  ADR 0023), `tests.rs` (all its tests);
+  ADR 0023), `tests.rs` (its tests; `tests/family.rs` a product and the projects using it);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
   (store, events; `state/route.rs` routes, `state/index.rs` the index), `shell.rs` (frame,

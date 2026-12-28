@@ -57,7 +57,13 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
         true => Vec::new(),
         false => {
             let texts = Default::default();
-            load_externals(&project.model, ws.locations(), &texts, Keep::Nothing)?
+            load_externals(
+                &project.model,
+                ws.locations(),
+                &texts,
+                Keep::Nothing,
+                Default::default(),
+            )?
         }
     };
     let more: Vec<&External> = more.iter().filter(|e| !loaded(&e.id)).collect();

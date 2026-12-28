@@ -1,7 +1,8 @@
 # ADR 0020: A web UI, and a server for it and for MCP over HTTP
 
 Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every
-request ("Who asks, as built").
+request ("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each
+project).
 
 ## Context
 

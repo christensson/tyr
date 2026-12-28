@@ -1,6 +1,7 @@
 # ADR 0030: Watching: a quick look at known files, a walk for new ones
 
-Status: accepted (2026-12)
+Status: accepted (2026-12). Amended by ADR 0056 (in a server a rescan takes a project another
+workspace read in the same look).
 
 ## Context
 

@@ -1,0 +1,597 @@
+//! A product and the projects that use it, served together: one copy of each project (ADR
+//! 0056), and the answers of a fresh load.
+
+use super::*;
+use serde_json::{Value, json};
+use std::sync::Weak;
+use tyr_core::api::shared::Counts;
+use tyr_core::api::{Access, Workspace, ops};
+
+/// The id of item `n` of project `p`, the same on every run.
+fn id(p: usize, n: usize) -> String {
+    format!("{p:04x}{n:04x}-0000-4000-8000-{p:04x}{n:08x}")
+}
+
+fn item(p: usize, n: usize, status: &str, link: &str) -> String {
+    format!(
+        "<tyr-item id=\"{}\" type=\"req\" key=\"REQ-{n}\" status=\"{status}\">\n\n### Item {n}\n\n\
+         The pump of project {p} shall start.\n\n{link}</tyr-item>\n\n",
+        id(p, n)
+    )
+}
+
+const STATUS: &str = "  - {name: status, type: enum, values: [draft, review, approved]}\n";
+
+fn model(id: &str, status: &str, links: &str, externals: &str) -> String {
+    format!(
+        "id: {id}\nvcs: git\nfield_types:\n  - {{name: req_key, type: pattern, regex: 'REQ-\\d+'}}\n\
+         {status}items:\n  - name: req\n    files: [markdown]\n    fields:\n      \
+         - {{name: key, type: req_key, required: true, unique: true}}\n      \
+         - {{name: status, type: status, required: true}}\nlinks:\n  \
+         - {{name: refines, from: req, to: req, direction: up, review: true}}\n{links}{externals}"
+    )
+}
+
+/// A product that lists `n` variants of itself, five items each. Every variant links to the
+/// product's items; `x/v3` and `x/v4` also use `x/common`, which takes its field type from
+/// the product; `x/v3` takes it from there in turn. `x/v2` uses an older copy of the product
+/// in a directory of its own.
+struct Family {
+    _d: tempfile::TempDir,
+    top: PathBuf,
+    n: usize,
+}
+
+impl Family {
+    fn new(n: usize) -> Family {
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().canonicalize().unwrap();
+        let f = Family { _d: d, top, n };
+        let up = "  - {name: uses, from: req, to: 'x/product:req', direction: up, review: true}\n";
+        let five = |p: usize, link: &dyn Fn(usize) -> String| -> String {
+            (1..=5).map(|k| item(p, k, "draft", &link(k))).collect()
+        };
+        let listed: String = (1..=n)
+            .map(|k| format!("  - {{id: x/v{k}, path: ../v{k}}}\n"))
+            .collect();
+        let old = model("x/product", STATUS, "", "");
+        f.write(
+            "product/tyr-model.yaml",
+            &model("x/product", STATUS, "", &format!("externals:\n{listed}")),
+        );
+        f.write("product/reqs/a.md", &five(0, &|_| String::new()));
+        let to_product = |k: usize| {
+            format!(
+                "<tyr-link type=\"uses\" target=\"{}\" project=\"x/product\"/>\n",
+                id(0, k)
+            )
+        };
+        for v in 1..=n {
+            let common = "  - {id: x/common, path: ../common";
+            let (status, more) = match v {
+                3 => ("", format!("{common}, uses: {{field_types: [status]}}}}\n")),
+                4 => (STATUS, format!("{common}}}\n")),
+                _ => (STATUS, String::new()),
+            };
+            let externals = format!("externals:\n  - {{id: x/product, path: ../product}}\n{more}");
+            f.write(
+                &format!("v{v}/tyr-model.yaml"),
+                &model(&format!("x/v{v}"), status, up, &externals),
+            );
+            f.write(&format!("v{v}/a.md"), &five(v, &to_product));
+        }
+        if n >= 3 {
+            let externals = "externals:\n  - {id: x/product, path: ../product, uses: {field_types: [status]}}\n";
+            f.write(
+                "common/tyr-model.yaml",
+                &model("x/common", "", "", externals),
+            );
+            f.write("common/a.md", &five(90, &|_| String::new()));
+        }
+        f.nudge(0);
+        f.write("old/tyr-model.yaml", &old);
+        let older = five(0, &|_| String::new()).replace("shall start", "shall stop");
+        f.write("old/a.md", &older);
+        f.write(
+            "v2/tyr-projects.yml",
+            "projects:\n  x/product: \"../old\"\n",
+        );
+        f.git(&["init", "-q"]);
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-qm", "base"]);
+        f
+    }
+
+    fn git(&self, args: &[&str]) {
+        let o = tyr_core::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&self.top)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", self.top.join(".no-global-gitconfig"))
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {o:?}");
+    }
+
+    fn path(&self, file: &str) -> PathBuf {
+        file.split('/').fold(self.top.clone(), |p, c| p.join(c))
+    }
+
+    fn read(&self, file: &str) -> String {
+        std::fs::read_to_string(self.path(file)).unwrap()
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        let p = self.path(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// `file` with `from` replaced once by `to`.
+    fn edit(&self, file: &str, from: &str, to: &str) {
+        let text = self.read(file);
+        assert!(text.contains(from), "{file} has no {from}: {text}");
+        self.write(file, &text.replacen(from, to, 1));
+    }
+
+    /// A file without a tag changed in every project but the older copy, so that each is
+    /// looked at again: a project that could not be loaded is tried again only then.
+    fn nudge(&self, step: usize) {
+        let mut dirs = vec!["product".to_string(), "common".to_string()];
+        dirs.extend((1..=self.n).map(|v| format!("v{v}")));
+        for d in dirs.iter().filter(|d| step == 0 || self.path(d).exists()) {
+            self.write(&format!("{d}/nudge.md"), &format!("Step {step}.\n"));
+        }
+    }
+
+    async fn serve(&self) -> Arc<Hub> {
+        self.serve_from("product").await
+    }
+
+    async fn serve_from(&self, dir: &str) -> Arc<Hub> {
+        let dir = self.path(dir);
+        blocking(move || {
+            let hub = Hub::open(&dir, false, true, Locations::default()).unwrap();
+            hub.settle();
+            Arc::new(hub)
+        })
+        .await
+    }
+}
+
+/// What `ws` answers to every reading operation a verdict comes from, for each of the
+/// projects `ids`; the review and the impact, which ask git, only with `git`.
+fn answers(ws: &Workspace, ids: &[String], git: bool) -> Vec<(String, String)> {
+    let mut asked: Vec<(&str, Value)> = vec![
+        ("check", json!({"strict": true})),
+        ("coverage", json!({})),
+        ("model", json!({})),
+        ("list", json!({"full": true, "obsolete": true})),
+    ];
+    if git {
+        asked.push(("review", json!({"list": true})));
+        asked.push(("impact", json!({"base": "HEAD"})));
+    }
+    for i in ids {
+        asked.push(("list", json!({"full": true, "project": i})));
+    }
+    for it in ws.project().items.iter().step_by(3) {
+        asked.push(("show", json!({"item": it.id})));
+    }
+    (asked.into_iter())
+        .map(|(name, args)| {
+            let words = format!("{name} {args}");
+            let mut ws = ws.clone();
+            let out = match ops::find(name).unwrap().run(&mut ws, args) {
+                Ok(o) => o.to_json().to_string(),
+                Err(e) => format!("error: {e}"),
+            };
+            (words, out)
+        })
+        .collect()
+}
+
+/// Every project in `of` answers through the hub as a load of its files answers now; one
+/// whose model can't be read is told as broken.
+fn same_as_fresh(hub: &Hub, of: &[Arc<crate::hub::Project>], when: &str) {
+    let ids: Vec<String> = hub.projects().iter().map(|p| p.id.clone()).collect();
+    for (n, p) in of.iter().enumerate() {
+        let fresh = Workspace::open_with(&p.dir, Access::ReadOnly, Locations::default());
+        let served = p.served();
+        match fresh {
+            Err(e) => assert!(
+                served.broken.is_some() || served.unavailable.is_some(),
+                "{when}: {} can't be read, and nobody says so: {e}",
+                p.id
+            ),
+            Ok(fresh) => {
+                assert!(
+                    served.broken.is_none() && served.unavailable.is_none(),
+                    "{when}: {}: {served:?}",
+                    p.id
+                );
+                let (ws, _) = p.workspace().unwrap();
+                // Of one or two of them each time: git takes most of the time.
+                let git = of.len() == 1 || (n + when.len()) % 4 == 0;
+                let a = answers(&ws, &ids, git);
+                let b = answers(&fresh.at_root(), &ids, git);
+                assert_eq!(a.len(), b.len(), "{when}: {}", p.id);
+                for ((asked, a), (_, b)) in a.iter().zip(&b) {
+                    assert_eq!(a, b, "{when}: {}: {asked}", p.id);
+                }
+            }
+        }
+    }
+}
+
+/// The projects of the family served by `hub` are each one copy, in every workspace that
+/// reaches it.
+fn one_copy_each(hub: &Hub, when: &str) {
+    let mut copies = std::collections::HashMap::new();
+    for p in hub.projects() {
+        let (ws, _) = p.workspace().unwrap();
+        let snap = ws.snapshot().clone();
+        let all = (snap.externals.iter()).filter_map(|e| Some(&e.loaded()?.project));
+        for held in std::iter::once(&snap.project).chain(all) {
+            let one = (copies.entry(held.model.model_path.clone())).or_insert_with(|| held.clone());
+            assert!(
+                Arc::ptr_eq(one, held),
+                "{when}: {} holds a copy of its own of {}",
+                p.id,
+                held.model.model_path.display()
+            );
+        }
+    }
+}
+
+/// <tyr-item id="ca767b35-0bc8-4ada-a033-dc30439139b6" type="unittest">
+/// A server reads each project once however many of its projects use it, when it opens and
+/// when a model changed, and holds one copy of each; a changed file is read once, a copy
+/// nobody holds is freed, and after a write in the product all hold the copy it left.
+/// Counted with three and with six projects that the product lists.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_projects_are_loaded_once_each() {
+    for n in [3, 6] {
+        let f = Family::new(n);
+        // The product, its variants, `x/common`, and the older copy that `x/v2` uses.
+        let projects = n + 3;
+        let hub = f.serve().await;
+        let last = || hub.rounds.lock().unwrap().pop().unwrap();
+        let read = |loads, rescans| Counts { loads, rescans };
+        assert_eq!(last(), read(projects, 0), "{n}: opened");
+        one_copy_each(&hub, "opened");
+
+        // Changed outside: read once, the copy before it freed.
+        let old: Weak<_> = {
+            let (ws, _) = hub.home().workspace().unwrap();
+            Arc::downgrade(&ws.snapshot().project)
+        };
+        f.edit("product/reqs/a.md", "shall start", "shall start at once");
+        hub.rescan(Source::Disk).await;
+        assert_eq!(last(), read(0, 1), "{n}: a file changed");
+        one_copy_each(&hub, "a file changed");
+        assert!(old.upgrade().is_none(), "{n}: the copy before is held");
+
+        // Written through the server: the others take the copy the write left.
+        let args = json!({"items": [id(0, 1)], "fields": ["status=review"]});
+        let who = Principal::local();
+        let (r, _) = hub.run("_", "set", args, Source::Web, &who).await;
+        r.unwrap();
+        let written = hub.home().workspace().unwrap().0.snapshot().project.clone();
+        hub.rescan(Source::Disk).await;
+        assert_eq!(last(), read(0, 1), "{n}: a write");
+        one_copy_each(&hub, "a write");
+        let now = hub.home().workspace().unwrap().0.snapshot().project.clone();
+        assert!(Arc::ptr_eq(&written, &now));
+
+        // A model changed: every project is read again, once.
+        f.edit(
+            "product/tyr-model.yaml",
+            "review, approved]",
+            "review, approved, done]",
+        );
+        hub.rescan(Source::Disk).await;
+        // The older product but not: nothing it is read from changed.
+        assert_eq!(last(), read(projects - 1, 0), "{n}: a model changed");
+        one_copy_each(&hub, "a model changed");
+
+        // Nothing changed: nothing is read.
+        hub.rescan(Source::Disk).await;
+        assert_eq!(last(), Counts::default(), "{n}: nothing changed");
+        let of = hub.projects();
+        let hub = hub.clone();
+        blocking(move || same_as_fresh(&hub, &of, "at the end")).await;
+    }
+}
+
+/// Numbers that look random and are the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) % n as u64) as usize
+    }
+}
+
+/// One change of the family, by tyr or from outside, in words; the project it wrote in
+/// through the server, if it did.
+async fn change(
+    f: &Family,
+    hub: &Arc<Hub>,
+    dice: &mut Dice,
+    step: usize,
+) -> (String, Option<String>) {
+    let v = 1 + dice.below(f.n);
+    let k = 1 + dice.below(5);
+    // Where a file is changed: the product, a variant, the shared one, the older product.
+    let (dir, file, p) = match dice.below(6) {
+        0 | 1 => ("product".to_string(), "product/reqs/a.md".to_string(), 0),
+        2 => ("common".into(), "common/a.md".into(), 90),
+        3 => ("old".into(), "old/a.md".into(), 0),
+        _ => (format!("v{v}"), format!("v{v}/a.md"), v),
+    };
+    let served = |dir: &str| format!("x/{dir}");
+    let run = |project: String, op: &'static str, args: Value| async move {
+        let who = Principal::local();
+        let (r, _) = hub.run(&project, op, args.clone(), Source::Web, &who).await;
+        // A write may be refused (an item gone, a model that is broken): then nothing changed.
+        (
+            format!("{op} {args} in {project}: {:?}", r.err()),
+            Some(project),
+        )
+    };
+    let outside = |what: String| (what, None);
+    // Nothing much can be asked while a model is broken: soon repaired.
+    let mut dirs = vec!["product".to_string(), "common".into(), "old".into()];
+    dirs.extend((1..=f.n).flat_map(|v| [format!("v{v}"), format!("away{v}")]));
+    for d in dirs.iter().filter(|d| f.path(d).exists()) {
+        let model = format!("{d}/tyr-model.yaml");
+        if let Some(right) = f.read(&model).strip_prefix("items: [\n")
+            && dice.below(2) == 0
+        {
+            f.write(&model, right);
+            f.nudge(step);
+            return outside(format!("{model} repaired"));
+        }
+    }
+    // Every few steps the product's field type, which others take, loses the value most
+    // items have, or has it back.
+    let (dir, what) = match step % 6 {
+        5 => ("product".to_string(), 9),
+        _ => (dir, dice.below(14)),
+    };
+    let model = format!("{dir}/tyr-model.yaml");
+    if !f.path(&dir).exists() {
+        std::fs::rename(f.path(&format!("away{v}")), f.path(&dir)).unwrap();
+        f.nudge(step);
+        return outside(format!("{dir} came back"));
+    }
+    match what {
+        0..=2 if dir != "old" => {
+            let status = ["draft", "review", "approved"][dice.below(3)];
+            let args = json!({"items": [id(p, k)], "fields": [format!("status={status}")]});
+            run(served(&dir), "set", args).await
+        }
+        3 if dir != "old" => {
+            let args = json!({"items": [id(p, k)], "text": format!("Written in step {step}.")});
+            run(served(&dir), "set", args).await
+        }
+        4 if dir != "old" => {
+            let args = json!({
+                "type": "req", "file": format!("made{step}.md"), "title": format!("Made {step}"),
+                "fields": [format!("key=REQ-{}", 100 + step), "status=draft"],
+            });
+            run(served(&dir), "create", args).await
+        }
+        5 if dir != "old" => {
+            let args = json!({"items": [id(p, k)]});
+            run(served(&dir), "delete", args).await
+        }
+        6 => {
+            let (from, to) = (id(v, k), id(0, 1 + dice.below(5)));
+            let args =
+                json!({"from": [from], "link_type": "uses", "to": [format!("x/product:{to}")]});
+            run(format!("x/v{v}"), "link", args).await
+        }
+        // The values of a field type others take: in the product, or in one that has its own.
+        7 | 8 => {
+            let (from, to) = match f.read(&model).contains(", more]}") {
+                true => (", more]}", "]}"),
+                false => ("approved]}", "approved, more]}"),
+            };
+            if f.read(&model).contains(from) {
+                f.edit(&model, from, to);
+            }
+            outside(format!("{model}: {from} to {to}"))
+        }
+        9 => {
+            // Items may have a value the field no longer has.
+            let (from, to) = match f.read(&model).contains("[draft, review") {
+                true => ("[draft, review", "[review"),
+                false => ("[review", "[draft, review"),
+            };
+            if f.read(&model).contains(from) {
+                f.edit(&model, from, to);
+            }
+            outside(format!("{model}: {from} to {to}"))
+        }
+        10 => {
+            // Left invalid, or put right.
+            let text = f.read(&model);
+            match text.strip_prefix("items: [\n") {
+                Some(right) => f.write(&model, right),
+                None => f.write(&model, &format!("items: [\n{text}")),
+            }
+            f.nudge(step);
+            outside(format!("{model} broken or repaired"))
+        }
+        11 => {
+            // A file without a tag gains one in place, or the file goes.
+            let plain = format!("{dir}/plain{v}.md");
+            match f.path(&plain).exists() {
+                true if dice.below(2) == 0 => std::fs::remove_file(f.path(&plain)).unwrap(),
+                true => f.write(&plain, &item(p, 1000 + step, "review", "")),
+                false => f.write(&plain, "No tag here.\n"),
+            }
+            outside(plain)
+        }
+        12 => {
+            // A project comes or goes, with its directory.
+            let (here, away) = (f.path(&format!("v{v}")), f.path(&format!("away{v}")));
+            match here.exists() {
+                true => std::fs::rename(&here, &away).unwrap(),
+                false => std::fs::rename(&away, &here).unwrap(),
+            }
+            f.nudge(step);
+            outside(format!("v{v} went or came back"))
+        }
+        _ => {
+            let text = f.read(&file);
+            f.write(
+                &file,
+                &format!("{text}Step {step}.\n").replacen(
+                    "The pump",
+                    "The new pump",
+                    dice.below(2),
+                ),
+            );
+            outside(file)
+        }
+    }
+}
+
+/// <tyr-item id="a57a34e1-2df3-4294-a6e4-d0c230a0d5fc" type="unittest">
+/// A served family answers as a load of its files answers now, after every one of a series of
+/// changes: items set, created, linked and deleted by tyr, files and models changed outside,
+/// a model left invalid and repaired, one whose definition others take, a variant that
+/// goes and comes back, and an older copy of the product changed. A write is seen at once in
+/// the project it was made in. The check, the coverage, the impact, the review, the model,
+/// the lists and the items shown are compared, for every project.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_family_answers_as_a_fresh_load() {
+    // More, or others, by hand: TYR_FAMILY_SEEDS=1..40 TYR_FAMILY_STEPS=60.
+    let number =
+        |name: &str, or: usize| (std::env::var(name).ok()).map_or(or, |v| v.parse().unwrap());
+    let (first, seeds) = (number("TYR_FAMILY_FIRST", 1), number("TYR_FAMILY_SEEDS", 2));
+    for seed in first..first + seeds {
+        let f = Family::new(4);
+        // Opened from the product, or from a variant that takes a definition.
+        let hub = f.serve_from(["product", "v3"][seed % 2]).await;
+        let mut dice = Dice(seed as u64);
+        for step in 1..=number("TYR_FAMILY_STEPS", 12) {
+            let (what, wrote) = change(&f, &hub, &mut dice, step).await;
+            let when = format!("seed {seed}, step {step}, {what}");
+            if let Some(p) = wrote.and_then(|id| hub.project(&id).ok())
+                && p.served().broken.is_none()
+                && when.ends_with("None")
+            {
+                let (hub, when) = (hub.clone(), format!("{when}, at once"));
+                blocking(move || same_as_fresh(&hub, &[p], &when)).await;
+            }
+            hub.rescan(Source::Disk).await;
+            let of = hub.projects();
+            let hub = hub.clone();
+            blocking(move || same_as_fresh(&hub, &of, &when)).await;
+        }
+    }
+}
+
+/// <tyr-item id="e00f6397-dfe0-4151-b6dc-a14907cad76b" type="unittest">
+/// A file or a model changed while the server looks at its projects, after one of them read
+/// it, is read on the next look by every project, whichever of them had taken the copy read
+/// before the change.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_while_the_projects_are_looked_at_is_read_later() {
+    // Changed before the look, and while it runs, after the first project was read: a file
+    // of the product, and its model, from which others take a definition their items need.
+    let (file, model) = ("product/reqs/a.md", "product/tyr-model.yaml");
+    let later = [
+        [
+            (file, "shall start", "shall now start"),
+            (file, "shall start", "shall soon start"),
+        ],
+        [
+            (file, "shall start", "shall now start"),
+            (model, "[draft, ", "[first, "),
+        ],
+        [
+            (model, "[draft, ", "[first, "),
+            (file, "shall start", "shall now start"),
+        ],
+        [
+            (model, "[draft, ", "[first, "),
+            (model, "[first, ", "[draft, second, "),
+        ],
+    ];
+    for [before, during] in later {
+        let f = Arc::new(Family::new(4));
+        let hub = f.serve().await;
+        f.edit(before.0, before.1, before.2);
+        let (h, g) = (hub.clone(), f.clone());
+        blocking(move || {
+            let round = Round::new(&h.shared);
+            for (i, p) in h.projects().iter().enumerate() {
+                let changes = || {
+                    if i == 0 {
+                        g.edit(during.0, during.1, during.2);
+                    }
+                };
+                h.rescan_one_by(
+                    p,
+                    Source::Disk,
+                    "",
+                    &crate::hub::Scan::Walk,
+                    &round,
+                    &changes,
+                );
+            }
+        })
+        .await;
+        hub.rescan(Source::Disk).await;
+        let (h, of) = (hub.clone(), hub.projects());
+        let when = format!("{} during {}", during.0, before.0);
+        let w = when.clone();
+        blocking(move || same_as_fresh(&h, &of, &w)).await;
+        one_copy_each(&hub, &when);
+    }
+}
+
+/// <tyr-item id="2a0ddf9c-d9cd-48ae-8b7b-213509026fa5" type="unittest">
+/// Two directories that hold a project of one id stay two copies: a variant that uses the
+/// older one is answered from it, the others from the product opened, and a change in
+/// either is seen only by those that use it.
+/// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn two_copies_of_one_id_stay_apart() {
+    let f = Family::new(3);
+    let hub = f.serve().await;
+    let texts = |variant: &str| {
+        let (ws, _) = hub.project(variant).unwrap().workspace().unwrap();
+        let snap = ws.snapshot().clone();
+        let product = snap.external("x/product").unwrap().loaded().unwrap();
+        product.project.items[0].data.clone()
+    };
+    assert!(texts("x/v1").contains("shall start") && texts("x/v2").contains("shall stop"));
+    f.edit("old/a.md", "shall stop", "shall halt");
+    hub.rescan(Source::Disk).await;
+    assert!(texts("x/v1").contains("shall start") && texts("x/v2").contains("shall halt"));
+    f.edit("product/reqs/a.md", "shall start", "shall run");
+    hub.rescan(Source::Disk).await;
+    assert!(texts("x/v1").contains("shall run") && texts("x/v2").contains("shall halt"));
+    let of = hub.projects();
+    let hub = hub.clone();
+    blocking(move || same_as_fresh(&hub, &of, "two copies")).await;
+}

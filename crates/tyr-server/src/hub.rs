@@ -11,6 +11,10 @@
 //! and does nothing when they are as published, so tyr's own writes are not reported
 //! twice (ADR 0030).
 //!
+//! The workspaces share one copy of each project, however many of them reach it (ADR
+//! 0056): every opening, look and walk is a [`Round`], in which each project is read once,
+//! and a write's result becomes the shared copy.
+//!
 //! The web UI writes every served project, the externals too (`tyr webui`), unless
 //! `--readonly` or the opened project's model marks an external `readonly: true`; MCP
 //! keeps its own `--write-externals` (ADR 0013).
@@ -23,6 +27,7 @@ use std::time::SystemTime;
 use tokio::sync::broadcast;
 use tyr_core::api::delta::Delta;
 use tyr_core::api::ops::Output;
+use tyr_core::api::shared::{Round, Shared};
 use tyr_core::api::wire::{Broken, CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, External, ExternalState, Workspace};
 use tyr_core::diagnostic::Severity;
@@ -190,6 +195,8 @@ pub struct Hub {
     /// runs is added ([`Hub::take_new_externals`]).
     projects: RwLock<Vec<Arc<Project>>>,
     serving: Serving,
+    /// The copies the projects' workspaces share.
+    pub(crate) shared: Arc<Shared>,
     /// Sent to through [`Hub::emit`], received through [`Hub::subscribe`]: the one place
     /// a filter by project or principal goes.
     pub(crate) events: broadcast::Sender<Event>,
@@ -221,6 +228,9 @@ pub struct Hub {
     /// How many rescans ran (a test counts what wakes the watcher).
     #[cfg(test)]
     pub(crate) rescans: std::sync::atomic::AtomicUsize,
+    /// What each opening and rescan of all projects read (a test counts it).
+    #[cfg(test)]
+    pub(crate) rounds: Mutex<Vec<tyr_core::api::shared::Counts>>,
     /// Runs in a read that may stop, before it reads (a test makes it a slow one), with how
     /// many of them were stopped.
     #[cfg(test)]
@@ -263,7 +273,13 @@ struct Serving {
 
 /// The external `e` of the opened project, whose model is `model`, as it is served: opened
 /// when it can be.
-fn external(model: &Model, e: &External, serving: Serving, locations: &Locations) -> Project {
+fn external(
+    model: &Model,
+    e: &External,
+    serving: Serving,
+    locations: &Locations,
+    round: &Round,
+) -> Project {
     let readonly_here = model.readonly_external(&e.id);
     let access = if serving.readonly || !serving.externals_writable || readonly_here {
         Access::ReadOnly
@@ -273,8 +289,8 @@ fn external(model: &Model, e: &External, serving: Serving, locations: &Locations
     let path = e.location.as_ref().map(|l| l.path.clone());
     let (ws, unavailable) = match (&path, &e.state) {
         (_, ExternalState::Unavailable(why)) => (None, Some(why.clone())),
-        (Some(p), _) => match Workspace::open_with(p, access, locations.clone()) {
-            Ok(ws) => (Some(ws.at_root().watched()), None),
+        (Some(p), _) => match Workspace::open_shared(p, access, locations.clone(), round) {
+            Ok(ws) => (Some(ws.at_root()), None),
             Err(e) => (None, Some(e.message)),
         },
         (None, _) => (None, Some("no location".into())),
@@ -295,13 +311,7 @@ fn external(model: &Model, e: &External, serving: Serving, locations: &Locations
     project
 }
 
-/// A time to take before a project's files are read, for [`stamped_before`]: a file's time
-/// can lag the clock by the file system's granularity, hence 2 s of margin.
-fn before_reading() -> SystemTime {
-    SystemTime::now() - std::time::Duration::from_secs(2)
-}
-
-/// The files of `ws`, which was read from `start` on: the time of one written since is
+/// The files of `ws`, which was read from `start` on ([`Round::start`]): the time of one written since is
 /// forgotten, so that the next look reads it again.
 fn stamped_before(ws: &Workspace, start: SystemTime) -> DiskState {
     DiskState::from_entries(
@@ -343,9 +353,9 @@ impl Hub {
             Access::ReadWrite
         };
         // Watched: each rescan reuses the parses of the files that did not change.
-        let home_ws = (Workspace::open_with(dir, access, locations.clone())?)
-            .at_root()
-            .watched();
+        let shared = Arc::new(Shared::default());
+        let round = Round::new(&shared);
+        let home_ws = Workspace::open_shared(dir, access, locations.clone(), &round)?.at_root();
         let mut projects = Vec::new();
         let model = home_ws.project().model.clone();
         let home_id = model.id.clone().unwrap_or_else(|| "_".into());
@@ -354,7 +364,7 @@ impl Hub {
             externals_writable,
         };
         let externals: Vec<Arc<Project>> = (home_ws.snapshot().externals.iter())
-            .map(|e| Arc::new(external(&model, e, serving, &locations)))
+            .map(|e| Arc::new(external(&model, e, serving, &locations, &round)))
             .collect();
         projects.push(Arc::new(Project::new(
             home_id.clone(),
@@ -371,6 +381,7 @@ impl Hub {
             instance: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
             projects: RwLock::new(projects),
             serving,
+            shared,
             events,
             locations,
             points: Default::default(),
@@ -386,6 +397,8 @@ impl Hub {
             publishing: Mutex::new(None),
             #[cfg(test)]
             rescans: Default::default(),
+            #[cfg(test)]
+            rounds: Mutex::new(vec![round.counts()]),
             #[cfg(test)]
             reading: Mutex::new(None),
             #[cfg(test)]
@@ -557,7 +570,7 @@ impl Hub {
             let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
             let rev = {
                 let _span = tyr_core::lock::span("publish");
-                hub.publish(&p, ws, disk, source, &actor)
+                hub.publish(&p, ws, disk, source, &actor, None)
             };
             // Written, so read: the model saved is a valid one.
             if out.is_ok() {
@@ -731,7 +744,8 @@ impl Hub {
             let p = p.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let _gate = gate;
-                hub.rescan_one_by(&p, Source::Disk, "", &Scan::Look(named), &|| {});
+                let round = Round::new(&hub.shared);
+                hub.rescan_one_by(&p, Source::Disk, "", &Scan::Look(named), &round, &|| {});
             })
             .await;
             return;
@@ -751,7 +765,7 @@ impl Hub {
     ///
     /// `disk` holds the file times `ws` was read at, which the next rescan compares with. A
     /// time taken after the files were read would hide a write landing between the two for
-    /// good.
+    /// good. `round` is the one `ws` was read in, if it was in one.
     fn publish(
         &self,
         p: &Project,
@@ -759,6 +773,7 @@ impl Hub {
         mut disk: DiskState,
         source: Source,
         actor: &str,
+        round: Option<&Round>,
     ) -> u64 {
         // Callers hold the gate: nothing else publishes meanwhile, so the work runs outside
         // the project's lock and reads go on with the last snapshot until the swap.
@@ -811,7 +826,7 @@ impl Hub {
             check,
         });
         if p.home {
-            self.take_new_externals();
+            self.take_new_externals(round);
         }
         revision
     }
@@ -820,12 +835,21 @@ impl Hub {
     /// it now looks for elsewhere, and tell every window. Called with the gate held, once the
     /// opened project is published. One the model no longer lists stays served until the
     /// server ends: a window may show it.
-    fn take_new_externals(&self) {
+    fn take_new_externals(&self, round: Option<&Round>) {
         let Ok((home, _)) = self.home().workspace() else {
             return;
         };
         let served = self.projects();
         let place = |id: &str| served.iter().position(|p| p.id == id);
+        // Its files are read from the round's start on.
+        let own;
+        let round = match round {
+            Some(r) => r,
+            None => {
+                own = Round::new(&self.shared);
+                &own
+            }
+        };
         let new: Vec<(Option<usize>, Project)> = (home.snapshot().externals.iter())
             .map(|e| (place(&e.id), e))
             .filter(|(at, e)| match at {
@@ -838,12 +862,12 @@ impl Hub {
                 }
             })
             .map(|(at, e)| {
-                let start = before_reading();
-                let p = external(&home.project().model, e, self.serving, &self.locations);
+                let model = &home.project().model;
+                let p = external(model, e, self.serving, &self.locations, round);
                 {
                     let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(ws) = &s.ws {
-                        let (d, v) = (stamped_before(ws, start), vcs_state(ws));
+                        let (d, v) = (stamped_before(ws, round.start), vcs_state(ws));
                         s.disk = Arc::new(d);
                         s.vcs_disk = v;
                     }
@@ -902,9 +926,13 @@ impl Hub {
         let actor = actor.to_string();
         let _ = tokio::task::spawn_blocking(move || {
             let _gate = gate;
+            let round = Round::new(&hub.shared);
             for p in &hub.projects() {
-                hub.rescan_one_by(p, source, &actor, &scan, &|| {});
+                hub.rescan_one_by(p, source, &actor, &scan, &round, &|| {});
             }
+            #[cfg(test)]
+            hub.rounds.lock().unwrap().push(round.counts());
+            drop(round);
             hub.look_at_pins();
         })
         .await;
@@ -962,17 +990,19 @@ impl Hub {
     /// there).
     #[cfg(test)]
     pub(crate) fn rescan_one(&self, p: &Project, source: Source, read: &dyn Fn()) {
-        self.rescan_one_by(p, source, "", &Scan::Walk, read)
+        let round = Round::new(&self.shared);
+        self.rescan_one_by(p, source, "", &Scan::Walk, &round, read)
     }
 
     /// Rescan one project, finding what changed as `scan` says, and publish what changed as
-    /// made by `actor`.
+    /// made by `actor`. What `round` read already is not read again.
     pub(crate) fn rescan_one_by(
         &self,
         p: &Project,
         source: Source,
         actor: &str,
         scan: &Scan,
+        round: &Round,
         read: &dyn Fn(),
     ) {
         let (ws, disk, vcs_disk, unavailable, broken) = {
@@ -990,12 +1020,12 @@ impl Hub {
             if !unavailable || p.dir.as_os_str().is_empty() {
                 return;
             }
-            let start = before_reading();
-            if let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone()) {
-                let ws = ws.at_root().watched();
+            let opened = Workspace::open_shared(&p.dir, p.access, self.locations.clone(), round);
+            if let Ok(ws) = opened {
+                let ws = ws.at_root();
                 read();
-                let disk = stamped_before(&ws, start);
-                self.publish(p, ws, disk, Source::Disk, "");
+                let disk = stamped_before(&ws, round.start);
+                self.publish(p, ws, disk, Source::Disk, "", Some(round));
                 self.tell_projects();
             }
             return;
@@ -1042,8 +1072,8 @@ impl Hub {
         // project that could not be read, everything: files put back as they were are no
         // change, and it can be read again.
         let done = match broken {
-            true => ws.refresh(),
-            false => ws.refresh_files(&now, &disk.changes(&now)),
+            true => ws.refresh_in(round, &now),
+            false => ws.refresh_files_in(&now, &disk.changes(&now), round),
         };
         if let Err(e) = done {
             // A model left invalid: the last snapshot stays, and the windows say so. Its
@@ -1052,7 +1082,7 @@ impl Hub {
             return;
         }
         read();
-        self.publish(p, ws, now, source, actor);
+        self.publish(p, ws, now, source, actor, Some(round));
         self.tell_broken(p, None);
     }
 

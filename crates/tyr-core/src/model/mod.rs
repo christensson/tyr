@@ -1059,6 +1059,9 @@ pub struct Model {
     /// What the reader of the projects they come from said about them (an old version
     /// read with a project as it is now).
     pub taken_notes: Vec<String>,
+    /// The model file of each project read for these definitions, with the SHA-256 of its
+    /// bytes ([`Model::reads_as`]).
+    pub sources: Vec<(PathBuf, String)>,
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -1255,7 +1258,7 @@ impl Model {
         Model::load_found_with(found, &locations, &shared::Texts::default())
     }
 
-    fn load_found_with(
+    pub(crate) fn load_found_with(
         found: index::Found,
         locations: &crate::resolver::Locations,
         texts: &shared::Texts,
@@ -1330,6 +1333,15 @@ impl Model {
                 false => e,
             }
         })
+    }
+
+    /// Whether this model was read from the same files holding the same as `other`: its own
+    /// and those of the projects it takes definitions from. It then says the same.
+    pub fn reads_as(&self, other: &Model) -> bool {
+        self.model_path == other.model_path
+            && self.index == other.index
+            && self.sha256 == other.sha256
+            && self.sources == other.sources
     }
 
     pub fn item_type(&self, name: &str) -> Option<&ItemType> {

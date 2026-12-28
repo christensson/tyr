@@ -28,7 +28,7 @@ use crate::{Context, Result, bail, err};
 pub const PROJECTS_FILE: &str = "tyr-projects.yml";
 
 /// What the frontend knows about project locations.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Locations {
     /// `id` → directory, for this run only; relative paths are taken as given (relative to
     /// the process's directory).

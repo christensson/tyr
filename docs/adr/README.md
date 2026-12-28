@@ -61,5 +61,6 @@ whether it holds and which later decision amends or replaces it.
 - [0053: Chapters move with their level](0053-chapters-move-with-their-level.md)
 - [0054: Outdated passes](0054-outdated-passes.md)
 - [0055: Runs a result is expected in](0055-runs-a-result-is-expected-in.md)
+- [0056: One copy of a linked project in a server](0056-one-copy-of-a-linked-project.md)
 
 <!-- End of the generated list -->

@@ -41,6 +41,7 @@ pub mod report;
 pub mod review;
 pub mod scope;
 pub mod set;
+pub mod shared;
 pub mod stamp;
 mod used;
 mod version;
@@ -76,7 +77,8 @@ pub enum Access {
 /// found while reading. Immutable and shareable between threads; a [`Workspace`] replaces it
 /// as a whole on [`Workspace::refresh`].
 pub struct Snapshot {
-    /// Shared with later snapshots it did not change for; so is each external's.
+    /// Shared with the other workspaces of a server ([`shared`]) and with later snapshots
+    /// it did not change for; so is each external's.
     pub project: Arc<Project>,
     pub graph: Arc<Graph>,
     /// How long building this snapshot took.
@@ -158,27 +160,31 @@ impl Snapshot {
     /// Load the project containing `start` and its external projects, found through
     /// `locations` (see [`crate::resolver`]).
     pub fn load_with(start: &Path, locations: &Locations) -> Result<Snapshot> {
-        Snapshot::load_keeping(start, locations, Keep::Nothing)
+        Snapshot::load_keeping(start, locations, Keep::Nothing, Default::default())
     }
 
     /// [`Snapshot::load_with`], keeping what `keep` says of the project's parses, and
     /// what [`Keep::for_externals`] says of its externals', for a rescan to reuse
-    /// ([`Project::parses`]).
-    fn load_keeping(start: &Path, locations: &Locations, keep: Keep) -> Result<Snapshot> {
+    /// ([`Project::parses`]), and sharing the projects as `with` says.
+    fn load_keeping(
+        start: &Path,
+        locations: &Locations,
+        keep: Keep,
+        with: shared::Sharing,
+    ) -> Result<Snapshot> {
         let t0 = Instant::now();
         let texts = Texts::default();
-        let model = Model::discover_with(start, locations, &texts)?;
+        let model = with.opened(start, locations, &texts)?;
         let t1 = Instant::now();
-        let project = Arc::new(Project::scan_with(model, keep));
-        let t2 = Instant::now();
-        let graph = Arc::new(Graph::new(&project));
+        let ((project, graph), index) = with.load(model, keep);
         let timing = LoadTiming {
             model: t1 - t0,
-            scan: t2 - t1,
-            index: t2.elapsed(),
+            scan: t1.elapsed() - index,
+            index,
             derive: project.derive_time,
         };
-        let externals = load_externals(&project.model, locations, &texts, keep.for_externals())?;
+        let keep = keep.for_externals();
+        let externals = load_externals(&project.model, locations, &texts, keep, with)?;
         let mut snap = Snapshot {
             project,
             graph,
@@ -246,12 +252,13 @@ pub(crate) const NOT_LOADED: &str = "not loaded (--no-externals)";
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is
 /// an error. Their parses are kept as `keep` says; `texts` holds the model files this load
-/// read for their definitions.
+/// read for their definitions. They are shared as `with` says.
 fn load_externals(
     model: &Model,
     locations: &Locations,
     texts: &Texts,
     keep: Keep,
+    with: shared::Sharing,
 ) -> Result<Vec<External>> {
     let mut out: Vec<External> = Vec::new();
     let mut queue: std::collections::VecDeque<(PathBuf, crate::model::ExternalDecl, bool)> = model
@@ -280,14 +287,13 @@ fn load_externals(
         let location = resolver::locate(&model.root, &declaring_root, &decl, locations)?;
         let state = match &location {
             None => ExternalState::Unavailable(NOT_FOUND.into()),
-            Some(l) => match resolver::model_at_with(&l.path, &decl.id, texts) {
+            Some(l) => match with.external(&l.path, &decl.id, texts) {
                 Err(why) => ExternalState::Unavailable(why),
                 Ok(m) => {
                     for d in &m.externals {
                         queue.push_back((m.root.clone(), d.clone(), false));
                     }
-                    let project = Arc::new(Project::scan_with(m, keep));
-                    let graph = Arc::new(Graph::new(&project));
+                    let ((project, graph), _) = with.load(m, keep);
                     ExternalState::Loaded(Loaded { project, graph })
                 }
             },
@@ -338,6 +344,8 @@ pub struct Workspace {
     /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
     /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
     keep: Keep,
+    /// The copies its server's workspaces share ([`Workspace::open_shared`]).
+    shared: Option<Arc<shared::Shared>>,
     /// The process ends after the work of this workspace: a snapshot it replaces is left
     /// to the system to take back at the end ([`Workspace::leaking`]).
     leak: bool,
@@ -371,7 +379,7 @@ impl Workspace {
 
     /// Like [`Workspace::open`], finding external projects through `locations`.
     pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
-        Workspace::open_keeping(start, access, locations, Keep::Nothing)
+        Workspace::open_keeping(start, access, locations, Keep::Nothing, None)
     }
 
     /// [`Workspace::open_with`] for a front end that opens the project to write it once
@@ -382,7 +390,20 @@ impl Workspace {
     /// does not parse the files it left as they were. Their texts and raw tags are held
     /// in memory meanwhile.
     pub fn open_for_write(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
-        Workspace::open_keeping(start, access, locations, Keep::Whole)
+        Workspace::open_keeping(start, access, locations, Keep::Whole, None)
+    }
+
+    /// [`Workspace::open_with`] for a server, which keeps a workspace per project it
+    /// serves: [`Workspace::watched`] from the first scan on, holding one copy of each
+    /// project together with the other workspaces of `round`'s server, and reading only
+    /// what the round has not read ([`shared`]).
+    pub fn open_shared(
+        start: &Path,
+        access: Access,
+        locations: Locations,
+        round: &shared::Round,
+    ) -> Result<Workspace> {
+        Workspace::open_keeping(start, access, locations, Keep::Stamped, Some(round))
     }
 
     fn open_keeping(
@@ -390,9 +411,15 @@ impl Workspace {
         access: Access,
         locations: Locations,
         keep: Keep,
+        round: Option<&shared::Round>,
     ) -> Result<Workspace> {
         let wrote = crate::edit::mark();
-        let snapshot = Snapshot::load_keeping(start, &locations, keep)?;
+        let with = shared::Sharing {
+            shared: round.map(|r| &*r.shared),
+            round,
+            seen: None,
+        };
+        let snapshot = Snapshot::load_keeping(start, &locations, keep, with)?;
         let model = &snapshot.project.model;
         let (cwd, opened) = match model.index {
             Some(_) => (model.root.clone(), Some(start.to_path_buf())),
@@ -412,6 +439,7 @@ impl Workspace {
             home_ws: None,
             read_only_why: None,
             keep,
+            shared: round.map(|r| r.shared.clone()),
             leak: false,
             wrote,
         })
@@ -843,10 +871,33 @@ impl Workspace {
 
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
+        self.refresh_with(None)
+    }
+
+    /// [`Workspace::refresh`] in a round, after `now` was found on disk: what the round read
+    /// already is not read again where it stands for what a read would find.
+    pub fn refresh_in(&mut self, round: &shared::Round, now: &DiskState) -> Result<()> {
+        self.refresh_with(Some((round, now)))
+    }
+
+    /// The copies this workspace shares, but not while an operation writes in memory: what
+    /// it reads then is not what the files hold.
+    fn shared(&self) -> Option<Arc<shared::Shared>> {
+        (self.shared.clone()).filter(|_| !crate::store::writes_in_memory())
+    }
+
+    fn refresh_with(&mut self, round: Option<(&shared::Round, &DiskState)>) -> Result<()> {
         let wrote = crate::edit::mark();
         // A full scan parses every file: the parses edits handed over are not needed.
         crate::edit::drop_handed();
-        let snap = Snapshot::load_keeping(&self.start, &self.locations, self.keep)?;
+        let shared = self.shared();
+        let seen = round.map(|(_, now)| shared::Seen::new(now, &self.snapshot));
+        let with = shared::Sharing {
+            shared: shared.as_deref(),
+            round: round.map(|(r, _)| r),
+            seen: seen.as_ref(),
+        };
+        let snap = Snapshot::load_keeping(&self.start, &self.locations, self.keep, with)?;
         self.replace_snapshot(snap);
         self.wrote = wrote;
         Ok(())
@@ -931,7 +982,7 @@ impl Workspace {
             // Keyed by the path built here from the root; an edit's path differing in
             // form (a verbatim `\\?\` root on Windows) only misses the parse.
             let handed = crate::edit::take_handed(self.wrote, peek);
-            self.rescan(&read, &total, &touched, handed, &unreadable, t0);
+            self.rescan(&read, &total, &touched, handed, &unreadable, t0, None);
         }
         self.wrote = wrote;
         Ok(())
@@ -1005,10 +1056,30 @@ impl Workspace {
         now: &crate::disk::DiskState,
         changes: &crate::disk::Changes,
     ) -> Result<()> {
+        self.refresh_files_with(now, changes, None)
+    }
+
+    /// [`Workspace::refresh_files`] in a round: what the round read already is not read
+    /// again where it stands for what a read would find.
+    pub fn refresh_files_in(
+        &mut self,
+        now: &crate::disk::DiskState,
+        changes: &crate::disk::Changes,
+        round: &shared::Round,
+    ) -> Result<()> {
+        self.refresh_files_with(now, changes, Some(round))
+    }
+
+    fn refresh_files_with(
+        &mut self,
+        now: &crate::disk::DiskState,
+        changes: &crate::disk::Changes,
+        round: Option<&shared::Round>,
+    ) -> Result<()> {
         let old = &self.snapshot;
         let unavailable = (old.externals.iter()).any(|e| e.loaded().is_none());
         if changes.model || unavailable {
-            return self.refresh();
+            return self.refresh_with(round.map(|r| (r, now)));
         }
         let t0 = Instant::now();
         // Per project (as `Entry::member` counts them): the files to read, and how many
@@ -1041,7 +1112,16 @@ impl Workspace {
         }
         let unreadable: Vec<Vec<crate::diagnostic::Diagnostic>> =
             (0..members).map(|m| now.unreadable(m)).collect();
-        self.rescan(&read, &total, &touched, HashMap::new(), &unreadable, t0);
+        let round = round.map(|r| (r, now));
+        self.rescan(
+            &read,
+            &total,
+            &touched,
+            HashMap::new(),
+            &unreadable,
+            t0,
+            round,
+        );
         Ok(())
     }
 
@@ -1049,7 +1129,9 @@ impl Workspace {
     /// scanned from their files `read`, of the `total` files of a scanned type each has
     /// ([`Project::scan_files`]); the others kept as they are. `handed`: the parses the
     /// edits made of the files they wrote. `unreadable`: what each project's walk could
-    /// not read. `t0`: when the work began.
+    /// not read. `t0`: when the work began. In a `round`, with the files as found before
+    /// it, a project the round read already is taken from it.
+    #[allow(clippy::too_many_arguments)]
     fn rescan(
         &mut self,
         read: &[Vec<(PathBuf, crate::disk::Stamp)>],
@@ -1058,15 +1140,31 @@ impl Workspace {
         handed: HashMap<PathBuf, crate::edit::Handed>,
         unreadable: &[Vec<crate::diagnostic::Diagnostic>],
         t0: Instant,
+        round: Option<(&shared::Round, &DiskState)>,
     ) {
         let old = &self.snapshot;
+        let shared = self.shared();
+        let seen = round.map(|(_, now)| shared::Seen::new(now, old));
+        let with = shared::Sharing {
+            shared: shared.as_deref(),
+            round: round.map(|(r, _)| r),
+            seen: seen.as_ref(),
+        };
         // Whether every project read again holds what it held: the snapshot's state is the
         // old one's then, and so are its check and what else it computes.
         let same = std::cell::Cell::new(self.keep != Keep::Nothing);
         let index = std::cell::Cell::new(Duration::ZERO);
         let handed = std::cell::RefCell::new(handed);
         // A project read again, with its graph: the old one when it reads as it did.
-        let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Arc<Project>, Arc<Graph>) {
+        let rescan = |m: usize, p: &Arc<Project>, graph: &Arc<Graph>| -> shared::Held {
+            // A template read again may have changed: the check reads it (placeholders).
+            let template = (read[m].iter())
+                .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));
+            if let Some(held) = with.reread(&p.model) {
+                let unchanged = !template && (Arc::ptr_eq(&held.0, p) || held.0.reads_as(p));
+                same.set(same.get() && unchanged);
+                return held;
+            }
             let keep = match m {
                 0 => self.keep,
                 _ => self.keep.for_externals(),
@@ -1075,27 +1173,33 @@ impl Workspace {
                 .filter_map(|(f, _)| handed.borrow_mut().remove_entry(f))
                 .collect();
             let walked = unreadable.get(m).map_or(&[][..], Vec::as_slice);
+            let newest = with.shared.and_then(|s| s.parses(&p.model));
             let project = Project::scan_files(
                 p.model.clone(),
                 &read[m],
                 total[m],
                 keep,
-                &p.parses,
+                newest.as_ref().unwrap_or(&p.parses),
                 mine,
                 walked,
             );
-            // A template read again may have changed: the check reads it (placeholders).
-            let template = (read[m].iter())
-                .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));
             let unchanged = keep != Keep::Nothing && !template && project.reads_as(p);
             same.set(same.get() && unchanged);
             let t = Instant::now();
-            let graph = match unchanged {
+            let new = |project: &Project| match unchanged {
                 true => graph.clone(),
-                false => Arc::new(Graph::new(&project)),
+                false => Arc::new(Graph::new(project)),
+            };
+            let held = match with.shared {
+                Some(s) => s.settle(project, template, new),
+                None => {
+                    let graph = new(&project);
+                    (Arc::new(project), graph)
+                }
             };
             index.set(index.get() + t.elapsed());
-            (Arc::new(project), graph)
+            with.keep(&held);
+            held
         };
         let (project, own_graph) = match touched[0] {
             true => rescan(0, &old.project, &old.graph),

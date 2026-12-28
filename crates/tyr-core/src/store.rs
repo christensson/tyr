@@ -98,6 +98,11 @@ pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<Change>) {
     (out, changed)
 }
 
+/// Whether an operation on this thread writes in memory ([`in_memory`]).
+pub(crate) fn writes_in_memory() -> bool {
+    HELD.with(|h| h.borrow().is_some())
+}
+
 /// The files written by the operation in memory on this thread, for a scan to read on
 /// others.
 pub(crate) fn written_in_memory() -> std::collections::HashMap<PathBuf, Vec<u8>> {
