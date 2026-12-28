@@ -141,6 +141,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
+  `bench linked N` (`bench/linked.rs`: a product and N projects using it in one server),
   `release-check` (`release.rs`; its tests are items, run by CI and `verify`),
   `test-events` (`events.rs`: a lane's `cargo test` kept, then events per test item, the
   fn below it; verify's step "test events"; ADR 0045).

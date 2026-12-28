@@ -10,7 +10,9 @@
 //! the outputs into events per test item, for `tyr events` (see `events.rs`).
 //!
 //! `cargo xtask bench locks` runs writers of several front ends at once against a generated
-//! project and reports their latencies and the lock's waits and holds (see `bench.rs`).
+//! project and reports their latencies and the lock's waits and holds (see `bench.rs`);
+//! `cargo xtask bench linked N` serves a product and N projects that use it (see
+//! `bench/linked.rs`).
 //!
 //! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32, runs
 //! `wasm-bindgen` on it and writes the files of the result and the app's static files

@@ -1,4 +1,5 @@
-//! `cargo xtask bench locks`: writers of several front ends at once against a generated
+//! `cargo xtask bench linked N` is in `bench/linked.rs`: a product and the projects that use
+//! it, served together. `cargo xtask bench locks`: writers of several front ends at once against a generated
 //! project, with a release build of tyr, measured end to end and through the lock trace
 //! (`TYR_LOCK_TRACE`, ADR 0022).
 //!
@@ -29,12 +30,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod linked;
+
 pub fn usage() -> &'static str {
     "cargo xtask bench locks [--size mid|huge] [--writers cli:3,stdio:3,web:1,http:3,read:1]\n  \
      [--count N] [--target spread|same|create] [--tyr PATH]\n  \
      writers of each kind at once against a generated project (in target/bench), a release\n  \
      tyr (built unless --tyr names one); reports latencies and, from TYR_LOCK_TRACE, lock\n  \
-     waits and holds\n"
+     waits and holds\n  \
+     cargo xtask bench linked N [--items 1000] [--from product|variant] [--limit MB] [--tyr PATH]\n  \
+     a product that lists N projects using it, served by one server: time until ready,\n  \
+     memory, idle processor time, and until a change is seen and written everywhere\n"
 }
 
 /// The shape of a generated project.
@@ -106,7 +112,13 @@ impl Kind {
     }
 }
 
-pub struct Options {
+/// Which benchmark, with its flags.
+pub enum Options {
+    Locks(Locks),
+    Linked(linked::Options),
+}
+
+pub struct Locks {
     size: Size,
     writers: Vec<(Kind, usize)>,
     count: usize,
@@ -125,13 +137,18 @@ enum Target {
     Create,
 }
 
-/// `locks` and its flags; `None` when they are not understood.
+/// `locks` or `linked` and its flags; `None` when they are not understood.
 pub fn options(args: &[String]) -> Option<Options> {
-    let mut args = args.iter();
-    if args.next()?.as_str() != "locks" {
-        return None;
+    match args.first()?.as_str() {
+        "locks" => locks_options(&args[1..]).map(Options::Locks),
+        "linked" => linked::options(&args[1..]).map(Options::Linked),
+        _ => None,
     }
-    let mut opts = Options {
+}
+
+fn locks_options(args: &[String]) -> Option<Locks> {
+    let mut args = args.iter();
+    let mut opts = Locks {
         size: HUGE,
         writers: writers("http:3,web:1")?,
         count: 20,
@@ -192,19 +209,40 @@ struct Call {
 type Calls = Arc<Mutex<Vec<Call>>>;
 
 pub fn run(root: PathBuf, opts: Options) -> Result<(), String> {
+    match opts {
+        Options::Locks(o) => run_locks(&root, o),
+        Options::Linked(o) => linked::run(&root, o),
+    }
+}
+
+/// The binary `--tyr` names, else a release build of this tree.
+fn binary(root: &Path, named: &Option<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(t) = named {
+        return std::path::absolute(t).map_err(|e| e.to_string());
+    }
+    crate::run(
+        Command::new(env!("CARGO"))
+            .args(["build", "--release", "-p", "tyr"])
+            .current_dir(root),
+    )?;
+    Ok((root.join("target/release")).join(format!("tyr{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// The directory for the locks and registrations of a run's processes.
+fn runtime(bench: &Path) -> Result<PathBuf, String> {
+    let runtime = bench.join("runtime");
+    std::fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(runtime)
+}
+
+fn run_locks(root: &Path, opts: Locks) -> Result<(), String> {
     let bench = root.join("target/bench");
-    let tyr = match &opts.tyr {
-        Some(t) => t.clone(),
-        None => {
-            crate::run(
-                Command::new(env!("CARGO"))
-                    .args(["build", "--release", "-p", "tyr"])
-                    .current_dir(&root),
-            )?;
-            root.join("target/release")
-                .join(format!("tyr{}", std::env::consts::EXE_SUFFIX))
-        }
-    };
+    let tyr = binary(root, &opts.tyr)?;
     let proj = bench.join(opts.size.name);
     // Generated again when the generator changed.
     let stamp = format!("{GENERATOR} {:?}\n", opts.size);
@@ -229,13 +267,7 @@ pub fn run(root: PathBuf, opts: Options) -> Result<(), String> {
             opts.count, opts.size.items
         ));
     }
-    let runtime = bench.join("runtime");
-    std::fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700));
-    }
+    let runtime = runtime(&bench)?;
     let trace = bench.join(format!("{}.trace", opts.size.name));
     std::fs::write(&trace, "").map_err(|e| e.to_string())?;
     // Every item draft again, and the items an earlier run created gone: each write of
@@ -348,10 +380,20 @@ struct Server {
     port: u16,
     mcp: String,
     web: String,
+    /// From the start until it said where it is.
+    ready: Duration,
 }
 
 impl Server {
     fn start(env: &Env) -> Result<Server, String> {
+        let server = Server::starting(env, |_| {})?;
+        // Let it settle: its first look and walk.
+        std::thread::sleep(Duration::from_secs(3));
+        Ok(server)
+    }
+
+    /// The server once it is ready; `started` is called with its process first.
+    fn starting(env: &Env, started: impl FnOnce(u32)) -> Result<Server, String> {
         // A registration left by a server that was killed would be found first.
         for e in std::fs::read_dir(&env.runtime)
             .map_err(|e| e.to_string())?
@@ -361,6 +403,7 @@ impl Server {
                 let _ = std::fs::remove_file(e.path());
             }
         }
+        let t0 = Instant::now();
         let child = env
             .command()
             .args(["webui", "--no-open", "--mcp", "--port", "0"])
@@ -374,7 +417,9 @@ impl Server {
             port: 0,
             mcp: String::new(),
             web: String::new(),
+            ready: Duration::ZERO,
         };
+        started(server.child.id());
         let mut out = BufReader::new(server.child.stdout.take().unwrap());
         let mut port = None;
         while server.mcp.is_empty() {
@@ -392,6 +437,7 @@ impl Server {
                 server.mcp = l[at + 7..].trim().trim_end_matches('"').to_string();
             }
         }
+        server.ready = t0.elapsed();
         std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
         server.port = port.ok_or("no port in the server's output")?;
         server.web = (std::fs::read_dir(&env.runtime).map_err(|e| e.to_string())?)
@@ -400,8 +446,6 @@ impl Server {
             .and_then(|e| std::fs::read_to_string(e.path()).ok())
             .and_then(|t| json_string(&t, "token"))
             .ok_or("no registration with a token")?;
-        // Let it settle: its first look and walk.
-        std::thread::sleep(Duration::from_secs(3));
         Ok(server)
     }
 }
@@ -734,7 +778,7 @@ fn trace_lines(text: &str) -> Vec<(String, String, f64)> {
 }
 
 fn report(
-    opts: &Options,
+    opts: &Locks,
     calls: &[Call],
     total: Duration,
     trace: &str,
@@ -954,12 +998,16 @@ mod tests {
     #[test]
     fn options_and_writers() {
         let a = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-        let o = options(&a("locks --size mid --writers cli:3,web:1 --count=5")).unwrap();
+        let locks = |a: &[String]| match options(a) {
+            Some(Options::Locks(o)) => Some(o),
+            _ => None,
+        };
+        let o = locks(&a("locks --size mid --writers cli:3,web:1 --count=5")).unwrap();
         assert_eq!(o.size, MID);
         assert_eq!(o.writers, [(Kind::Cli, 3), (Kind::Web, 1)]);
         assert_eq!(o.count, 5);
         assert_eq!(o.target, Target::Spread);
-        let o = options(&a("locks --target same")).unwrap();
+        let o = locks(&a("locks --target same")).unwrap();
         assert_eq!(o.target, Target::Same);
         assert!(options(&a("locks --target all")).is_none());
         assert!(options(&a("locks --size big")).is_none());

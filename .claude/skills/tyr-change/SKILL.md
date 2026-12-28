@@ -71,7 +71,8 @@ Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
 Never verify inside `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md
 Pitfalls): rebase first, then verify the result; spawn git or tyr in a test through
 `tyr_core::vcs::command_outside_repository`.
-A change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after.
+A change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after; to
+what the hub reads or looks at, `cargo xtask bench linked 20` too.
 For a write or a TUI change, try it on a copy, never on `examples/`, with the runtime and
 state directories in scratch too (else a pin made while trying lands in the user's list):
 ```sh
