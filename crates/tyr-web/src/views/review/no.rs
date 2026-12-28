@@ -20,7 +20,7 @@ pub const WRITING: &str = "The last answer is still being written.";
 pub(super) struct No {
     chosen: RwSignal<Option<Value>>,
     writing: RwSignal<Option<String>>,
-    next: Callback<(), bool>,
+    list: rows::List,
     /// The link it was asked of; open while that is the one chosen.
     asked: RwSignal<Option<String>>,
     removing: RwSignal<bool>,
@@ -73,12 +73,12 @@ impl No {
     pub(super) fn new(
         chosen: RwSignal<Option<Value>>,
         writing: RwSignal<Option<String>>,
-        next: Callback<(), bool>,
+        list: rows::List,
     ) -> No {
         let no = No {
             chosen,
             writing,
-            next,
+            list,
             asked: RwSignal::new(None),
             removing: RwSignal::new(false),
         };
@@ -119,6 +119,9 @@ impl No {
         if untrack(|| self.open()) {
             return self.close(false);
         }
+        if self.list.another("x") {
+            return;
+        }
         // The next link is chosen once the write is answered: which one is meant?
         let now = untrack(|| self.chosen.with(|c| c.as_ref().map(link_id)));
         if untrack(|| {
@@ -150,14 +153,13 @@ impl No {
 
     /// The menu, while it is open: between the card's head and its body, never over them.
     pub(super) fn menu(self) -> AnyView {
-        (move || {
+        crate::effects::part(move || {
             let l = self.chosen.with_untracked(Clone::clone)?;
             self.open().then(|| match self.removing.get() {
                 true => self.remove_view(l),
                 false => self.menu_view(l),
             })
         })
-        .into_any()
     }
 
     fn menu_view(self, l: Value) -> AnyView {
@@ -277,7 +279,7 @@ impl No {
                 crate::keyboard::after(&[]);
             }
             Answer::Leave => {
-                let moved = self.next.run(());
+                let moved = self.list.step(true) == Some(true);
                 let state = l["state"].as_str().unwrap_or("");
                 s.toast(format!("{}.", left(&link_words(&l), state, !moved)), false);
                 crate::keyboard::after(&[LIST]);
@@ -292,13 +294,14 @@ impl No {
         }
         let id = link_id(l);
         self.writing.set(Some(id.clone()));
+        self.list.wrote.set_value(Some(id.clone()));
         self.close(true);
         let args = json!({"from": l["item"]["id"], "to": target_of(l), "link_type": l["type"]});
         let l = l.clone();
         crate::edit::write("unlink", args, "Removed the link", move |r| {
             written(self.writing, &id);
             if r.is_ok() {
-                taken_out(&l);
+                taken_out(&[link_id(&l)]);
             }
             crate::keyboard::after(&[LIST]);
         });

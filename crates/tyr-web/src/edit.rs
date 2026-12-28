@@ -259,7 +259,7 @@ pub fn write(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done, true, Box::new(then));
+    write_boxed(name, args, done.into(), true, Box::new(then));
 }
 
 /// [`write`] from a form that shows itself why it was refused (`then` gets the error): no
@@ -270,15 +270,15 @@ pub fn write_in_form(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done, false, Box::new(then));
+    write_boxed(name, args, done.into(), false, Box::new(then));
 }
 
 /// [`write`]'s body, once: generic, each caller's `then` would copy the whole future
 /// into the wasm.
-fn write_boxed(
+pub fn write_boxed(
     name: &'static str,
     args: Value,
-    done: &'static str,
+    done: String,
     say_refused: bool,
     then: Box<dyn FnOnce(Result<Value, ApiError>)>,
 ) {
@@ -290,7 +290,7 @@ fn write_boxed(
         s.waited();
         match &r {
             Ok(v) => {
-                let (t, warn) = told(v, done, elsewhere.as_deref());
+                let (t, warn) = told(v, &done, elsewhere.as_deref());
                 if warn {
                     s.toast_warn(t);
                 } else {
@@ -2567,7 +2567,9 @@ mod tests {
     #[test]
     fn write_controls_say_why_when_read_only() {
         let views = crate::views::SOURCE;
-        let card = &views[views.find("<section class=\"rcard changed-card\"").unwrap()..];
+        let card = &views[views
+            .find("<section class=\"rcard changed-card\" aria-label")
+            .unwrap()..];
         let card = &card[..card.find("rcard-body").unwrap()];
         assert!(card.contains("crate::edit::read_only_why(Some((&item, &target)))"));
         assert!(card.contains("format!(\"{p}:{}\", name(&l[\"target\"]))"));

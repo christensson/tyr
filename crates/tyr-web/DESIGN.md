@@ -333,8 +333,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   one answer (`ops/judged`). Its header has the version reviewed and `.answers`, which go to a line
   of their own before anything of them is cut: the core's question, **No… (x)** and
   **Mark reviewed (R)**; once marked, the link now in its
-  place is chosen, `row_for`'s `prev`, as soon as the write answers: the link leaves the
-  list then (`without_link`), before the list is read again). It is marked with the hash of
+  place is chosen (`rows::settle`), as soon as the write answers: the link leaves the
+  list then (`without_links`), before the list is read again). It is marked with the hash of
   the target as read before its diff, once that is drawn (`to_mark`, `hash_to_mark`), which the diff's arguments
   hold too (`diff_args`' `read`), so that no older diff stands beside it; a target changed
   since is refused with a notice, and the card reads again. A link pointed at that waits no
@@ -348,7 +348,20 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   is read: the TUI's reason, as a sentence in
   `--warn`, stands over the target. The
   list and each card scroll on their own, as in the Log and Impact (`.split`); the list's
-  sticky last line (`.list-place`) says which link of how many is chosen. **No…** opens
+  sticky last line (`.list-place`) says which link of how many is chosen, how many were marked and
+  that groups are looked for: what comes and goes stands there, so that no row moves under the
+  mouse. Every row is 32 px high (`rows::ROW_H`), headings too, in one flat `ul.queue`; of more
+  than 200 only those in sight are drawn (`in_sight`), which the browser's own find then can't
+  see: **Show only…** finds the others. A group of links with the same small change (ADR 0057) is
+  one row (`li.small`: fold, words, count) under the core's heading, its links indented below it
+  while open (`li.within`, with their target); it has one card (`#review-group`) in place of the
+  two, its items as `section.now.of-group`. Its **Mark 300 reviewed (R)** opens a question in the
+  place of `.no-menu`; the keyboard goes to the question, not to its button, so that Enter
+  answers nothing, and a second click (`detail > 1`) neither. The groups come from
+  `ops/groups` after the list is shown; until then, and while one of its links is not in the list,
+  a group answers nothing (`waits`). **Show only…** is a `combobox` over the choices of
+  `ops/narrow`, its last row what is typed as a query. What went by another's write leaves the
+  first answer unanswered (`List::moved`). **No…** opens
   `.no-menu` (`review/no.rs`) between head and body, pushing the body down, so that it covers
   nothing and is never cut: a row per answer with its letter in a `kbd`, one that cannot be
   given `aria-disabled` with its reason; removing asks in its place. It belongs to the link it

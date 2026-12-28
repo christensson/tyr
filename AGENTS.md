@@ -59,7 +59,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   tree, `--head` of events and report, ADR 0059; `version/named.rs` the `version` a model names of
   another project and what the copy is against it, ADR 0058);
   `review/card.rs` what Review shows beside its list, in which order, and its answers, for
-  both UIs (`judged`: read at once with the hash that is marked, `ops/judged`),
+  both UIs (`judged`: read at once with the hash that is marked, `ops/judged`), `review/shown.rs` the
+  groups and choices of a browser, in the core's words (`ops/groups`, `ops/narrow`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -122,7 +123,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
   `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
-  `review.rs` (`review/card.rs` its cards, `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
+  `review.rs` (`review/card.rs` its cards, `review/rows.rs` the list's rows, what is chosen, only those in sight drawn,
+  `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
+  `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading

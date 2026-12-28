@@ -734,10 +734,25 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .log-more { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); font-size: var(--t-sm); }
 .queue li.active { background: var(--accent-soft); }
 /* A narrow list keeps its room for the titles: the type is in the card. */
-.review-group { container-type: inline-size; }
-@container (max-width: 300px) { .queue .ltype { display: none; } }
-.review-group > h3 { display: flex; gap: var(--s2); align-items: center; margin: var(--s3) 0 var(--s1); padding: 0 var(--s2); font-size: var(--t-ui); }
-/* Where in a long list the chosen link stands, always in sight. */
+#review-list { container-type: inline-size; }
+@container (max-width: 330px) { .queue .ltype { display: none; } }
+/* Every row as high as ROW_H (rows.rs): only those in sight are drawn. */
+#review-list .queue > li { height: 32px; }
+.queue li.list-head { cursor: auto; align-items: flex-end; }
+.queue li.list-head:hover { background: none; }
+.queue li.within { padding-left: 34px; }
+.queue li.small > .fold { padding: 0 2px; min-width: 24px; }
+.queue li.small > .ltitle { font-weight: 600; }
+.queue li > .count { margin-left: auto; flex: none; }
+.queue li.list-head > .count { margin-left: 0; }
+.row-tools { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0; min-width: 0; }
+.group-words { white-space: normal; overflow-wrap: anywhere; }
+/* A group can hold thousands of links: laid out where they are in sight. */
+.now.of-group { content-visibility: auto; contain-intrinsic-size: auto 90px; }
+.now.of-group > h4 { color: var(--text); }
+.list-head > h3 { display: block; min-width: 0; margin: 0; font-size: var(--t-ui); overflow: hidden; text-overflow: ellipsis; }
+/* Where in a long list the chosen link stands, always in sight, with what comes and goes. */
+.list-place > span + span::before { content: " · "; }
 .list-place { position: sticky; bottom: calc(-1 * var(--s4)); margin: var(--s2) 0 calc(-1 * var(--s4)); padding: 4px var(--s2); background: var(--panel); border-top: 1px solid var(--border); font-size: var(--t-sm); }
 .queue .keys { display: inline-flex; gap: var(--s2); align-items: center; flex: none; }
 .commit-id { font: var(--t-sm) var(--mono); color: var(--muted); flex: none; }

@@ -1,9 +1,73 @@
 //! What Review shows beside its list: the code of the item judged and its target, in the
 //! core's parts, order and words ([`tyr_core::api::review::card`]), as the TUI does.
 
-use tyr_core::api::review::card::{Beside, Changed, Field, FieldNow, Judged, Other, Part, Target};
+use tyr_core::api::review::card::{
+    Beside, Changed, Code, Field, FieldNow, Judged, Other, Part, Target,
+};
 
 use super::*;
+
+/// The answer `v` of `ops/judged`. By hand: serde's reading of these five types is 16 KB of
+/// the wasm. `None`: not that answer.
+pub fn judged_of(v: &Value) -> Option<Judged> {
+    let text = |v: &Value, n: &str| v[n].as_str().map(str::to_string);
+    let number = |v: &Value| v.as_u64().map(|n| n as usize);
+    let texts = |v: &Value| -> Option<Vec<String>> {
+        (v.as_array()?.iter())
+            .map(|t| t.as_str().map(str::to_string))
+            .collect()
+    };
+    let field = |f: &Value| {
+        Some(FieldNow {
+            name: text(f, "name")?,
+            label: text(f, "label")?,
+            value: f.get("value")?.clone(),
+            text: text(f, "text")?,
+            shown: text(f, "shown")?,
+            long: f["long"].as_bool()?,
+            counts: f["counts"].as_bool()?,
+            derived: f["derived"].as_bool()?,
+            markdown: f["markdown"].as_bool()?,
+        })
+    };
+    let other = |o: &Value| {
+        let (at, o) = (number(&o[0])?, &o[1]);
+        let other = Other {
+            link_type: text(o, "link_type")?,
+            id: text(o, "id")?,
+            project: text(o, "project"),
+            name: text(o, "name")?,
+            title: text(o, "title")?,
+            state: text(o, "state")?,
+        };
+        Some((at, other))
+    };
+    let b = &v["beside"];
+    let code = match b.get("code") {
+        None | Some(Value::Null) => None,
+        Some(c) => Some(Code {
+            line: number(&c["line"])?,
+            lines: texts(&c["lines"])?,
+            more: number(&c["more"])?,
+        }),
+    };
+    Some(Judged {
+        hash: text(v, "hash")?,
+        item_type: text(v, "type")?,
+        title: text(v, "title")?,
+        text: text(v, "text")?,
+        fields: (v["fields"].as_array()?.iter())
+            .map(field)
+            .collect::<Option<_>>()?,
+        beside: Beside {
+            types: texts(&b["types"])?,
+            others: (b["others"].as_array()?.iter())
+                .map(other)
+                .collect::<Option<_>>()?,
+            code,
+        },
+    })
+}
 
 /// What changed in the target, of its diff's answer `d`: whether its text did, and the names
 /// of the fields that did. `None` without a comparison.
@@ -86,14 +150,13 @@ pub(super) fn target_whole(l: &Value, j: &Judged, d: &Value) -> AnyView {
 fn written_or_read(text: &str, read: impl Fn(&str) -> String + Send + 'static) -> AnyView {
     let s = store();
     let text = text.to_string();
-    (move || {
+    crate::effects::part(move || {
         if s.diff_rich.get() {
             view! { <div class="md" on:click=follow_refs inner_html=read(&text)></div> }.into_any()
         } else {
             view! { <div class="plain">{text.clone()}</div> }.into_any()
         }
     })
-    .into_any()
 }
 
 fn text_now(text: &str, id: &str) -> AnyView {
@@ -137,16 +200,7 @@ fn field_now(f: &FieldNow, plain: bool, id: &str) -> AnyView {
 fn others_now(heading: String, links: &[usize], more: Option<String>, b: &Beside) -> AnyView {
     let rows = (links.iter())
         .filter_map(|k| b.others.iter().find(|(n, _)| n == k))
-        .map(|(_, o)| {
-            view! {
-                <li class="link inert">
-                    <span class="ltype">{format!("{} ←", o.link_type)}</span>
-                    {other_chip(o)}
-                    <span class="ltitle" title=o.title.clone()>{o.title.clone()}</span>
-                    <span class=format!("state {}", o.state)>{o.state.clone()}</span>
-                </li>
-            }
-        })
+        .map(|(_, o)| link_row(&o.link_type, other_chip(o), o.title.clone(), Some(&o.state)))
         .collect_view();
     view! {
         <section class="now">
@@ -158,18 +212,39 @@ fn others_now(heading: String, links: &[usize], more: Option<String>, b: &Beside
     .into_any()
 }
 
-fn other_chip(o: &Other) -> AnyView {
-    let served = |p: &String| store().served_ids().contains(p);
-    match &o.project {
-        None => crate::shell::item_chip(o.name.clone(), o.title.clone()),
-        Some(p) if served(p) => {
-            // Its address names it without its project.
-            let name = o.name.strip_prefix(&format!("{p}:")).unwrap_or(&o.id);
-            let to = crate::shell::other_route(p, name);
-            crate::shell::route_chip(o.name.clone(), o.title.clone(), to)
+/// The chip of the item `name` of `project`, of this one without: of another it leads to
+/// `there`, its name in that project, where that is served.
+pub fn chip_of(project: Option<&str>, name: String, title: String, there: &str) -> AnyView {
+    match project {
+        None => crate::shell::item_chip(name, title),
+        Some(p) if store().served_ids().iter().any(|s| s == p) => {
+            crate::shell::route_chip(name, title, crate::shell::other_route(p, there))
         }
-        Some(_) => view! { <span class="chip inert">{o.name.clone()}</span> }.into_any(),
+        Some(_) => view! { <span class="chip inert" title=title>{name}</span> }.into_any(),
     }
+}
+
+fn other_chip(o: &Other) -> AnyView {
+    let project = o.project.as_deref();
+    // Its address names it without its project.
+    let there = project.and_then(|p| o.name.strip_prefix(p)?.strip_prefix(':'));
+    let there = there.unwrap_or(&o.id);
+    chip_of(project, o.name.clone(), o.title.clone(), there)
+}
+
+/// A link of type `ty` to the target, from the item of `chip`.
+pub fn link_row(ty: &str, chip: AnyView, title: String, state: Option<&str>) -> AnyView {
+    let state =
+        state.map(|s| view! { <span class=format!("state {s}")>{s.to_string()}</span> }.into_any());
+    view! {
+        <li class="link inert">
+            <span class="ltype">{format!("{ty} ←")}</span>
+            {chip}
+            <span class="ltitle" title=title.clone()>{title.clone()}</span>
+            {state}
+        </li>
+    }
+    .into_any()
 }
 
 /// The code below the comment of the item judged, in `file`, with where the rest of it is.

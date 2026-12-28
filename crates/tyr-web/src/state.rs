@@ -121,6 +121,8 @@ pub struct Store {
     pub details: RwSignal<HashMap<String, Detail>>,
     /// The ids whose `show` is on its way.
     asking: StoredValue<HashSet<String>>,
+    /// What Review keeps while another perspective is looked at.
+    pub in_review: crate::views::InReview,
     /// The links to review, as `review --list` last gave them (None: not read yet).
     pub review: RwSignal<Option<Result<Value, api::ApiError>>>,
     /// The project's revision that list was read at.
@@ -359,6 +361,7 @@ impl Store {
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),
+            in_review: crate::views::InReview::new(),
             review: RwSignal::new(None),
             review_rev: StoredValue::new(0),
             queue: StoredValue::new(Queue::default()),
@@ -965,6 +968,7 @@ impl Store {
         // Another project's links to review are not to be matched with this one's address.
         if s.index_of.get_value() != project && s.review.with_untracked(Option::is_some) {
             s.review.set(None);
+            s.in_review.clear();
         }
         let down = s.model_for(project).await;
         let select = s.model.with_untracked(index_select);

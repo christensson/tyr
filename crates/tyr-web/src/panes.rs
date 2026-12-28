@@ -1196,7 +1196,7 @@ mod tests {
             views
                 .matches("<div class=\"rcard-body\" tabindex=\"0\">")
                 .count(),
-            2
+            3
         );
         let ring = rule(
             ".split > .list-pane:focus-visible, .split > .diff-pane:focus-visible, \

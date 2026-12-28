@@ -18,6 +18,10 @@ use std::path::{Path, PathBuf};
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use serde_json::{Value, json};
+use tyr_core::api::review::card::{Beside, Code, FieldNow, Judged, Other};
+use tyr_core::api::review::shown::{
+    ChangedLink, ChoiceShown, GroupShown, LinkIs, Narrowed, Shown, TargetShown,
+};
 use tyr_core::api::wire::{ChapterSays, ErrorBody, OpAnswer};
 use tyr_core::model::Model;
 
@@ -468,7 +472,8 @@ fn core(app: &Source) -> Results {
     for m in models.iter().filter_map(|m| Model::load(m).ok()) {
         core.sample(&m.to_json(), "model", "`model`");
     }
-    // Two of the server's own: the envelope of every answer, and a look at a chapter.
+    // The server's own: the envelope of every answer, a look at a chapter, and the groups and
+    // choices of Review.
     let answer = OpAnswer {
         result: Some(Value::Null),
         error: Some(ErrorBody {
@@ -485,6 +490,68 @@ fn core(app: &Source) -> Results {
     };
     let look = serde_json::to_value(look).unwrap();
     core.sample(&look, "ChapterSays", "`chapter`");
+    let link = LinkIs::default();
+    let shown = Shown {
+        groups: vec![GroupShown {
+            targets: vec![TargetShown {
+                was: Some(String::new()),
+                ..TargetShown::default()
+            }],
+            links: vec![link.clone()],
+            ..GroupShown::default()
+        }],
+        alone: vec![ChangedLink {
+            link: link.clone(),
+            changed: vec![String::new()],
+        }],
+    };
+    let judged = Judged {
+        hash: String::new(),
+        item_type: String::new(),
+        title: String::new(),
+        text: String::new(),
+        fields: vec![FieldNow {
+            name: String::new(),
+            label: String::new(),
+            value: Value::Null,
+            text: String::new(),
+            shown: String::new(),
+            long: false,
+            counts: false,
+            derived: false,
+            markdown: false,
+        }],
+        beside: Beside {
+            types: vec![String::new()],
+            others: vec![(
+                0,
+                Other {
+                    link_type: String::new(),
+                    id: String::new(),
+                    project: Some(String::new()),
+                    name: String::new(),
+                    title: String::new(),
+                    state: String::new(),
+                },
+            )],
+            code: Some(Code {
+                line: 1,
+                lines: vec![String::new()],
+                more: 0,
+            }),
+        },
+    };
+    let judged = serde_json::to_value(judged).unwrap();
+    core.sample(&judged, "Judged", "`judged`");
+    let shown = serde_json::to_value(shown).unwrap();
+    core.sample(&shown, "GroupsShown", "`groups`");
+    let narrowed = Narrowed {
+        choices: vec![ChoiceShown::default()],
+        links: Some(vec![link]),
+        words: "in a/".into(),
+    };
+    let narrowed = serde_json::to_value(narrowed).unwrap();
+    core.sample(&narrowed, "Narrowed", "`narrow`");
     core
 }
 

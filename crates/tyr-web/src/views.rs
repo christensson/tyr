@@ -392,7 +392,10 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/diff.rs"),
     include_str!("views/impact.rs"),
     include_str!("views/review/card.rs"),
+    include_str!("views/review/groups.rs"),
+    include_str!("views/review/narrow.rs"),
     include_str!("views/review/no.rs"),
+    include_str!("views/review/rows.rs"),
     include_str!("views/review.rs"),
     include_str!("views/log.rs"),
     include_str!("views.rs"),
@@ -400,7 +403,28 @@ pub(crate) const SOURCE: &str = concat!(
 
 #[cfg(test)]
 mod tests {
+    use super::review::rows::{Line, Rows, Settled, Was, in_sight, scrolled, settle};
     use super::*;
+
+    /// Links `i1` … `i6` to review: the first four in a group, `i3` and `i4` to one item; two
+    /// others to `t9`, whose text changed. Which links the server found in the group.
+    fn grouped(of: &[usize]) -> (Value, Value) {
+        let l = |i: usize, t: usize| {
+            json!({"item": {"id": format!("i{i}")}, "type": "verifies", "state": "suspect",
+                "target": {"id": format!("t{t}"), "key": format!("R-{t}"), "file": "r.md", "line": t}})
+        };
+        let all = [l(5, 9), l(1, 1), l(2, 2), l(3, 3), l(4, 3), l(6, 9)];
+        let is = |v: &Value| json!({"item": v["item"], "type": v["type"], "target": {"id": v["target"]["id"]}});
+        let text = |v: &Value| {
+            let mut v = is(v);
+            v["changed"] = json!(["text"]);
+            v
+        };
+        let links: Vec<Value> = of.iter().map(|&i| is(&all[i])).collect();
+        let found = json!({"groups": [{"group": "g1", "words": "priority: high → essential",
+            "links": links}], "alone": [text(&all[0]), text(&all[5])]});
+        (json!({"links": all}), found)
+    }
 
     /// <tyr-item id="7348f009-ef98-4ded-8c2e-44380dd20ac9" type="unittest">
     /// Review draws its links in groups, and steps through them in the order drawn: the suspect
@@ -417,16 +441,273 @@ mod tests {
             l("a", "R-1", "unreviewed"), l("b", "R-2", "suspect"),
             l("c", "R-1", "suspect"), l("d", "R-2", "suspect")
         ]});
-        let (links, heads) = grouped(&v);
-        let ids: Vec<_> = links.iter().map(|l| l["item"]["id"].clone()).collect();
-        assert_eq!(ids, ["b", "d", "c", "a"]);
+        use Line::{Head, Link};
+        let head = |h: &str, n: usize| Head(h.to_string(), n);
         assert_eq!(
-            heads,
+            Rows::of(&v, None, &[], None).rows,
             [
-                ("R-2 changed (suspect)".to_string(), 2),
-                ("R-1 changed (suspect)".to_string(), 1),
-                ("Unreviewed".to_string(), 1)
+                head("R-2 changed (suspect)", 2),
+                Link(1),
+                Link(3),
+                head("R-1 changed (suspect)", 1),
+                Link(2),
+                head("Unreviewed", 1),
+                Link(0)
             ]
+        );
+    }
+
+    /// <tyr-item id="6b0ba1f8-1857-4f62-b4d8-408bc94a871d" type="unittest">
+    /// Review lists a group of links with the same small change as one row over the others,
+    /// each part under its heading, a target's with what changed; open, its links follow it.
+    /// One whose links are not all listed says so, one with none is gone, and the last line
+    /// says where what is chosen stands. A narrowed list holds what was found alone.
+    /// <tyr-link type="verifies" target="341fe634-bb24-4a69-a1a4-34a2e44e5d09"></tyr-link>
+    /// <tyr-link type="verifies" target="40b61202-92bd-4e24-a37c-7c5177bd5f03"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_group_is_one_row() {
+        use Line::{Head, Link, Section, Small};
+        use tyr_core::api::review::{ONE_BY_ONE, ONLY_SMALL};
+        let (v, found) = grouped(&[1, 2, 3, 4]);
+        let l = Rows::of(&v, Some(&found), &[], None);
+        let head = Head("R-9 changed (suspect): text".into(), 2);
+        assert_eq!(
+            l.rows,
+            [
+                Section(ONLY_SMALL),
+                Small(0),
+                Section(ONE_BY_ONE),
+                head.clone(),
+                Link(0),
+                Link(5)
+            ]
+        );
+        assert!(l.groups[0].whole && !l.groups[0].open);
+        assert_eq!(l.stands(&Small(0)).unwrap(), "1–4 of 6");
+        assert_eq!(l.stands(&Link(5)).unwrap(), "6 of 6");
+        let open = ["priority: high → essential".to_string()];
+        let l = Rows::of(&v, Some(&found), &open, None);
+        assert_eq!(l.rows[1..6], [Small(0), Link(1), Link(2), Link(3), Link(4)]);
+        assert_eq!(l.stands(&Link(3)).unwrap(), "3 of 6");
+        assert_eq!(l.after(0), Some(Link(0)));
+        // A link marked: the group as it was found is not whole; its last one: no group.
+        let ids: Vec<String> = (l.links.iter()).map(link_id).collect();
+        let left = without_links(&v, &ids[1..2]).unwrap();
+        let l = Rows::of(&left, Some(&found), &open, None);
+        assert!(!l.groups[0].whole);
+        let left = without_links(&v, &ids[1..5]).unwrap();
+        let l = Rows::of(&left, Some(&found), &open, None);
+        assert_eq!(l.rows, [head, Link(0), Link(1)]);
+        // Narrowed.
+        let only = [ids[0].clone(), ids[2].clone()];
+        let l = Rows::of(&v, Some(&found), &[], Some(&only));
+        assert_eq!((l.links.len(), l.all, l.groups[0].whole), (2, 6, false));
+    }
+
+    /// <tyr-item id="cff2ced9-db24-4e73-9371-30173f5b1eed" type="unittest">
+    /// A link the user chose stays chosen when its group is found, the group opened; one that
+    /// stood chosen on its own gives way to the closed group. What is gone leaves its place to
+    /// the next link of its group, else to what stands there. A group stays chosen as its id
+    /// changes, until the user focuses an item that is not in it.
+    /// <tyr-link type="verifies" target="341fe634-bb24-4a69-a1a4-34a2e44e5d09"></tyr-link>
+    /// <tyr-link type="verifies" target="52ec8eaa-4bcb-48d7-abab-1a6620db741e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_is_chosen_stays_chosen() {
+        use Line::{Link, Small};
+        let words = "priority: high → essential".to_string();
+        let (v, found) = grouped(&[1, 2, 3, 4]);
+        let open = [words.clone()];
+        let closed = Rows::of(&v, Some(&found), &[], None);
+        let opened = Rows::of(&v, Some(&found), &open, None);
+        let to = |line, open, take| Some(Settled { line, open, take });
+        let link = |i: usize, at: usize, touched: bool| Was {
+            link: Some(link_id(&closed.links[i])),
+            within: opened.group_of(i).map(|_| words.clone()),
+            at: Some(at),
+            touched,
+            ..Was::default()
+        };
+        assert_eq!(
+            settle(&closed, &link(3, 3, true), &id("i3"), false),
+            to(Link(3), true, false)
+        );
+        assert_eq!(
+            settle(&closed, &link(3, 3, false), &id("i3"), false),
+            to(Small(0), false, false)
+        );
+        assert_eq!(
+            settle(&opened, &link(3, 3, false), &id("i3"), false),
+            to(Link(3), false, false)
+        );
+        // Another item focused: its link, else its group while that is closed.
+        assert_eq!(
+            settle(&closed, &link(3, 3, true), &id("i6"), true),
+            to(Link(5), false, false)
+        );
+        assert_eq!(
+            settle(&closed, &link(0, 1, true), &id("i2"), true),
+            to(Small(0), false, false)
+        );
+        // Marked: the next of the group, after its last one its first.
+        let without = |i: usize| {
+            let left = without_links(&v, &[link_id(&closed.links[i])]).unwrap();
+            Rows::of(&left, Some(&found), &open, None)
+        };
+        let next = settle(&without(2), &link(2, 2, true), &id("i2"), false).unwrap();
+        assert_eq!((next.line, next.take), (Link(2), true));
+        let next = settle(&without(4), &link(4, 4, true), &id("i4"), false).unwrap();
+        assert_eq!((next.line, next.take), (Link(1), true));
+        // A group stays; gone, what stands in its place.
+        let group = Was {
+            group: Some(words.clone()),
+            at: Some(0),
+            touched: true,
+            ..Was::default()
+        };
+        let at = |l: &Rows, focus, other| settle(l, &group, &id(focus), other);
+        assert_eq!(at(&closed, "i6", false), to(Small(0), false, false));
+        assert_eq!(at(&closed, "i6", true), to(Link(5), false, false));
+        assert_eq!(at(&closed, "i2", true), to(Small(0), false, false));
+        let none = Rows::of(&v, None, &[], None);
+        assert_eq!(
+            at(&none, "i6", false),
+            to(none.stops()[0].clone(), false, true)
+        );
+        // Opened anew: the group that holds the focused item's link, else the first row.
+        let new = Was::default();
+        assert_eq!(
+            settle(&closed, &new, &id("i4"), true),
+            to(Small(0), false, false)
+        );
+        assert_eq!(
+            settle(&closed, &new, &Focus::None, true),
+            to(Small(0), false, true)
+        );
+        assert_eq!(
+            settle(&closed, &new, &Focus::Pending("X".into()), true),
+            None
+        );
+        assert_eq!(settle(&Rows::default(), &new, &id("i4"), true), None);
+    }
+
+    /// <tyr-item id="21f75bb1-cf6a-4384-817a-5d13545f9b0f" type="unittest">
+    /// Of a list of thousands of links only the rows in sight and some on either side are
+    /// drawn, wherever it is scrolled, of a short one all; each row is as high as the style
+    /// sheet makes it. The list is scrolled no further than the chosen row takes to be in sight.
+    /// <tyr-link type="verifies" target="341fe634-bb24-4a69-a1a4-34a2e44e5d09"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_rows_in_sight_are_drawn() {
+        use review::rows::ROW_H;
+        assert_eq!(in_sight(0.0, 800.0, 150), (0, 150));
+        for top in [-90.0, 0.0, 31.0, 7000.0, 159_300.0, 900_000.0] {
+            let (from, to) = in_sight(top, 800.0, 5000);
+            assert!(
+                to <= 5000 && from <= to && to - from <= 100,
+                "{top}: {from}–{to}"
+            );
+            let first = (top / ROW_H).max(0.0) as usize;
+            let last = ((top + 800.0) / ROW_H) as usize;
+            assert!(from <= first && to >= last.min(5000), "{top}");
+        }
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(&format!(
+            "#review-list .queue > li {{ height: {ROW_H}px; }}"
+        )));
+        assert_eq!(scrolled(0.0, 800.0, 30.0, 400.0), 0.0);
+        assert_eq!(scrolled(0.0, 800.0, 30.0, 1000.0), 262.0);
+        assert_eq!(scrolled(900.0, 800.0, 30.0, 400.0), 400.0);
+    }
+
+    /// <tyr-item id="18fcd672-6450-438d-93ce-ae9f1dbeeb15" type="unittest">
+    /// A group answers nothing while groups are looked for, nor when one of its links is not
+    /// in the list; the second click of a double click answers nothing; what is written names
+    /// the group by the id shown and what narrows the list. `R` and the button ask alone, and
+    /// both answers of a link and of a group first say what took the place of one gone.
+    /// <tyr-link type="verifies" target="52ec8eaa-4bcb-48d7-abab-1a6620db741e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_group_is_asked_about_before_it_is_marked() {
+        use review::groups::{single, to_mark_group, waits};
+        let (v, found) = grouped(&[1, 2, 3, 4]);
+        let l = Rows::of(&v, Some(&found), &[], None);
+        let why = Some(tyr_core::api::review::STILL_LOOKING);
+        assert_eq!(waits(&l.groups[0], false), None);
+        assert_eq!(waits(&l.groups[0], true), why);
+        let left = without_links(&v, &[link_id(&l.links[1])]).unwrap();
+        assert_eq!(
+            waits(&Rows::of(&left, Some(&found), &[], None).groups[0], false),
+            why
+        );
+        // By the keyboard, by one click, by the second of two.
+        assert!(single(0) && single(1) && !single(2));
+        assert_eq!(to_mark_group("g1", None), json!({"group": "g1"}));
+        assert_eq!(
+            to_mark_group("g1", Some("type == \"t\"")),
+            json!({"group": "g1", "query": "type == \"t\""})
+        );
+        let code = include_str!("views/review/groups.rs");
+        let body = |f: &str| {
+            let f = &code[code.find(f).unwrap()..];
+            &f[..f.find("\n    }\n").unwrap()]
+        };
+        assert!(!body("fn ask(self").contains("write_boxed("));
+        assert_eq!(code.matches("self.mark(").count(), 1);
+        assert!(body("fn question(self").contains("if single(ev.detail()) {"));
+        let mark = body("fn mark(self");
+        assert!(mark.find("g.id != id").unwrap() < mark.find("write_boxed(").unwrap());
+        assert!(mark.find("waits(").unwrap() < mark.find("write_boxed(").unwrap());
+        // The question has the keyboard, no button of it.
+        assert!(
+            code.contains("at_once(&[BOX])") && code.contains("class=\"no-menu\" tabindex=\"-1\"")
+        );
+        assert!(body("fn ask(self").contains("self.list.another(key)"));
+        assert!(include_str!("views/review/no.rs").contains("self.list.another(\"x\")"));
+        assert!(include_str!("views/review.rs").contains("if rows.another(\"R\") { return; }"));
+    }
+
+    /// <tyr-item id="2e2ec409-143f-48d7-ad44-bd3ec855ee6b" type="unittest">
+    /// Show only… offers the types, folders and documents that what is typed matches, each with
+    /// its links, under their headings, then what is typed as a query; the list then holds the
+    /// links the server finds, in its words.
+    /// <tyr-link type="verifies" target="40b61202-92bd-4e24-a37c-7c5177bd5f03"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_list_is_narrowed_to_a_choice_or_a_query() {
+        use review::narrow::{only_of, rows};
+        let choices = json!({"choices": [
+            {"by": "Type", "name": "check", "links": 4, "words": "of type check", "query": "type == \"check\""},
+            {"by": "Folder", "name": "tests/pump/", "links": 42, "words": "in tests/pump/", "query": "file.startsWith(\"tests/pump/\")"},
+        ]});
+        let shown = |typed: &str| -> Vec<(String, Option<&'static str>)> {
+            (rows(&choices, typed).into_iter())
+                .map(|c| (c.shown, c.group))
+                .collect()
+        };
+        assert_eq!(
+            shown(""),
+            [
+                ("check (4)".to_string(), Some("Type")),
+                ("tests/pump/ (42)".to_string(), Some("Folder"))
+            ]
+        );
+        assert_eq!(shown("pump")[0].0, "tests/pump/ (42)");
+        let query = "status == 'x'";
+        let last = rows(&choices, query).pop().unwrap();
+        assert_eq!(last.value, query);
+        assert!(rows(&Value::Null, "").is_empty());
+        let (v, _) = grouped(&[]);
+        let answer = json!({"links": v["links"], "words": "found by status == 'x'"});
+        let only = only_of(query.into(), None, &answer);
+        assert_eq!(
+            (only.links.len(), only.words.as_str()),
+            (6, "found by status == 'x'")
+        );
+        assert_eq!(
+            only_of(query.into(), Some("in a/".into()), &answer).words,
+            "in a/"
         );
     }
 
@@ -605,12 +886,13 @@ mod tests {
         let pick = &review[review.find("pub(super) fn review()").unwrap()..];
         let gone = &pick[pick.find("None => {\n").unwrap()..];
         assert!(gone.contains("r.persp = Persp::Browse;\n                s.go_replace(r);"));
-        assert!(pick.contains("return chosen.set(None);"));
+        assert!(pick.contains("return none();"));
         // Nor while the items or the list are another project's, or behind.
         let wait = pick.find("if !s.index_here() {").unwrap();
         assert!(wait < pick.find("let v = match list.get()").unwrap());
         assert!(pick.contains("s.review_rev.get_value() < at"));
-        assert!(pick.contains("matches!(s.pick.get(), Some(Pick::Link { .. }))"));
+        let settle = include_str!("views/review/rows.rs");
+        assert!(settle.contains("matches!(s.pick.get(), Some(Pick::Link { .. }))"));
     }
 
     /// <tyr-item id="99d2e30d-d441-4dc4-b055-97891ec01d88" type="unittest">
@@ -755,7 +1037,28 @@ mod tests {
         let j = json!({"hash": "h1", "type": "req", "title": "T", "text": "Words.",
             "fields": [field("status", false), field("priority", true), field("acceptance", true)],
             "beside": {"types": ["concerns", "verifies"], "others": [], "code": null}});
-        let j = serde_json::from_value(j).unwrap();
+        let j = review::card::judged_of(&j).unwrap();
+        // Read by hand as the core writes it, every member of it; no other answer passes.
+        let mut whole = j.clone();
+        whole.beside.others = vec![(
+            1,
+            tyr_core::api::review::card::Other {
+                link_type: "verifies".into(),
+                id: "u-2".into(),
+                project: Some("demo/c".into()),
+                name: "demo/c:T-2".into(),
+                title: "Second".into(),
+                state: "suspect".into(),
+            },
+        )];
+        whole.beside.code = Some(tyr_core::api::review::card::Code {
+            line: 5,
+            lines: vec!["fn boil() {".into(), "}".into()],
+            more: 12,
+        });
+        let sent = serde_json::to_value(&whole).unwrap();
+        assert_eq!(review::card::judged_of(&sent), Some(whole));
+        assert_eq!(review::card::judged_of(&json!({"hash": "h1"})), None);
         let d = json!({"items": [{"text": {"hunks": []}, "fields": [{"name": "acceptance"}]}]});
         let changed = changed_in(&d);
         assert_eq!(changed, Some((true, vec!["acceptance".to_string()])));
@@ -802,9 +1105,9 @@ mod tests {
         };
         let was = l("t2", "Off", 3);
         let now = [l("t1", "Off", 9), l("t2", "Off", 9)];
-        assert_eq!(place_of(&now, Some(&was)), Some(1));
-        assert_eq!(place_of(&now[..1], Some(&was)), None);
-        assert_eq!(place_of(&now, None), None);
+        let laid = |links: &[Value]| Rows::of(&json!({"links": links}), None, &[], None);
+        assert_eq!(laid(&now).place(&link_id(&was)), Some(1));
+        assert_eq!(laid(&now[..1]).place(&link_id(&was)), None);
         assert_eq!(as_drawn(&was), as_drawn(&now[1]));
         assert_ne!(as_drawn(&was), as_drawn(&l("t2", "On", 3)));
     }
@@ -1397,13 +1700,14 @@ mod tests {
             link("b", "refines", "y"),
             link("c", "refines", "x"),
         ], "reviewed": false});
+        let id_of = |i: &str, ty: &str| link_id(&link(i, ty, "x"));
         let ids = |v: &Value| -> Vec<String> {
             (v["links"].as_array().unwrap().iter())
                 .map(|l| l["item"]["id"].as_str().unwrap().to_string())
                 .collect()
         };
         // Row 1 (b refines x) marked: only it goes, the rest keep their order.
-        let left = without_link(&list, "b", "refines", "x").unwrap();
+        let left = without_links(&list, &[id_of("b", "refines")]).unwrap();
         assert_eq!(left["links"].as_array().unwrap().len(), 4);
         assert_eq!(left["links"][0], link("a", "refines", "x"));
         assert_eq!(left["links"][1], link("b", "verifies", "x"));
@@ -1414,20 +1718,20 @@ mod tests {
         let v: Vec<&str> = v.iter().map(String::as_str).collect();
         assert_eq!(row_for(&v, None, &id("b"), Some(1)), Some((1, false)));
         // a (row 0, no other row) marked: the row now in its place, which takes the focus.
-        let left = without_link(&list, "a", "refines", "x").unwrap();
+        let left = without_links(&list, &[id_of("a", "refines")]).unwrap();
         let v = ids(&left);
         let v: Vec<&str> = v.iter().map(String::as_str).collect();
         assert_eq!(row_for(&v, None, &id("a"), Some(0)), Some((0, true)));
         assert_eq!(v[0], "b");
         // The last row marked: the new last one.
-        let left = without_link(&list, "c", "refines", "x").unwrap();
+        let left = without_links(&list, &[id_of("c", "refines")]).unwrap();
         let v = ids(&left);
         let v: Vec<&str> = v.iter().map(String::as_str).collect();
         assert_eq!(row_for(&v, None, &id("c"), Some(4)), Some((3, true)));
         // Already gone (the list was read again first), or no list: nothing to change.
-        assert_eq!(without_link(&left, "c", "refines", "x"), None);
-        assert_eq!(without_link(&list, "a", "verifies", "x"), None);
-        assert_eq!(without_link(&json!({}), "a", "refines", "x"), None);
+        assert_eq!(without_links(&left, &[id_of("c", "refines")]), None);
+        assert_eq!(without_links(&list, &[id_of("a", "verifies")]), None);
+        assert_eq!(without_links(&json!({}), &[id_of("a", "refines")]), None);
     }
 
     /// <tyr-item id="b4bcb7bb-cf3f-49dc-a522-7c288ef6dd7a" type="unittest">

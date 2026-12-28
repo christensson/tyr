@@ -272,6 +272,32 @@ version control, the version reviewed not found in the history), it is shown as 
 the reason, as in the terminal UI; a linked item of another project that is in no repository
 has no version control (`history` false in `tyr review --list --format json`).
 
+#### Many links after one small change
+
+When a value was renamed or keys changed, many links are suspect for the same reason. Review
+puts [links with the same small change](review-and-history.md#many-links-at-once)
+in one row at the top of the list, such as `priority: high → essential` with the number 300, and
+shows the change, every item it was made to and the links to each in one card.
+
+- **Mark 300 reviewed** (`R`) asks first: `Mark 300 links to 100 items reviewed?` Only the button
+  in that question marks them; `Enter` alone doesn't, and `Esc` closes it. If a link or an item of
+  the group changed while you read, nothing is marked, a message says so, and the group is shown
+  anew.
+- `→` (or `Enter`, or the arrow in the row) shows the group's links as rows of their own; on one of
+  them `R` and `x` answer for that link alone. `←` hides them.
+- **No…** (`x`) opens the group at its first link, or leaves it suspect and goes on.
+
+Reading the history can take a moment in a large project: until then the list's lower edge says
+`looking for equal changes…`, and every link stands by itself.
+
+**Show only…** (`f`) shortens a long list to the links written in items of a type, in a folder or
+in a document, or in what a [query](commands.md#queries) finds; the heading says
+`42 of 1287 links to review, in tests/pump/`, and **Show all** (`F`) brings the others back. A group
+then holds only the links shown. The lower edge counts the links marked since you opened the page.
+
+If somebody else marks the link or the group you are looking at, another one is selected, and the
+first answer only says so: look, then answer.
+
 Links another project writes to items here are reviewed there: under the list's intro a line
 says "1 link from PROJECT waits for review there." with **Review there →**, which opens that
 project's Review on the link. In the item pane a link's `suspect` or `unreviewed` goes to
@@ -614,6 +640,8 @@ left byte for byte.
 
 `5` opens [Review](#review): read what changed in the linked item, then **Mark reviewed**
 (`R`) and go on with the next link, or **No…** (`x`) for what to do when it does not hold.
+Many links after one small change are [one row](#many-links-after-one-small-change), marked
+together after a question.
 
 ### When someone else changed it
 
@@ -687,7 +715,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
 | `1` – `8` | Browse, Document, Search (in its box when nothing is searched), Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more); in Log, Impact and Review, the previous or next row of the list, as a click on it |
-| `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
+| `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box; in Review, show only some links (`F` all) |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first. In Model, the summary or the source |
@@ -703,8 +731,9 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | Pinned: ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves; not within a typed word |
-| `R` | Mark the link reviewed (Review); not within a typed word |
-| `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `x` remove the link, `g` leave it and go on, `Esc` close |
+| `R` | Mark the link reviewed (Review), a group of links after a question; not within a typed word |
+| → ←, Enter | In Review, show or hide the links of the group |
+| `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `x` remove the link, `g` leave it and go on, `Esc` close; of a group: `o` judge its links one by one, `g` leave them and go on |
 | `r` | Read the project again |
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |

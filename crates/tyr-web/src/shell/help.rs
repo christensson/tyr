@@ -17,7 +17,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "f",
-        "filter the tree (text, or a query as in tyr list); in Search, the search box",
+        "filter the tree (text, or a query as in tyr list); in Search, the search box; in Review, show only some links (F all)",
     ),
     (
         "Search: ↑ ↓, Space or m, Ctrl+A or *, Esc, b",
@@ -72,11 +72,15 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "R",
-        "mark the link reviewed (Review); not within a typed word",
+        "mark the link reviewed (Review), a group of links after a question; not within a typed word",
+    ),
+    (
+        "→ ←, Enter",
+        "in Review, show or hide the links of the group",
     ),
     (
         "x",
-        "what to do when the link does not hold (Review): T e change its item's title or text, C change the linked item, x remove the link, g leave it and go on, Esc close",
+        "what to do when the link does not hold (Review): T e change its item's title or text, C change the linked item, x remove the link, g leave it and go on, Esc close; of a group: o judge its links one by one, g leave them and go on",
     ),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),

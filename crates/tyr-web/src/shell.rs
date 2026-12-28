@@ -777,6 +777,18 @@ fn keys() {
             }
             // Review's second answer, as the TUI's `x`.
             "x" if s.route.with_untracked(|r| r.persp == Persp::Review) => views::press_no(),
+            "f" if s.route.with_untracked(|r| r.persp == Persp::Review) => {
+                e.prevent_default();
+                views::show_only();
+            }
+            "F" if s.route.with_untracked(|r| r.persp == Persp::Review) => views::show_all(),
+            "ArrowRight" | "ArrowLeft" | "Enter"
+                if s.route.with_untracked(|r| r.persp == Persp::Review) =>
+            {
+                if views::list_key(&k) {
+                    e.prevent_default();
+                }
+            }
             // `e` and `R` wait first (`held`).
             "f" => {
                 e.prevent_default();
@@ -1852,7 +1864,8 @@ mod tests {
             (
                 "views",
                 crate::views::SOURCE,
-                &["Mark reviewed (R)", "Fix what tyr can"],
+                // Mark reviewed, of a link and of a group.
+                &["{words}", "Fix what tyr can"],
             ),
         ];
         for (name, src, labels) in files {
@@ -1933,7 +1946,9 @@ mod tests {
         let split = "class=\"split\" style=crate::panes::Share::ReviewList";
         assert!(at(split) < at("class=\"review-cards\""));
         assert!(at("class=\"rcard item-card\"") < at("<crate::panes::ShareSplitter/>"));
-        assert!(at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\""));
+        assert!(
+            at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\" aria-label")
+        );
     }
 
     /// <tyr-item id="541eaa2b-b175-46bd-aa2a-2eb91be551fd" type="unittest">

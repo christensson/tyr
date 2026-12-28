@@ -637,10 +637,18 @@ pre-release and builds from source.
   renamed in the model, as one row, with every item and link of it beside the list; `R` marks them
   together after asking, `→` shows them to be judged one by one. `f` narrows the list to a type, a
   folder, a document or a query, `F` shows all again, and the list counts what you marked.
-- The web UI's Review shows the same, and has the same answers (**No…**, `x`): a test's code, what did
+- The web UI's Review shows both sides of a link whole too, and has the same answers (**No…**, `x`): a test's code, what did
   not change in the target and the other links to it stand in the cards, no longer the target folded
   under its diff, and the list names each link by its item's title and says where in it you are. Both
   answers are whole at every width, and after the last link none is left on the page.
+- The web UI's Review shows links whose targets have only the same small change, such as a value
+  renamed in the model, as one row over the others, as the terminal UI does: **Mark 300 reviewed**
+  (`R`) marks them together after a question that `Enter` alone doesn't answer, and `→` opens the
+  group to judge its links one by one. **Show only…** (`f`) shortens the list to the items of a type,
+  a folder, a document or a query, and the list says how many links were marked. When another
+  window or program marks what you were looking at, your first answer marks nothing and says so.
+  Going to the next of a thousand links takes a tenth of the time. The browser's own find
+  sees only the rows on the screen of a list of more than 200.
 - The same servers look at each linked project's files once, not once for each project that uses it.
   With 20 listed projects the idle server took 17 % of a processor and now takes under 1 %, with 50
   it took 57 % and takes 6 %; a write in the product is shown everywhere after 0.7 s instead of 2 s

@@ -29,6 +29,26 @@ fn memo_arc<T: PartialEq + Send + Sync + 'static>(f: Arc<dyn Fn() -> T + Send + 
     Memo::new(move |_| f())
 }
 
+/// `{move || f()}` in a view, drawn again when what it read changes. Leptos copies the
+/// drawing (2.5 to 4 KB) for every such closure; here once for all. What `f` gives is an
+/// `AnyView`, or an `Option` of one: another type is a copy of its own again.
+pub fn part<V: IntoAny + 'static>(f: impl Fn() -> V + Send + 'static) -> AnyView {
+    part_boxed(Box::new(move || f().into_any()))
+}
+
+fn part_boxed(f: Box<dyn Fn() -> AnyView + Send>) -> AnyView {
+    (move || f()).into_any()
+}
+
+/// The same for words alone.
+pub fn words(f: impl Fn() -> String + Send + 'static) -> AnyView {
+    words_boxed(Box::new(f))
+}
+
+fn words_boxed(f: Box<dyn Fn() -> String + Send>) -> AnyView {
+    (move || f()).into_any()
+}
+
 /// `LocalResource::new(f)`: a copy of its machinery per value type, not per closure. One
 /// read at a time: what is chosen meanwhile is read once this one is answered.
 pub fn resource<T: 'static, Fut: std::future::Future<Output = T> + 'static>(
