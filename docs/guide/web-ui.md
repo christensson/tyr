@@ -433,8 +433,8 @@ The web UI edits as the command line does, unless it was started with `--readonl
 names what each write did, as a warning when the check now finds something about the item.
 Notices stand at the top right, in a narrow window at its top, three at most; the oldest gives
 way, but a warning or an error waits until you had time to read it. One you point at stays, and
-**Close** takes it away.
-**Fix what tyr can** in Check writes the text tyr keeps up to date (`tyr check --fix`).
+**Close** takes it away. A text saved with new references or lists gets their words written after
+it, and one notice tells what is left. **Fix what tyr can** in Check writes the text tyr keeps up to date (`tyr check --fix`).
 
 ### Add an item
 
@@ -515,7 +515,8 @@ Before you move it, the form says what goes along, what stays behind, the new le
 fields taken from the document change, and the links to its headings that would break. Those
 are listed, not changed. **Move** (`Ctrl+Enter`) runs the `tyr doc --move` shown, and the
 page goes to the chapter in its new place. The line on top says where it was, and lists the
-links to change, each a way to its place, until you press **Close**.
+links to change, each a way to its place. A link goes from the list once you mended it. Your next
+change takes the line away, but not the links that are left; **Close** does.
 
 In a new file the chapter's heading becomes the title. A chapter that somebody changed since
 the form looked at it is not moved: the form looks again and says so. What you chose
@@ -726,7 +727,8 @@ with `--port` or [`webui.port`](configuration.md).
 ## Changes by others and an agent's requests
 
 A change by an agent, on disk or in another window shows as it happens; **Activity** (`A`)
-lists the last 100, with who made each and which items it changed; one in
+lists the last 100, with who made each and which items it changed, or how many when there are more
+than three (point at the row to see which), a changed model first; one in
 [another project](several-projects.md#how-many-projects) names that project and its files, and
 a notice says when it made the check here worse. When the item you look at
 gets another key, a notice says both (R-2 is now R-20) and the page stays on it. A save that

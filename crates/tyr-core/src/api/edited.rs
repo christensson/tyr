@@ -37,12 +37,15 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
         }
         names
     };
+    let some =
+        |ids: &[String]| -> Vec<Option<String>> { names(ids).into_iter().map(Some).collect() };
     let changed = (!delta.is_empty()).then(|| {
         super::activity::describe(
-            &names(&delta.added),
-            &names(&delta.changed),
-            &names(&delta.removed),
+            &some(&delta.added),
+            &some(&delta.changed),
+            &some(&delta.removed),
             &delta.files,
+            usize::MAX,
         )
     });
     // An item with another key now is the same one: what was said of it is known.

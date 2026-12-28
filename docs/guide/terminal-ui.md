@@ -648,7 +648,8 @@ stays as it was read.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
 web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how
-long ago, and which items it added, changed or removed. A change by an agent or on disk is
+long ago, and which items it added, changed or removed, or how many when there are more than
+three, a changed model first. A change by an agent or on disk is
 said in the status line, marks its added and changed items `●` in the tree and the link lists
 until you move to them, and is counted in the header (`● 2`); its row stays new (bold, `●`)
 until you open it (`Enter` focuses its first item), look at its items, or mark all seen

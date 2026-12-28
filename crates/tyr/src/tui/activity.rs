@@ -66,7 +66,12 @@ impl Tracker {
     pub fn record(&mut self, new: &Arc<Snapshot>, outside: bool, now: u64) -> Option<String> {
         let old = self.base.replace(new.clone())?;
         let (old, new) = (old.as_ref(), new.as_ref());
-        let delta = Delta::between(old, new);
+        let mut delta = Delta::between(old, new);
+        // The model changes what every item means: it is told, though no item changed.
+        let model = &new.project.model;
+        if model.sha256 != old.project.model.sha256 {
+            delta.files.insert(0, model.rel_path(&model.model_path));
+        }
         let agent_ids = std::mem::take(&mut self.agent_ids);
         let agent_files = std::mem::take(&mut self.agent_files);
         self.feed.forget(&delta.removed);

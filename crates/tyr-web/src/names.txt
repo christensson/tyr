@@ -27,6 +27,8 @@ CheckCounts.errors
 CheckCounts.warnings
 CheckResult.diagnostics
 CheckResult.errors
+CheckResult.files_scanned
+CheckResult.fixed
 CheckResult.items
 CheckResult.links
 CheckResult.notes
@@ -248,6 +250,7 @@ InfoResult.check
 InfoResult.coverage
 InfoResult.documents
 InfoResult.externals
+InfoResult.files_scanned
 InfoResult.items
 InfoResult.items_by_type
 InfoResult.links

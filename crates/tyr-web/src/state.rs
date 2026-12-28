@@ -224,6 +224,8 @@ struct Queue {
     full: bool,
     /// Each change's project and what it touched.
     changes: Vec<(String, Change)>,
+    /// Changes by others, told once the items they added have their names.
+    told: Vec<Activity>,
     busy: bool,
 }
 
@@ -315,8 +317,8 @@ pub fn concerns(v: &Value, file: &str, files: &[String], items: bool, elsewhere:
 
 /// What Check shows (the core's `api::check::shown::Shown`) as the store keeps it.
 #[derive(Debug, Deserialize)]
-struct Checked {
-    diagnostics: Vec<Diag>,
+pub struct Checked {
+    pub diagnostics: Vec<Diag>,
     only_strict: Vec<Diag>,
     #[serde(default)]
     cut_off: Option<String>,
@@ -849,6 +851,12 @@ impl Store {
     /// A write of this window succeeded: its change comes as an event, read by its
     /// delta; without the event stream, read the project again.
     pub fn written(&self) {
+        crate::chapters::written();
+        self.unheard();
+    }
+
+    /// No event tells of a write without the stream.
+    pub fn unheard(&self) {
         if !self.live.get_untracked() {
             self.reload();
         }
@@ -862,10 +870,15 @@ impl Store {
         let s = *self;
         spawn_local(async move {
             loop {
-                let (full, changes) = s
+                // What comes while these are read waits for the next round, its notice too.
+                let (full, changes, told) = s
                     .queue
                     .try_update_value(|q| {
-                        (std::mem::take(&mut q.full), std::mem::take(&mut q.changes))
+                        (
+                            std::mem::take(&mut q.full),
+                            std::mem::take(&mut q.changes),
+                            std::mem::take(&mut q.told),
+                        )
                     })
                     .unwrap_or_default();
                 if !full && changes.is_empty() {
@@ -889,7 +902,8 @@ impl Store {
                                 .filter(|(p, c)| *p == project && c.revision > rev),
                         )
                     });
-                } else if !s
+                    s.tell_others(&told);
+                } else if s
                     .read_changes(
                         &project,
                         (changes.into_iter())
@@ -899,11 +913,26 @@ impl Store {
                     )
                     .await
                 {
-                    s.queue.update_value(|q| q.full = true);
+                    s.tell_others(&told);
+                } else {
+                    s.queue.update_value(|q| {
+                        q.full = true;
+                        q.told.splice(0..0, told);
+                    });
                 }
             }
             s.queue.update_value(|q| q.busy = false);
         });
+    }
+
+    /// Tell what others changed in the project shown, its items as read now.
+    fn tell_others(&self, rows: &[Activity]) {
+        let shown = self.project();
+        for a in rows.iter().filter(|a| a.project == shown) {
+            let summary =
+                (self.index).with_untracked(|i| a.summary(|id| i.find(id).map(Row::name)));
+            self.toast(format!("{}: {summary}", a.by.who()), false);
+        }
     }
 
     /// The model, if not read for this project yet, and the link types going down.
@@ -1457,7 +1486,7 @@ impl Store {
                 // project), and removed items lose their mark, whoever removed them.
                 if own {
                     self.activity.update(|f| {
-                        f.record(row, &shown);
+                        f.record(row.clone(), &shown);
                         f.forget(&items.removed);
                     });
                 }
@@ -1482,14 +1511,8 @@ impl Store {
                             self.toast_warn(text);
                         }
                     } else if source != Source::Web {
-                        let summary = self.activity.with_untracked(|f| {
-                            self.index.with_untracked(|i| {
-                                (f.rows.first())
-                                    .map(|a| a.summary(|id| i.find(id).map(Row::name)))
-                                    .unwrap_or_default()
-                            })
-                        });
-                        self.toast(format!("{}: {summary}", By::from(source).who()), false);
+                        // Named once the items are read: an added one has no name before.
+                        self.queue.update_value(|q| q.told.push(row.clone()));
                     }
                     self.counts.set(check);
                     if model {

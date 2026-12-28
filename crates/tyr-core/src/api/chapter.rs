@@ -11,8 +11,8 @@ use crate::edit::{ChapterPlan, SectionTo, Side};
 use crate::scan::{Item, Project};
 use crate::{Result, bail};
 
-pub use links::LostLink;
 pub(super) use links::{Change, Step, Texts, lost_links};
+pub use links::{LostLink, still_lost};
 
 /// What moving a chapter does: what goes along, from where, at which level.
 #[derive(
@@ -649,6 +649,53 @@ mod tests {
             {"replace": "## Safety", "with": "## Old"}, {"move": "Heating", "to": "heat.md"}
         ]));
         assert!(said(&r).contains(&"heat.md:5: the link #safety leads nowhere now".to_string()));
+    }
+
+    /// <tyr-item id="0b764bd4-230a-41c8-a935-a8f48ce2f5e2" type="unittest">
+    /// Of the links a move broke, those that are written anew, taken out or lead to a heading
+    /// again are mended; the others are still named, at the line they have now. A file that is
+    /// none of the project's Markdown files is not read.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_mended_after_a_move() {
+        let other = "# Other\n\n[a](kettle.md#heating)\n\n[e]: ./kettle.md#tests\n";
+        let (d, mut ws) = project(&[("kettle.md", KETTLE), ("other.md", other)]);
+        let after = serde_json::json!({"file": "kettle.md", "move": "Heating", "to": "heat.md"});
+        let lost: Vec<LostLink> = (edit(&mut ws, after).links.into_iter())
+            .filter(|l| l.file == "other.md")
+            .collect();
+        assert_eq!(lost.len(), 2, "{lost:?}");
+        assert_eq!(still_lost(&ws, &lost), lost);
+        let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
+        // One written anew, a line above the other.
+        write(
+            "other.md",
+            &format!(
+                "\n{}",
+                other.replace("kettle.md#heating", "heat.md#heating")
+            ),
+        );
+        let left = still_lost(&ws, &lost);
+        let said: Vec<String> = left.iter().map(|l| l.line(true)).collect();
+        assert_eq!(
+            said,
+            [
+                "other.md:6: the link ./kettle.md#tests leads to another heading now, Tests on line 7"
+            ]
+        );
+        // The heading back again, and a link taken out.
+        write("other.md", other);
+        write("kettle.md", "# Kettle\n\n## Heating\n\n## Power\n");
+        let left = still_lost(&ws, &lost);
+        assert_eq!((left.len(), left[0].now.as_ref()), (1, None), "{left:?}");
+        write("other.md", "# Other\n");
+        assert!(still_lost(&ws, &lost).is_empty());
+        let out = LostLink {
+            file: "../other.md".into(),
+            ..lost[0].clone()
+        };
+        assert!(still_lost(&ws, &[out]).is_empty());
     }
 
     /// <tyr-item id="2c8a5f07-e1b3-4d69-9f40-b7d6e3a81c52" type="unittest" runs_on="linux, macos">

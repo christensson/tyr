@@ -37,12 +37,14 @@ is in `docs/architecture.md` and `docs/adr/`.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `downstream.rs` what a new item downstream most likely is, in order, for both
   UIs (`ops/downstream`), and the files it may go in (`ops/files`); `edited.rs` what an edit in the user's editor changed;
+  `left.rs` what is left of a write's findings after `check --fix`;
   `history.rs` log and impact (`history/item.rs` an item's commits,
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
   reaches), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
   question, `ops/deleting`; ADR 0062), `chapter.rs` a chapter's move and the look before it
-  (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses);
+  (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
+  them are not mended yet, `ops/still_lost`);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a
   new key rewrites (ADR 0015);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
@@ -126,7 +128,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   ADR 0023), `tests.rs` (its tests; `tests/family.rs` a product and the projects using it);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
-  (store, events; `state/route.rs` routes, `state/index.rs` the index), `shell.rs` (frame,
+  (store, events; `state/route.rs` routes, `state/index.rs` the index, `state/notices.rs` which notices show and for how long), `shell.rs` (frame,
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`,
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`

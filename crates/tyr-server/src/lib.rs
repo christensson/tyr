@@ -240,6 +240,10 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/projects/{project}/ops/files", post(files))
                 .route("/api/v1/projects/{project}/ops/chapter", post(chapter))
+                .route(
+                    "/api/v1/projects/{project}/ops/still_lost",
+                    post(still_lost),
+                )
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
                 .route("/api/v1/projects/{project}/ops/deleting", post(deleting))
                 .route("/api/v1/projects/{project}/ops/groups", post(groups))
@@ -731,6 +735,28 @@ async fn chapter(
             .map_err(|e| tyr_core::err!(InvalidInput, "chapter: {e}"))?;
         let look = tyr_core::api::chapter::look(ws, &args)?;
         serde_json::to_value(ChapterSays::from(look)).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/still_lost`: which of the `links` a chapter's change broke are not mended yet
+/// ([`tyr_core::api::chapter::still_lost`]), for the web UI's bar.
+async fn still_lost(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = move |ws: &tyr_core::api::Workspace| {
+        let lost: Vec<tyr_core::api::chapter::LostLink> =
+            serde_json::from_value(args["links"].clone())
+                .map_err(|e| tyr_core::err!(InvalidInput, "still_lost: links: {e}"))?;
+        let links = tyr_core::api::chapter::still_lost(ws, &lost);
+        Ok(serde_json::json!({ "links": links }))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

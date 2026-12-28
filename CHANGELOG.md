@@ -693,6 +693,11 @@ pre-release and builds from source.
   item just made or a form's Create button. Three show at most, each with **Close**; one you point at
   stays, and a warning or an error that gave way to newer ones shows again once there is room. After
   Create and Make items the document scrolls so that the new item stands well inside the window.
+- Notices and the activity of both UIs give a number where a change on disk or by an agent touched
+  more than three items or files ("added 7 items"), count added items without a key, and name a
+  changed model first. The terminal UI also tells of a change of the model alone.
+- The line over a document that says what became of a chapter goes with your next change. The links
+  to change that it lists stay, each until it is mended.
 - In C and C++, `--line N` of `tyr create` and `tyr move` (MCP `line`) puts the item above the
   whole declaration or statement that line N belongs to, with its return type, template head,
   attributes and arguments, whichever of its lines is given; `code_below`, `place` and the
@@ -931,6 +936,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI's editors make one notice of a save with new references, lists or tables. It said to
+  run `tyr check --fix`, which was just being done, and a second notice then covered what was left,
+  such as a link that became suspect. **Fix what tyr can** says when there was nothing to fix.
 - The web UI shows a page opened by its address as when you go there in the app. A document showed
   references to existing items as missing and kept doing so, the item pane's links to other items led to the
   document shown, and 2 (Document) pressed before the items were read opened the list of documents.

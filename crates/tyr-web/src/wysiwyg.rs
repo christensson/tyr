@@ -2084,7 +2084,7 @@ mod tests {
         assert!(prose.contains(
             "changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, ("
         ));
-        assert!(prose.contains(r#""assign_ids""#));
+        assert!(prose.contains("write_text("));
         assert!(prose.contains(r#"saved("tyr-editor")"#));
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(".prose-edit .rich { min-height: 6em; }"));

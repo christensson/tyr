@@ -739,7 +739,8 @@ shows its error and a link to the Source.
   chapter's heading, other words for one, a text), which the second one drops; left in another way, what was
   chosen has its line (`unfinished`) and its draft (`chapter/`). After the move the ⋯ of the chapter has
   the keyboard, its heading in the middle, clear of the bar (`.choose-bar`) that says what was done, with the links
-  to change as buttons (`open_at`); without links it goes with the next document.
+  to change as buttons (`open_at`); without links it goes with the next document or the next write,
+  which with links takes only its words; a link goes when it is mended.
 
 ## Behaviour
 
@@ -1111,6 +1112,10 @@ shows its error and a link to the Source.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an
   address that names nothing; a new item is focused by the key the answer gives.
+- **A change by others is told in numbers past three.** "added SW-3; changed 12 items": keys up to
+  three of a kind, then how many, the model first; an added item without a key counts too. The
+  row's `title` names all. The notice waits until the items are read, which gives the added ones
+  their names.
 - **Activity says what is new.** A row of a change by an agent or on disk is new until it
   is opened (a click: it focuses its first item) or "Mark all seen", and while one of its
   items is still marked ● (a row naming no item stays new until opened, and its cursor
@@ -1137,7 +1142,9 @@ shows its error and a link to the Source.
   one `Feed`, its rows and marks, as the terminal UI does. `A` opens and closes it, as in the terminal UI (`a` too).
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
-  icon), not an error: the write went through. Errors stay for writes refused.
+  icon), not an error: the write went through. Errors stay for writes refused. A save whose
+  references tyr then fills in (`write_text`) is one notice, told after both writes; a second
+  write refused is an error beside it.
 - **Notices stay out of the way.** They stand in `.corner`: the page's top right corner under
   the top bar and its banner, in one column 400 px wide with the agents' requests and the
   activity, below those, so that a notice that comes or goes moves no button of theirs. Under

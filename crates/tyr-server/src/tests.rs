@@ -273,7 +273,7 @@ async fn operations_over_http() {
 /// <tyr-item id="b16f3c70-28da-4b1e-9d5f-c04a7e92b8d1" type="unittest">
 /// The web UI looks at a chapter's move with `edit_doc`'s arguments, as the outline gives
 /// them for a place: in words the level and the links it would lose, and the hash, nothing
-/// written. A heading that is not there and a file that leads out of the project are refused
+/// written. It is told which of the links a move broke are not mended yet. A heading that is not there and a file that leads out of the project are refused
 /// with the operations' kinds.
 /// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
 /// </tyr-item>
@@ -283,7 +283,7 @@ async fn a_look_at_a_chapters_move() {
     use tyr_core::api::wire::ChapterSays;
     let (_d, root) = example();
     let lamp = "requirements/software/lamp.md";
-    let text = "# Lamp\n\nSee [x](#rear).\n\n## Rear\n\nIts text.\n\n## Front\n";
+    let text = "# Lamp\n\nSee [x](#rear), [y](#gone).\n\n## Rear\n\nIts text.\n\n## Front\n";
     std::fs::write(root.join(lamp), text).unwrap();
     #[cfg(unix)]
     let _out = {
@@ -294,18 +294,19 @@ async fn a_look_at_a_chapters_move() {
     };
     let (port, token, _, hub) = serve(&root).await;
     let bearer = format!("Bearer {token}");
-    let ask = move |body: String| {
+    let post = move |op: &'static str, body: String| {
         let b = bearer.clone();
         blocking(move || {
             http(
                 port,
                 "POST",
-                "/api/v1/projects/_/ops/chapter",
+                &format!("/api/v1/projects/_/ops/{op}"),
                 &[("Authorization", &b), ("Content-Type", "application/json")],
                 &body,
             )
         })
     };
+    let ask = |body: String| post("chapter", body);
     let model = tyr_core::model::Model::load(&root.join("tyr-model.yaml")).unwrap();
     let o = tyr_core::edit::places::outline(&model, &root.join(lamp)).unwrap();
     let args = o
@@ -326,6 +327,15 @@ async fn a_look_at_a_chapters_move() {
     );
     assert_eq!(std::fs::read_to_string(root.join(lamp)).unwrap(), text);
     assert!(!root.join("b.md").exists());
+    // `#rear` leads to its heading; one that leads nowhere is still to change.
+    for (link, left) in [("#rear", 0), ("#gone", 1)] {
+        let l = format!(r#"{{"links":[{{"file":"{lamp}","line":3,"link":"{link}"}}]}}"#);
+        let r = post("still_lost", l).await;
+        let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(v["result"]["links"].as_array().unwrap().len(), left, "{v}");
+    }
+    let r = post("still_lost", "3".into()).await;
+    assert_eq!(r.status, 400, "{}", r.body);
     for (body, status) in [
         (
             format!(r#"{{"file":"{lamp}","move":"Nowhere","under":"Front"}}"#),

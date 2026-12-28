@@ -13,7 +13,8 @@ use crate::api::{self, ApiError};
 use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
 use crate::leave::Leave;
-use crate::state::{Persp, Route, Row, save, saved, store};
+use crate::state::{Checked, Diag, Persp, Route, Row, Wait, save, saved, store};
+use tyr_core::api::left::{Reported, left};
 
 /// Whether the current project can be written.
 pub fn writable() -> bool {
@@ -204,6 +205,16 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         })
         .unwrap_or_default();
     findings.splice(0..0, note);
+    // `check --fix`: what it had to leave, such as a file it may not write; or it found nothing.
+    let checked = v["files_scanned"].is_u64();
+    if checked {
+        let notes = v["notes"].as_array().into_iter().flatten();
+        findings.extend(notes.filter_map(|n| n.as_str().map(str::to_string)));
+    }
+    let done = match checked && v["fixed"].as_array().is_none_or(Vec::is_empty) {
+        true => "Nothing tyr can fix",
+        false => done,
+    };
     // The link was there before: nothing was written.
     let there = v["link_types"].is_array() && v["changed"] == false;
     let several = v["moved"].as_array().filter(|m| m.len() > 1);
@@ -263,7 +274,7 @@ pub fn write(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done.into(), true, Box::new(then));
+    write_boxed(name, args, done.into(), true, false, Box::new(then));
 }
 
 /// [`write`] from a form that shows itself why it was refused (`then` gets the error): no
@@ -274,39 +285,120 @@ pub fn write_in_form(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done.into(), false, Box::new(then));
+    write_boxed(name, args, done.into(), false, false, Box::new(then));
+}
+
+/// [`write`] of an editor's text. With `fill` ([`needs_fix`]) tyr then writes the words of the
+/// file's references, lists and tables: `then` is called before that, and one notice tells
+/// what is left after both.
+pub fn write_text(
+    name: &'static str,
+    args: Value,
+    done: &'static str,
+    fill: bool,
+    then: impl FnOnce(Result<Value, ApiError>) + 'static,
+) {
+    write_boxed(name, args, done.into(), true, fill, Box::new(then));
 }
 
 /// [`write`]'s body, once: generic, each caller's `then` would copy the whole future
-/// into the wasm.
+/// into the wasm. `say_refused`: a notice tells why it was refused, not the form alone;
+/// `fill`: see [`write_text`].
 pub fn write_boxed(
     name: &'static str,
     args: Value,
     done: String,
     say_refused: bool,
+    fill: bool,
     then: Box<dyn FnOnce(Result<Value, ApiError>)>,
 ) {
     let s = store();
     let p = s.project();
     let elsewhere = elsewhere();
+    // What the check said before the write: what is out of date since then is no news.
+    let was = match fill
+        && s.checked
+            .with_untracked(|(of, w)| *of == p && *w == Wait::Done)
+    {
+        true => s.diags.get_untracked(),
+        false => Vec::new(),
+    };
     spawn_local(async move {
         let r = api::read(&p, name, args).await;
         s.waited();
-        match &r {
-            Ok(v) => {
-                let (t, warn) = told(v, &done, elsewhere.as_deref());
-                if warn {
-                    s.toast_warn(t);
-                } else {
-                    s.toast(t, false);
+        let mut v = match &r {
+            Ok(v) => v.clone(),
+            Err(e) => {
+                if say_refused {
+                    s.toast(e.message.clone(), true);
                 }
-                s.written();
+                return then(r);
             }
-            Err(e) if say_refused => s.toast(e.message.clone(), true),
-            Err(_) => {}
-        }
+        };
+        s.written();
+        let file = v["file"].as_str().or(v["item"]["file"].as_str());
+        let file = file.filter(|_| fill).map(str::to_string);
+        // Told below: at once, or with what is left when the second write is done.
         then(r);
+        let mut refused = None;
+        if let Some(file) = file {
+            let filled = api::read(&p, "assign_ids", json!({"paths": [file]})).await;
+            s.waited();
+            match filled {
+                Ok(f) => {
+                    s.unheard();
+                    let now = api::op_as::<Checked>(&p, "shown", json!({})).await;
+                    filled_in(&mut v, &f, &file, &was, now.map(|(c, _)| c.diagnostics));
+                }
+                // The first write stands, and what it found, also what a fix would write.
+                Err(e) => refused = Some(e.message),
+            }
+        }
+        let (t, warn) = told(&v, &done, elsewhere.as_deref());
+        if warn {
+            s.toast_warn(t);
+        } else {
+            s.toast(t, false);
+        }
+        if let Some(why) = refused {
+            s.toast(format!("{NOT_FILLED}: {why}"), true);
+        }
     });
+}
+
+/// What a save says when only its second write was refused.
+const NOT_FILLED: &str = "The text of its references, lists and tables was not written";
+
+/// The answer `v` of a write once `fixed`, `assign_ids`' answer, wrote what tyr keeps in
+/// `file`: only the findings that are left, by the check before (`was`) and `now`.
+fn filled_in(
+    v: &mut Value,
+    fixed: &Value,
+    file: &str,
+    was: &[Diag],
+    now: Result<Vec<Diag>, ApiError>,
+) {
+    let said: Vec<String> = (v["findings"].as_array().into_iter().flatten())
+        .filter_map(|f| f.as_str().map(str::to_string))
+        .collect();
+    let mut left = match now {
+        Ok(now) => {
+            fn of(all: &[Diag]) -> Vec<Reported<'_>> {
+                all.iter().map(Diag::reported).collect()
+            }
+            left(&said, file, &of(was), &of(&now))
+        }
+        // Not known: nothing is said to be right.
+        Err(e) => {
+            let mut left = said;
+            left.retain(|l| !l.contains("`tyr check --fix`"));
+            left.push(format!("The check could not be read: {}", e.message));
+            left
+        }
+    };
+    let notes = fixed["notes"].as_array().into_iter().flatten();
+    left.extend(notes.filter_map(|n| n.as_str().map(str::to_string)));
+    v["findings"] = json!(left);
 }
 
 /// The name of the project shown when it is not the opened one: a write there names it.
@@ -2208,7 +2300,6 @@ pub fn text_editor(
     let item2 = item_id.clone();
     let do_save = move |expected: String| {
         let (p, of) = pid.get_value();
-        let f2 = file.clone();
         let (sent, written) = (drafts::load(&p, &of), text.get_untracked());
         // References, lists and tables added in the editor are tags only: their text is
         // written after the save, as `check --fix` does, in this file. Decided now: the
@@ -2224,7 +2315,7 @@ pub fn text_editor(
                 json!({"item": item2.clone(), "text": text.get_untracked(), "expected": expected})
             }
         };
-        write("set", args, "Saved", move |r| {
+        write_text("set", args, "Saved", fix_refs, move |r| {
             // More was typed meanwhile: it goes on, from the text just written.
             let more = text.try_with_untracked(|t| *t != written) == Some(true);
             if more && r.is_ok() {
@@ -2235,9 +2326,6 @@ pub fn text_editor(
             match r {
                 Ok(_) => {
                     drafts::saved(&p, &of, sent.as_ref());
-                    if fix_refs {
-                        write("assign_ids", json!({"paths": [f2.clone()]}), FILLED, |_| {});
-                    }
                     // The editor may be gone by now (the user moved on): try.
                     if !more {
                         close.try_run(());
@@ -2374,14 +2462,11 @@ pub fn text_editor(
     .into_any()
 }
 
-/// What a save that needed [`needs_fix`] says after `assign_ids` wrote the text.
-pub const FILLED: &str = "References, lists and tables written";
-
 /// Whether `after` holds a tag that `before` does not, of what the editor writes as tags
 /// only: references without their text (`<tyr-ref target="…"/>`), lists, queries and
 /// tables (`/` List of items…, Table of items…), each compared as written, so that one
 /// put in place of another counts. Then `assign_ids` on the file writes their text after
-/// the save.
+/// the save ([`write_text`]).
 pub fn needs_fix(before: &str, after: &str) -> bool {
     fn tags(t: &str) -> std::collections::HashMap<&str, usize> {
         let mut n = std::collections::HashMap::new();
@@ -2999,6 +3084,79 @@ mod tests {
         assert_eq!(value_text(&json!(["a", "b"])), "a,b");
         assert_eq!(value_text(&Value::Null), "");
         assert_eq!(value_text(&json!("D")), "D");
+    }
+
+    /// <tyr-item id="c8e9ed21-71da-4bc3-b91d-f2a04d4d51de" type="unittest">
+    /// A save and the text tyr writes after it make one notice: it says what is left, not the
+    /// command that has just been run, and what the second write had to leave. Without the
+    /// check it does not say that nothing is left. A second write that is refused is an error
+    /// of its own, beside the first one's answer as it was.
+    /// <tyr-link type="verifies" target="ce0fc7af-b4b6-479c-aa79-5b38a0124be2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_save_and_its_references_are_told_once() {
+        let said = |v: &Value| told(v, "Saved", None);
+        let suspect = "warning[suspect-link]: the link from SW-1 is suspect now";
+        let set = json!({"item": {"key": "R-1"}, "findings": [
+            "warning[stale-ref]: reference to R-2 has no text; `tyr check --fix` writes it",
+            suspect,
+        ]});
+        let none = || Ok(Vec::new());
+        let mut v = set.clone();
+        filled_in(&mut v, &json!({}), "a.md", &[], none());
+        assert_eq!(said(&v), (format!("Saved: R-1 — check: {suspect}"), true));
+        let mut clean = json!({"item": {"key": "R-1"}, "findings": [set["findings"][0]]});
+        let notes = json!({"notes": ["left b.md: it is read-only"]});
+        let mut noted = clean.clone();
+        filled_in(&mut clean, &json!({}), "a.md", &[], none());
+        assert_eq!(said(&clean), ("Saved: R-1".into(), false));
+        filled_in(&mut noted, &notes, "a.md", &[], none());
+        assert!(said(&noted).1 && said(&noted).0.contains("left b.md"));
+        // Still so by the check.
+        let still = |file: &str| Diag {
+            file: file.into(),
+            code: "stale-ref".into(),
+            message: "reference to R-2 has no text; `tyr check --fix` writes it".into(),
+            ..Diag::default()
+        };
+        for (file, warns) in [("a.md", true), ("b.md", false)] {
+            let mut v = json!({"item": {"key": "R-1"}, "findings": [set["findings"][0]]});
+            filled_in(&mut v, &json!({}), "a.md", &[], Ok(vec![still(file)]));
+            assert_eq!(said(&v).1, warns, "{file}");
+        }
+        let mut v = json!({"item": {"key": "R-1"}});
+        let offline = ApiError {
+            kind: "io".into(),
+            message: "no answer".into(),
+        };
+        filled_in(&mut v, &json!({}), "a.md", &[], Err(offline));
+        assert!(said(&v).1 && said(&v).0.contains("could not be read: no answer"));
+        // Refused: nothing is filled in, both are told; the form has gone on by then.
+        let code = include_str!("edit.rs");
+        let write = &code[code.find("pub fn write_boxed(").unwrap()..];
+        let write = &write[..write.find("\n}\n").unwrap()];
+        let at = |t: &str| write.find(t).unwrap_or_else(|| panic!("{t}"));
+        assert!(at("then(r);\n        let mut refused") < at("\"assign_ids\""));
+        assert!(at("filled_in(&mut v") < at("Err(e) => refused = Some(e.message)"));
+        assert!(at("told(&v, &done") < at("{NOT_FILLED}: {why}\"), true"));
+    }
+
+    /// <tyr-item id="d9f3b92e-e8d1-411f-a1cd-702af41cb581" type="unittest">
+    /// **Fix what tyr can** says when there was nothing to write, and warns of the files it
+    /// had to leave.
+    /// <tyr-link type="verifies" target="ce0fc7af-b4b6-479c-aa79-5b38a0124be2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_fix_says_what_it_did() {
+        let done = "Fixed what tyr can fix";
+        let mut v = json!({"files_scanned": 3, "items": 9, "diagnostics": []});
+        let nothing = "Nothing tyr can fix".to_string();
+        assert_eq!(told(&v, done, None), (nothing.clone(), false));
+        v["notes"] = json!(["left b.md: it is read-only"]);
+        let left = format!("{nothing} — check: left b.md: it is read-only");
+        assert_eq!(told(&v, done, None), (left, true));
+        v["fixed"] = json!([{"file": "a.md", "refs": 1}]);
+        assert!(told(&v, done, None).0.starts_with(done));
     }
 
     /// <tyr-item id="64640141-f042-4c79-8938-b9bf567588d8" type="unittest">

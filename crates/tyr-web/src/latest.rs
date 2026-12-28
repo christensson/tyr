@@ -389,7 +389,7 @@ mod tests {
 build.rs 1
 change_key.rs 3
 current.rs 3
-edit.rs 2
+edit.rs 4
 finder.rs 1
 model.rs 6
 pins.rs 1

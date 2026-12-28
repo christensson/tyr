@@ -234,7 +234,7 @@ impl Row {
 }
 
 /// A diagnostic from `check`.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct Diag {
     pub file: String,
     pub line: usize,
@@ -248,6 +248,15 @@ pub struct Diag {
 }
 
 impl Diag {
+    pub fn reported(&self) -> tyr_core::api::left::Reported<'_> {
+        let (file, code, message) = (&self.file, &self.code, &self.message);
+        tyr_core::api::left::Reported {
+            file,
+            code,
+            message,
+        }
+    }
+
     /// How the diagnostic names its item: `check` gives its key, else its short id (an
     /// object, its id). Not an id: resolve it through the index ([`Index::find`]).
     pub fn item_name(&self) -> Option<String> {

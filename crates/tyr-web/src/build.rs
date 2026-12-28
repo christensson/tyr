@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::api;
 use crate::drafts::{self, Of};
-use crate::edit::write;
+use crate::edit::{write, write_text};
 use crate::icons::{Icon, icon};
 use crate::leave::Leave;
 use crate::state::store;
@@ -713,23 +713,16 @@ pub fn prose_editor(
         let sent = drafts::load(&p, &draft_of);
         let (was, written) = (text.clone(), now.clone());
         busy.set(true);
-        write(
+        write_text(
             "edit_doc",
             json!({"file": f, "replace": text, "with": now,
                    "line": line, "expected": hash}),
             "Saved",
+            fix,
             move |r| {
                 busy.try_set(false);
                 match r {
                     Ok(_) => {
-                        if fix {
-                            write(
-                                "assign_ids",
-                                json!({"paths": [f]}),
-                                crate::edit::FILLED,
-                                |_| {},
-                            );
-                        }
                         // The editor may be gone (the user moved on): its draft goes too.
                         drafts::saved(&p, &draft_of, sent.as_ref());
                         // More was typed meanwhile: it goes on, from the text just written.

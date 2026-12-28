@@ -9192,12 +9192,18 @@ fn activity_marks_changes_on_disk() {
         )
     );
     assert!(!app.activity.is_fresh(SYS_1));
-    // A removed item loses its mark.
+    // A removed item loses its mark; the model, changed with it, is told first.
     std::fs::remove_file(d.path().join("notes/extra.md")).unwrap();
+    edit_later(
+        &d,
+        "tyr-model.yaml",
+        "values: [draft,",
+        "values: [idea, draft,",
+    );
     assert!(app.files_changed());
     assert_eq!(
         app.status,
-        "A change on disk: removed SYS-BRK-90 — A activity"
+        "A change on disk: changed tyr-model.yaml; removed SYS-BRK-90 — A activity"
     );
     assert_eq!(app.activity.marked(), 0);
     assert!(!screen(&app, 160, 40).lines().next().unwrap().contains('●'));
@@ -9580,13 +9586,16 @@ fn activity_lists_the_changes_under_a() {
         s.contains("the last 100 changes since tyr tui started"),
         "{s}"
     );
-    // 70 columns: the keys whole, the summary cut.
+    // Of more than three, how many.
     app.activity.feed.rows[0].changed = (1..30).map(|n| format!("SW-BRK-{n}")).collect();
+    assert!(screen(&app, 70, 30).contains("changed 29 items"));
+    // 70 columns: the keys whole, the summary cut.
+    app.activity.feed.rows[0].changed = (1..4).map(|n| format!("SW-BRK-{n}{n:030}")).collect();
     let s = screen(&app, 70, 30);
     assert!(s.contains("enter open · s seen · del clear · esc"), "{s}");
     assert!(
         s.lines()
-            .any(|l| l.contains("changed SW-BRK-1,") && l.contains('…')),
+            .any(|l| l.contains("changed SW-BRK-1") && l.contains('…')),
         "{s}"
     );
     // The second row opened: its item focused, and no longer new.

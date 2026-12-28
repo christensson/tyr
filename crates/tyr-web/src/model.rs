@@ -318,6 +318,7 @@ pub fn model() -> AnyView {
                         } else {
                             "No change to save"
                         };
+                        crate::chapters::written();
                         // In an external project: named.
                         let t = match crate::edit::elsewhere() {
                             Some(p) if v["written"] == true => format!("{what} in {p}"),

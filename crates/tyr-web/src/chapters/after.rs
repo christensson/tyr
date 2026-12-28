@@ -36,16 +36,75 @@ pub(super) fn moved_of(project: &str, v: &Value, asked: &Asking) -> Option<Moved
             (line, asked.text.trim().to_string())
         }),
         words: words + ".",
-        links: (v["links"].as_array().into_iter().flatten())
-            .map(|l| LostLink {
-                file: s(&l["file"]),
-                line: l["line"].as_u64().unwrap_or(1) as usize,
-                link: s(&l["link"]),
-                now: l["now"].as_str().map(str::to_string),
-                now_line: l["now_line"].as_u64().map(|n| n as usize),
-            })
-            .collect(),
+        links: links_of(v),
     })
+}
+
+/// The links an answer lists.
+fn links_of(v: &Value) -> Vec<LostLink> {
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    (v["links"].as_array().into_iter().flatten())
+        .map(|l| LostLink {
+            file: s(&l["file"]),
+            line: l["line"].as_u64().unwrap_or(1) as usize,
+            link: s(&l["link"]),
+            now: l["now"].as_str().map(str::to_string),
+            now_line: l["now_line"].as_u64().map(|n| n as usize),
+        })
+        .collect()
+}
+
+/// This window wrote something else: what was said of the chapter is over, but not the links it
+/// broke.
+pub fn written() {
+    say(another_write);
+}
+
+pub(super) fn another_write(m: &mut Moved) {
+    m.words.clear();
+}
+
+/// `was` as `change` makes it, gone without words and links; `None`: it stays as it is.
+pub(super) fn changed(was: &Moved, change: impl FnOnce(&mut Moved)) -> Option<Option<Moved>> {
+    let mut now = was.clone();
+    change(&mut now);
+    let left = !now.words.is_empty() || !now.links.is_empty();
+    (now != *was).then(|| left.then_some(now))
+}
+
+/// What the bar says is [`changed`].
+fn say(change: impl FnOnce(&mut Moved)) {
+    let s = st();
+    let was = s.moved.get_untracked();
+    let Some(now) = was.and_then(|was| changed(&was, change)) else {
+        return;
+    };
+    // Drawn again, it would let the keyboard go.
+    let had = crate::keyboard::is_in(".moved-bar");
+    s.moved.set(now);
+    if had {
+        crate::keyboard::after(&[".moved-bar button"]);
+    }
+}
+
+/// The links the bar lists, after each change of the project: those mended go.
+fn ask_links() {
+    thread_local! {
+        static LINKS: Latest = Latest::default();
+    }
+    let ours = |m: &Moved| !m.links.is_empty() && m.project == store().project();
+    let args = (st().moved.get_untracked().filter(ours)).map(|m| json!({"links": m.links}));
+    LINKS
+        .with(Clone::clone)
+        .read(0, "still_lost", args.clone(), move |r| {
+            // Not known: they stay, and are asked for at the next change.
+            let Ok(v) = r else { return };
+            say(|m| {
+                if args.is_some_and(|a| a["links"] == json!(m.links)) {
+                    m.links = links_of(&v);
+                }
+            });
+        });
 }
 
 /// The file the chapter is in now: the last of those written, or the one.
@@ -139,13 +198,17 @@ pub fn bar() -> AnyView {
                 format!(
                     "<span>{}</span>{}<button type=\"button\" class=\"sm ghost\" data-close>Close</button>{}",
                     escape(&m.words),
-                    m.new.as_ref().map_or("", |_| WRITE),
+                    m.new.as_ref().filter(|_| !m.words.is_empty()).map_or("", |_| WRITE),
                     link_list(&links, true)
                 )
             }
             _ => String::new(),
         })
     };
+    crate::effects::effect(move || {
+        store().rev.track();
+        ask_links();
+    });
     view! {
         <div class="choose-bar moved-bar" role="status" inner_html=words
             on:click=move |ev| {

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
 use crate::drafts::{self, Of};
-use crate::edit::{write, write_in_form};
+use crate::edit::{write, write_boxed};
 use crate::icons::{Icon, icon};
 use crate::md::escape;
 use crate::shell::{Read, markdown_read};

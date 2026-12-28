@@ -27,6 +27,7 @@ mod asking;
 mod form;
 mod menu;
 
+pub use after::written;
 pub use after::{bar, settle};
 use after::{land, moved_of};
 pub use asking::Kind;
@@ -861,7 +862,7 @@ mod tests {
         let ask = body(code, "\nfn ask_files()");
         assert_eq!(ask.matches(".filter(ours)").count(), 2);
         assert!(ask.contains("|m: &Asking| !st().busy.get_untracked()"));
-        assert!(body(form, "\n    crate::edit::write_in_form(").contains("\n        ask_files();"));
+        assert!(body(form, "\n    let then = move |r").contains("\n        ask_files();"));
         // Drawn without its heading, it is so still when it goes to another file.
         assert!(body(code, "\nfn file_is(").contains("HOMELESS.set(homeless)"));
         // There, and where the files read are followed.
@@ -961,6 +962,34 @@ mod tests {
             crate::edit::told(&v, "Moved", None).0,
             "Moved Heating after Power, b.md:9"
         );
+    }
+
+    /// <tyr-item id="b902c644-9ade-4ba4-9d93-a8a4ba94d2d6" type="unittest">
+    /// The next write closes the bar that says what became of a chapter; with links to change
+    /// only its words go, and it closes when the last of them is mended. A link that is still
+    /// as it was draws nothing anew.
+    /// <tyr-link type="verifies" target="75fa8140-a639-4ff0-b881-65e784e99631"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_bar_goes_when_it_is_no_longer_true() {
+        use after::{another_write as next, changed};
+        let mut v = json!({
+            "file": "a.md", "line": 9, "place": {"text": "after Power"},
+            "moved": {"heading": "Heating", "was": {"text": "under Kettle"}, "was_line": 3},
+        });
+        let m = moved_of("p", &v, &Asking::default()).unwrap();
+        assert!(changed(&m, next).unwrap().is_none());
+        v["links"] = json!([{"file": "c.md", "line": 4, "link": "a.md#heating"}]);
+        let m = moved_of("p", &v, &Asking::default()).unwrap();
+        let left = changed(&m, next).unwrap().unwrap();
+        assert!(left.words.is_empty() && left.links == m.links);
+        assert!(changed(&left, next).is_none());
+        assert!(changed(&left, |m| m.links.clear()).unwrap().is_none());
+        // Every write of this window, the model's too.
+        let state = include_str!("state.rs");
+        let written = &state[state.find("pub fn written(").unwrap()..];
+        assert!(written[..120].contains("crate::chapters::written();"));
+        assert!(include_str!("model.rs").contains("crate::chapters::written();"));
     }
 
     /// <tyr-item id="f6a0e823-ea2c-4b50-ab09-35d99ee9981f" type="unittest">

@@ -413,13 +413,13 @@ pub(super) fn go(ready: bool) {
     };
     // References and lists typed are tags only: their words are written after it.
     let fix = m.kind == Kind::Text && crate::edit::needs_fix("", &m.text);
-    let file = m.from.file.clone();
     state.busy.set(true);
     state.said.set(String::new());
     let project = s.project();
     let of = Of::Chapter(state.draft.get_untracked());
     let mine = FORM.get();
-    crate::edit::write_in_form("edit_doc", args, m.kind.done(), move |r| {
+    let done = m.kind.done().into();
+    let then = move |r: Result<Value, crate::api::ApiError>| {
         state.busy.set(false);
         let ours = FORM.get() == mine;
         // Left meanwhile, for another page or project: nobody is taken back.
@@ -427,10 +427,6 @@ pub(super) fn go(ready: bool) {
         match r {
             Ok(v) => {
                 drafts::discard(&project, &of);
-                if fix {
-                    let paths = json!({"paths": [file]});
-                    crate::edit::write("assign_ids", paths, crate::edit::FILLED, |_| {});
-                }
                 if ours {
                     leave(true);
                 }
@@ -451,7 +447,8 @@ pub(super) fn go(ready: bool) {
         }
         // What changed while it was written.
         ask_files();
-    });
+    };
+    crate::edit::write_boxed("edit_doc", args, done, false, fix, Box::new(then));
 }
 
 /// The form, below the chapter's heading.

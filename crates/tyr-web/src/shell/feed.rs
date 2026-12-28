@@ -109,6 +109,14 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> AnyView {
             })
         })
     };
+    // Where it says how many: which.
+    let in_full = move || {
+        let shown = s.route.with(|r| r.project.clone());
+        a.with_value(|a| {
+            (a.project == shown)
+                .then(|| s.index.with(|i| a.in_full(|id| i.find(id).map(Row::name))))
+        })
+    };
     // The whole row goes to the (first) item it changed, and is seen.
     view! {
         <li class:inert=inert class:new=move || is_new.get() on:click=move |_| if selecting() { s.open_activity(n); }>
@@ -118,7 +126,7 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> AnyView {
                 view! { <span class="mark"></span> }.into_any()
             })}
             <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
-            <a class="summary" href="#" on:click=|ev| ev.prevent_default()
+            <a class="summary" href="#" on:click=|ev| ev.prevent_default() title=in_full
                 aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{part(summary)}</a>
             <span class="time">{part(time)}</span>
         </li>

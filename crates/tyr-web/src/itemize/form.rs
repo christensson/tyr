@@ -676,7 +676,7 @@ fn body() -> AnyView {
         // References, lists and tables come from the editor as tags only: their text is
         // written after the item, as when one is saved. The form may be gone by then.
         let fix = is_new && crate::edit::needs_fix("", &st().text.get_untracked());
-        write_in_form("create", args(), done, move |r| {
+        let then = move |r: Result<Value, crate::api::ApiError>| {
             busy.try_set(false);
             let v = match r {
                 Ok(v) => v,
@@ -713,14 +713,6 @@ fn body() -> AnyView {
                     return;
                 }
             };
-            if let Some(f) = v["file"].as_str().filter(|_| fix) {
-                write(
-                    "assign_ids",
-                    json!({"paths": [f]}),
-                    crate::edit::FILLED,
-                    |_| {},
-                );
-            }
             let made: Vec<&Value> = match v["created"].as_array() {
                 Some(a) => a.iter().collect(),
                 None => vec![&v],
@@ -774,7 +766,8 @@ fn body() -> AnyView {
                 still_made(made, &d.file, &drawn)
             });
             st().made.try_set(made);
-        });
+        };
+        write_boxed("create", args(), done.into(), false, fix, Box::new(then));
     };
     // Escape and Cancel with something typed ask once more.
     let armed = RwSignal::new(false);
@@ -2220,7 +2213,7 @@ mod tests {
         assert!(code.contains("Some(\"cancel\") => close(),"));
         let choose = &choosing[choosing.find("fn choose(").unwrap()..];
         assert!(choose[..choose.find("\n}\n").unwrap()].contains("if in_the_way()"));
-        assert!(code.contains("write_in_form(\"create\""));
+        assert!(code.contains("write_boxed(\"create\""));
         // Leaving a field is no new answer: it neither takes the question back nor the reason.
         let given = &code[code.find("let given = move").unwrap()..];
         assert!(

@@ -108,47 +108,76 @@ impl Activity {
         }
     }
 
-    /// What it did, naming added items by `name` (id → key), else "a new item".
+    /// What it did, in a line: the items named by `name` (id → key or short id), or how many
+    /// where there are more than [`NAMED`].
     pub fn summary(&self, name: impl Fn(&str) -> Option<String>) -> String {
-        let added: Vec<String> = (self.added.iter())
-            .map(|id| name(id).unwrap_or_else(|| "a new item".to_string()))
+        self.says(name, NAMED)
+    }
+
+    /// [`Activity::summary`], every item and file named however many they are.
+    pub fn in_full(&self, name: impl Fn(&str) -> Option<String>) -> String {
+        self.says(name, usize::MAX)
+    }
+
+    fn says(&self, name: impl Fn(&str) -> Option<String>, named: usize) -> String {
+        // A short id tells nobody which item is new: those without a key are counted.
+        let added: Vec<Option<String>> = (self.added.iter())
+            .map(|id| name(id).filter(|n| !id.starts_with(n.as_str())))
             .collect();
         // Named by a short id when it came (another project was shown): by its key now.
-        let changed: Vec<String> = (self.changed.iter())
+        let changed: Vec<Option<String>> = (self.changed.iter())
             .enumerate()
             .map(|(k, was)| {
                 let id = self.items.get(self.added.len() + k);
-                (id.filter(|id| id.starts_with(was.as_str())))
-                    .and_then(|id| name(id))
-                    .unwrap_or_else(|| was.clone())
+                let now = (id.filter(|id| id.starts_with(was.as_str()))).and_then(|id| name(id));
+                Some(now.unwrap_or_else(|| was.clone()))
             })
             .collect();
-        describe(&added, &changed, &self.removed, &self.files)
+        let removed: Vec<Option<String>> = self.removed.iter().cloned().map(Some).collect();
+        describe(&added, &changed, &removed, &self.files, named)
     }
 
     /// What it did, for a UI that shows another project than this change's, called `name`:
     /// by its files, as the UI holds the names of the shown project's items only.
     pub fn summary_elsewhere(&self, name: &str) -> String {
-        format!("{name}: {}", describe(&[], &[], &[], &self.files))
+        format!("{name}: {}", describe(&[], &[], &[], &self.files, NAMED))
     }
 }
 
-/// What a change did, in the activity's words: "added SW-3; changed SW-1, SW-2", else
-/// the files: "changed a.md".
+/// How many items or files of a kind a line of the activity names: of more it gives the number.
+pub const NAMED: usize = 3;
+
+/// What a change did, in the activity's words: "added SW-3; changed SW-1, SW-2", or how many
+/// where there are more than `named` or one has no name ("added 7 items"); of a change of no
+/// item, the files. The model comes first, since it can change what every item means.
 pub fn describe(
-    added: &[String],
-    changed: &[String],
-    removed: &[String],
+    added: &[Option<String>],
+    changed: &[Option<String>],
+    removed: &[Option<String>],
     files: &[String],
+    named: usize,
 ) -> String {
-    let mut parts = Vec::new();
+    let some = |names: &[Option<String>], one: &str, many: &str| -> String {
+        let all: Option<Vec<&str>> = names.iter().map(Option::as_deref).collect();
+        match (all, names.len()) {
+            (Some(all), n) if n <= named => all.join(", "),
+            (_, 1) => format!("1 {one}"),
+            (_, n) => format!("{n} {many}"),
+        }
+    };
+    let is_model = |f: &&String| crate::model::MODEL_NAMES.contains(&f.as_str());
+    let (model, files): (Vec<&String>, Vec<&String>) = files.iter().partition(is_model);
+    let mut parts: Vec<String> = model.iter().map(|f| format!("changed {f}")).collect();
+    let mut items = false;
     for (verb, names) in [("added", added), ("changed", changed), ("removed", removed)] {
         if !names.is_empty() {
-            parts.push(format!("{verb} {}", names.join(", ")));
+            items = true;
+            parts.push(format!("{verb} {}", some(names, "item", "items")));
         }
     }
-    if parts.is_empty() {
-        parts.push(format!("changed {}", files.join(", ")));
+    if !items && !files.is_empty() {
+        let files: Vec<Option<String>> = files.into_iter().cloned().map(Some).collect();
+        parts.push(format!("changed {}", some(&files, "file", "files")));
     }
     parts.join("; ")
 }
@@ -300,20 +329,16 @@ mod tests {
 
     /// <tyr-item id="5c2e8f14-7a3b-4d96-b0e2-1f9a6c4d8e02" type="unittest">
     /// A change is told as the items it added, changed and removed, by key (the changed
-    /// and removed ones named when it came, the added ones when shown, else "a new
-    /// item"), else as the files it changed; its age reads "now", "N s", "N min", "N h",
-    /// "N d".
+    /// and removed ones named when it came, the added ones when shown), as a number where
+    /// there are more than three of a kind or an added one has no key, else as the files it
+    /// changed, counted likewise; the model first, also beside items. In full it names every
+    /// one. Its age reads "now", "N s", "N min", "N h", "N d".
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
     #[test]
     fn changes_are_told_by_key() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            describe(&s(&["SW-3"]), &s(&["SW-1", "SW-2"]), &[], &s(&["a.md"])),
-            "added SW-3; changed SW-1, SW-2"
-        );
-        assert_eq!(describe(&[], &[], &[], &s(&["a.md"])), "changed a.md");
         let delta = Delta {
             added: s(&["n1", "n2"]),
             changed: s(&["c1"]),
@@ -328,13 +353,41 @@ mod tests {
             (s(&["C1"]), s(&["R1"]))
         );
         let keys = |id: &str| (id == "n1").then(|| "SW-9".to_string());
+        assert_eq!(a.summary(keys), "added 2 items; changed C1; removed R1");
+        let both = |id: &str| Some(id.replace('n', "SW-"));
+        assert_eq!(a.summary(both), "added SW-1, SW-2; changed C1; removed R1");
+        // The model first; of more than three of a kind, how many.
+        let m = Activity {
+            changed: s(&["SW-1", "SW-2", "SW-3", "SW-4"]),
+            files: s(&["a.md", "tyr-model.yaml"]),
+            ..a.clone()
+        };
         assert_eq!(
-            a.summary(keys),
-            "added SW-9, a new item; changed C1; removed R1"
+            m.summary(both),
+            "changed tyr-model.yaml; added SW-1, SW-2; changed 4 items; removed R1"
         );
+        assert_eq!(
+            m.in_full(both),
+            "changed tyr-model.yaml; added SW-1, SW-2; changed SW-1, SW-2, SW-3, SW-4; removed R1"
+        );
+        // A test has no key: its short id says nothing.
+        let tests = Activity {
+            added: s(&["0a1b2c3d-1"]),
+            changed: Vec::new(),
+            removed: Vec::new(),
+            ..a.clone()
+        };
+        assert_eq!(tests.summary(|id| Some(id[..8].into())), "added 1 item");
         let files =
             Activity::from_delta(7, By::Disk, "", "p", &Delta::default(), &s(&["b.md"]), name);
         assert_eq!(files.summary(|_| None), "changed b.md");
+        let of = |f: &[&str]| describe(&[], &[], &[], &s(f), NAMED);
+        assert_eq!(of(&["a", "b", "c", "d"]), "changed 4 files");
+        assert_eq!(
+            of(&["a.md", "tyr-model.yaml"]),
+            "changed tyr-model.yaml; changed a.md"
+        );
+        assert_eq!(of(&["tyr-model.yaml"]), "changed tyr-model.yaml");
         assert_eq!(By::from(Source::Mcp).who(), "An agent (MCP)");
         assert_eq!(By::from(Source::Disk).word(), "disk");
         assert_eq!(By::from(Source::Web), By::You);

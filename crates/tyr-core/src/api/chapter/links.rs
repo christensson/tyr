@@ -176,6 +176,59 @@ fn without_refs(text: &str) -> String {
     out
 }
 
+/// Those of `lost`, links a change of headings broke, that are not mended yet: still written
+/// with that address, which leads nowhere or to the heading it did then. At the lines they
+/// have now, by file and line.
+pub fn still_lost(ws: &Workspace, lost: &[LostLink]) -> Vec<LostLink> {
+    let root = &ws.project().model.root;
+    let read = |f: &str| crate::store::read_string(&root.join(f)).ok();
+    let mut by_file: BTreeMap<&str, Vec<&LostLink>> = BTreeMap::new();
+    for l in lost {
+        by_file.entry(&l.file).or_default().push(l);
+    }
+    if by_file.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    // Only the project's Markdown files, whatever file is named.
+    for (file, _) in crate::scan::markdown_files(&ws.project().model) {
+        let Some(mut lost) = by_file.remove(file.as_str()) else {
+            continue;
+        };
+        for (line, url) in links(&without_refs(&read(&file).unwrap_or_default())) {
+            let Some(k) = lost.iter().position(|l| l.link == url) else {
+                continue;
+            };
+            let at = link_target(&file, &url).and_then(|(to, anchor)| {
+                let Some(anchor) = anchor else {
+                    return crate::store::exists(&root.join(&to)).then_some(None);
+                };
+                let text = read(&to)?;
+                let at = heading_for_anchor(&text, anchor)?;
+                let all = crate::markdown::headings(&text);
+                Some(all.into_iter().find(|h| h.0 == at))
+            });
+            let now_line = match at {
+                None => None,
+                Some(Some(h)) if lost[k].now.as_ref() == Some(&h.2) => Some(h.0 + 1),
+                Some(_) => {
+                    lost.remove(k);
+                    continue;
+                }
+            };
+            let l = lost.remove(k);
+            out.push(LostLink {
+                line,
+                now: l.now.clone().filter(|_| now_line.is_some()),
+                now_line,
+                ..l.clone()
+            });
+        }
+    }
+    out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    out
+}
+
 /// The links that lead elsewhere or nowhere after the `steps`, taken in turn as one change:
 /// those to the headings and files they change, and those written in what went to another
 /// folder. Only links that led somewhere before, and that the steps left as written. In order

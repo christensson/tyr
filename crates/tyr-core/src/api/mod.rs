@@ -27,6 +27,7 @@ pub mod from_text;
 pub mod history;
 pub mod info;
 pub mod init;
+pub mod left;
 pub mod link;
 pub mod list;
 pub mod moving;
@@ -2235,24 +2236,31 @@ pub fn flags_in_words(message: &str) -> String {
 /// The lines of a write's findings counting the references, lists and tables out of date
 /// among `diags`: one for each code that `check` reports them by, none for a code not there.
 pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String> {
-    use crate::diagnostic::Code;
-    [
-        (Code::StaleRef, "reference"),
-        (Code::StaleQuery, "list"),
-        (Code::StaleTable, "table"),
-    ]
-    .into_iter()
-    .filter_map(|(code, what)| {
-        let these = match diags.iter().filter(|d| d.code == code).count() {
-            0 => return None,
-            1 => format!("1 {what} is"),
-            n => format!("{n} {what}s are"),
-        };
-        Some(format!(
-            "warning[{code}]: {these} out of date (`tyr check --fix`)"
-        ))
-    })
-    .collect()
+    (STALE.iter())
+        .filter_map(|(code, _)| {
+            let n = diags.iter().filter(|d| d.code == *code).count();
+            (n > 0).then(|| stale_line(code.as_str(), n)).flatten()
+        })
+        .collect()
+}
+
+/// The codes that report a text out of date, and what each is of.
+const STALE: [(crate::diagnostic::Code, &str); 3] = [
+    (crate::diagnostic::Code::StaleRef, "reference"),
+    (crate::diagnostic::Code::StaleQuery, "list"),
+    (crate::diagnostic::Code::StaleTable, "table"),
+];
+
+/// The line saying that `n` texts are out of date by `code`; none for another code.
+fn stale_line(code: &str, n: usize) -> Option<String> {
+    let (_, what) = STALE.iter().find(|(c, _)| c.as_str() == code)?;
+    let these = match n {
+        1 => format!("1 {what} is"),
+        n => format!("{n} {what}s are"),
+    };
+    Some(format!(
+        "warning[{code}]: {these} out of date (`tyr check --fix`)"
+    ))
 }
 
 /// The code and the number of a line of [`stale_lines`].
