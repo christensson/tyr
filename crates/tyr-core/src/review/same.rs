@@ -82,6 +82,29 @@ impl SmallChange {
     }
 }
 
+impl SmallChange {
+    /// The change as a sentence, for whoever judges it: what the names were and are, and whose.
+    pub fn explained(&self) -> String {
+        let old = self.old.as_deref().unwrap_or_default();
+        let new = self.new.as_deref().unwrap_or_default();
+        match self.kind {
+            SmallKind::Type => format!("The model's item type {old} is now called {new}."),
+            SmallKind::Field => format!("The model's field {old} is now called {new}."),
+            SmallKind::Key => "The key is another one.".to_string(),
+            SmallKind::Value => format!(
+                "The model's value {old} of {} is now called {new}.",
+                self.name.as_deref().unwrap_or_default()
+            ),
+            SmallKind::Level => {
+                format!("Every heading moved by as many levels, the first from {old} to {new}.")
+            }
+            SmallKind::LineBreaks => {
+                "The lines of paragraphs break elsewhere, the words are the same.".to_string()
+            }
+        }
+    }
+}
+
 /// A set of small changes in the words every front end uses: `priority: high → essential`,
 /// `key; heading level ### → ####`, `only line breaks`.
 pub fn words(changes: &[SmallChange]) -> String {

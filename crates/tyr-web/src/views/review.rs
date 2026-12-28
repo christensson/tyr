@@ -55,6 +55,8 @@ pub fn grouped(v: &Value) -> (Vec<Value>, Vec<(String, usize)>) {
                     t["file"].as_str().unwrap_or(""),
                     t["line"].as_u64().unwrap_or(0),
                 ),
+                changed: &[],
+                grouped: false,
             }
         })
         .collect();

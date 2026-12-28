@@ -262,6 +262,20 @@ With version control, the links `tyr review` lists shall be grouped where the on
 ```
 
 ```xml tyr
+<tyr-item id="f40dffaf-c18f-4021-aaa4-b57feb12c263" type="sw-req" status="implemented">
+```
+
+### Reviewed versions kept while a front end runs
+
+A front end that runs on (the TUI, `tyr webui`, `tyr mcp --port`) shall keep what it found of the version a link was reviewed against and of what changed since, and use it again when the links are listed anew, so that marking one link of thousands does not read the history of the others again. It shall find it out again whenever the answer can differ: after a commit, when a shallow clone's history begins elsewhere, for another model, and for a link whose recorded fingerprint, target or target's file is another; whether an old key names another item now shall be looked at each time.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-28</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c8834e29-f366-454a-916d-da304297b361" type="sw-req" status="implemented">
 ```
 

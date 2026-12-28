@@ -143,11 +143,7 @@ impl Text for ReviewResult {
         } else if n == 0 {
             out.push_str(&format!("nothing to review{skipped}\n"));
         } else if let Some(g) = group {
-            let only = match g.words.starts_with("only ") {
-                true => "",
-                false => ", nothing else",
-            };
-            out.push_str(&format!("reviewed {}: {}{only}\n", g.counts(), g.words));
+            out.push_str(&format!("{}\n", g.reviewed()));
         } else if self.reviewed {
             out.push_str(&format!("reviewed {n} link{}{skipped}\n", plural(n)));
         } else {

@@ -5,15 +5,17 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde::Serialize;
 
+use super::kept::AsOf;
 use super::{Pending, ReviewArgs, written};
 use crate::api::history::{Reviewed, ReviewedCache, reviewed_in, reviewed_version};
 use crate::api::{Workspace, command_word, hashes_in_file};
 use crate::graph::{ItemRef, World};
 use crate::model::Model;
-use crate::review::same::{Change, Past, SmallChange, Then, parts_changed, small, words};
+use crate::review::same::{Alone, Change, Past, SmallChange, Then, parts_changed, small, words};
 use crate::review::{LinkReview, fingerprint_in};
 use crate::vcs::{Commit, Vcs};
 use crate::{Result, bail, err};
@@ -49,6 +51,11 @@ pub struct GroupTarget {
     /// links were reviewed under different ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub was: Vec<String>,
+    /// Its project (none: this one) and id, as `ReviewLink::target` has them: for a front end
+    /// that draws the links beside it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub item: (Option<String>, String),
 }
 
 impl ReviewGroup {
@@ -64,7 +71,29 @@ impl ReviewGroup {
             n(self.targets.len(), "item")
         )
     }
+
+    /// The change, told to whoever judges it, and that nothing else changed.
+    pub fn explained(&self) -> String {
+        let mut out: Vec<String> = (self.changes.iter()).map(SmallChange::explained).collect();
+        out.push(match self.targets.len() {
+            1 => "Nothing else that counts in a review changed in this item.".into(),
+            n => format!("Nothing else that counts in a review changed in these {n} items."),
+        });
+        out.join(" ")
+    }
+
+    /// What is said once its links are marked.
+    pub fn reviewed(&self) -> String {
+        let only = match self.words.starts_with("only ") {
+            true => "",
+            false => ", nothing else",
+        };
+        format!("reviewed {}: {}{only}", self.counts(), self.words)
+    }
 }
+
+/// How the refusal starts when no group has the id given ([`super::group_changed`]).
+pub(super) const NO_GROUP: &str = "no group ";
 
 /// The heading over the groups of a list, in every front end.
 pub const ONLY_SMALL: &str = "Only a small change, the same in each";
@@ -113,7 +142,7 @@ impl Past for Asked<'_, '_> {
 /// For each link of `pending`, what changed in its target since the review; `None` where that
 /// cannot be told: an unreviewed link, one whose reviewed version is not found, a target
 /// without a history.
-pub(super) fn judged(ws: &Workspace, pending: &[Pending]) -> Result<Vec<Option<Rc<Judged>>>> {
+pub(super) fn judged(ws: &Workspace, pending: &[Pending]) -> Result<Vec<Option<Arc<Judged>>>> {
     // Where the walk for each reviewed version starts: the commit that wrote the
     // fingerprint, found once per link file for all its links.
     let written = written(ws, pending)?;
@@ -127,9 +156,10 @@ pub(super) fn judged(ws: &Workspace, pending: &[Pending]) -> Result<Vec<Option<R
     // Each commit, each version of a target's file and each model is read once, for all
     // the targets of a project.
     let mut caches: HashMap<usize, ReviewedCache> = HashMap::new();
+    let mut as_of: HashMap<usize, AsOf> = HashMap::new();
     // Each version once per target, fingerprint and start.
     type Lookup = (ItemRef, String, Option<String>);
-    let mut found: HashMap<Lookup, Option<Rc<Judged>>> = HashMap::new();
+    let mut found: HashMap<Lookup, Option<Arc<Judged>>> = HashMap::new();
     let mut out = Vec::with_capacity(pending.len());
     for p in pending {
         crate::stop::here();
@@ -148,20 +178,60 @@ pub(super) fn judged(ws: &Workspace, pending: &[Pending]) -> Result<Vec<Option<R
             continue;
         }
         let project = p.target.project;
-        let j = match opened.get(&project).and_then(|v| v.as_deref()) {
-            Some(vcs) => {
-                let cache = (caches.entry(project)).or_insert_with(|| ReviewedCache::new(vcs));
-                reviewed_version(ws, p.target, recorded, key.2.as_deref(), cache)?
-                    .map(|v| judge(ws, p.target, recorded, v, cache))
-                    .transpose()?
-                    .map(Rc::new)
+        let mut read = |vcs| {
+            let cache = (caches.entry(project)).or_insert_with(|| ReviewedCache::new(vcs));
+            reviewed_version(ws, p.target, recorded, key.2.as_deref(), cache)?
+                .map(|v| judge(ws, p.target, recorded, v, cache))
+                .transpose()
+                .map(|j| j.map(Arc::new))
+        };
+        let j = match (opened.get(&project).and_then(|v| v.as_deref()), &ws.judged) {
+            (Some(vcs), Some(kept)) => {
+                let w = ws.snapshot().world();
+                let m = w.member(project).expect("a target of a loaded project");
+                let model = &m.project.model;
+                let as_of = match as_of.entry(project) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => e.insert(AsOf::now(vcs, model)?),
+                };
+                let it = w.item(p.target);
+                let (id, file, start) = (it.id.clone(), it.file.clone(), key.2.clone());
+                let q = (id, file, it.hash(), recorded.clone(), start);
+                let known = (kept.judged(&model.root, as_of, &q)).filter(|j| {
+                    j.as_ref()
+                        .is_none_or(|j| key_stands(&w, p.target, &j.change))
+                });
+                match known {
+                    Some(j) => j,
+                    None => {
+                        let j = read(vcs)?;
+                        kept.keep_judged(&model.root, as_of, q, j.clone());
+                        j
+                    }
+                }
             }
-            None => None,
+            (Some(vcs), None) => read(vcs)?,
+            (None, _) => None,
         };
         found.insert(key, j.clone());
         out.push(j);
     }
     Ok(out)
+}
+
+/// Whether what `change` says of the old key of `target` still holds: whether it names
+/// another item is up to the other items, not to the target or its history.
+fn key_stands(w: &World, target: ItemRef, change: &Change) -> bool {
+    let another = |key: &str| {
+        let m = w.member(target.project);
+        let m = m.expect("a target of a loaded project");
+        m.graph.names_another(&m.project.items, key, target.item)
+    };
+    match change {
+        Change::Small { was: Some(key), .. } => !another(key),
+        Change::Alone(Alone::KeyOfAnother(key)) => another(key),
+        _ => true,
+    }
 }
 
 /// What changed in `target` since version `v`, whose fingerprint is `recorded`.
@@ -201,7 +271,7 @@ fn judge(
 pub(super) fn groups(
     ws: &Workspace,
     pending: &[Pending],
-    judged: &[Option<Rc<Judged>>],
+    judged: &[Option<Arc<Judged>>],
     args: &ReviewArgs,
 ) -> Vec<(ReviewGroup, Vec<usize>)> {
     let w = ws.snapshot().world();
@@ -249,6 +319,10 @@ pub(super) fn groups(
                 name: target_name(&w, p.target),
                 links: 0,
                 was: Vec::new(),
+                item: (
+                    (w.ids[p.target.project].filter(|_| !p.target.is_local())).map(str::to_string),
+                    w.item(p.target).id.clone(),
+                ),
             });
             t.links += 1;
             if let Some(was) = was
@@ -341,7 +415,7 @@ pub(super) fn named(
     let gone = || {
         err!(
             Conflict,
-            "no group {id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `{} review --list{}`",
+            "{NO_GROUP}{id} any more: a requirement or a link in it changed since it was listed, or the list was narrowed in another way. List again: `{} review --list{}`",
             tyr_here(ws),
             narrowed(args)
         )
@@ -373,7 +447,7 @@ mod tests {
     use super::super::{ReviewResult, pending, run};
     use super::*;
     use crate::api::Access;
-    use crate::review::same::Alone::{self, *};
+    use crate::review::same::Alone::*;
     use crate::review::same::broken;
     use crate::vcs::testing::{git, has_git};
 
@@ -1326,6 +1400,14 @@ links:
             };
             let groups: Vec<String> = r.groups.iter().map(names).collect();
             if let [g] = r.groups.as_slice() {
+                // A UI finds a link's target in the group by these.
+                for l in r.links.iter().filter(|l| l.group.is_some()) {
+                    let item = (l.target.project.clone(), l.target.id.clone());
+                    assert!(
+                        g.targets.iter().any(|t| t.item == item),
+                        "{item:?} in {g:?}"
+                    );
+                }
                 let marked = group(&app, &g.group).unwrap();
                 assert_eq!(marked.links.len(), g.links);
                 assert_eq!(listed(&app).links.len(), 2 - g.links);
@@ -1557,5 +1639,81 @@ links:
             || drop(listed(many.0.path())),
         );
         assert!(grown.ratio() < crate::growth::LIMIT, "{grown}");
+    }
+
+    /// <tyr-item id="2f81bd5c-8df7-4aca-8614-5ea60b9ac1fa" type="unittest">
+    /// A front end that keeps running lists the links again, also after it marked one, without
+    /// a look into the history of the others, and with the same answer as one just started: after a
+    /// target changed, after another item took the old key of one, after the model changed, and
+    /// after a commit in which a value has both its names.
+    /// <tyr-link type="verifies" target="f40dffaf-c18f-4021-aaa4-b57feb12c263"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_was_found_is_kept_while_it_holds() {
+        if !has_git() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        git(dir, &["init", "-q"]);
+        let items = |attrs: &str, key: &str, text: &str| -> String {
+            (0..6)
+                .map(|k| item(k, &format!("{attrs} key=\"{key}-{k}\""), text))
+                .collect()
+        };
+        write(dir, "tyr-model.yaml", &model(0));
+        write(dir, "r.md", &items(HIGH, "R", TITLE));
+        write(
+            dir,
+            "t.md",
+            &(0..6).map(|k| test(k, &id(k))).collect::<String>(),
+        );
+        all(dir);
+        commit(dir, "reviewed");
+        write(dir, "tyr-model.yaml", &model(2));
+        write(dir, "r.md", &items(ESSENTIAL, "Q", TITLE));
+
+        let mut ws = open(dir).watched();
+        let mut list = |scan: bool| {
+            if scan {
+                ws.refresh().unwrap();
+            }
+            let _ = crate::vcs::take_runs();
+            let kept = run(&mut ws, &ReviewArgs::default()).unwrap();
+            let runs = crate::vcs::take_runs().len();
+            let new = listed(dir);
+            let said = |r: &ReviewResult| serde_json::to_string(&(&r.links, &r.groups)).unwrap();
+            assert_eq!(said(&kept), said(&new));
+            (
+                runs,
+                kept.groups.iter().map(|g| g.links).collect::<Vec<_>>(),
+            )
+        };
+        let (first, groups) = list(false);
+        assert_eq!(groups, [6]);
+        let (again, _) = list(false);
+        assert!(again < first && again <= 6, "{again} of {first} runs");
+        // One link is marked.
+        let args = ReviewArgs {
+            items: vec![id(1000)],
+            ..Default::default()
+        };
+        review(dir, args).unwrap();
+        let (marked, groups) = list(true);
+        assert_eq!((marked, groups), (again, vec![5]));
+
+        // A word of one target, and the old key of another.
+        let now = items(ESSENTIAL, "Q", TITLE);
+        write(dir, "r.md", &now.replacen("within 5 s", "within 6 s", 2));
+        assert_eq!(list(true).1, [4]);
+        write(dir, "s.md", &item(9, "key=\"R-3\"", TITLE));
+        assert_eq!(list(true).1, [3]);
+        // A model that had both values.
+        let both = model(2).replace("[essential, should", "[high, essential, should");
+        write(dir, "tyr-model.yaml", &both);
+        assert!(list(true).1.is_empty());
+        commit(dir, "both");
+        write(dir, "tyr-model.yaml", &model(2));
+        assert!(list(true).1.is_empty());
     }
 }

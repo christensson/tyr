@@ -368,6 +368,9 @@ pub struct Workspace {
     /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
     /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
     keep: Keep,
+    /// What it remembers of the versions links were reviewed against, for a front end that
+    /// keeps running ([`Workspace::watched`]); shared by its clones.
+    judged: Option<Arc<review::kept::Kept>>,
     /// The copies its server's workspaces share ([`Workspace::open_shared`]).
     shared: Option<Arc<shared::Shared>>,
     /// The process ends after the work of this workspace: a snapshot it replaces is left
@@ -463,6 +466,7 @@ impl Workspace {
             home_ws: None,
             read_only_why: None,
             keep,
+            judged: matches!(keep, Keep::Stamped).then(Arc::default),
             shared: round.map(|r| r.shared.clone()),
             leak: false,
             wrote,
@@ -473,9 +477,11 @@ impl Workspace {
     /// scan on, each scan keeps every tagged file's parse with the time and length it was
     /// read at, and [`Workspace::refresh_files`] reads again only the files whose parse
     /// cannot stand for them. Costs a full scan about a tenth more, and memory. A file a
-    /// write wrote keeps the edit's parse whole with its text ([`Keep::Stamped`]).
+    /// write wrote keeps the edit's parse whole with its text ([`Keep::Stamped`]). What the
+    /// history says of the versions links were reviewed against is remembered too.
     pub fn watched(mut self) -> Workspace {
         self.keep = Keep::Stamped;
+        self.judged.get_or_insert_default();
         self
     }
 

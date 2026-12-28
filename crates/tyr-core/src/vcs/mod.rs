@@ -174,6 +174,11 @@ pub trait Vcs {
     /// The last commit as people name it (git: its tag, the nearest tag before it with the
     /// distance, else its short id); `None` before the first commit.
     fn describe(&self) -> Result<Option<String>>;
+
+    /// The last commit's id; `None` before the first one.
+    fn last_commit(&self) -> Result<Option<String>> {
+        Ok(self.revision()?.commit)
+    }
     /// Files changed between `base` and `head`; `None` for `head` means the working tree,
     /// with files not under version control yet counted as added.
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;

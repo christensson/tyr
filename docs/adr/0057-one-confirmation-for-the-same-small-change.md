@@ -57,4 +57,7 @@ at the change confirms the group (`tyr review --group ID`).
   are judged one by one, as before.
 - `tyr review .` still confirms everything named, unread; ADR 0052's rejected "keep reviewed links
   current" stays rejected.
-- Listing reads every model of the history once when a value, field or type was renamed.
+- Listing reads every model of the history once when a value, field or type was renamed. A front
+  end that keeps running remembers, in memory, what it found for a link's target, fingerprint, last
+  commit and model, so that marking one link does not read it all again; what is confirmed is still
+  compared with the files under the write lock.

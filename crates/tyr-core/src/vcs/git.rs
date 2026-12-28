@@ -676,6 +676,10 @@ impl Vcs for Git {
         })
     }
 
+    fn last_commit(&self) -> Result<Option<String>> {
+        self.start(None)
+    }
+
     fn describe(&self) -> Result<Option<String>> {
         if self.start(None)?.is_none() {
             return Ok(None);

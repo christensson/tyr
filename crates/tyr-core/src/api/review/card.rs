@@ -179,6 +179,34 @@ impl Answer {
     }
 }
 
+/// What there is to do with a group of links with the same small change when one answer does
+/// not do for all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupAnswer {
+    OneByOne,
+    Leave,
+}
+
+/// The answers to a group, in the order both UIs offer them.
+pub const GROUP_ANSWERS: [GroupAnswer; 2] = [GroupAnswer::OneByOne, GroupAnswer::Leave];
+
+impl GroupAnswer {
+    /// Its letter; going on has the one it has for a link.
+    pub fn key(self) -> char {
+        match self {
+            GroupAnswer::OneByOne => 'o',
+            GroupAnswer::Leave => Answer::Leave.key(),
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            GroupAnswer::OneByOne => "judge them one by one",
+            GroupAnswer::Leave => "leave them suspect and go on",
+        }
+    }
+}
+
 /// The state of a link as Review writes it at the end of its row: `reviewed`, `suspect` or
 /// `unreviewed`; nothing for a link that is not reviewed.
 pub fn state(link: Option<crate::review::LinkReview>) -> &'static str {

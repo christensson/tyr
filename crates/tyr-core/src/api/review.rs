@@ -17,6 +17,8 @@ use crate::vcs::Commit;
 use crate::{Result, bail};
 
 pub mod card;
+pub(in crate::api) mod kept;
+pub mod narrow;
 mod same;
 pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 
@@ -378,15 +380,20 @@ pub struct Listed<'a> {
     pub name: &'a str,
     /// The target's project (none: this one), file and line.
     pub place: (Option<&'a str>, &'a str, u64),
+    /// What of the target changed ([`ReviewLink::changed`]), where that is known.
+    pub changed: &'a [String],
+    /// It is in a group of links with the same small change ([`ReviewLink::group`]).
+    pub grouped: bool,
 }
 
-/// The groups of a list of links to review, in both UIs: one for each target with suspect
-/// links, in the order of the targets in the project (so that a group stays where it is
-/// while its links are reviewed), then the unreviewed links. Each with its heading and its
-/// links, as places in `links`.
+/// The links to judge one by one, in both UIs, below the groups of links with the same small
+/// change ([`ReviewResult::groups`], whose links are left out): a heading for each target with
+/// suspect links, in the order of the targets in the project (so that it stays where it is
+/// while its links are reviewed) and with what changed in the target, then the unreviewed
+/// links. Each with its links, as places in `links`.
 pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
     let mut targets: Vec<&Listed> = Vec::new();
-    for l in links.iter().filter(|l| l.suspect) {
+    for l in links.iter().filter(|l| l.suspect && !l.grouped) {
         if !targets.iter().any(|t| t.target == l.target) {
             targets.push(l);
         }
@@ -397,10 +404,19 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
     };
     let mut out: Vec<(String, Vec<usize>)> = (targets.iter())
         .map(|t| {
-            (
-                format!("{} changed (suspect)", t.name),
-                these(&|l| l.suspect && l.target == t.target),
-            )
+            let these = these(&|l| l.suspect && !l.grouped && l.target == t.target);
+            // Links reviewed against different versions: all that changed since any of them.
+            let mut changed: Vec<&str> = Vec::new();
+            for part in these.iter().flat_map(|&i| links[i].changed) {
+                if !changed.contains(&part.as_str()) {
+                    changed.push(part);
+                }
+            }
+            let what = match changed.is_empty() {
+                true => String::new(),
+                false => format!(": {}", changed.join(", ")),
+            };
+            (format!("{} changed (suspect){what}", t.name), these)
         })
         .collect();
     let never = these(&|l| !l.suspect);
@@ -417,6 +433,16 @@ pub fn changed_while_read(name: &str, kind: &str, message: &str) -> Option<Strin
     (kind == crate::ErrorKind::Conflict.name() && message.contains(super::CHANGED_SINCE_READ))
         .then(|| format!("{name} changed while you read it: look again, then R"))
 }
+
+/// What the UIs say when `R` on a group of links is refused because no group has its id any
+/// more: `None` for a refusal (of kind `kind`, `message`) with another reason.
+pub fn group_changed(kind: &str, message: &str) -> Option<&'static str> {
+    (kind == crate::ErrorKind::Conflict.name() && message.starts_with(same::NO_GROUP))
+        .then_some("the group changed while you read it: look again, then R")
+}
+
+/// What the UIs say to `R` and `x` on a group while the groups are worked out.
+pub const STILL_LOOKING: &str = "still looking for equal changes: look, then R";
 
 /// What the UIs say to `R` while the target's change is still read: nothing of it was shown.
 pub const STILL_READING: &str = "still reading what changed: look, then R";
@@ -443,6 +469,14 @@ pub fn holds(suspect: bool, narrow: bool) -> &'static str {
         (true, false) => "Does it still hold?",
         (true, true) => "Still holds?",
         (false, _) => "Does it hold?",
+    }
+}
+
+/// What Review asks of a group of links with the same small change; `narrow`: in few words.
+pub fn all_hold(narrow: bool) -> &'static str {
+    match narrow {
+        false => "Does this change leave them all true?",
+        true => "All still true?",
     }
 }
 
@@ -782,10 +816,33 @@ fn written(ws: &Workspace, pending: &[Pending]) -> Result<HashMap<(String, Strin
             by_file.entry(&item.file).or_default().push(recorded);
         }
     }
-    for (file, texts) in by_file {
-        for (text, commit) in vcs.last_written(file, &texts)? {
-            out.insert((file.to_string(), text), commit);
+    let model = &ws.project().model;
+    let kept = match (&ws.judged, by_file.is_empty()) {
+        (Some(kept), false) => Some((kept, kept::AsOf::now(&*vcs, model)?)),
+        _ => None,
+    };
+    for (file, mut texts) in by_file {
+        if let Some((kept, as_of)) = &kept {
+            texts.sort_unstable();
+            texts.dedup();
+            texts.retain(|t| {
+                let known = kept.written(&model.root, as_of, file, t);
+                if let Some(Some(commit)) = &known {
+                    out.insert((file.to_string(), t.to_string()), commit.clone());
+                }
+                known.is_none()
+            });
+            if texts.is_empty() {
+                continue;
+            }
         }
+        let found = vcs.last_written(file, &texts)?;
+        if let Some((kept, as_of)) = &kept {
+            for t in texts {
+                kept.keep_written(&model.root, as_of, file, t, found.get(t).cloned());
+            }
+        }
+        out.extend((found.into_iter()).map(|(t, commit)| ((file.to_string(), t), commit)));
     }
     Ok(out)
 }
@@ -2215,7 +2272,9 @@ mod tests {
     /// <tyr-item id="c4957993-288e-4177-831a-76d9f2c41a79" type="unittest">
     /// The links to review are grouped for both UIs: a group for each target with suspect links,
     /// in the order of the targets in the project whatever the order of the links, then the
-    /// unreviewed ones, of the same targets too; no links, no group.
+    /// unreviewed ones, of the same targets too; no links, no group. A heading says what
+    /// changed, of links reviewed against different versions all of it, and a link of a group
+    /// with the same small change is under none.
     /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
@@ -2226,6 +2285,8 @@ mod tests {
             target,
             name: target,
             place: (None, "a.md", line),
+            changed: &[],
+            grouped: false,
         };
         let links = [
             l(true, "R-2", 9),
@@ -2243,6 +2304,18 @@ mod tests {
             ]
         );
         assert!(groups(&[]).is_empty());
+
+        // What changed since any of the versions reviewed, and nothing of a group's links.
+        let (text, both) = (["text".to_string()], ["grade".to_string(), "text".into()]);
+        let with = |changed, grouped| Listed {
+            changed,
+            grouped,
+            ..l(true, "R-2", 9)
+        };
+        let links = [with(&text, false), with(&both, false), with(&text, true)];
+        let head = head("R-2") + ": text, grade";
+        assert_eq!(groups(&links), [(head, vec![0, 1])]);
+        assert!(groups(&[with(&text, true)]).is_empty());
     }
 
     /// <tyr-item id="56dccb93-5409-45bd-85a3-eed45a78574c" type="unittest">

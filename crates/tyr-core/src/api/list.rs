@@ -1130,7 +1130,7 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
 }
 
 /// `s` as a CEL string literal.
-fn cel_string(s: &str) -> String {
+pub(super) fn cel_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
