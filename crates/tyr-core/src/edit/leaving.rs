@@ -821,6 +821,33 @@ mod tests {
         assert!(n > 1500, "{n}");
     }
 
+    /// <tyr-item id="080adfa4-f7f7-42a3-b7ac-7bfb2739e9ee" type="unittest">
+    /// Of this repository's Rust files each place offered above a test function without an
+    /// item stands above a function: not a line in one's body, nor one of a string.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn places_here_are_functions() {
+        let (m, files) = sources(&projects()[0]);
+        for (path, text, _) in files {
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            for c in outline(&m, &path).unwrap().chapters {
+                let Some(code) = c.code.filter(|_| c.parts.is_empty()) else {
+                    continue;
+                };
+                let line = text.lines().nth(code.line - 1).unwrap();
+                assert!(
+                    line.contains("fn "),
+                    "{}:{}: {line}",
+                    path.display(),
+                    code.line
+                );
+            }
+        }
+    }
+
     /// <tyr-item id="b4143ea0-a2c3-4abb-89dc-82ec44f0bf38" type="unittest">
     /// Items of this repository's source files and of the examples', one in forty, moved to
     /// another file and back leave every byte of theirs as it was.

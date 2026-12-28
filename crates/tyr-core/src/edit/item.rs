@@ -444,9 +444,7 @@ pub fn insert_item(
             // Right above the code the anchor is about, an empty line outside a comment would
             // take the anchor from it.
             let blank = match &style {
-                Some(CommentStyle::Block { .. })
-                    if code_after(&doc, &doc.comments().0, &close).is_some() =>
-                {
+                Some(CommentStyle::Block { .. }) if code_after(&doc, &close).is_some() => {
                     String::new()
                 }
                 _ => join_lines(&[String::new()], &blank_prefix, nl),
@@ -590,7 +588,9 @@ pub(super) fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> 
 /// code on the same line.
 pub(super) fn attribute_line(line: &str) -> bool {
     let t = line.trim();
-    if t.starts_with('[') && t.ends_with(']') {
+    // `["a", 1]` is a list.
+    let named = |c: char| c.is_alphabetic() || c == '_';
+    if t.starts_with('[') && t.ends_with(']') && t.trim_start_matches('[').starts_with(named) {
         return true;
     }
     if t.starts_with("template") && t[8..].trim_start().starts_with('<') && t.ends_with('>') {
@@ -648,38 +648,147 @@ pub(super) fn after_attributes(mut t: &str) -> &str {
     }
 }
 
-/// The first line (0-based) of the code on line `k` of `text`: that of the attributes and
-/// decorators directly over it, those of several lines (`@pytest.mark.parametrize(` … `)`)
-/// too.
-pub(super) fn code_top(
-    text: &str,
-    comments: &[Range<usize>],
-    starts: &[usize],
-    mut k: usize,
-) -> usize {
-    let code = |j: usize| {
-        let l = line_at(text, starts[j]);
-        !l.trim().is_empty() && !comment_line(text, comments, starts[j])
-    };
-    while k > 0 {
-        let above = line_at(text, starts[k - 1]);
-        if attribute_line(above) && code(k - 1) {
-            k -= 1;
-        } else if above.trim_start().starts_with(')') && code(k - 1) {
-            // The end of an attribute's arguments: its first line, within a few lines.
-            match (k.saturating_sub(30)..k - 1)
-                .rev()
-                .take_while(|&j| code(j))
-                .find(|&j| attribute_line(line_at(text, starts[j])))
-            {
-                Some(j) => k = j,
-                None => break,
-            }
-        } else {
-            break;
+/// An attribute, a decorator or a template's head of a source file, with its arguments, which
+/// may go on over several lines (`@pytest.mark.parametrize(` … `)`), and those that follow it
+/// on its last line. Lines count from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Attribute {
+    pub first: usize,
+    pub last: usize,
+    /// Its code starts on its last line: `#[test] fn a() {}`.
+    pub code: bool,
+}
+
+/// Every [`Attribute`] of the source file `doc`, in their order; `starts` are its lines.
+pub(super) fn attributes_of(doc: &Doc, starts: &[usize]) -> Vec<Attribute> {
+    let text = &doc.text;
+    let (comments, strings) = doc.comments();
+    let csharp = doc.format.name() == "csharp";
+    let mut out: Vec<Attribute> = Vec::new();
+    let mut k = 0;
+    while k < starts.len() {
+        let (first, line) = (k, line_at(text, starts[k]));
+        k += 1;
+        let t = line.trim_start().trim_start_matches('\u{feff}');
+        // Cheap first: most lines start none.
+        if !(t.starts_with(['@', '#', '[']) || t.starts_with("template"))
+            || comment_line(text, comments, starts[first])
+            || in_string(strings, starts[first])
+        {
+            continue;
+        }
+        let mut at = starts[first] + (line.len() - t.len());
+        let begun = at;
+        while let Some(end) = attribute_end(text, comments, strings, at, csharp) {
+            at = end + (line_at(text, end).len() - line_at(text, end).trim_start().len());
+        }
+        let last = starts.partition_point(|&s| s <= at) - 1;
+        let rest = line_at(text, at);
+        if at > begun {
+            let code = !rest.is_empty() && !comment_line(text, comments, at);
+            out.push(Attribute { first, last, code });
+            k = last + 1;
+        } else if attribute_line(line) {
+            // One whose arguments never end, or `[…]` on one line.
+            let (last, code) = (first, false);
+            out.push(Attribute { first, last, code });
         }
     }
-    k
+    out
+}
+
+/// Whether the line of code at `ls` starts inside one of the string literals `strings`.
+pub(super) fn in_string(strings: &[Range<usize>], ls: usize) -> bool {
+    let next = strings.partition_point(|r| r.end <= ls);
+    strings.get(next).is_some_and(|r| r.start < ls)
+}
+
+/// Where the attribute, decorator or template's head ends that starts at `at`, its brackets
+/// counted outside comments and strings; `None` when none starts there, or it never ends.
+/// `[…]` is one in C# alone (`csharp`): elsewhere a list may start so.
+fn attribute_end(
+    text: &str,
+    comments: &[Range<usize>],
+    strings: &[Range<usize>],
+    at: usize,
+    csharp: bool,
+) -> Option<usize> {
+    let t = &text[at..];
+    let decorator = t.starts_with('@') && t[1..].starts_with(|c: char| !c.is_whitespace());
+    let template = t.strip_prefix("template").map(str::trim_start);
+    let template = template.is_some_and(|t| t.starts_with('<'));
+    let bracket = t.starts_with("#[") || t.starts_with("#![") || (csharp && t.starts_with('['));
+    if !decorator && !template && !bracket {
+        return None;
+    }
+    // Past the comment or string that starts at `i`.
+    let past = |ranges: &[Range<usize>], i: usize| {
+        let r = ranges.get(ranges.partition_point(|r| r.end <= i))?;
+        (r.start <= i).then_some(r.end)
+    };
+    let mut depth = 0usize;
+    let mut i = at;
+    while i < text.len() {
+        if let Some(end) = past(comments, i).or_else(|| past(strings, i)) {
+            i = end;
+            continue;
+        }
+        let c = text[i..].chars().next()?;
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            '<' if template => depth += 1,
+            ')' | ']' | '}' => {
+                // The end of what it stands in: `@a` as the last of a list.
+                if depth == 0 {
+                    return Some(i);
+                }
+                depth -= 1;
+                if depth == 0 && bracket {
+                    return Some(i + 1);
+                }
+            }
+            '>' if template && !text[..i].ends_with(['-', '=']) => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            // `@Test (…)` too.
+            c if decorator
+                && depth == 0
+                && c.is_whitespace()
+                && !line_at(text, i).trim_start().starts_with('(') =>
+            {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += c.len_utf8();
+    }
+    (decorator && depth == 0).then_some(text.len())
+}
+
+/// The attributes and decorators over the code on line `k` (0-based), the nearest first; the
+/// one that `k` is a line of is one of them.
+pub(super) fn attributes_over(attributes: &[Attribute], k: usize) -> Vec<Attribute> {
+    let mut n = attributes.partition_point(|a| a.first <= k);
+    let mut out: Vec<Attribute> = Vec::new();
+    while let Some(a) = n.checked_sub(1).map(|n| attributes[n]) {
+        let next = out.last().map_or(k, |a| a.first);
+        let holds = out.is_empty() && a.last >= k;
+        if !holds && (a.last + 1 != next || a.code) {
+            break;
+        }
+        out.push(a);
+        n -= 1;
+    }
+    out
+}
+
+/// The first line (0-based) of the code on line `k`: that of the attributes and decorators
+/// directly over it.
+pub(super) fn code_top(attributes: &[Attribute], k: usize) -> usize {
+    attributes_over(attributes, k).last().map_or(k, |a| a.first)
 }
 
 /// Refuse the item `id` of `path` when nothing may be put next to it.
@@ -766,13 +875,13 @@ fn code_line(
             "line {line} of {rel} is blank: give the line of the code the item is about"
         );
     }
-    if comment_line(&doc.text, &comments, ls) {
+    if comment_line(&doc.text, comments, ls) {
         bail!(
             InvalidInput,
             "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `before` or `after` an item of that comment"
         );
     }
-    if comment_line(&doc.text, &strings, ls) || strings.iter().any(|r| r.start < ls && ls < r.end) {
+    if comment_line(&doc.text, strings, ls) || in_string(strings, ls) {
         bail!(
             InvalidInput,
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
@@ -795,7 +904,7 @@ fn insert_at_line(
 ) -> Result<(PathBuf, usize)> {
     let doc = Doc::load(model, path)?;
     let (starts, comments) = code_line(model, &doc, path, line, code)?;
-    let k = code_top(&doc.text, &comments, &starts, line - 1);
+    let k = code_top(&attributes_of(&doc, &starts), line - 1);
     let at = starts[k];
     // An item whose comment ends directly above: the new item joins it.
     let above = doc
@@ -1010,8 +1119,7 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     let Some(close) = &it.close else {
         return Ok(None);
     };
-    let (comments, _) = doc.comments();
-    Ok(code_after(&doc, &comments, close).map(|ls| code_name(line_at(&doc.text, ls))))
+    Ok(code_after(&doc, close).map(|ls| code_name(line_at(&doc.text, ls))))
 }
 
 /// The text of a source file below an item's comment.
@@ -1038,8 +1146,8 @@ pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<Below>>
         return Ok(None);
     };
     let (comments, strings) = doc.comments();
-    let mut ls = doc.line_end(comment_end(&comments, close)) + 1;
-    while ls < doc.text.len() && comment_line(&doc.text, &comments, ls) {
+    let mut ls = doc.line_end(comment_end(comments, close)) + 1;
+    while ls < doc.text.len() && comment_line(&doc.text, comments, ls) {
         ls = doc.line_end(ls) + 1;
     }
     let Some(below) = doc.text.get(ls..).filter(|t| !t.is_empty()) else {
@@ -1066,28 +1174,53 @@ fn comment_end(comments: &[Range<usize>], close: &Range<usize>) -> usize {
 
 /// Where the line of code starts that an item closed at `close` stands above, as
 /// [`code_below`] finds it.
-pub(super) fn code_after(
+pub(super) fn code_after(doc: &Doc, close: &Range<usize>) -> Option<usize> {
+    let starts = line_starts(&doc.text);
+    code_below_tag(doc, &starts, &attributes_of(doc, &starts), close)
+}
+
+/// [`code_after`] with the file's lines and [`attributes_of`], for many items of one file.
+pub(super) fn code_below_tag(
     doc: &Doc,
-    comments: &[Range<usize>],
+    starts: &[usize],
+    attributes: &[Attribute],
     close: &Range<usize>,
 ) -> Option<usize> {
+    let comments = &doc.comments().0;
     let mut ls = doc.line_end(comment_end(comments, close)) + 1;
     while ls < doc.text.len() {
         let line = line_at(&doc.text, ls);
         if line.trim().is_empty() {
             return None;
         }
-        if !comment_line(&doc.text, comments, ls) && !attribute_line(line) {
-            return Some(ls);
+        if !comment_line(&doc.text, comments, ls) {
+            let k = starts.partition_point(|&s| s <= ls) - 1;
+            let n = attributes.partition_point(|a| a.first < k);
+            match attributes.get(n).filter(|a| a.first == k) {
+                None => return Some(ls),
+                Some(a) if a.code => return Some(starts[a.last]),
+                // Past its arguments.
+                Some(a) => ls = starts[a.last],
+            }
         }
         ls = doc.line_end(ls) + 1;
     }
     None
 }
 
+/// The code of `line` behind the end of an attribute's arguments: `void a()` of `) void a()`.
+pub(super) fn after_arguments(line: &str) -> &str {
+    let after = line.trim_start_matches([')', ']', ' ']);
+    match after.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        true => after,
+        false => line,
+    }
+}
+
 /// The code on `line` in a few words: [`name_of_code`], shortened.
 pub(super) fn code_name(line: &str) -> String {
     let line = line.trim_start_matches('\u{feff}').trim();
+    let line = after_arguments(line);
     let code = Some(after_attributes(line)).filter(|c| !c.is_empty());
     let cut = name_of_code(code.unwrap_or(line));
     let mut name: String = cut.chars().take(60).collect();

@@ -874,6 +874,9 @@ pre-release and builds from source.
   comment lines and blank lines only, and refuses, naming the line, where an item shares its lines
   with code, other text or another item, below a line that ends in `\`, and in a text of a YAML
   file (`run: |`). Comments in a language declared in the model (`%`, `'`, `REM`) can be moved.
+- The places above a test function that Move and New downstream offer in a source file are test
+  functions: many were lines in a function's body, below a `);`, or an argument of a decorator
+  over several lines. `--line` on such an argument puts the item above the decorator.
 - `tyr move` into or out of a source file lost the attributes tyr does not know on an item's fields
   and links (another tool's `<tyr-link … x-seen="1"/>`), and a link without a target or a field
   without a name, without a word. The attributes now move along, and what the file cannot hold,

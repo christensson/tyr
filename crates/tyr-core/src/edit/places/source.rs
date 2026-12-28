@@ -3,8 +3,8 @@
 //! Markdown document's, a [`Chapter`] being the code its items stand above.
 
 use super::super::item::{
-    after_attributes, attribute_line, code_after, code_name, code_top, comment_line, line_at,
-    line_starts,
+    after_arguments, after_attributes, attributes_of, attributes_over, code_below_tag, code_name,
+    code_top, comment_line, line_at, line_starts,
 };
 use super::*;
 
@@ -76,9 +76,13 @@ fn is_test(t: &str, above: &[&str]) -> bool {
         let last = a.rsplit([':', '.']).next().unwrap_or_default();
         last == "Fact" || last == "Theory" || last.to_lowercase().contains("test")
     };
-    let whole = t.trim();
+    let whole = after_arguments(t.trim());
     let t = after_attributes(whole);
     let own = &whole[..whole.len() - t.len()];
+    // `);` and `+ test_name(…)` go on with a line above.
+    if !t.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '<' | '[')) {
+        return false;
+    }
     let class = t.split_whitespace().any(|w| w == "class");
     if !class && (above.iter().any(attribute) || (!own.is_empty() && attribute(&own))) {
         return true;
@@ -86,7 +90,8 @@ fn is_test(t: &str, above: &[&str]) -> bool {
     let Some((head, _)) = t.split_once('(') else {
         return false;
     };
-    if t.ends_with(';') || head.contains('=') {
+    // `test_name(…),` stands in a list.
+    if t.ends_with(';') || t.ends_with("),") || head.contains('=') {
         return false;
     }
     let words: Vec<&str> = head.split_whitespace().collect();
@@ -95,7 +100,8 @@ fn is_test(t: &str, above: &[&str]) -> bool {
         [] => false,
         [one] => matches!(*one, "it" | "test") || called(one),
         [
-            "return" | "await" | "assert" | "if" | "while" | "else" | "new",
+            "return" | "await" | "assert" | "if" | "while" | "else" | "new" | "for" | "foreach"
+            | "match" | "switch" | "elif" | "with",
             ..,
         ] => false,
         [.., name] => {
@@ -110,12 +116,13 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let text = &doc.text;
     let starts = line_starts(text);
     let (comments, strings) = doc.comments();
+    let attributes = attributes_of(doc, &starts);
     let line_no = |at: usize| starts.partition_point(|&s| s <= at);
     let code = |ls: usize| {
         let line = line_no(ls);
         Code {
             name: code_name(line_at(text, ls)),
-            from: code_top(text, &comments, &starts, line - 1) + 1,
+            from: code_top(&attributes, line - 1) + 1,
             line,
             text: line_at(text, ls)
                 .trim_start_matches('\u{feff}')
@@ -134,14 +141,14 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
             name: name_of(model, it),
             level: None,
         };
-        let below = code_after(doc, &comments, close).map(code);
+        let below = code_below_tag(doc, &starts, &attributes, close).map(code);
         // Of one comment, though no code follows it.
         let same = found.last().is_some_and(|(_, c)| match (&c.code, &below) {
             (Some(a), Some(b)) => a.line == b.line,
             (None, None) => {
                 let first = line_no(end);
                 (first..line_no(raw.open.start))
-                    .all(|k| comment_line(text, &comments, starts[k - 1]))
+                    .all(|k| comment_line(text, comments, starts[k - 1]))
             }
             _ => false,
         });
@@ -161,19 +168,33 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let taken: std::collections::HashSet<usize> = (found.iter())
         .filter_map(|(_, c)| c.code.as_ref().map(|c| c.line))
         .collect();
-    let in_string = |ls: usize| strings.iter().any(|r| r.start <= ls && ls < r.end);
     for (k, &ls) in starts.iter().enumerate() {
-        let line = line_at(text, ls);
         // Cheap first: most lines are no test.
-        if line.trim().is_empty() || attribute_line(line) || taken.contains(&(k + 1)) {
+        if line_at(text, ls).trim().is_empty() || taken.contains(&(k + 1)) {
             continue;
         }
-        let top = || code_top(text, &comments, &starts, k);
-        let above: Vec<&str> = match k > 0 && !line.trim_start().starts_with(')') {
-            true => (top()..k).map(|j| line_at(text, starts[j])).collect(),
-            false => Vec::new(),
+        // One that has no code on its line, or an argument of one.
+        let n = attributes.partition_point(|a| a.first <= k);
+        if (n.checked_sub(1))
+            .is_some_and(|n| k < attributes[n].last + usize::from(!attributes[n].code))
+        {
+            continue;
+        }
+        let above: Vec<&str> = (attributes_over(&attributes, k).iter())
+            .filter(|a| a.first < k)
+            .map(|a| line_at(text, starts[a.first]))
+            .collect();
+        // A line of a string, that starts with one, or that names something in one only, is no
+        // function.
+        let named_in = |r: &Range<usize>| {
+            let bracket = line_at(text, ls).find('(').map(|p| ls + p);
+            bracket.is_some_and(|b| r.contains(&b))
         };
-        if is_test(line, &above) && !comment_line(text, &comments, ls) && !in_string(ls) {
+        if is_test(line_at(text, ls), &above)
+            && !comment_line(text, comments, ls)
+            && !comment_line(text, strings, ls)
+            && !strings.iter().any(named_in)
+        {
             let c = Chapter {
                 heading: None,
                 code: Some(code(ls)),
@@ -503,5 +524,65 @@ mod tests {
         let was = outline("test('opens', () => {\n});\nit('closes', () => {\n});\n");
         let changed = outline("\ntest('opens late', () => {\n});\nit('closes', () => {\n});\n");
         assert_eq!(changed.same_code(&was, 1), Some(2));
+    }
+
+    /// <tyr-item id="5c2eb5ad-c2cf-490b-b915-3275520be96b" type="unittest">
+    /// An attribute or a decorator is one with its arguments, however many lines they take,
+    /// with brackets, blank lines and comments in them: the code below it is what an item
+    /// above stands over, an argument's line is taken for that code, and no line in a
+    /// function's body is offered as a test, such as one after a `);`.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_attribute_is_one_with_its_arguments() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let many: String = (0..60).map(|n| format!("    ({n}, ')'),\n")).collect();
+        let py = format!(
+            "@pytest.mark.parametrize(\n    \"test_a\",\n    # don't (\n\n    [\n{many}    ],\n)\n@b\ndef test_c():\n    x(\n        1,\n    )\n    test_d(\n        1)\n"
+        );
+        let below = py.lines().position(|l| l == "def test_c():").unwrap() + 1;
+        let rs = concat!(
+            "#[test]\nfn a() {\n    f(\n        1,\n    );\n    assert_eq!(\n        [\n",
+            "            1,\n        ],\n        b\n    );\n    let e = 1;\n    g(\n",
+            "        \"it(\\'a\\')\",\n    );\n}\n",
+            "#[cfg(\n    unix\n)]\n#[test]\nfn b<'a>() {}\n"
+        );
+        let cs =
+            "[InlineData(1,\n  2)]\n[Theory]\nvoid Boils() {}\nint[] a =\n[\n  1\n];\nint b;\n";
+        let cpp = "template <typename T,\n          int N>\nvoid test_a(T t) {}\n";
+        let java = "@Test(\n    timeout = 1\n) void a() {}\n";
+        for (file, mark, code, want) in [
+            ("a.py", "#", py.as_str(), vec![(1, below, "def test_c")]),
+            ("a.rs", "//", rs, vec![(1, 2, "fn a"), (17, 21, "fn b<'a>")]),
+            ("a.cs", "//", cs, vec![(1, 4, "void Boils")]),
+            ("a.cpp", "//", cpp, vec![(1, 3, "void test_a")]),
+            ("a.java", "//", java, vec![(1, 3, "void a")]),
+        ] {
+            let path = m.root.join(file);
+            let item = format!("\n{mark} <tyr-item id=\"{A}\" type=\"test\">One</tyr-item>\n");
+            let text = format!("{code}{item}");
+            std::fs::write(&path, &text).unwrap();
+            let o = outline(&m, &path).unwrap();
+            let codes = o.chapters.iter().filter_map(|c| c.code.as_ref());
+            let codes: Vec<_> = codes.map(|c| (c.from, c.line, c.name.as_str())).collect();
+            assert_eq!(codes, want, "{file}");
+            // Asked for on any line of it, the item goes above the first.
+            for (from, line, name) in want {
+                for l in from..=line {
+                    std::fs::write(&path, &text).unwrap();
+                    if crate::edit::check_code_line(&m, &path, l, None).is_err() {
+                        continue;
+                    }
+                    move_item(&m, &path, A, &path, &MoveTo::Line(l)).unwrap();
+                    let now = std::fs::read_to_string(&path).unwrap();
+                    let at = now.lines().position(|t| t.contains("<tyr-item"));
+                    assert_eq!(at, Some(from - 1), "{file}:{l}");
+                    let below = crate::edit::code_below(&m, &path, A).unwrap();
+                    assert_eq!(below.as_deref(), Some(name), "{file}:{l}");
+                }
+            }
+        }
     }
 }
