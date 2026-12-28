@@ -524,13 +524,16 @@ pub fn App() -> impl IntoView {
                     </div>
                     <Palette/>
                     <Help/>
-                    // The activity and the agents' requests share the right edge, one above the
-                    // other, so that neither covers the other.
-                    <div class="side-stack">
-                        <Requests/>
-                        <Feed/>
+                    // What comes over the page's right edge, one below the other, so that none
+                    // covers another: the agents' requests and the activity, then the notices,
+                    // which come and go without moving a button above them.
+                    <div class="corner">
+                        <div class="side-stack">
+                            <Requests/>
+                            <Feed/>
+                        </div>
+                        <Toasts/>
                     </div>
-                    <Toasts/>
                 </div>
             }.into_any(),
         })}
@@ -2242,5 +2245,59 @@ mod tests {
             .map(|b| b.split("\n}").next().unwrap_or(""))
             .collect::<String>();
         assert!(narrow.contains(".dialog dl.keys { grid-template-columns: minmax(0, 1fr);"));
+    }
+
+    /// <tyr-item id="6f862684-fbed-40e7-bbe5-bbdc47d52fef" type="unittest">
+    /// The notices stand in the page's top right corner below the requests and the activity,
+    /// at the window's top when it is narrow, over everything else. Each is drawn by its
+    /// number with a Close button, whose click leaves the keyboard where it is, and is told
+    /// as it comes; nothing in them asks for the keyboard. An item just made is scrolled
+    /// well into view before it takes the keyboard.
+    /// <tyr-link type="verifies" target="ce0fc7af-b4b6-479c-aa79-5b38a0124be2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn notices_stand_out_of_the_way() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |css: &str, sel: &str| {
+            let at = css
+                .find(&format!("\n{sel} {{"))
+                .unwrap_or_else(|| panic!("{sel}"));
+            css[at..at + css[at..].find('}').unwrap()].to_string()
+        };
+        let corner = rule(css, ".corner");
+        assert!(corner.contains("grid-row: 3") && corner.contains("right:"));
+        assert!(!corner.contains("z-index"));
+        let z = |sel: &str| -> u32 {
+            let r = rule(css, sel);
+            let v = &r[r.find("z-index: ").unwrap() + 9..];
+            v[..v.find(';').unwrap()].parse().unwrap()
+        };
+        assert!(z(".toasts") > z(".overlay") && z(".overlay") > z(".side-stack"));
+        let narrow = &css[css.find("  .corner { display: contents; }").unwrap()..];
+        assert!(rule(narrow, "  .toasts").contains("top: 0; left: 0; right: 0"));
+        let shell = include_str!("shell.rs");
+        let corner = &shell[shell.find("class=\"corner\"").unwrap()..];
+        assert!(corner.find("<Feed/>").unwrap() < corner.find("<Toasts/>").unwrap());
+
+        let own = include_str!("shell/requests.rs");
+        let own = &own[own.find("fn Toasts(").unwrap()..];
+        for has in [
+            r#"role="status" aria-live="polite" aria-atomic="false""#,
+            "key=|t| t.n",
+            r#"aria-label="Close this notice""#,
+            "on:mousedown=|ev| ev.prevent_default()",
+        ] {
+            assert!(own.contains(has), "{has}");
+        }
+        // Only after a Close pressed by a key does the keyboard go elsewhere.
+        assert_eq!(own.matches("keyboard::").count(), 2);
+        assert!(own.contains("if had {\n            crate::keyboard::after("));
+
+        let new = include_str!("itemize/new_item.rs");
+        let settle = &new[new.find("pub fn settle()").unwrap()..];
+        let shown = settle.find("if in_doc {\n        crate::views::show_selected();");
+        assert!(shown.unwrap() < settle.find("keyboard::give(e)").unwrap());
+        let form = include_str!("itemize/form.rs");
+        assert_eq!(form.matches("st().landed.set(true);").count(), 1);
     }
 }

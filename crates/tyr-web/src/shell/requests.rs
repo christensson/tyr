@@ -150,14 +150,53 @@ fn tour_bar(r: PointRequest) -> AnyView {
     .into_any()
 }
 
+/// The notices (`state::notices`): each by its number, so that one coming or going leaves the
+/// others, and the keyboard on one, in place. They are told as they come and never take the
+/// keyboard.
 #[component]
 pub(super) fn Toasts() -> impl IntoView {
     let s = store();
+    let shown = move || {
+        s.toasts
+            .with(|t| t.iter().filter(|x| !x.later).cloned().collect::<Vec<_>>())
+    };
+    let later =
+        crate::effects::memo(move || s.toasts.with(|t| t.iter().filter(|x| x.later).count()));
     view! {
-        <div class="toasts" role="status" aria-live="polite">
-            {part(move || s.toasts.get().into_iter().map(|t| view! {
-                <div class="toast" class:error=t.error class:warn=t.warn>{icon(if t.error { Icon::Error } else if t.warn { Icon::Warning } else { Icon::Tick })}{said(&t.text)}</div>
-            }).collect_view())}
+        <div class="toasts">
+            <div class="toast-list" role="status" aria-live="polite" aria-atomic="false">
+                <For each=shown key=|t| t.n children=toast/>
+            </div>
+            {part(move || (later.get() > 0).then(|| view! {
+                <p class="toasts-later">{format!("{} more to read", later.get())}</p>
+            }))}
         </div>
     }
+}
+
+fn toast(t: crate::state::Toast) -> AnyView {
+    let s = store();
+    let n = t.n;
+    let i = match (t.error, t.warn) {
+        (true, _) => Icon::Error,
+        (_, true) => Icon::Warning,
+        _ => Icon::Tick,
+    };
+    let close = move |_| {
+        // Closed by a key: to the next one's Close, else to the item shown.
+        let had = crate::keyboard::is_in(".toast");
+        s.close_toast(n);
+        if had {
+            crate::keyboard::after(&[".toast .toast-close"]);
+        }
+    };
+    view! {
+        <div class="toast" class:error=t.error class:warn=t.warn data-n=n.to_string()>
+            {icon(i)}<span class="toast-text">{said(&t.text)}</span>
+            // A click leaves the keyboard where the user writes.
+            <button class="icon xs ghost toast-close" title="Close" aria-label="Close this notice"
+                on:mousedown=|ev| ev.prevent_default() on:click=close>{icon(Icon::X)}</button>
+        </div>
+    }
+    .into_any()
 }

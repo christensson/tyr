@@ -1138,6 +1138,19 @@ shows its error and a link to the Source.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.
+- **Notices stay out of the way.** They stand in `.corner`: the page's top right corner under
+  the top bar and its banner, in one column 400 px wide with the agents' requests and the
+  activity, below those, so that a notice that comes or goes moves no button of theirs. Under
+  760 px they stand at the window's top, as wide as it is. They lie over drawers and dialogs, the
+  requests and the activity below them. `state/notices.rs` holds the rules: the oldest first, a
+  new one below, three at once. The oldest plain one gives way, never the newest; an error or a
+  warning waits instead (`later`) until there is room, its time standing, and a line under the
+  notices counts those ("1 more to read"). The same words again take the place of the first.
+  The one the mouse or the keyboard is on and those above it neither move nor go, and show 2 s
+  more when left. Close (`x`) stands at each one's right end; a click on it leaves the keyboard
+  where it was, a key moves on to the next notice's Close, else to the item shown.
+- **What was made stands a third down** the document (`views::show_selected`, as `L`): the item
+  created, the first of the items made, one moved.
 - **A list or table whose query fails says why** in its frame, below the rows written before
   or in their place: `(query: …)` in `--muted`, the words of the item pane's Problems
   (`md::query_fails`). Only where a text is read: an editor's text is saved.

@@ -431,6 +431,9 @@ you [typed something](#what-you-typed-and-did-not-save).
 
 The web UI edits as the command line does, unless it was started with `--readonly`. A notice
 names what each write did, as a warning when the check now finds something about the item.
+Notices stand at the top right, in a narrow window at its top, three at most; the oldest gives
+way, but a warning or an error waits until you had time to read it. One you point at stays, and
+**Close** takes it away.
 **Fix what tyr can** in Check writes the text tyr keeps up to date (`tyr check --fix`).
 
 ### Add an item

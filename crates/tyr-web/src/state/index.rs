@@ -383,17 +383,6 @@ pub fn gone(old: &Index, new: &Index) -> Vec<String> {
         .collect()
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Toast {
-    pub n: u64,
-    pub text: String,
-    pub error: bool,
-    /// Done, with something to look at (what the check now finds).
-    pub warn: bool,
-    /// A write waits for another writer: until it has been written or refused.
-    pub waiting: bool,
-}
-
 /// The project's items, indexed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Index {

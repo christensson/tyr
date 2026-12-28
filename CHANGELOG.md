@@ -689,6 +689,10 @@ pre-release and builds from source.
   removes a link that is written with its target's key, and one to an item that is gone or in a project
   that is not available when named as `PROJECT:ID`, as the terminal UI does, which could not remove
   it. For a link to a key that another project lacks, `tyr check` gives the command with the project.
+- The web UI's notices stand at the top right, in a narrow window at its top, and no longer cover the
+  item just made or a form's Create button. Three show at most, each with **Close**; one you point at
+  stays, and a warning or an error that gave way to newer ones shows again once there is room. After
+  Create and Make items the document scrolls so that the new item stands well inside the window.
 - In C and C++, `--line N` of `tyr create` and `tyr move` (MCP `line`) puts the item above the
   whole declaration or statement that line N belongs to, with its return type, template head,
   attributes and arguments, whichever of its lines is given; `code_below`, `place` and the

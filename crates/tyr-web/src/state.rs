@@ -14,9 +14,11 @@ use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
 use crate::api;
 
 mod index;
+mod notices;
 mod route;
 
 pub use index::*;
+pub use notices::{MARKED, Toast};
 pub use route::*;
 
 pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago, made_worse};
@@ -168,6 +170,8 @@ pub struct Store {
     /// The items whose key this window is changing, which it tells of itself.
     pub renaming: StoredValue<std::collections::HashSet<String>>,
     seq: StoredValue<u64>,
+    /// The notices' time is being counted.
+    counting: StoredValue<bool>,
     model_for: StoredValue<String>,
     /// Raised when the model is to be read again: one read before that is not kept as read.
     model_asked: StoredValue<u64>,
@@ -318,6 +322,13 @@ struct Checked {
     cut_off: Option<String>,
 }
 
+/// The lowest notice the mouse or the keyboard is on.
+fn held() -> Option<u64> {
+    let on = ".toast:hover, .toast:focus-within";
+    let at = crate::keyboard::all_drawn(on);
+    at.last()?.get_attribute("data-n")?.parse().ok()
+}
+
 impl Store {
     pub fn new() -> Store {
         let theme = saved("tyr-theme").unwrap_or_else(|| "auto".into());
@@ -411,6 +422,7 @@ impl Store {
             doc_asked: StoredValue::new(false),
             renaming: StoredValue::new(Default::default()),
             seq: StoredValue::new(0),
+            counting: StoredValue::new(false),
             model_for: StoredValue::new(String::new()),
             model_asked: StoredValue::new(0),
             signed_out: RwSignal::new(false),
@@ -478,27 +490,43 @@ impl Store {
     }
 
     fn notice(&self, text: String, error: bool, warn: bool, waiting: bool) {
-        let n = self.next();
-        self.toasts.update(|t| {
-            let new = Toast {
-                n,
-                text,
-                error,
-                warn,
-                waiting,
-            };
-            put(t, new)
-        });
-        let toasts = self.toasts;
-        let close = wasm_bindgen::closure::Closure::once_into_js(move || {
-            toasts.update(|t| t.retain(|x| x.n != n));
-        });
-        if let Some(w) = web_sys::window() {
-            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
-                close.unchecked_ref(),
-                toast_time(error || warn, waiting),
-            );
+        let new = Toast {
+            n: self.next(),
+            text,
+            error,
+            warn,
+            waiting,
+            left: notices::toast_time(error || warn, waiting),
+            later: false,
+        };
+        self.toasts.update(|t| notices::put(t, new, held()));
+        if !self.counting.get_value() {
+            self.counting.set_value(true);
+            self.count();
         }
+    }
+
+    /// Take notice `n` away: the user closed it.
+    pub fn close_toast(&self, n: u64) {
+        self.toasts.update(|t| t.retain(|x| x.n != n));
+    }
+
+    /// Count the notices' time while there are any.
+    fn count(self) {
+        let next = move || {
+            let mut none = true;
+            let tick = |t: &mut Vec<Toast>| {
+                let changed = notices::tick(t, notices::TICK, held());
+                none = t.is_empty();
+                changed
+            };
+            self.toasts.maybe_update(tick);
+            match none {
+                true => self.counting.set_value(false),
+                false => self.count(),
+            }
+        };
+        set_timeout(next, std::time::Duration::from_millis(notices::TICK as u64));
     }
 
     /// Go somewhere, adding to the browser's history.
@@ -1622,30 +1650,6 @@ impl Store {
     }
 }
 
-use wasm_bindgen::JsCast;
-
-/// The notice of a link marked reviewed: one after the other, each takes the last one's
-/// place, but for one that says what the check now finds.
-pub const MARKED: &str = "Marked reviewed";
-
-fn put(t: &mut Vec<Toast>, new: Toast) {
-    let marked = |x: &Toast| x.text.starts_with(MARKED) && !x.warn && !x.error;
-    if marked(&new) {
-        t.retain(|x| !marked(x));
-    }
-    t.push(new);
-}
-
-/// How long a message stays (ms): one that asks for a look longer; one that a write waits
-/// until the write has given up at the latest, should nothing tell of its end.
-fn toast_time(look: bool, waiting: bool) -> i32 {
-    match (waiting, look) {
-        (true, _) => tyr_core::lock::WAIT.as_millis() as i32 + 5000,
-        (_, true) => 9000,
-        _ => 5000,
-    }
-}
-
 /// What a model (as the `model` operation gives it) turns on, as the server's hello says
 /// it: Review (a link type with `review: true`) and Impact and Log (`vcs:`).
 pub fn flags_of(model: &Value) -> (bool, bool) {
@@ -1663,35 +1667,6 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
-    }
-
-    /// <tyr-item id="77ba0ba2-1b4e-47c8-9776-7d3243b7a318" type="unittest">
-    /// The notice of a link marked reviewed takes the place of the last one's, so that going
-    /// through a list piles up none; one that names a finding stays, as do other notices.
-    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn one_notice_of_a_link_marked() {
-        let mut t = Vec::new();
-        for (n, text, warn) in [
-            (1, "Marked reviewed: a verifies K-1", false),
-            (2, "Saved: K-1", false),
-            (3, "Marked reviewed: b verifies K-1 — check: broken", true),
-            (4, "Marked reviewed: c verifies K-1", false),
-        ] {
-            let text = text.to_string();
-            put(
-                &mut t,
-                Toast {
-                    n,
-                    text,
-                    error: false,
-                    warn,
-                    waiting: false,
-                },
-            );
-        }
-        assert_eq!(t.iter().map(|x| x.n).collect::<Vec<_>>(), [2, 3, 4]);
     }
 
     /// <tyr-item id="ad05e5b5-4bc1-4f98-b90b-ff8e1c5656d6" type="unittest">
@@ -2085,19 +2060,6 @@ mod tests {
         };
         let (p, place) = in_its_project(&problems, "demo/a", &served);
         assert_eq!((p.as_str(), place.items()), ("demo/lib", vec!["L-8"]));
-    }
-
-    /// <tyr-item id="84747002-7581-4e7e-a471-ec955bec2854" type="unittest">
-    /// A notice that a write waits for another writer outlasts the longest wait for the lock; other
-    /// messages go after a while, those that ask for a look later.
-    /// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn a_wait_is_said_until_it_ends() {
-        let limit = tyr_core::lock::WAIT.as_millis() as i32;
-        assert!(toast_time(true, true) > limit);
-        assert!(toast_time(false, false) < toast_time(true, false));
-        assert!(toast_time(true, false) < limit);
     }
 
     /// <tyr-item id="0b6f3a51-9d2e-4c47-8e15-6a3c2f7d9e01" type="unittest">

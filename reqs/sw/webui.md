@@ -945,3 +945,24 @@ While a window is open, the files shall be looked at every 2 s and the view foll
 <tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ce0fc7af-b4b6-479c-aa79-5b38a0124be2" type="sw-req" status="implemented">
+```
+
+### Notices of the web UI
+
+A notice tells what a write did, why one was refused, or what others changed (SW-WEB-3). It shall not hide what the user works on, and none that asks for a look shall go unread:
+
+- Notices stand at the top right under the top bar, below the agents' requests and the activity where those are open, so that none covers another; in a window under 760 px at the top, as wide as the window.
+- At most three show at once. The oldest that only confirms something gives way to a newer one. An error or a warning never does: it waits until there is room, a line saying how many wait, and its time counts only while it shows.
+- An error or a warning shows for 9 s, any other for 5 s. The one that the mouse or the keyboard is on, and those above it, stay where they are, and a moment longer once it is left.
+- Each has a Close button, which the keyboard reaches. A notice never takes the keyboard, nor does a click on Close; a screen reader is told of each once.
+
+An item just created, or the first of the items made of a text, shall stand well inside the window of its document, not at its edge, and have the keyboard.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-66</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

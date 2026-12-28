@@ -755,7 +755,7 @@ fn body() -> AnyView {
                     to.file = v["file"].as_str().map(str::to_string);
                 }
                 store().go(to);
-                st().landed.set(is_new);
+                st().landed.set(true);
             }
             if is_new {
                 return;

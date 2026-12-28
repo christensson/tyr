@@ -1590,7 +1590,8 @@ pub fn land(id: &str, file: &str, line: Option<u64>) {
     );
 }
 
-/// The item just made takes the keyboard once it is drawn, in Document or Browse.
+/// The item just made, the first of several, takes the keyboard once it is drawn, in Document
+/// or Browse; Document scrolls to it.
 pub fn settle() {
     let landed = st().landed;
     if !landed.get_untracked() {
@@ -1607,8 +1608,9 @@ pub fn settle() {
         return;
     }
     landed.set(false);
-    if on.get_untracked().is_some() {
-        on.set(None);
+    on.set(None);
+    // Well inside the window, not at its edge: what stands above it in view too.
+    if in_doc {
         crate::views::show_selected();
     }
     let _ = e.set_attribute("tabindex", "-1");
