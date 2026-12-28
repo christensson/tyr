@@ -12324,7 +12324,7 @@ fn a_write_without_its_lock_keeps_the_answers() {
     assert!(now.contains("My long typed title"), "{now}");
 }
 
-/// <tyr-item id="5dd55969-9ed8-45a6-9943-9ce899afae70" type="unittest">
+/// <tyr-item id="5dd55969-9ed8-45a6-9943-9ce899afae70" type="unittest" runs_on="linux, macos">
 /// SIGTERM sets the terminal UI's flag to quit instead of ending the process, and the wait for
 /// a key ends with it, long before the time it may take.
 /// <tyr-link type="verifies" target="cec5fdc0-7dff-47ef-9dac-4df4329645c0"></tyr-link>
@@ -12349,7 +12349,7 @@ fn sigterm_asks_the_ui_to_quit() {
 
 /// <tyr-item id="c7ffff8d-a043-4bad-81fa-cb7ee3ffbe69" type="unittest">
 /// What a write cut off left is in the status line when the terminal UI starts and, beside
-/// what it did, after the next write, and then no more.
+/// what it did, after the next write, in full at 100 columns, and then no more.
 /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -12377,8 +12377,11 @@ fn a_write_cut_off_is_said_in_the_status_line() {
         press(&mut app, KeyCode::Char(' '));
         press(&mut app, KeyCode::Char('o'));
         press(&mut app, KeyCode::Enter);
-        assert!(app.status.starts_with("SW-BRK-1 is "), "{}", app.status);
-        assert_eq!(app.status.contains(left), says, "{}", app.status);
+        assert!(app.status.contains("SW-BRK-1 is "), "{}", app.status);
+        assert_eq!(app.status.starts_with(left), says, "{}", app.status);
+        // Drawn too, whatever else the write says: what to do is at its end.
+        let s = screen(&app, 100, 30);
+        assert_eq!(s.contains("finish the change or undo"), says, "{s}");
     }
     assert!(!note.exists());
     app.status.clear();

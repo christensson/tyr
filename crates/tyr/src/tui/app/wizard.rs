@@ -285,7 +285,7 @@ impl App {
         if asked {
             w.place = self.wizard_place(&w).map(Box::new);
             self.mode = Mode::Wizard(Box::new(w));
-            self.status = self.said.take().unwrap_or_default();
+            self.status = self.after_write(String::new());
         } else {
             self.status = self.after_write(format!("error: {e:#}"));
         }

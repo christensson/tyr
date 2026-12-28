@@ -33,6 +33,9 @@ struct Head {
     /// file is of interest.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     alone: bool,
+    /// The write failed, and these are its files as they are put back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    undo: bool,
 }
 
 const VERSION: u32 = 1;
@@ -254,14 +257,14 @@ pub(crate) struct Planned<'a> {
 /// Note the files the change under way writes next, before the first of them, so that a cut
 /// between two names those left.
 pub(crate) fn planned<'a>(root: &Path, files: impl IntoIterator<Item = Planned<'a>>) {
-    note(root, files, true);
+    note(root, files, true, false);
 }
 
 /// Note a file that the change under way puts back, holding `was`: all of them before the first.
 /// Nothing where the change is noted still, which says the same.
 pub(crate) fn undoing(root: &Path, files: &[Planned]) {
     if CHANGE.with_borrow(|c| c.note.is_none()) {
-        note(root, files.iter().copied(), true);
+        note(root, files.iter().copied(), true, true);
     }
 }
 
@@ -274,7 +277,7 @@ pub(crate) fn writing(root: &Path, path: &Path, was: Option<&[u8]>, now: Option<
         now: Some(now),
         source: false,
     };
-    note(root, [file], false);
+    note(root, [file], false, false);
     CHANGE.with_borrow_mut(|c| {
         if let Some(note) = &mut c.note {
             note.wrote = true;
@@ -282,7 +285,7 @@ pub(crate) fn writing(root: &Path, path: &Path, was: Option<&[u8]>, now: Option<
     });
 }
 
-fn note<'a>(root: &Path, files: impl IntoIterator<Item = Planned<'a>>, plan: bool) {
+fn note<'a>(root: &Path, files: impl IntoIterator<Item = Planned<'a>>, plan: bool, undo: bool) {
     // Nothing reaches the disk, and what would is written later.
     if crate::store::writes_in_memory() {
         return;
@@ -326,7 +329,7 @@ fn note<'a>(root: &Path, files: impl IntoIterator<Item = Planned<'a>>, plan: boo
             });
             // Without the lock, or without the state directory: as before there were notes.
             let Some(place) = place else { return };
-            let Some(new) = Note::start(place, c.depth == 1 && !plan) else {
+            let Some(new) = Note::start(place, c.depth == 1 && !plan, undo) else {
                 return;
             };
             c.note = Some(new);
@@ -351,13 +354,15 @@ fn note<'a>(root: &Path, files: impl IntoIterator<Item = Planned<'a>>, plan: boo
 }
 
 impl Note {
-    /// A new note at `path`, in place of what is there; `alone`: of the write of one file.
-    fn start(path: PathBuf, alone: bool) -> Option<Note> {
+    /// A new note at `path`, in place of what is there; `alone`: of the write of one file;
+    /// `undo`: of one that failed.
+    fn start(path: PathBuf, alone: bool, undo: bool) -> Option<Note> {
         let head = Head {
             write: VERSION,
             pid: std::process::id(),
             what: what(),
             alone,
+            undo,
         };
         let text = serde_json::to_string(&head).ok()? + "\n";
         let mut file = super::create_private(&path)
@@ -402,15 +407,29 @@ fn what() -> String {
 /// A note read back.
 struct Left {
     head: Head,
-    /// By path, in the order written: what it was, and all it was to be.
-    files: Vec<(Line, Vec<Option<String>>)>,
+    /// By path, in the order written.
+    files: Vec<Noted>,
+}
+
+/// A file of a note.
+struct Noted {
+    path: String,
+    /// What it was, before the first write of it.
+    was: Option<String>,
+    /// All it was to be, one write after the other.
+    all: Vec<Option<String>>,
+    /// Another write of it was to come.
+    later: bool,
+    source: bool,
 }
 
 /// What became of a file of a write cut off.
 #[derive(Clone, Copy, PartialEq)]
 enum State {
-    /// As the write left it, for good or before another write of it.
+    /// As the write was to leave it.
     Written,
+    /// As one of several writes of it left it, and another was to come.
+    Part,
     /// As it was before the write.
     Not,
     /// Neither: changed since.
@@ -426,20 +445,27 @@ fn read(path: &Path) -> Option<Left> {
     if head.write != VERSION {
         return None;
     }
-    let mut files: Vec<(Line, Vec<Option<String>>)> = Vec::new();
+    let mut files: Vec<Noted> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     for l in lines {
         // After a power cut the end may be anything.
         let Ok(l) = serde_json::from_str::<Line>(l) else {
             break;
         };
-        let now = (!l.later).then(|| l.now.clone());
-        match at.get(&l.path) {
-            Some(&n) => files[n].1.extend(now),
-            None => {
-                at.insert(l.path.clone(), files.len());
-                files.push((l, now.into_iter().collect()));
-            }
+        let n = *at.entry(l.path.clone()).or_insert_with(|| {
+            files.push(Noted {
+                path: l.path,
+                was: l.was,
+                all: Vec::new(),
+                later: false,
+                source: false,
+            });
+            files.len() - 1
+        });
+        let f = &mut files[n];
+        (f.later, f.source) = (l.later, f.source || l.source);
+        if !l.later {
+            f.all.push(l.now);
         }
     }
     Some(Left { head, files })
@@ -459,7 +485,7 @@ impl Left {
     /// Remove the temporary files the process left beside the files it was writing. The lock is
     /// held here, so that no other write of this project is under way.
     fn remove_temporary(&self, root: &Path) {
-        for (f, _) in &self.files {
+        for f in &self.files {
             if let Some(tmp) = (Left::place(root, &f.path))
                 .and_then(|p| crate::store::temporary(&p, self.head.pid).ok())
             {
@@ -470,7 +496,7 @@ impl Left {
 
     /// What became of each file, by what it holds now.
     fn states(&self, root: &Path) -> Vec<(&str, State)> {
-        let state = |(f, all): &(Line, Vec<Option<String>>)| {
+        let state = |f: &Noted| {
             let text = Left::place(root, &f.path).map(|p| crate::store::read(&p));
             let now = match text {
                 Some(Ok(t)) => hash(Some(&t)),
@@ -478,15 +504,16 @@ impl Left {
                 _ => return State::Else,
             };
             match () {
-                _ if all.contains(&now) => State::Written,
+                _ if !f.later && f.all.last() == Some(&now) => State::Written,
                 _ if f.was == now => State::Not,
+                _ if f.all.contains(&now) => State::Part,
                 _ => State::Else,
             }
         };
         (self.files.iter())
             // Written as it was: no change.
-            .filter(|(f, all)| all.last().is_none_or(|last| *last != f.was))
-            .map(|f| (f.0.path.as_str(), state(f)))
+            .filter(|f| f.later || f.all.last() != Some(&f.was))
+            .map(|f| (f.path.as_str(), state(f)))
             .collect()
     }
 
@@ -503,8 +530,16 @@ impl Left {
                 .collect()
         };
         let (written, not, other) = (of(State::Written), of(State::Not), of(State::Else));
+        let part_of = of(State::Part);
         // Changed since is no word of tyr's change, unless another file is still as it was.
-        if written.is_empty() && (not.is_empty() || other.is_empty()) {
+        let undo = self.head.undo;
+        let whole = match undo {
+            true => not.is_empty(),
+            false => {
+                written.is_empty() && part_of.is_empty() && (not.is_empty() || other.is_empty())
+            }
+        };
+        if whole {
             return None;
         }
         let few = states.len() <= NAMED;
@@ -518,8 +553,13 @@ impl Left {
             }
         };
         let parts: Vec<String> = [
-            part(&written, "is written", "are written"),
+            match undo {
+                true => part(&written, "is put back", "are put back"),
+                false => part(&written, "is written", "are written"),
+            },
+            part(&part_of, "is written in part", "are written in part"),
             match written.is_empty() {
+                true if undo => part(&not, "is not put back", "are not put back"),
                 true => part(&not, "is not written", "are not written"),
                 false => part(&not, "is not", "are not"),
             },
@@ -528,20 +568,24 @@ impl Left {
         .into_iter()
         .flatten()
         .collect();
-        let more = match not.is_empty() && other.is_empty() {
+        let more = match not.is_empty() && other.is_empty() && part_of.is_empty() {
             true => ", and it may have had more to write",
             false => "",
         };
         // `tyr check` may see nothing wrong in a chapter that is there twice, and the same move
         // again would make a third.
-        let source = |p: &&str| self.files.iter().any(|(f, _)| f.source && f.path == **p);
-        let twice = !written.is_empty() && not.iter().any(source);
+        let source = |p: &&str| self.files.iter().any(|f| f.source && f.path == **p);
+        let twice = !written.is_empty() && not.iter().chain(&part_of).any(source);
         let advice = match twice {
             true => "what it moved is in both now: look at them, then remove it from one",
             false => "look at these files, then finish the change or undo it",
         };
+        let cut = match undo {
+            true => "failed, and putting its files back was cut off",
+            false => "was cut off",
+        };
         Some(format!(
-            "warning: the last write ({}) was cut off: {}{more}; {advice}",
+            "warning: the last write ({}) {cut}: {}{more}; {advice}",
             self.head.what,
             parts.join(", ")
         ))
@@ -603,6 +647,19 @@ mod tests {
         (d, root)
     }
 
+    /// What [`left`] says, once the lock is free: a program that another test starts holds this
+    /// process's files, the lock's too, for the moment until it runs.
+    fn found(root: &Path) -> String {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            match left(root) {
+                Some(told) => return told,
+                None if std::time::Instant::now() > until => panic!("nothing told"),
+                None => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        }
+    }
+
     /// The part of the words after the command.
     fn after(told: &str) -> &str {
         assert!(told.starts_with("warning: the last write ("), "{told}");
@@ -624,7 +681,7 @@ mod tests {
         assert_eq!(left(&root), None);
         cut(&root, 1, false);
         let one = format!("a.md is written, b.md and c.md are not{DO}");
-        assert_eq!(after(&left(&root).unwrap()), one);
+        assert_eq!(after(&found(&root)), one);
         // Another process's file, perhaps of a write to another project's link to this one.
         let other = crate::store::temporary(&root.join("b.md"), 1).unwrap();
         std::fs::write(&other, "").unwrap();
@@ -637,22 +694,22 @@ mod tests {
         assert_eq!(left(&root), None);
         drop(lock);
         // That writer wrote nothing: still so.
-        assert_eq!(after(&left(&root).unwrap()), one);
+        assert_eq!(after(&found(&root)), one);
 
         std::fs::write(root.join("a.md"), "mine").unwrap();
         let changed = format!("b.md and c.md are not written, a.md has changed since{DO}");
-        assert_eq!(after(&left(&root).unwrap()), changed);
+        assert_eq!(after(&found(&root)), changed);
         drop(WriteLock::acquire(&root).unwrap());
         assert_eq!(std::fs::read(root.join("a.md")).unwrap(), b"mine");
         // Finished by hand, but for the file the user changed.
         std::fs::write(root.join("b.md"), "new").unwrap();
         let two = format!("b.md is written, c.md is not, a.md has changed since{DO}");
-        assert_eq!(after(&left(&root).unwrap()), two);
+        assert_eq!(after(&found(&root)), two);
 
         for text in ["old", "new"] {
             let (_d, root) = project();
             cut(&root, 2, true);
-            let told = left(&root).unwrap();
+            let told = found(&root);
             match text {
                 "old" => assert!(after(&told).ends_with(DO), "{told}"),
                 _ => assert!(
@@ -664,14 +721,13 @@ mod tests {
                 std::fs::write(root.join(f), text).unwrap();
             }
             // All as before, or all written: with more to come perhaps.
-            let told = left(&root);
             match text {
                 "old" => {
-                    assert_eq!(told, None);
+                    assert_eq!(left(&root), None);
                     assert_eq!(WriteLock::acquire(&root).unwrap().left(), None);
                     assert!(!note_of(&root).unwrap().exists());
                 }
-                _ => assert!(told.unwrap().contains("it may have had more to write")),
+                _ => assert!(found(&root).contains("it may have had more to write")),
             }
         }
         let (_d, root) = project();
@@ -679,7 +735,7 @@ mod tests {
         assert_eq!(left(&root), None);
         let (_d, root) = project();
         cut(&root, 1, true);
-        let told = left(&root).unwrap();
+        let told = found(&root);
         assert!(
             told.ends_with("what it moved is in both now: look at them, then remove it from one")
         );
@@ -735,9 +791,160 @@ mod tests {
         std::fs::write(&note, &text).unwrap();
         // A torn last line: what is before it counts.
         std::fs::write(&note, format!("{text}{{\"pa")).unwrap();
-        assert!(left(&root).is_some());
+        found(&root);
         write("c.md");
         assert!(!note.exists());
         assert_eq!(left(&root), None);
+    }
+
+    /// What would be told of a kill just before each file is replaced or removed while the
+    /// operation `name` runs with `args`, the words after "cut off: " up to the advice (and
+    /// that of a move); with `fail`, the file of that number is saved by another first.
+    fn cuts(root: &Path, name: &str, args: serde_json::Value, fail: Option<usize>) -> Vec<String> {
+        use crate::api::{Access, Workspace, ops};
+        use crate::store::BEFORE_REPLACE;
+        let mut ws = Workspace::open(root, Access::ReadWrite).unwrap();
+        let root = root.canonicalize().unwrap();
+        let note = note_of(&root).unwrap();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let see = seen.clone();
+        let mut at = 0;
+        BEFORE_REPLACE.set(Some(Box::new(move |p| {
+            // Tried in memory first: nothing reaches the disk.
+            if crate::store::writes_in_memory() {
+                return;
+            }
+            // No note yet: the one that is made next names this file, and none is written.
+            let told = read(&note).and_then(|left| left.told(&root));
+            let told = told.unwrap_or_default();
+            let told = told.split_once("cut off: ").map_or("", |t| t.1);
+            let told = told.replace(
+                "; look at these files, then finish the change or undo it",
+                "",
+            );
+            see.borrow_mut().push(told.replace("requirements/", ""));
+            if fail == Some(at) {
+                std::fs::write(p, "Saved meanwhile.\n").unwrap();
+            }
+            at += 1;
+        })));
+        let done = ops::find(name).unwrap().run(&mut ws, args);
+        BEFORE_REPLACE.set(None);
+        assert_eq!(done.is_err(), fail.is_some(), "{:?}", done.err());
+        assert!(!note_of(&ws.project().model.root).unwrap().exists());
+        seen.take()
+    }
+
+    /// <tyr-item id="6ad14cd0-2ea8-4e69-a4a4-c882c2c10886" type="unittest">
+    /// Whatever file of a change a kill comes before, what is told names the change's files as
+    /// they are: a new key, a field of several items, two items moved (also inside the second,
+    /// when files are written in part), a chapter moved, `check --fix`, and a change that fails
+    /// and is put back. After the change its record is gone.
+    /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_kill_before_any_file_of_a_change_is_told_right() {
+        use serde_json::json;
+        let (_d, root) = crate::disk::tests::brake();
+        let model = root.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
+        let twice = "; what it moved is in both now: look at them, then remove it from one";
+        let key = json!({"item": "SW-BRK-2", "fields": {"key": "SW-BRK-9"}});
+        assert_eq!(
+            cuts(&root, "set", key, None),
+            [
+                "",
+                "overview.md is written, software/brake-sw.md and src/lib.rs are not",
+                "overview.md and software/brake-sw.md are written, src/lib.rs is not"
+            ]
+        );
+        let status = json!({"items": ["SW-BRK-1", "SYS-BRK-1"], "fields": {"status": "review"}});
+        assert_eq!(
+            cuts(&root, "set", status, None),
+            [
+                "",
+                "software/brake-sw.md is written, system/brake.md is not"
+            ]
+        );
+        let items = json!({"items": ["SW-BRK-1", "SW-BRK-9"], "to": "requirements/software/b.md"});
+        assert_eq!(
+            cuts(&root, "move", items, None),
+            [
+                "",
+                &format!("software/b.md is written, software/brake-sw.md is not{twice}"),
+                "software/b.md and software/brake-sw.md are written in part",
+                &format!(
+                    "software/b.md is written, software/brake-sw.md is written in part{twice}"
+                ),
+            ]
+        );
+        let add = json!({"file": "requirements/software/b.md", "add": "## Chapter\n\nText."});
+        assert_eq!(cuts(&root, "edit_doc", add, None), [""]);
+        let chapter = json!({"file": "requirements/software/b.md", "move": "Chapter",
+            "to": "requirements/system/brake.md"});
+        assert_eq!(
+            cuts(&root, "edit_doc", chapter, None),
+            [
+                "",
+                &format!("system/brake.md is written, software/b.md is not{twice}")
+            ]
+        );
+        // One file after another, and what a later one needs is not known yet.
+        assert_eq!(
+            cuts(&root, "assign_ids", json!({}), None),
+            [
+                "",
+                "overview.md is written, and it may have had more to write"
+            ]
+        );
+        // The third file is saved by another program: the first two are put back.
+        let key = json!({"item": "SW-BRK-9", "fields": {"key": "SW-BRK-7"}});
+        assert_eq!(
+            cuts(&root, "set", key, Some(2)),
+            [
+                "",
+                "overview.md is written, software/b.md and src/lib.rs are not",
+                "overview.md and software/b.md are written, src/lib.rs is not",
+                "overview.md and software/b.md are written, src/lib.rs has changed since",
+                "overview.md is written, software/b.md is not, src/lib.rs has changed since",
+            ]
+        );
+    }
+
+    /// <tyr-item id="654f464b-cd81-4a17-8d45-f16e635f4c03" type="unittest">
+    /// A kill while the files of a change that failed are put back is told as that: which are
+    /// put back and which are not; nothing once all are.
+    /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_kill_while_files_are_put_back_is_told_as_that() {
+        let (_d, root) = project();
+        let _lock = WriteLock::acquire(&root).unwrap();
+        let _change = change();
+        let paths = ["a.md", "b.md"].map(|f| root.join(f));
+        let back = paths.each_ref().map(|path| Planned {
+            path,
+            was: Some(b"new"),
+            now: Some(Some(b"old")),
+            source: false,
+        });
+        for p in &paths {
+            std::fs::write(p, "new").unwrap();
+        }
+        undoing(&root, &back);
+        let told = || read(&note_of(&root).unwrap()).unwrap().told(&root);
+        assert!(
+            told()
+                .unwrap()
+                .contains(": a.md and b.md are not put back;")
+        );
+        std::fs::write(&paths[1], "old").unwrap();
+        let half = told().unwrap();
+        let says =
+            ") failed, and putting its files back was cut off: b.md is put back, a.md is not;";
+        assert!(half.contains(says), "{half}");
+        std::fs::write(&paths[0], "old").unwrap();
+        assert_eq!(told(), None);
     }
 }

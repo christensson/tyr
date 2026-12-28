@@ -126,14 +126,15 @@ warning: the last write (tyr set SW-7 key=SW-12) was cut off: reqs/a.md is writt
 
 It is told by what the files hold now: a file you changed since is named so, and once all are as
 they were nothing is said. tyr does not repair them, since it could write over what you did in
-between. A `set`, a new key, `check --fix` or a `review` is finished by the same command again. A
+between. A `set`, `check --fix` or a `review` is finished by the same command again; a new key
+too, unless the item has it already (then `tyr check --fix` rewrites the references left). A
 move has written the text where it goes and not yet taken it away, so it is in both files: remove
 it from one (`tyr check` names items that are there twice, but not prose), and do not run the
 move again. With version control, putting the files back undoes it. `tyr check` says it on
 standard error, its report and exit status are as without it; the next write that changes
 something says it the last time. For this tyr keeps a small file in your
-[state directory](#environment) while it writes: the command, paths and hashes, not what the
-files hold. Where it cannot, it writes all the same.
+[state directory](#environment) while it writes: the command (its first 100 characters), the
+paths and hashes. Where it cannot, it writes all the same.
 
 Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the

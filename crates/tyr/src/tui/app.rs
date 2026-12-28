@@ -979,6 +979,8 @@ pub struct App {
     /// What the write under way found changed outside when it took the lock, said after
     /// its own message ([`App::after_write`]).
     said: Option<String>,
+    /// What the write before it left when that was cut off, said with it.
+    left: Option<String>,
     /// Drawn on a terminal ([`super::show`]): a write waiting for the lock says so on the
     /// screen at once ([`super::say_now`]).
     pub on_screen: bool,
@@ -1262,6 +1264,7 @@ impl App {
             before_write: None,
             lost: None,
             said: None,
+            left: None,
             on_screen: false,
             repaint: false,
             vcs_paths: Vec::new(),
@@ -2870,7 +2873,7 @@ impl App {
         });
         self.repaint |= told.get();
         let lock = lock?;
-        self.said = lock.left().map(str::to_string);
+        self.left = lock.left().map(str::to_string);
         self.walked = std::time::Instant::now();
         let now = self.disk_state();
         let changes = self.disk.changes_for_write(&now);
@@ -2878,10 +2881,7 @@ impl App {
             && let Some(said) = self.reread(true, Reread::Changed(now, changes))?
         {
             self.status = said.clone();
-            self.said = Some(match self.said.take() {
-                Some(left) => format!("{left} · {said}"),
-                None => said,
-            });
+            self.said = Some(said);
         }
         // Read again after the write: what it writes from here.
         self.ws.writes_from_here();
@@ -2925,10 +2925,16 @@ impl App {
     }
 
     /// The status line of a write that says `msg`: the changes made outside that its lock
-    /// found follow, so that its own message does not hide them.
+    /// found follow, so that its own message does not hide them. What a write cut off before it
+    /// left comes first: the line may end before the last of it, and it is not said again.
     fn after_write(&mut self, msg: String) -> String {
-        match self.said.take() {
+        let msg = match self.said.take() {
             Some(said) => format!("{msg} · {said}"),
+            None => msg,
+        };
+        match self.left.take() {
+            Some(left) if msg.is_empty() => left,
+            Some(left) => format!("{left} · {msg}"),
             None => msg,
         }
     }
