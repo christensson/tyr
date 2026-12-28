@@ -533,9 +533,10 @@ The actions under `space`:
 - add or remove a link;
 - a new child or sibling;
 - mark the item obsolete, or bring it back;
-- delete the item from its file (`space` `D`), as `tyr delete` does, after showing where it is
-  named, since those references then dangle. An item that others link to is not deleted, nor
-  one in a source file;
+- delete the item from its file (`space` `D`), as `tyr delete` does, after showing what goes, a
+  requirement left without a test, and where the item is named, since those references then dangle.
+  Of a test only the comment goes, and the function that stays is named. An item that others link to
+  is not deleted, nor one whose comment shares its lines with code or other text: the menu says why;
 - move it in its document or to another ([Move an item](#move-an-item));
 - refer to an item its text mentions, list one in it, list the items a query finds or add a
   table of them, in file order or by key and with a limit if you like, as `tyr ref` does;
@@ -661,7 +662,7 @@ window manager takes for itself.
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
 | `V` / `c` | in Document: choose blocks of a Markdown document's text, `↑` `↓` or `k` `j` the previous or next alone, `Shift+↑` `↓` or `J` `K` the range (never past an item), `g` `G` the first or last, `Esc` lets go / with text chosen (or `Enter`), make [items of it](items.md#items-of-an-existing-document) |
-| `space` `T` / `space` `D` | change the focused item's title, or rename the heading selected ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) / delete it from its file, after showing where it is named (`tyr delete`) |
+| `space` `T` / `space` `D` | change the focused item's title, or rename the heading selected ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) / delete it from its file (a test: only its comment), after showing what goes and where it is named (`tyr delete`) |
 | `space` `m` | move the focused item, or the chapter of the heading selected ([Move an item](#move-an-item), [Move a chapter](#move-a-chapter)) |
 | `space` `h` / `space` `i` | on a heading or a document: a new chapter / text written in your editor ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) |
 | `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |

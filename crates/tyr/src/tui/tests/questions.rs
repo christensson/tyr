@@ -314,8 +314,9 @@ fn a_title_is_offered_as_written() {
 /// The actions menu deletes the item in focus after showing its title, where it is named and
 /// what then dangles, and the lists by a query that leave it out; Esc deletes nothing, a
 /// reference added meanwhile is shown before it is deleted, and the next item of the document
-/// is then in focus. An item that others link to, or one in a source file, says why it is
-/// not deleted.
+/// is then in focus. An item that others link to, or one whose comment holds code, says why it is
+/// not deleted. Of a test the lines of its comment are shown, the function that stays and the
+/// requirement that loses its last test; then only the comment goes.
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -332,11 +333,44 @@ fn an_item_is_deleted_from_the_actions_menu() {
         blocked(&mut app, 'D').as_deref(),
         Some("4a31d54d links to it")
     );
-    app.focus_key_for_test("a40ea637");
-    assert_eq!(
-        blocked(&mut app, 'D').as_deref(),
-        Some("it is in a source file: e opens it, delete its comment there")
+    let lib = d.path().join("src/lib.rs");
+    let code = std::fs::read_to_string(&lib).unwrap();
+    let end = "    /// </tyr-item>";
+    write_later(
+        &lib,
+        &code.replacen(end, "    const A: u8 = 1; /// </tyr-item>", 1),
     );
+    app.reload().unwrap();
+    app.focus_key_for_test("a40ea637");
+    let why = blocked(&mut app, 'D').unwrap();
+    assert!(
+        why.contains("code stands between its tags, on line 13; edit"),
+        "{why}"
+    );
+    write_later(&lib, &code);
+    app.reload().unwrap();
+    app.focus_key_for_test("a40ea637");
+    act(&mut app, 'D');
+    for width in [160, 70] {
+        let s = screen(&app, width, 40);
+        for said in [
+            "Its comment goes from src/lib.rs:10-13.",
+            "fn light_on_while_braking stays, without a test item.",
+            "No other item verifies SYS-BRK-2.",
+        ] {
+            assert!(s.contains(said), "{said}: {s}");
+        }
+    }
+    press(&mut app, KeyCode::Enter);
+    let done =
+        "deleted a40ea637 from src/lib.rs · fn light_on_while_braking stays, without a test item";
+    assert!(app.status.starts_with(done), "{}", app.status);
+    let kept: Vec<&str> = code
+        .lines()
+        .filter(|l| !l.starts_with("    /// "))
+        .collect();
+    let now = std::fs::read_to_string(&lib).unwrap();
+    assert_eq!(now.lines().collect::<Vec<_>>(), kept);
     // A new requirement that nothing links to.
     app.focus_key_for_test("SW-BRK-1");
     press(&mut app, KeyCode::Char('n'));

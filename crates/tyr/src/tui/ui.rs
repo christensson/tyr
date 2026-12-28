@@ -3600,8 +3600,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                a new name (T), text (i), or your editor; on a heading also\n",
             "                m, which moves its chapter.\n",
             "  space T       change the item's title, or rename the heading selected\n",
-            "  space D       delete the item from its file, after showing where it is\n",
-            "                named; not one that others link to, or in a source file",
+            "  space D       delete the item from its file (a test: only its comment),\n",
+            "                after showing what goes and where it is named; not one that\n",
+            "                others link to",
         ),
     ),
     (
