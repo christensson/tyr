@@ -450,3 +450,22 @@ When a value of a field with several values was renamed in the model and in the 
 <tyr-link type="affects" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="91d09673-1ec2-44ef-a2d9-97d50fe1112f" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U3">
+```
+
+### `tyr move` out of a source file could delete the code between an item's tags
+
+An item whose closing tag stands below code, such as `</tyr-item>` under the test function instead of above it, took that code out of the file when it was moved: `tyr move`, `tyr_move` and Move in both UIs left it in neither file, said only that the item was moved, and exited 0. The item then counted as a test of its requirement still, so `tyr coverage` and `tyr check --strict` passed though the test was gone. Notice it in the version control's diff of a move, or by a test that no longer runs. Workaround: before a move, look at the lines between the item's tags; what `git diff` shows as removed is there to put back. Fixed: what leaves a source file is comment lines and blank lines only, the rest of the file is compared, and otherwise the move is refused, names the line and writes nothing.
+
+```xml tyr
+<tyr-field name="key">KI-27</tyr-field>
+<tyr-link type="affects" target="e7274b8c-bb5f-4751-8e58-9398475599e0"/>
+<tyr-link type="affects" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"/>
+</tyr-item>
+```

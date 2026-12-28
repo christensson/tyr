@@ -454,6 +454,10 @@ fn moved_html(v: &Value) -> String {
         let f = escape(f.as_str().unwrap_or(""));
         h.push_str(&format!("<p>Removed {f}, which held nothing else.</p>"));
     }
+    for f in v["files_empty"].as_array().into_iter().flatten() {
+        let f = escape(f.as_str().unwrap_or(""));
+        h.push_str(&format!("<p>{f} is empty now; it stays.</p>"));
+    }
     h + &check_html(v)
 }
 
@@ -1470,11 +1474,12 @@ mod tests {
             "tyr link B-1 refines S-1"
         );
         let v = json!({"moved": [{"file": "a.md", "place": {"text": "after S-9"}}, {"file": "a.md"}],
-            "files_removed": ["b.md"], "findings": ["stale-query: <x>"]});
+            "files_removed": ["b.md"], "files_empty": ["c.rs"], "findings": ["stale-query: <x>"]});
         assert_eq!(
             moved_html(&v),
             "<p><strong>Moved 2 items</strong> to a.md, after S-9.</p>\
              <p>Removed b.md, which held nothing else.</p>\
+             <p>c.rs is empty now; it stays.</p>\
              <p class=\"turns\">Check: stale-query: &lt;x&gt;</p>"
         );
     }

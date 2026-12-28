@@ -19,7 +19,7 @@ pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) 
         );
     }
     let doc = on_its_own(model, doc, id)?;
-    let span = removal_span(model, &doc, doc.item(id)?)?;
+    let span = removal_span(model, &doc, doc.item(id)?, "deleted from")?;
     let gap = if joins_prose(&doc.text, &span) {
         doc.nl
     } else {
@@ -176,10 +176,13 @@ pub enum MoveTo {
     End,
 }
 
+/// How a moved item leaves its comment, in the words of a refusal.
+const MOVED: &str = "moved out of";
+
 /// What [`move_item`] removes of an item from its file: in Markdown its span with one
-/// blank line, so that no gap is left; in a source file what [`source_span`] says.
-fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>> {
-    let close = raw.close.clone().expect("terminated");
+/// blank line, so that no gap is left; in a source file what [`leaving::out_of_source`]
+/// says, `how` being the words for it there.
+fn removal_span(model: &Model, doc: &Doc, raw: &RawItem, how: &str) -> Result<Range<usize>> {
     if doc.layout.markdown {
         let mut span = doc.item_span(raw);
         // The blank line below goes when one stays above; below text it stays between the two.
@@ -207,138 +210,7 @@ fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>>
         }
         return Ok(span);
     }
-    source_span(model, doc, raw, &close)
-}
-
-/// What [`removal_span`] removes in a source file: the lines from the item's opening to its
-/// closing tag, with the empty comment line that kept it apart from what else its comment
-/// says; the whole comment when that says nothing else, and at the file's end the blank line
-/// above it. Refused when those lines hold more than the item and its comment's markers.
-fn source_span(
-    model: &Model,
-    doc: &Doc,
-    raw: &RawItem,
-    close: &Range<usize>,
-) -> Result<Range<usize>> {
-    let text = &doc.text;
-    let bom = text.len() - text.trim_start_matches('\u{feff}').len();
-    let start_of = |at: usize| text[..at].rfind('\n').map_or(bom, |p| p + 1).max(bom);
-    let below = |at: usize| (doc.line_end(at) + 1).min(text.len());
-    // The line above the one that starts at `at`, and what it holds.
-    let above = |at: usize| {
-        let ls = (at > bom).then(|| start_of(at - 1))?;
-        Some((ls, text[ls..at].trim()))
-    };
-    let (comments, _) = doc.comments();
-    // The comment the item is in: a block, or the line comments directly above each other.
-    let block = (comments.iter())
-        .find(|r| r.contains(&raw.open.start))
-        .and_then(|r| {
-            let of = |s: &&CommentStyle| match s {
-                CommentStyle::Block { open, close, .. } => {
-                    text[r.clone()].starts_with(open.as_str())
-                        && text[..r.end].ends_with(close.as_str())
-                }
-                CommentStyle::Line { .. } => false,
-            };
-            match doc
-                .styles
-                .iter()
-                .filter(of)
-                .max_by_key(|s| s.name().len())?
-            {
-                CommentStyle::Block { open, close, .. } => {
-                    Some((r.clone(), r.start + open.len()..r.end - close.len()))
-                }
-                CommentStyle::Line { .. } => None,
-            }
-        });
-    let marker = |t: &str| t.chars().all(|c| c.is_whitespace() || "/*#;!-".contains(c));
-    if let Some((whole, inner)) = &block
-        && inner.start <= raw.open.start
-        && close.end <= inner.end
-        && marker(&text[inner.start..raw.open.start])
-        && marker(&text[close.end..inner.end])
-    {
-        let span = start_of(whole.start)..below(whole.end);
-        let beside = [&text[span.start..whole.start], &text[whole.end..span.end]];
-        if beside.iter().all(|t| t.trim().is_empty()) {
-            return Ok(with_blank_above(doc, span));
-        }
-    }
-    let span = start_of(raw.open.start)..below(close.end);
-    let (before, after) = (
-        &text[span.start..raw.open.start],
-        text[close.end..span.end].trim(),
-    );
-    let opens = before.contains("/*");
-    let closes = after.contains("*/");
-    if !marker(before) || !(after.is_empty() || after == "*/") || opens != closes {
-        bail!(
-            NotAllowed,
-            "item {} shares its comment or lines with other text in {}; move that text out of the comment first, or edit the file",
-            crate::scan::short_id(raw.attr("id").unwrap_or_default()),
-            model.rel_path(&doc.path)
-        );
-    }
-    if opens {
-        return Ok(with_blank_above(doc, span));
-    }
-    // The other lines of the comment: whether a line is one of them, and says nothing.
-    let within = |ls: usize| match &block {
-        Some((r, inner)) => {
-            r.start < ls && ls < inner.end && !text[ls..inner.end].trim().is_empty()
-        }
-        None => super::item::comment_line(text, &comments, ls),
-    };
-    let says_nothing = |t: &str| match &block {
-        Some(_) => matches!(t.trim(), "" | "*"),
-        None => (doc.styles.iter())
-            .any(|s| matches!(s, CommentStyle::Line { marker } if marker == t.trim())),
-    };
-    let (mut top, mut end) = (span.start, span.end);
-    while let Some((ls, _)) = above(top).filter(|(ls, t)| within(*ls) && says_nothing(t)) {
-        top = ls;
-    }
-    while end < text.len() && within(end) && says_nothing(&text[end..below(end)]) {
-        end = below(end);
-    }
-    let more_above = match &block {
-        Some((_, inner)) => !marker(&text[inner.start..top.max(inner.start)]),
-        None => above(top).is_some_and(|(ls, _)| within(ls)),
-    };
-    let more_below = end < text.len() && within(end);
-    let mut span = span;
-    match (more_above, more_below) {
-        // Line comments that say nothing else.
-        (false, false) => return Ok(with_blank_above(doc, top..end)),
-        // The last of them: what keeps it apart is above it.
-        (true, false) if top < span.start => span.start = start_of(span.start - 1),
-        (true, true) if top < span.start && end > span.end => span.start = start_of(span.start - 1),
-        // Put right above an item: the empty line came with it.
-        (true, true)
-            if top < span.start
-                && [above(top).map(|a| a.1), Some(text[end..below(end)].trim())]
-                    .iter()
-                    .flatten()
-                    .all(|t| t.contains("tyr-item")) =>
-        {
-            span.start = start_of(span.start - 1)
-        }
-        (false, true) if end > span.end => span.end = below(span.end),
-        _ => {}
-    }
-    Ok(span)
-}
-
-/// `span`, a whole comment of the source file `doc`, at the file's end with the blank line
-/// above it. Anywhere else that line stays: it may keep an item above from the code below.
-fn with_blank_above(doc: &Doc, span: Range<usize>) -> Range<usize> {
-    let above = &doc.text[..span.start];
-    match above.strip_suffix(doc.nl).filter(|r| r.ends_with('\n')) {
-        Some(rest) if span.end == doc.text.len() => rest.len()..span.end,
-        _ => span,
-    }
+    leaving::out_of_source(model, doc, raw, how)
 }
 
 /// `block` (whole lines) with `nl` line endings.
@@ -484,7 +356,7 @@ fn as_new_item<'a>(model: &Model, doc: &Doc, raw: &'a RawItem) -> Result<NewItem
 }
 
 /// How messages name the item `raw` of `doc`: its key, else its short id.
-fn name_in(model: &Model, doc: &Doc, raw: &RawItem) -> String {
+pub(super) fn name_in(model: &Model, doc: &Doc, raw: &RawItem) -> String {
     let id = raw.attr("id").unwrap_or_default();
     (doc.position(id).ok())
         .and_then(|k| crate::graph::key_in(model, &doc.parsed.items[k]))
@@ -691,7 +563,7 @@ pub(super) fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, S
 
 /// Which of the items `ids` cannot leave the file at `path` ([`move_item`]), by their place
 /// in the list, each with why; and whether the file would hold nothing without them, which
-/// removes it when they go to another. One parse for them all.
+/// removes it when they go to another (a source file stays). One parse for them all.
 #[allow(clippy::type_complexity)]
 pub fn not_movable(
     model: &Model,
@@ -702,9 +574,10 @@ pub fn not_movable(
     let why = |id: &str| -> Result<()> {
         let raw = doc.editable(id)?;
         terminated(raw, id)?;
-        match doc.layout.markdown && overlaps(&doc, raw) {
-            true => Err(shares_lines(model, &doc, id)),
-            false => Ok(()),
+        match doc.layout.markdown {
+            true if overlaps(&doc, raw) => Err(shares_lines(model, &doc, id)),
+            true => Ok(()),
+            false => leaving::may_leave(model, &doc, raw, MOVED),
         }
     };
     let refused: Vec<_> = (ids.iter().enumerate())
@@ -720,12 +593,18 @@ pub fn not_movable(
         empty &= s.start <= at || blank(&doc.text[at..s.start]);
         at = at.max(s.end);
     }
-    Ok((refused, empty && blank(&doc.text[at..])))
+    let empty = doc.layout.markdown && empty && blank(&doc.text[at..]);
+    Ok((refused, empty))
 }
 
 /// Whether nothing is left in `text`, a byte order mark aside.
 pub(super) fn blank(text: &str) -> bool {
     text.trim_start_matches('\u{feff}').trim().is_empty()
+}
+
+/// Whether the file at `path` holds nothing.
+pub fn is_empty(path: &Path) -> bool {
+    crate::store::read(path).is_ok_and(|b| blank(&String::from_utf8_lossy(&b)))
 }
 
 /// Refuse an item without an end of its own.
@@ -743,7 +622,7 @@ fn terminated(raw: &RawItem, id: &str) -> Result<()> {
 /// Move item `id` from the file at `from` to `to` (the same file, another, or a new one),
 /// next to an item there or at its end. Between Markdown files the item's bytes move as
 /// they are; into or out of a source file it is written again in the destination's
-/// style from what the item holds. An item that shares a tag block with another, or goes
+/// style from what the item holds, and no code of either file changes ([`leaving`]). An item that shares a tag block with another, or goes
 /// next to one that does, gets blocks of its own first. Before a write each file is
 /// parsed again and the move refused if anything but the item would change; the caller
 /// compares the item itself.
@@ -781,10 +660,10 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     if src.layout.markdown && overlaps(&src, &raw) {
         return Err(shares_lines(model, &src, id));
     }
-    let span = removal_span(model, &src, &raw)?;
+    let span = removal_span(model, &src, &raw, MOVED)?;
     let mut rest = src.text.clone();
     rest.replace_range(span.clone(), "");
-    if blank(&rest) && from != to {
+    if blank(&rest) && from != to && src.layout.markdown {
         rest.clear();
     }
     let others = |d: &Doc| contents(d, Some(id));
@@ -903,15 +782,34 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let dest = Doc::load(model, to)?;
         dest.resolves(&dest.text, model)?;
     }
+    // The code around the place the item goes to stays too: a check of the same kind as that
+    // of the file it leaves, after the write, which the caller takes back on an error.
+    let code_kept = |was: &str| {
+        let now = crate::store::read(to)?;
+        let now = String::from_utf8_lossy(&now);
+        let format = to_ft.format.as_ref();
+        match leaving::code_differs(format, was, &now) {
+            None => Ok(()),
+            Some(line) => Err(err!(
+                NotAllowed,
+                "moving {} into {} would change the code on line {line}; edit the files",
+                name_in(model, &src, &raw),
+                model.rel_path(to)
+            )),
+        }
+    };
     if from == to {
         write_source(&src, &rest, model, Some(left))?;
         insert(&placement)?;
-        return Ok(());
+        return code_kept(&src.text);
     }
     let there = crate::store::read(to).ok();
     let was = there.as_deref().map_or(Was::Absent, Was::Text);
     both_files(model, to, was, &src)?;
     insert(&placement)?;
+    code_kept(&String::from_utf8_lossy(
+        there.as_deref().unwrap_or_default(),
+    ))?;
     write_source(&src, &rest, model, Some(left))
 }
 
@@ -931,9 +829,10 @@ fn both_files(model: &Model, to: &Path, was: Was, src: &Doc) -> Result<()> {
     Ok(())
 }
 
-/// Write what is left of a source file after an item left it; an emptied file is removed.
+/// Write what is left of a file after an item left it. An emptied document is removed; an
+/// emptied source file stays, since a build may name it (`__init__.py`).
 fn write_source(src: &Doc, rest: &str, model: &Model, left: Option<Doc>) -> Result<()> {
-    if rest.trim_start_matches('\u{feff}').trim().is_empty() {
+    if src.layout.markdown && rest.trim_start_matches('\u{feff}').trim().is_empty() {
         remove_file(model, &src.path, src.text_read()?)?;
         return Ok(());
     }

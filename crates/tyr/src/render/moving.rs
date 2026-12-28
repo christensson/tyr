@@ -23,6 +23,9 @@ impl Text for tyr_core::api::moving::MoveResult {
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
+        for f in &self.files_empty {
+            out.push_str(&format!("{f} is empty now; it stays\n"));
+        }
         out.push_str(&findings_text(s, &self.findings));
         out
     }

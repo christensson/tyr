@@ -20,8 +20,12 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-24 and KI-26, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24 and KI-26
-  are fixed in this version.
+  KI-1 to KI-24, KI-26 and KI-27, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24,
+  KI-26 and KI-27 are fixed in this version.
+- U3: `tyr move` never takes code out of a source file. Where code stood between an item's tags,
+  such as a closing tag below the test function, a move deleted it without a word, and the item
+  went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of
+  `check` or `coverage` changed, and no case.
 - U5: `tyr report --base` and `--since` list a document whose own fields changed, such as `status:
   draft` to `approved`, as one changed item of type `tyr-doc`, with the old and new values and the
   derived fields of its items that read them. Such a change was in no report. It makes no link
@@ -672,6 +676,9 @@ pre-release and builds from source.
 - `tyr create --from` and `tyr_create` with several items show what became out of date beside them
   once, apart from the items; `tyr delete` offers to delete linking items along only where it can;
   `tyr_point` finds a link by its two ends.
+- `tyr move` leaves a source file it emptied where it is, since a build may name it
+  (`__init__.py`), and says so (`files_empty` in JSON); it removed the file. Of the blank lines
+  around a comment that goes, none more stay than stood on one side of it.
 - `tyr diff`, `log` and a change report name a changed entry of `externals` by its id
   (`externals[demo/lib].path: ../lib → ../lib2`) instead of showing the whole list.
 - `tyr webui`, `tyr mcp --port` and `tyr tui --mcp` load each linked project once, however many of
@@ -863,6 +870,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr move` out of a source file deleted code that stood between an item's tags. It now takes
+  comment lines and blank lines only, and refuses, naming the line, where an item shares its lines
+  with code, other text or another item, below a line that ends in `\`, and in a text of a YAML
+  file (`run: |`). Comments in a language declared in the model (`%`, `'`, `REM`) can be moved.
 - `tyr move` into or out of a source file lost the attributes tyr does not know on an item's fields
   and links (another tool's `<tyr-link … x-seen="1"/>`), and a link without a target or a field
   without a name, without a word. The attributes now move along, and what the file cannot hold,

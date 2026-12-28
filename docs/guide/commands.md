@@ -452,8 +452,15 @@ value of several lines in `//` comments, is named and the move refused. In a sou
 goes after another, above code or at the end, not before one, and the answer names the code
 (`above fn a`). A
 comment left with nothing in it goes too: moved back, a file laid out as tyr does is as it was (another may differ in blank lines or in the comment's style). It is refused where the item type's files or paths forbid the
-destination; all or nothing; a file left empty is removed. References now out of date are
-reported (`tyr check --fix` rewrites them). In the terminal UI: `m` in the actions menu.
+destination; all or nothing. A document left empty is removed; a source file stays, empty, since a
+build may name it. References now out of date are reported (`tyr check --fix` rewrites them). In
+the terminal UI: `m` in the actions menu.
+
+Out of a source file only comment lines and blank lines go, never code. Where more than the item
+stands on its lines (code or other text beside its tags or between them, another item), below a
+line that ends in `\`, and in a text of a YAML file (`run: |`), the move is refused, and the message
+names the line and the lines to edit. A comment that a tool reads (`eslint-disable-next-line`)
+above the item stays, and then stands above the code.
 
 ### `tyr review`
 

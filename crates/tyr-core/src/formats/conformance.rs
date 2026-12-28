@@ -304,6 +304,57 @@ fn edits_round_trip_in_every_format() {
     assert!(runs >= 40, "{runs}");
 }
 
+/// <tyr-item id="2541ee63-ef9b-47b5-b8d4-052b962163ff" type="unittest">
+/// In every format and every comment style it offers, an item moved out of a source file
+/// leaves its bytes as they were without it, CRLF kept, and moved back it stands as before;
+/// one with code between its tags stays, and nothing is written.
+/// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_keeps_the_code_in_every_format() {
+    let base = tempfile::tempdir().unwrap();
+    let cases = comment_cases(&model(base.path()));
+    let runs = cases.len();
+    in_parallel(cases, |(name, f, ext, style)| {
+        let what = format!("{name} {}", style.name());
+        let d = tempfile::tempdir().unwrap();
+        model_with_style(d.path(), &name, style.name());
+        let (file, other) = (format!("impl{ext}"), format!("other{ext}"));
+        let path = d.path().join(&file);
+        let read = || std::fs::read_to_string(&path).unwrap();
+        let s = sample(f.as_ref(), f.comments());
+        let bare = format!("{}\r\n\r\ncode\r\n", (s.comment)("header"));
+        std::fs::write(&path, &bare).unwrap();
+        let new = json!({"type": "impl", "file": file, "title": "T"});
+        let id = op(d.path(), "create", new).unwrap()["id"].clone();
+        let with_item = read();
+        let go = |to: &str| op(d.path(), "move", json!({"items": [id], "to": to}));
+        go(&other).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(read(), bare, "{what}");
+        let back = go(&file).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(read(), with_item, "{what}");
+        assert_eq!(back["files_empty"], json!([other]), "{what}: {back}");
+
+        let id = id.as_str().unwrap();
+        let line = |t: &str| match &style {
+            CommentStyle::Line { marker } => format!("{marker} {t}\n"),
+            CommentStyle::Block { open, close, .. } => format!("{open} {t} {close}\n"),
+        };
+        let open = line(&format!("<tyr-item id=\"{id}\" type=\"impl\">"));
+        let text = format!("{open}{}code\n{}", line("T"), line("</tyr-item>"));
+        std::fs::write(&path, &text).unwrap();
+        let e = go("new.md")
+            .or_else(|_| go(&other))
+            .unwrap_err()
+            .to_string();
+        let why = "code stands between its tags, on line 3";
+        assert!(e.contains(why), "{what}: {e}");
+        assert_eq!(read(), text, "{what}");
+        assert_eq!(std::fs::read(d.path().join(&other)).unwrap(), b"", "{what}");
+    });
+    assert!(runs >= 40, "{runs}");
+}
+
 /// <tyr-item id="ba78b101-cb4a-491c-8bc8-2fbda4f4515d" type="unittest">
 /// The comment lexer of every format skips only bytes that nothing starts with: wherever a
 /// block opener, a line marker or a string literal starts, in probes of every byte before

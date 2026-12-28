@@ -576,11 +576,13 @@ pub(super) fn line_at(text: &str, ls: usize) -> &str {
     text[ls..le].trim_end_matches('\r')
 }
 
-/// Does the line at `ls` start (after its indentation) in one of `comments`?
+/// Does the line at `ls` start (after its indentation) in one of `comments`, which stand in
+/// their order in the file?
 pub(super) fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
     let line = line_at(text, ls);
     let first = ls + (line.len() - line.trim_start().len());
-    comments.iter().any(|r| r.contains(&first))
+    let next = comments.partition_point(|r| r.end <= first);
+    comments.get(next).is_some_and(|r| r.start <= first)
 }
 
 /// Is `line` an attribute or a decorator that belongs to the code below it: `#[…]` (Rust),
@@ -776,7 +778,7 @@ fn code_line(
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
         );
     }
-    Ok((starts, comments))
+    Ok((starts, comments.clone()))
 }
 
 /// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
@@ -1043,8 +1045,8 @@ pub fn text_below(model: &Model, path: &Path, id: &str) -> Result<Option<Below>>
     let Some(below) = doc.text.get(ls..).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
-    let from_here = |ranges: Vec<Range<usize>>| {
-        (ranges.into_iter().filter(|r| r.start >= ls))
+    let from_here = |ranges: &[Range<usize>]| {
+        (ranges.iter().filter(|r| r.start >= ls))
             .map(|r| r.start - ls..r.end - ls)
             .collect()
     };

@@ -958,6 +958,9 @@ impl App {
                         r.files_removed.join(", ")
                     ));
                 }
+                if !r.files_empty.is_empty() {
+                    said.push_str(&format!(" · empty now: {}", r.files_empty.join(", ")));
+                }
                 Ok(with_findings(said, &r.findings))
             }
         }

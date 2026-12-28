@@ -273,3 +273,62 @@ fn copies_that_differ_in_an_unknown_attribute() {
         "{r}"
     );
 }
+
+/// <tyr-item id="53d43f72-7dd8-4e45-bbe2-430df3612fdf" type="integrationtest">
+/// Whichever way an item is moved, code between its tags is never taken along: next to
+/// another item, above code, into a document, to another file, and as one of several, where
+/// the first moves alone; each is refused with the line and the command that opens it, and
+/// every file stays as it was. Without the code it moves, and a source file that holds nothing
+/// then stays, empty, while a document goes.
+/// <tyr-link type="verifies" target="e7274b8c-bb5f-4751-8e58-9398475599e0"></tyr-link>
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_move_never_takes_code_along() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let item = |id: &str, code: &str| {
+        format!("/// <tyr-item id=\"{id}\" type=\"req\">\n/// Text.\n{code}/// </tyr-item>\n")
+    };
+    let files = [
+        ("tyr-model.yaml", MODEL.to_string()),
+        ("a.rs", item(A, "fn t() {}\n") + "fn u() {}\n"),
+        ("b.rs", item(B, "") + "fn v() {}\n\nfn w() {}\n"),
+        ("c.md", "# Doc\n".to_string()),
+    ];
+    for (f, text) in &files {
+        std::fs::write(p.join(f), text).unwrap();
+    }
+    let why = "11111111 cannot be moved out of its comment: code stands between its tags, on line 3; edit a.rs:1-4 (`tyr edit 11111111`)";
+    for args in [
+        &["11111111", "--after", "22222222"][..],
+        &["11111111", "--line", "6", "--to", "b.rs"],
+        &["11111111", "--line", "4", "--to", "b.rs"],
+        &["11111111", "--to", "b.rs"],
+        &["11111111", "--to", "new.rs"],
+        &["11111111", "--to", "c.md"],
+        &["11111111", "--under", "Doc", "--to", "c.md"],
+        &["22222222", "11111111", "--to", "new.rs"],
+        &["-q", "type == \"req\"", "--to", "c.md"],
+    ] {
+        let r = tyr(p, &[&["move"], args].concat());
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(why), "{args:?}: {}", r.stderr);
+        for (f, text) in &files {
+            assert_eq!(read(p, f), *text, "{args:?}: {f}");
+        }
+        assert!(!p.join("new.rs").exists(), "{args:?}");
+    }
+    std::fs::write(p.join("a.rs"), item(A, "")).unwrap();
+    let r = tyr(p, &["move", "11111111", "--to", "new.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("\na.rs is empty now; it stays\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(read(p, "a.rs"), "");
+    let r = tyr(p, &["move", "11111111", "--to", "a.rs"]);
+    assert!(r.stdout.contains("removed new.md"), "{}", r.stdout);
+    assert!(!p.join("new.md").exists());
+}

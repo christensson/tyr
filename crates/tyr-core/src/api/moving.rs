@@ -82,6 +82,9 @@ pub struct MoveResult {
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
+    /// Source files that held nothing else: they stay, empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_empty: Vec<String>,
     /// What the move changed in the check, as `create` gives it: such as references to
     /// the items now out of date (`check --fix` rewrites them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -344,6 +347,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             obsolete,
             unchanged: true,
             files_removed: Vec::new(),
+            files_empty: Vec::new(),
             findings: Vec::new(),
         });
     }
@@ -356,7 +360,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let before: Vec<Shape> = set.iter().map(|&i| shape(ws, i)).collect();
     let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
     // All of it or none: also where an item would not read the same.
-    let (moved, files_removed, findings) = ws.together(|ws| {
+    let (moved, files_removed, files_empty, findings) = ws.together(|ws| {
         // In order: after the anchor or under the heading, each after the one before; before
         // the anchor, each before it.
         let mut prev = anchor_id.clone();
@@ -398,15 +402,21 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
         let moved = moved(ws, &model, &ids, &to, &at, listed)?;
         let mut files_removed: Vec<String> = Vec::new();
-        for path in paths.iter().filter(|p| !crate::store::exists(p)) {
+        let mut files_empty: Vec<String> = Vec::new();
+        for path in &paths {
+            let list = match crate::store::exists(path) {
+                false => &mut files_removed,
+                true if *path != to && crate::edit::is_empty(path) => &mut files_empty,
+                true => continue,
+            };
             let rel = model.rel_path(path);
-            if !files_removed.contains(&rel) {
-                files_removed.push(rel);
+            if !list.contains(&rel) {
+                list.push(rel);
             }
         }
         let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
-        Ok((moved, files_removed, findings))
+        Ok((moved, files_removed, files_empty, findings))
     })?;
     Ok(MoveResult {
         moved,
@@ -414,6 +424,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         obsolete,
         unchanged: false,
         files_removed,
+        files_empty,
         findings,
     })
 }

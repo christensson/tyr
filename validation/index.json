@@ -2440,6 +2440,23 @@
       "uses": [
         "U5"
       ]
+    },
+    {
+      "affects": [
+        "SW-EDIT-28",
+        "SW-EDIT-13"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "1d5a8cb1cf213679",
+      "id": "91d09673-1ec2-44ef-a2d9-97d50fe1112f",
+      "key": "KI-27",
+      "kind": "malfunction",
+      "text": "An item whose closing tag stands below code, such as `\u003c/tyr-item>` under the test function instead of above it, took that code out of the file when it was moved: `tyr move`, `tyr_move` and Move in both UIs left it in neither file, said only that the item was moved, and exited 0. The item then counted as a test of its requirement still, so `tyr coverage` and `tyr check --strict` passed though the test was gone. Notice it in the version control's diff of a move, or by a test that no longer runs. Workaround: before a move, look at the lines between the item's tags; what `git diff` shows as removed is there to put back. Fixed: what leaves a source file is comment lines and blank lines only, the rest of the file is compared, and otherwise the move is refused, names the line and writes nothing.",
+      "title": "`tyr move` out of a source file could delete the code between an item's tags",
+      "uses": [
+        "U3"
+      ]
     }
   ],
   "requirements": [

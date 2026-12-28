@@ -378,6 +378,7 @@ Matching2.count
 Matching2.counts
 Matching2.counts.none
 ModelStamp.file
+MoveResult.files_empty
 MoveResult.files_removed
 MoveResult.findings
 MoveResult.more

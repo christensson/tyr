@@ -20,6 +20,7 @@ mod io;
 mod item;
 mod itemize;
 mod keys;
+mod leaving;
 mod links;
 mod many;
 mod moving;
@@ -64,6 +65,8 @@ struct Doc {
     format: std::sync::Arc<dyn crate::formats::Format>,
     /// Where its block comments open and close, built when first asked for.
     blocks: std::cell::OnceCell<BlockIndex>,
+    /// [`Doc::comments`], found when first asked for.
+    comments: std::cell::OnceCell<(Vec<Range<usize>>, Vec<Range<usize>>)>,
     /// Which item an edit by id is of, where several of the file have the id
     /// ([`Which::nth`]).
     nth: Option<usize>,
@@ -508,6 +511,7 @@ impl Doc {
             parsed,
             format: ft.format.clone(),
             blocks: std::cell::OnceCell::new(),
+            comments: std::cell::OnceCell::new(),
             nth: None,
             disk: None,
         })
@@ -559,11 +563,11 @@ impl Doc {
 
     /// The comments of a source file, markers included, and its string literals; none in
     /// Markdown.
-    fn comments(&self) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-        match self.format.comments() {
+    fn comments(&self) -> &(Vec<Range<usize>>, Vec<Range<usize>>) {
+        self.comments.get_or_init(|| match self.format.comments() {
             Some(spec) => crate::formats::comment::comment_ranges(spec, &self.text),
             None => (Vec::new(), Vec::new()),
-        }
+        })
     }
 
     /// The text, scan view and comment styles, for the line helpers of [`TextLines`].

@@ -106,7 +106,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
   words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
   `many.rs` (fields, links and fingerprints of many items in one pass over a file, ADR 0052),
-  `moving.rs`, `chapters.rs` (a chapter's move as a plan; `places/chapters.rs` its places and
+  `moving.rs`, `leaving.rs` (what an item takes with it out of a source file, and the proof that
+  no code goes; ADR 0019), `chapters.rs` (a chapter's move as a plan; `places/chapters.rs` its places and
   levels, ADR 0053), `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
   keys), `itemize.rs` (a document's text into items),
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
