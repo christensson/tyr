@@ -408,8 +408,8 @@ impl Obligation {
             out.push(Part::Type(t.clone()));
         }
         // "an implements link", "a refines link".
-        let vowel = (self.links.first()).is_some_and(|l| l.starts_with(['a', 'e', 'i', 'o', 'u']));
-        out.push(text(if vowel { " needs an " } else { " needs a " }));
+        let article = (self.links.first()).map_or("a", |l| crate::display::article(l));
+        out.push(text(&format!(" needs {article} ")));
         for (i, l) in self.links.iter().enumerate() {
             if i > 0 {
                 out.push(text(" or "));

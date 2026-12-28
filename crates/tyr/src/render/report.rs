@@ -915,11 +915,11 @@ impl Text for ReportResult {
                     }
                     t.push_str("\n\n");
                 }
-                // An outgoing rule's subjects link to the items that cover them.
+                // An outgoing rule's subjects link to the items they need.
                 let outgoing = r.rule.contains('→');
                 let (subjects, others) = match outgoing {
                     true => ("Links to", "Linked from"),
-                    false => ("Covered by", "Covers"),
+                    false => ("Linked from", "Links to"),
                 };
                 for (head, rows) in [
                     (("Item", subjects), &r.subjects),

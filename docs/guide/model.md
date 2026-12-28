@@ -446,12 +446,14 @@ field_types:
 - A field with `multiple: true`, and the fields of documents, event sources and events, are not
   counted; `tyr model` says so beside the field (`not counted: it holds several values`).
 - Obsolete items are never counted. An item without a value, or with one the type does not
-  have, is not decided.
+  have, is not decided. A field given twice, which `tyr check` refuses, counts by its first value.
 - A type taken from another project ([Several projects](several-projects.md)) brings its `done`,
   so that it means the same in every project that takes it; an entry with `from:` can give none of
   its own. A project that needs another meaning defines a type of its own.
 - `tyr report --base` names it among the weakened rules when more values mean done, or items are no
-  longer counted, also where only the other project's model changed.
+  longer counted. Where the type comes from another project, it does so when that project is in the
+  same repository or the model names its `version`; else the report says `not known: what
+  changed in …` ([Which version of it](several-projects.md#which-version-of-it)).
 - A tyr that does not know `done` yet refuses a model with it, and every project that takes
   definitions from that model. Update tyr in those projects before the product adds it.
 

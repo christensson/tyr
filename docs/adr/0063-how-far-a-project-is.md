@@ -43,7 +43,8 @@ are all drafts, looked finished.
 
 - A product that counts more values as done raises the numbers of every project that takes the type,
   though nobody approved anything there. `tyr diff`, `tyr log` and the weakened rules of `tyr report`
-  name it in those projects; `tyr info` itself doesn't.
+  name it in those projects when the product is in the same repository or its `version` is named
+  (ADR 0058), and else the report says that what changed there is not known; `tyr info` itself doesn't.
 - A tyr that doesn't know `done` refuses the model, also of a project that takes definitions from
   it: such projects update tyr first.
 - Two item types that share a type share its `done`; where it differs, each has a type of its own.

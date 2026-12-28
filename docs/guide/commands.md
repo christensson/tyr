@@ -629,7 +629,8 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   that somebody wrote one. Of more than four rules, those every item meets share a line.
 - **Tested**: only with `--events PATH`, a run's files or globs, in quotes. How many requirements
   pass and how many don't, counted as [`tyr events`](events.md) judges them, an outdated pass and
-  one without a result apart, with the run's commit:
+  one without a result apart, with the run's commit. A failing test that links to no requirement
+  reads `1 fail outside these items`:
 
   ```text
   $ tyr info --events 'build/logs/*.log'

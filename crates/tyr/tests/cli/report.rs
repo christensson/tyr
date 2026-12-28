@@ -630,7 +630,7 @@ fn report_says_how_many_are_decided() {
     ] {
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
     }
-    assert!(!r.stdout.contains("covered"), "{}", r.stdout);
+    assert!(!r.stdout.to_lowercase().contains("covere"), "{}", r.stdout);
     let progress = |args: &[&str]| {
         let j = tyr(&top, &[args, &["--format", "json"]].concat()).json();
         match args[0] {

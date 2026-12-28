@@ -2776,7 +2776,7 @@
         "info-done",
         "info-done-shared"
       ],
-      "hash": "e460cb348428e09e",
+      "hash": "d147c2839932d54f",
       "id": "d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6",
       "key": "SW-CHECK-35",
       "title": "How many items are decided",
@@ -2800,7 +2800,7 @@
         "events-runs-missing",
         "events-runs-unlinked"
       ],
-      "hash": "b9379c950e895449",
+      "hash": "55f7350ef4d280aa",
       "id": "027891f4-2171-4752-b2bc-eaa976262ea7",
       "key": "SW-CHECK-36",
       "title": "What a run says of the project",
@@ -4099,7 +4099,7 @@
       "cases": [
         "*"
       ],
-      "hash": "702d565ec8ef6999",
+      "hash": "00ec12c9328aee8a",
       "id": "cdc32f90-0cbd-441f-b1aa-9d216a04b619",
       "key": "SW-REP-7",
       "title": "Report output",

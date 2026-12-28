@@ -3,7 +3,7 @@
 
 use crate::diagnostic::Severity;
 use crate::graph::World;
-use crate::model::{DoneType, EventSourceType, Exception, LinkRule, Model, ScopeRule};
+use crate::model::{EventSourceType, Exception, LinkRule, Model, ScopeRule};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
 /// is still there.
@@ -226,49 +226,41 @@ fn runs_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
 
 /// What makes more items count as decided, or counts them no more (`done:`, ADR 0063): a value
 /// more that means done, in a type of this model or a taken one, a type that names none any
-/// more, and an item type that `new` no longer counts or counts by another type.
+/// more, and an item type that `new` no longer has, no longer counts or counts by another type.
 fn done_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
     let more = |a: &[String], b: &[String]| -> Vec<String> {
         b.iter().filter(|v| !a.contains(v)).cloned().collect()
     };
     let say = |place: &str, v: &str| format!("{place}.done: {} counts as done now", code(v));
-    // The types that changed so, old and new: what is said of them is not said again of each
-    // item type that uses them.
-    let mut told: Vec<(&DoneType, &DoneType)> = Vec::new();
-    for o in old.done_types.iter().filter(|t| !t.done.is_empty()) {
+    let field = |t: &str, f: &str| new.item_type(t).and_then(|t| t.field(f));
+    // The types by which some item type is counted before and has its field after: what changed
+    // in one is said once, not of each item type.
+    let kept: Vec<&str> = (old.counted_fields())
+        .filter(|(t, f)| field(&t.name, &f.name).is_some_and(|g| g.enum_type == f.enum_type))
+        .filter_map(|(_, f)| f.enum_type.as_deref())
+        .collect();
+    for o in (old.done_types.iter()).filter(|t| kept.contains(&t.path.as_str())) {
         let Some(n) = new.done_types.iter().find(|n| n.path == o.path) else {
             continue;
         };
-        let added = more(&o.done, &n.done);
         if n.done.is_empty() {
             out.push(format!(
                 "{}.done: gone: its items are no longer counted",
                 n.shown
             ));
         }
-        out.extend(added.iter().map(|v| say(&n.shown, v)));
-        if n.done.is_empty() || !added.is_empty() {
-            told.push((o, n));
-        }
+        out.extend(more(&o.done, &n.done).iter().map(|v| say(&n.shown, v)));
     }
-    let told_of = |a: &[String], b: &[String]| told.iter().any(|(o, n)| o.done == a && n.done == b);
     for (t, f) in old.counted_fields() {
-        let Some(nt) = new.item_type(&t.name) else {
-            continue;
-        };
         let place = format!("items[{}].{}", t.name, f.name);
-        let now = (new.counted_fields()).find(|(x, g)| x.name == t.name && g.name == f.name);
-        match now {
-            None => {
-                let done = nt.field(&f.name).map(|g| g.done.as_slice());
-                if !(done == Some(&[]) && told_of(&f.done, &[])) {
-                    out.push(format!("{place}: no longer counted"));
-                }
-            }
-            Some((_, g)) if !told_of(&f.done, &g.done) => {
+        let counted = (new.counted_fields()).any(|(x, g)| x.name == t.name && g.name == f.name);
+        match field(&t.name, &f.name) {
+            // Said of the type above.
+            Some(g) if g.enum_type == f.enum_type && (counted || g.done.is_empty()) => {}
+            Some(g) if counted => {
                 out.extend(more(&f.done, &g.done).iter().map(|v| say(&place, v)));
             }
-            Some(_) => {}
+            _ => out.push(format!("{place}: no longer counted")),
         }
     }
 }
@@ -475,9 +467,10 @@ mod tests {
     }
 
     /// <tyr-item id="a73da0fe-0096-4654-821e-8bd3f36a7d86" type="unittest">
-    /// A value more that means done, a `done` that is gone, and an item type no longer counted
+    /// A value more that means done, a `done` that is gone, and an item type removed, no longer counted
     /// or counted by another type are named as weaker, once each; a value less, a `done`
-    /// added and a new type are not.
+    /// added and a new type are not, nor a type that counts no item. A change of one type hides
+    /// no change of an item type that has another.
     /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -523,6 +516,38 @@ mod tests {
             weaker(&m(&two, "{name: state, type: loose}")),
             ["items[req].state.done: `a` counts as done now"]
         );
+        // Another type changed the same way in the same change hides none of them.
+        let three = |status: &str, of: &str| {
+            model(&format!(
+                "field_types:\n  - {{name: status, type: enum, values: [a, b, c]{status}}}\n  - {{name: other, type: enum, values: [b, c], done: [c]}}\n  - {{name: loose, type: enum, values: [b, c], done: [c, b]}}\n  - {{name: plain, type: enum, values: [b, c]}}\nitems:\n  - {{name: req, fields: [{{name: state, type: status}}]}}\n{of}"
+            ))
+        };
+        let need = |t: &str| format!("  - {{name: need, fields: [{{name: state, type: {t}}}]}}\n");
+        let was = three(", done: [c]", &need("other"));
+        assert_eq!(
+            super::weakened(&was, &three(", done: [c, b]", &need("loose"))),
+            [
+                "field_types[status].done: `b` counts as done now",
+                "items[need].state.done: `b` counts as done now"
+            ]
+        );
+        assert_eq!(
+            super::weakened(&was, &three("", &need("plain"))),
+            [
+                "field_types[status].done: gone: its items are no longer counted",
+                "items[need].state: no longer counted"
+            ]
+        );
+        // Removed, or renamed and counted by a wider type.
+        let renamed = need("loose").replace("need", "need2");
+        assert_eq!(
+            super::weakened(&was, &three(", done: [c]", &renamed)),
+            ["items[need].state: no longer counted"]
+        );
+        // A type that counts no item, before or after.
+        let unused = |done: &str| m(&status(done), "{name: other, type: string}");
+        assert!(super::weakened(&unused(", done: [c]"), &unused("")).is_empty());
+        assert!(super::weakened(&unused(", done: [c]"), &unused(", done: [a, c]")).is_empty());
         // Written on the field.
         let inline = |done: &str| {
             m(

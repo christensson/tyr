@@ -234,10 +234,9 @@ fn join(list: &[String], word: &str) -> String {
     }
 }
 
-/// `text` with `a` or `an` before it, by its first letter: `a unittest`.
+/// `text` with `a` or `an` before it: `a unittest`.
 fn with_article(text: &str) -> String {
-    let vowel = text.starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']);
-    format!("{} {text}", if vowel { "an" } else { "a" })
+    format!("{} {text}", crate::display::article(text))
 }
 
 /// The field's name inside a sentence: as views show it, but for the capital that starts a

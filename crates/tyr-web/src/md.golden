@@ -1,12 +1,12 @@
 aa01f711f8cf2b31 d00b63024c1445dd README.md
 e5e5e62de6b2a4af 79a84059b2eb3506 docs/guide/README.md
-226ad445e52b7dca 8234b7ded6700f59 docs/guide/commands.md
+81f7195b68ab2022 187f2fbefb82a695 docs/guide/commands.md
 2a210b156541152a 4c4073f740169da2 docs/guide/configuration.md
 67ee81a16e1a5838 d49c01344ef24686 docs/guide/events.md
 eff4e6fb50f96057 7367925b6bdbd59d docs/guide/items.md
 3b7c914b5ff28894 de66caf8a7591534 docs/guide/mcp-server.md
-1e717f4c322623d3 fbb22e255db21f0a docs/guide/model.md
-cb8c637f22b197a4 d9565a1465337228 docs/guide/product-lines.md
+adce12daff402f33 011f32cb7ed421b6 docs/guide/model.md
+3364094f793249b4 337e34c01f95b8ec docs/guide/product-lines.md
 740ec497b7d402bb 173c0e3c1ca24af2 docs/guide/review-and-history.md
 496fa5d1bb58f45c 8a991134c1685a35 docs/guide/several-projects.md
 8d0efc0dd8f9e445 72862a6225d5fe5b docs/guide/terminal-ui.md
@@ -43,7 +43,7 @@ dc6bff5580a9c56e 9f82c9c13f8a0986 examples/wiper-vehicle/requirements/scope.md
 88b0eb3180fd9ffa 06c3630dabd3e2c7 examples/wiper-vehicle/requirements/vehicle.md
 a48f660fdfdc3ebd 0e4f4294e1b1f0f7 reqs/stakeholder/stakeholder-requirements.md
 3ef89e75665a7f87 38d58c61505cc4f7 reqs/sw/architecture.md
-e5e04b2f488a28b0 15bbe4baa1037126 reqs/sw/checking.md
+ed6eabe5e3203229 65f49c78fceb8530 reqs/sw/checking.md
 5ffaa6e6d4828626 fd60bb50de1cbc15 reqs/sw/cli.md
 8fec9279fe80766d e8016f9b6ec935ec reqs/sw/docs.md
 ebb6fee7600e333c a5be546a4db0b34c reqs/sw/editing.md

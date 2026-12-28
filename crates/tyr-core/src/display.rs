@@ -345,6 +345,16 @@ pub fn reads_apart(written: &str, shown: &str) -> bool {
         .eq(shown.chars().flat_map(char::to_lowercase))
 }
 
+/// `a` or `an` before a name that a model gives, by its first letters: `an implements link`,
+/// `an upstream link`, `a unittest`.
+pub fn article(name: &str) -> &'static str {
+    let name = name.to_ascii_lowercase();
+    let you = ["uni", "use", "usa", "usu", "uti"];
+    let vowel =
+        name.starts_with(['a', 'e', 'i', 'o', 'u']) && !you.iter().any(|y| name.starts_with(y));
+    if vowel { "an" } else { "a" }
+}
+
 /// Whether `w` may be a `words` entry: one word, letters and digits only.
 pub fn is_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(char::is_alphanumeric)

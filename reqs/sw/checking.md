@@ -209,7 +209,7 @@ For every item type and each of its fields that holds one value of a type with `
 
 ### What a run says of the project
 
-`tyr info --events PATH…` (MCP `events`) shall count the items and targets of a run per status and outcome exactly as `tyr events` judges them, from one judgement and with the counts of `tyr report --events`; shall count no status but pass as pass, and say so where the items pass and another result of the run does not; and shall name the errors and warnings in the events, the files, and the runs' commits and whether they are another than the project's. Limited to paths it shall still count the whole run, and say so. It shall refuse the files that `tyr events` refuses, and end as without a run whatever the run says.
+`tyr info --events PATH…` (MCP `events`) shall count the items and targets of a run per status and outcome exactly as `tyr events` judges them, from one judgement and with the counts of `tyr report --events`; shall count no status but pass as pass, and name apart the results that do not pass and stand in the status of no item; and shall name the errors and warnings in the events, the files, those of several without an event, and the runs' commits and whether they are another than the project's. Limited to paths it shall still count the whole run, and say so. It shall refuse the files that `tyr events` refuses, and end as without a run whatever the run says.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-36</tyr-field>

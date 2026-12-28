@@ -64,16 +64,22 @@ fn only_a_value_that_means_done_is_done() {
         r#"type="req" status="approved" obsolete="true""#,
         r#"type="other" status="approved""#,
     ];
-    let text = (items.iter().enumerate())
+    let mut text: String = (items.iter().enumerate())
         .map(|(n, a)| item(n, a, ""))
         .collect();
+    // Given twice, which `check` refuses, the first counts, as for every reader.
+    text += &item(
+        9,
+        r#"type="req" status="draft""#,
+        "<tyr-field name=\"status\">approved</tyr-field>\n",
+    );
     let (_d, ws) = project(TYPES, &[("a.md", text)]);
     let r = info_of(&ws, &[]);
     assert_eq!(
         json!(r.progress),
-        json!([{"type": "req", "field": "status", "total": 7, "done": 2,
+        json!([{"type": "req", "field": "status", "total": 8, "done": 2,
             "values": [
-                {"value": "draft", "count": 1, "done": false},
+                {"value": "draft", "count": 2, "done": false},
                 {"value": "in_review", "count": 0, "done": false},
                 {"value": "approved", "count": 1, "done": true},
                 {"value": "built", "count": 1, "done": true},
@@ -83,7 +89,7 @@ fn only_a_value_that_means_done_is_done() {
     assert_eq!(
         rows(&r.how_far, Kind::Decided),
         [
-            "req: 7, 1 draft, 1 approved, 1 built, 2 without a status, 2 with a value the model doesn't have"
+            "req: 8, 2 draft, 1 approved, 1 built, 2 without a status, 2 with a value the model doesn't have"
         ]
     );
     let tones: Vec<Tone> = (r.how_far.lines[0].rows[0].parts.iter())
@@ -290,7 +296,7 @@ fn the_words_of_what_is_linked() {
         [
             "0 of 2 items have a relates link",
             "3 req need no test",
-            "req: not checked for a up:part, up not available",
+            "req: not checked for an up:part, up not available",
         ]
     );
     let same = [
@@ -312,7 +318,7 @@ fn the_words_of_what_is_linked() {
         text(&more),
         [
             "1 of 2 req has a test",
-            "1 of 1 part has a u, up not available",
+            "1 of 1 part has an u, up not available",
             "3 more rules met by every item"
         ]
     );

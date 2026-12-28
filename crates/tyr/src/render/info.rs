@@ -74,14 +74,17 @@ impl Text for InfoResult {
             ));
         }
         let waits = (self.review.as_ref()).is_some_and(|r| r.suspect + r.unreviewed > 0);
+        let paths: String = (self.scope.iter().flat_map(|s| &s.paths))
+            .map(|p| format!(" {}", tyr_core::api::command_word(p)))
+            .collect();
         for line in &self.how_far.lines {
             // The command that lists what the line counts.
             let command = match line.kind {
                 Kind::Decided => None,
-                Kind::Linked => Some("(`tyr coverage`)".to_string()),
+                Kind::Linked => Some(format!("(`tyr coverage{paths}`)")),
                 Kind::Tested => (self.tested.as_ref()).map(|t| format!("(`{}`)", t.command)),
-                Kind::ToReview => Some("(`tyr review`)".to_string()).filter(|_| waits),
-                Kind::ToRepair => Some("(`tyr check`)".to_string()),
+                Kind::ToReview => waits.then(|| format!("(`tyr review{paths}`)")),
+                Kind::ToRepair => Some(format!("(`tyr check{paths}`)")),
             };
             for (k, row) in line.rows.iter().enumerate() {
                 out.push_str(&match k {

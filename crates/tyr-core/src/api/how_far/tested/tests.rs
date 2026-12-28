@@ -95,6 +95,11 @@ fn the_words_of_what_a_run_says() {
             ],
         ),
         (
+            "event-target-obsolete",
+            "run.log",
+            &["1 req: 1 pass, !1 fail outside these items"],
+        ),
+        (
             "event-no-type",
             "bench.log",
             &["?no event type has an outcome"],
@@ -102,7 +107,7 @@ fn the_words_of_what_a_run_says() {
         (
             "events-runs-unlinked",
             "*.log",
-            &["1 req: 1 pass, ?not all of the run passes"],
+            &["1 req: 1 pass, ?1 not run outside these items"],
         ),
     ] {
         let (_, r) = case(name, &[], &[files]);
@@ -148,6 +153,11 @@ fn files_no_run_is_read_from() {
     let (_, r) = case("events-outcomes", &[], &[]);
     let r = r.unwrap();
     assert!(r.tested.is_none() && said(&r.how_far).is_empty());
+    // One of two without an event is named, as `tyr events` names it.
+    let (_, r) = case("events-outcomes", &[], &["run.log", "r.md"]);
+    let rows = said(&r.unwrap().how_far);
+    let last = "commit 0123abc, ?no event in 1 of 2 files: r.md";
+    assert_eq!(rows.last().unwrap(), last);
     let (_, r) = case("events-outcomes", &[], &["r.md"]);
     let rows = said(&r.unwrap().how_far);
     assert_eq!(rows[0], "?no events in the files");
@@ -178,15 +188,16 @@ fn the_commits_of_a_run() {
         Row { parts }.text()
     };
     let (a, b) = (Some("aaaaaaaaaaaa"), Some("bbbbbbbbbbbb"));
-    let (c, d) = (Some("cccccccccccc"), Some("release-2.0"));
+    let (c, d) = (Some("cccccccccccc"), Some("20261228"));
     assert_eq!(
         of(&[(a, true, 1)]),
         "commit aaaaaaa, made on another commit"
     );
     assert_eq!(
         of(&[(a, false, 2), (b, true, 1), (d, false, 1), (c, false, 1)]),
-        "commits aaaaaaa, bbbbbbb, release-2.0 and 1 more, 1 of 5 sources made on another commit"
+        "commits aaaaaaa, bbbbbbb, 20261228 and 1 more, 1 of 5 sources made on another commit"
     );
+    assert_eq!(of(&[]), "", "no source holds an event");
     assert_eq!(
         of(&[(a, false, 2), (None, false, 1)]),
         "commit aaaaaaa, 1 of 3 sources name no commit"
@@ -229,12 +240,14 @@ fn the_run_a_ui_keeps() {
     let end = "-judged 3 min ago; this view is not the evidence".to_string();
     let all = [&judged[..], std::slice::from_ref(&end)].concat();
     assert_eq!(of(None, 1000, None, kept("*.log")), all);
-    let doubt = vec!["?may be out of date: the result files changed".to_string()];
+    let doubt = ["?may be out of date: the result files changed".to_string()];
     let stale = of(None, 1000, Some(FILES_CHANGED), kept("*.log"));
     assert_eq!(stale, [&doubt[..], &all].concat());
     let gone = kept("gone.log");
     let why = format!("?{}", gone.refused.clone().unwrap());
-    assert_eq!(of(None, 1000, Some(FILES_CHANGED), gone), [why]);
+    let stale = of(None, 1000, Some(FILES_CHANGED), gone.clone());
+    assert_eq!(stale, [doubt[0].clone(), why.clone()]);
+    assert_eq!(of(None, 1000, None, gone), [why]);
     assert_eq!(of(None, 0, None, Results::default()), ["-judging…"]);
     assert_eq!(
         of(None, 0, Some(PROJECT_UNREAD), kept("*.log")),

@@ -203,7 +203,8 @@ obsolete ones.
 
 Which values of a status mean that a requirement is decided ([`done:`](model.md#which-values-mean-done))
 is the product's to say: it holds in every project that takes the type, and `tyr report --base`
-there names it when the product counts more as done.
+there names it when the product counts more as done, if the product is in the same repository or
+the model names its [version](several-projects.md#which-version-of-it).
 
 ## In CI and in an assessment
 

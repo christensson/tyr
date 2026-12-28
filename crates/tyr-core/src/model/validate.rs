@@ -277,6 +277,11 @@ fn build_fields(
             None => None,
         };
         let typed = f.kind.is_some();
+        // One written on the field has its place from the item type.
+        let enum_type = match (&f.kind, &kind) {
+            (Some(RawTypeRef::Name(n)), FieldKind::Enum(_)) => Some(format!("field_types[{n}]")),
+            _ => None,
+        };
         let label = match f.label.as_deref().map(str::trim) {
             Some("") => bail!(
                 Model,
@@ -302,6 +307,7 @@ fn build_fields(
             value_case: shown.case,
             labels: shown.labels,
             done: shown.done,
+            enum_type,
             as_written: false,
             here: None,
         });
@@ -916,7 +922,7 @@ impl Model {
                     }
                 }
                 let home = took.find(Kind::Item, &it.name).map(|t| &t.home);
-                for f in fields.iter().filter(|f| inline.contains(&f.name)) {
+                for f in fields.iter_mut().filter(|f| inline.contains(&f.name)) {
                     let FieldKind::Enum(values) = &f.kind else {
                         continue;
                     };
@@ -925,12 +931,14 @@ impl Model {
                     // One this model adds to the type is its own.
                     let from = (home.filter(|_| f.here.is_none()))
                         .map_or(String::new(), |h| format!(" (from {h})"));
-                    done_types.push(DoneType {
+                    let one = DoneType {
                         path: place(""),
                         shown: place(&from),
                         values: values.clone(),
                         done: f.done.clone(),
-                    });
+                    };
+                    f.enum_type = Some(one.path.clone());
+                    done_types.push(one);
                 }
                 let text_links = match (&it.autolinks, &autolinks) {
                     (Some(names), Some(a)) => Some(

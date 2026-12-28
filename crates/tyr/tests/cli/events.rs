@@ -202,6 +202,13 @@ fn info_with_events() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let whole = "commit 3f9a1c2, the whole run, also outside the paths given\n";
     assert!(r.stdout.contains(whole), "{}", r.stdout);
+    // The commands count the same part.
+    for command in [
+        "(`tyr coverage requirements/`)",
+        "(`tyr check requirements/`)",
+    ] {
+        assert!(r.stdout.contains(command), "{}", r.stdout);
+    }
     let j = info(&["--format", "json"]).json();
     let report = tyr(p, &[&["report"], &run[..], &["--format", "json"]].concat()).json();
     assert_eq!(j["tested"]["types"], report["verdict"]["events"]["types"]);

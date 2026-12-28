@@ -430,6 +430,8 @@ pub struct FieldDef {
     /// Its enum type's `done:`: the values that mean an item is decided (ADR 0063); empty
     /// when the type names none. [`Model::counted_fields`] says which fields are counted.
     pub done: Vec<String>,
+    /// The place of its enum type in the model file, as [`DoneType::path`] has it.
+    pub enum_type: Option<String>,
     /// Views show its name as written: converted, it would read as another field's name
     /// in a model that leaves `display.names` at its default (ADR 0037).
     pub as_written: bool,
