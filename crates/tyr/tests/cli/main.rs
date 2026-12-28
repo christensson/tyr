@@ -59,6 +59,17 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// The `file://` address of the folder `dir` (a [`common::real_path`]), as git takes it on every
+/// system: `file:///C:/…` for a Windows path.
+fn file_url(dir: &std::path::Path) -> String {
+    let path = dir.to_str().unwrap();
+    if cfg!(windows) {
+        format!("file:///{}", path.replace('\\', "/"))
+    } else {
+        format!("file://{path}")
+    }
+}
+
 /// What git prints for `args` in `dir`, trimmed.
 fn git_out(dir: &std::path::Path, args: &[&str]) -> String {
     let out = tyr_core::vcs::command_outside_repository("git")

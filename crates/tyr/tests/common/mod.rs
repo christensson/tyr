@@ -118,7 +118,9 @@ pub fn copy_dir(from: &Path, to: &Path) {
         if e.file_type().unwrap().is_dir() {
             copy_dir(&e.path(), &t);
         } else {
-            std::fs::copy(e.path(), t).unwrap();
+            // Not `fs::copy`, which keeps the time on Windows: over a committed file of the same
+            // size git would see no change.
+            std::fs::write(t, std::fs::read(e.path()).unwrap()).unwrap();
         }
     }
 }

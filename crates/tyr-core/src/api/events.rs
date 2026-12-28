@@ -854,10 +854,15 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
         }
     };
     for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
-        // The `?` of `\\?\C:\…` is no pattern.
         let raw = &plain(Path::new(raw));
-        if raw.contains(['*', '?', '[', '{']) {
-            let fixed = &raw[..raw.find(['*', '?', '[', '{']).unwrap_or(raw.len())];
+        // The `?` of a `\\?\` that stays, as before a network path, is no pattern.
+        let from = if cfg!(windows) && raw.starts_with(r"\\?\") {
+            4
+        } else {
+            0
+        };
+        if let Some(at) = raw[from..].find(['*', '?', '[', '{']) {
+            let fixed = &raw[..from + at];
             let dir = &fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)];
             let base = (bases.iter())
                 .find(|b| crate::store::is_dir(&b.join(dir)))

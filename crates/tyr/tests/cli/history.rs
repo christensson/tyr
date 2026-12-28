@@ -1923,17 +1923,6 @@ fn a_change_reaches_the_projects_that_use_it() {
     }
 }
 
-/// The `file://` address of the folder `dir` (a [`real_path`]), as git takes it on every
-/// system: `file:///C:/…` for a Windows path.
-fn file_url(dir: &std::path::Path) -> String {
-    let path = dir.to_str().unwrap();
-    if cfg!(windows) {
-        format!("file:///{}", path.replace('\\', "/"))
-    } else {
-        format!("file://{path}")
-    }
-}
-
 /// <tyr-item id="73e656f8-2513-4e43-90c3-3d7114546cd7" type="integrationtest">
 /// `log --since` a date lists the commits after the last one made by then, and names it,
 /// for the project, an item and with diffs, and goes on with `--next` from the same one; a

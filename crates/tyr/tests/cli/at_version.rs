@@ -203,12 +203,11 @@ fn a_version_that_cannot_be_read_is_refused() {
     };
     refused(&p, "v9", "v9");
     let shallow = common::real_path(d.path()).join("shallow");
-    let url = format!("file://{}", p.display());
+    let url = file_url(&p);
     let to = shallow.display().to_string();
-    if git(&p, &["clone", "-q", "--depth", "1", &url, &to]) {
-        run(&shallow, "run.log", &v1, &[11]);
-        refused(&shallow, &v1, &v1[..12]);
-    }
+    assert!(git(&p, &["clone", "-q", "--depth", "1", &url, &to]));
+    run(&shallow, "run.log", &v1, &[11]);
+    refused(&shallow, &v1, &v1[..12]);
     let good = read(&p, "tyr-model.yaml");
     write_file(&p, "tyr-model.yaml", "vcs: git\nitems: 5\n");
     release(&p, "broken");
