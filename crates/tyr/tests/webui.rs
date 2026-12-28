@@ -215,6 +215,7 @@ fn webui_serves_and_is_found_again() {
     }
 }
 
+// The other systems have one loopback address unless more are set up.
 /// <tyr-item id="dc0dd794-e9d3-45d2-b8e9-fbd4a6b40bab" type="integrationtest" runs_on="linux">
 /// With `--host 127.0.0.2`, `tyr webui --mcp` and `tyr mcp --port` print the address they
 /// listen on: the login address logs a browser in there, a second `tyr webui` finds the
@@ -224,7 +225,6 @@ fn webui_serves_and_is_found_again() {
 /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
 /// </tyr-item>
-// The other systems have one loopback address unless more are set up.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_address_printed_is_the_one_served() {
