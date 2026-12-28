@@ -453,7 +453,8 @@ fn an_item_that_cannot_be_compared() {
 /// <tyr-item id="17cd8e6b-05aa-4dce-8ba9-bcf5660cd1a6" type="integrationtest">
 /// `tyr events` names a test deleted since the run, and the command it gives shows that
 /// test: here, and of another project whose commit the run names, whose own history alone
-/// is asked.
+/// is asked. Not said to be deleted where it may be in what is not read: a file that a
+/// sparse checkout leaves out, a listed project that is not there.
 /// <tyr-link type="verifies" target="549e47d4-5a71-4939-b3b0-430240b7986d"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -507,4 +508,23 @@ fn a_test_deleted_since_the_run() {
         assert!(shown.stdout.contains("removed "), "{}", shown.stdout);
         assert!(shown.stdout.contains("The other test."), "{}", shown.stdout);
     }
+    write_file(q, "other.md", "More.\n");
+    commit(q);
+    std::fs::remove_file(q.join("other.md")).unwrap();
+    let unknown = |ok: bool| {
+        let r = tyr(q, &["events", "a.log"]);
+        let said = r
+            .stdout
+            .contains("so whether it was deleted is not known (`tyr diff ");
+        assert_eq!(said, !ok, "{}", r.stdout);
+        assert_eq!(r.stdout.contains("deleted since"), ok, "{}", r.stdout);
+    };
+    unknown(true);
+    assert!(git(q, &["update-index", "--skip-worktree", "other.md"]));
+    unknown(false);
+    assert!(git(q, &["update-index", "--no-skip-worktree", "other.md"]));
+    unknown(true);
+    let model = read(q, "tyr-model.yaml") + "externals:\n  - {id: demo/gone, path: ../gone}\n";
+    write_file(q, "tyr-model.yaml", &model);
+    unknown(false);
 }

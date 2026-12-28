@@ -26,7 +26,7 @@
         "file": "valve_test.c",
         "item": "aaaaaaaa-0000-4000-8000-000000000026",
         "line": 47,
-        "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
+        "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
         "severity": "warning"
       }
     ],
@@ -225,7 +225,7 @@
             "file": "valve_test.c",
             "item": "aaaaaaaa-0000-4000-8000-000000000026",
             "line": 47,
-            "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
+            "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
             "severity": "warning"
           }
         ]

@@ -409,6 +409,10 @@ impl Judged<'_> {
     /// it was deleted since where the version judged was made on that commit. As it was said
     /// where the commit is not known, is the version judged, or lacks it too.
     pub(super) fn name_deleted(&mut self) {
+        // An item may be in what is not read: a project that is not available, a file that a
+        // sparse checkout leaves out.
+        let all = self.world.members.len() > self.ws.project().model.externals.len()
+            && self.world.members.iter().all(Option::is_some);
         // Whether the version judged was made on that commit.
         let mut before: HashMap<usize, bool> = HashMap::new();
         for m in &self.missing {
@@ -448,7 +452,12 @@ impl Judged<'_> {
                 command.push_str(&format!(" --project {id}"));
             }
             let what = match since {
-                true => format!(", so it was deleted since (`{command}`)"),
+                true if all && head.left_out == 0 => {
+                    format!(", so it was deleted since (`{command}`)")
+                }
+                true => format!(
+                    ", but not every file and project is read here, so whether it was deleted is not known (`{command}`)"
+                ),
                 false => format!(
                     ", but that commit is not known to come before the version judged (`{command}`)"
                 ),

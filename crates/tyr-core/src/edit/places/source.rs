@@ -197,9 +197,12 @@ pub(super) fn first_in_body(doc: &TextLines, starts: &[usize], k: usize, at: usi
         let line = line_at(doc.text, ls);
         line.len() - line.trim_start().len()
     };
-    if indent(at) <= indent(starts[k]) {
+    // `{ // …` below a head stands at its edge.
+    let ls = starts[starts.partition_point(|&s| s <= at) - 1];
+    if indent(at) <= indent(starts[k]) && doc.text[ls..at].trim() != "{" {
         return false;
     }
+    let clauses = matches!(doc.format.name(), "rust" | "csharp" | "swift" | "kotlin");
     let mut head = true;
     // How many brackets are open, and how many braces.
     let (mut open, mut braces) = (0, 0);
@@ -211,6 +214,9 @@ pub(super) fn first_in_body(doc: &TextLines, starts: &[usize], k: usize, at: usi
         let end = (comments.get(n)).map_or(line.len(), |r| r.start.saturating_sub(p));
         line[..end.min(line.len())].trim()
     };
+    // How many braces are open of a value among the arguments: `{ timeout: 5 },`, `({ page }) =>`.
+    let mut value = 0;
+    let mut last = ' ';
     let mut p = starts[k];
     while let Some(c) = doc.text[p..at].chars().next() {
         if let Some(r) = within(comments, p).or_else(|| within(strings, p)) {
@@ -218,20 +224,39 @@ pub(super) fn first_in_body(doc: &TextLines, starts: &[usize], k: usize, at: usi
             continue;
         }
         p += c.len_utf8();
+        let before = last;
+        if !c.is_whitespace() {
+            last = c;
+        }
+        if head && (value > 0 || open > 0 && matches!(before, '(' | '[' | ',' | ':')) {
+            match c {
+                '{' => value += 1,
+                '}' => value -= 1,
+                _ => {}
+            }
+            if value > 0 || c == '}' {
+                continue;
+            }
+        }
         match c {
+            '[' if head => open += 1,
+            ']' if head => open -= 1,
             '(' => open += 1,
             ')' => {
                 open -= 1;
                 // `) where`
-                clause |= head && open == 0 && rest(p).split_whitespace().any(|w| w == "where");
+                clause |= clauses
+                    && head
+                    && open == 0
+                    && rest(p).split_whitespace().any(|w| w == "where");
             }
             // A `where` below a function of Rust is of its head, as is what it gives or, in
             // Java, throws.
             '\n' if open <= 0 => {
                 clause |= head
-                    && ["where", "->", "throws"]
-                        .iter()
-                        .any(|w| rest(p).starts_with(w));
+                    && (matches!(before, ',' | '=')
+                        || (["where", "->", "throws", "async"].iter())
+                            .any(|w| rest(p).starts_with(w)));
                 head &= clause;
             }
             '{' => {
@@ -252,7 +277,8 @@ pub(super) fn first_in_body(doc: &TextLines, starts: &[usize], k: usize, at: usi
             _ => {}
         }
     }
-    true
+    // Only Python has a body without a brace.
+    head || braces > 0 || doc.format.name() == "py"
 }
 
 /// The tests of the source file at `path` that have no item left once the items `gone` are

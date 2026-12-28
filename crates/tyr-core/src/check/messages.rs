@@ -48,7 +48,7 @@ pub(super) fn no_test_function(
             "{name} stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
         ),
         NoTest::Nothing => format!(
-            "{name} stands above no test function: no code follows its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
+            "{name} stands above no test function: no code follows right below its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
         ),
     }
 }

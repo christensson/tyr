@@ -3372,7 +3372,7 @@
       "cases": [
         "events-change-deleted"
       ],
-      "hash": "fd6cd191d27d6810",
+      "hash": "e17cd0710bcd9efa",
       "id": "549e47d4-5a71-4939-b3b0-430240b7986d",
       "key": "SW-EVT-22",
       "title": "A target deleted since the run",

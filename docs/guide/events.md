@@ -270,7 +270,8 @@ run.log:3:1: error[event-target-missing]: no item has the id 29311f90-…: the r
 ```
 
 `deleted since` is said only when the version judged was made on that commit; of a run from another
-branch the message says that this is not known. Without a commit, with one that tyr cannot read, on the
+branch the message says that this is not known, and so it does when an item may be in something not
+read here: a listed project that is not available, a file that a sparse checkout leaves out. Without a commit, with one that tyr cannot read, on the
 last commit, or when the commit lacks the id too, it says `deleted, or mistyped`.
 
 ### Results kept in the repository
