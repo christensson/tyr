@@ -368,7 +368,7 @@ fn copy_head(dir: &Path, to: &Path) {
         if e.path().is_dir() {
             copy_dir(&e.path(), &to.join(&name));
         } else {
-            std::fs::copy(e.path(), to.join(&name)).unwrap();
+            copy_file(&e.path(), &to.join(&name));
         }
     }
 }
@@ -424,6 +424,12 @@ const BUILT_AT_RUN_TIME: &[Code] = &[
     Code::ExternalVersionUnnamed,
 ];
 
+/// Written anew: `std::fs::copy` keeps the file's time on Windows, and git takes a file whose
+/// size and time are those it knows for unchanged, so that the head's would not be committed.
+fn copy_file(from: &Path, to: &Path) {
+    std::fs::write(to, std::fs::read(from).unwrap()).unwrap();
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
@@ -432,7 +438,7 @@ fn copy_dir(from: &Path, to: &Path) {
         if path.is_dir() {
             copy_dir(&path, &to.join(e.file_name()));
         } else if e.file_name() != "expected.json" {
-            std::fs::copy(&path, to.join(e.file_name())).unwrap();
+            copy_file(&path, &to.join(e.file_name()));
         }
     }
 }
