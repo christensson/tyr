@@ -180,6 +180,96 @@ fn self_test_refuses_a_work_tree() {
     assert!(r.stderr.contains(".git"), "{}", r.stderr);
 }
 
+/// What a run on a team's cases gave.
+struct TeamRun {
+    code: i32,
+    results: Value,
+    /// The cases' `expected.json` afterwards, by the case's name.
+    expected: std::collections::BTreeMap<String, String>,
+}
+
+impl TeamRun {
+    /// The verdict of the case `name` and the first thing that differed.
+    fn case(&self, name: &str) -> (&str, &str) {
+        let cases = self.results["team_cases"].as_array().unwrap();
+        let c = (cases.iter().find(|c| c["case"] == name)).unwrap_or_else(|| panic!("no {name}"));
+        let first = c["differences"][0].as_str().unwrap_or_default();
+        (c["verdict"].as_str().unwrap(), first)
+    }
+}
+
+/// The directory of tyr's own cases.
+fn tyrs_cases() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases")
+}
+
+/// `tyr self-test --cases DIR --bless` on the team's cases of the two tests below, run
+/// once for both: each run also runs tyr's own cases, which takes many seconds.
+fn team_run() -> &'static TeamRun {
+    static RUN: std::sync::OnceLock<TeamRun> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| {
+        let t = tempfile::tempdir().unwrap();
+        let dir = real_path(t.path());
+        let own = |case: &str| read(&tyrs_cases(), &format!("{case}/expected.json"));
+        let wrong = wrong_line(&own("fingerprint-differs"));
+        // A report beside `expects` contradicts it.
+        let reports = own("link-cycle").replacen('{', "{\"expects\": \"error\",", 1);
+        let cases = [
+            (
+                "good",
+                "fingerprint-differs",
+                Some(own("fingerprint-differs")),
+            ),
+            ("wrong", "fingerprint-differs", Some(wrong)),
+            ("new", "fingerprint-differs", None),
+            ("typo", "fingerprint-differs", Some(TYPO.into())),
+            (
+                "about-it",
+                "link-cycle",
+                Some(r#"{"args": ["nowhere"], "expects": "error"}"#.into()),
+            ),
+            ("mistyped", "link-cycle", Some(MISTYPED.into())),
+            (
+                "no-error",
+                "link-cycle",
+                Some(r#"{"args": [], "expects": "error"}"#.into()),
+            ),
+            (
+                "other",
+                "link-cycle",
+                Some(r#"{"args": [], "expects": "eror"}"#.into()),
+            ),
+            ("reports", "link-cycle", Some(reports)),
+        ];
+        let file = |name: &str| dir.join("acc").join(name).join("expected.json");
+        for (name, from, expected) in &cases {
+            copy_dir(&tyrs_cases().join(from), &dir.join("acc").join(name));
+            match expected {
+                Some(text) => std::fs::write(file(name), text).unwrap(),
+                None => std::fs::remove_file(file(name)).unwrap(),
+            }
+        }
+        let args = ["self-test", "--cases", "acc", "--bless", "--format", "json"];
+        let r = tyr(&dir, &args);
+        let text = |name: &str| std::fs::read_to_string(file(name)).unwrap();
+        TeamRun {
+            code: r.code,
+            results: r.json()["results"].clone(),
+            expected: (cases.iter())
+                .map(|(name, ..)| (name.to_string(), text(name)))
+                .collect(),
+        }
+    })
+}
+
+/// `expected` with one line changed.
+fn wrong_line(expected: &str) -> String {
+    expected.replacen("\"line\": ", "\"line\": 1", 1)
+}
+
+const TYPO: &str = "{\"args\": [\"--stric\"]}\n";
+const MISTYPED: &str = r#"{"args": ["nowhere"]}"#;
+
 /// <tyr-item id="90424e3f-5fee-4db0-97a9-d7edca556b4f" type="integrationtest">
 /// `tyr self-test --cases DIR --bless` runs a team's cases beside tyr's and reports them
 /// apart: a copy of a case passes; a copy whose expected report has one line changed
@@ -190,53 +280,27 @@ fn self_test_refuses_a_work_tree() {
 /// </tyr-item>
 #[test]
 fn self_test_runs_and_blesses_a_teams_cases() {
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
-    for name in ["good", "wrong", "new", "typo"] {
-        copy_dir(
-            &cases.join("fingerprint-differs"),
-            &dir.join("acc").join(name),
-        );
-    }
-    let original =
-        std::fs::read_to_string(cases.join("fingerprint-differs/expected.json")).unwrap();
-    let wrong = original.replacen("\"line\": ", "\"line\": 1", 1);
-    std::fs::write(dir.join("acc/wrong/expected.json"), &wrong).unwrap();
-    std::fs::remove_file(dir.join("acc/new/expected.json")).unwrap();
-    std::fs::write(
-        dir.join("acc/typo/expected.json"),
-        "{\"args\": [\"--stric\"]}\n",
-    )
-    .unwrap();
-    let r = tyr(
-        &dir,
-        &["self-test", "--cases", "acc", "--bless", "--format", "json"],
-    );
-    assert_eq!(r.code, 1, "{}", r.stderr);
-    let report = r.json();
-    let results = &report["results"];
-    assert_eq!(results["verdict"], "fail");
-    assert_eq!(results["failed"], 0, "tyr's own cases pass");
-    let team: Vec<(&str, &str)> = (results["team_cases"].as_array().unwrap().iter())
-        .map(|c| (c["case"].as_str().unwrap(), c["verdict"].as_str().unwrap()))
+    let run = team_run();
+    assert_eq!(run.code, 1);
+    assert_eq!(run.results["verdict"], "fail");
+    assert_eq!(run.results["failed"], 0, "tyr's own cases pass");
+    let names: Vec<&str> = (run.results["team_cases"].as_array().unwrap().iter())
+        .map(|c| c["case"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        team,
-        [
-            ("good", "pass"),
-            ("new", "blessed"),
-            ("typo", "fail"),
-            ("wrong", "fail")
-        ]
-    );
-    let typo = results["team_cases"][2]["differences"][0].as_str().unwrap();
+    let given: Vec<&String> = run.expected.keys().collect();
+    assert_eq!(names, given);
+    assert_eq!(run.case("good").0, "pass");
+    assert_eq!(run.case("new").0, "blessed");
+    let (verdict, typo) = run.case("typo");
+    assert_eq!(verdict, "fail");
     assert!(typo.contains("do not take --stric"), "{typo}");
-    let differs = results["team_cases"][3]["differences"][0].as_str().unwrap();
+    let (verdict, differs) = run.case("wrong");
+    assert_eq!(verdict, "fail");
     assert!(differs.starts_with("check:\n"), "{differs}");
     assert!(differs.contains("\n-       \"line\": 1"), "{differs}");
-    assert_eq!(read(&dir, "acc/wrong/expected.json"), wrong);
-    assert_eq!(read(&dir, "acc/new/expected.json"), original);
+    let original = read(&tyrs_cases(), "fingerprint-differs/expected.json");
+    assert_eq!(run.expected["wrong"], wrong_line(&original));
+    assert_eq!(run.expected["new"], original);
 }
 
 /// <tyr-item id="036d9aaf-80da-40b1-aa8c-da9b8960c455" type="integrationtest">
@@ -249,70 +313,38 @@ fn self_test_runs_and_blesses_a_teams_cases() {
 /// </tyr-item>
 #[test]
 fn self_test_does_not_bless_only_errors() {
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
-    for (name, expected) in [
-        ("about-it", r#"{"args": ["nowhere"], "expects": "error"}"#),
-        ("mistyped", r#"{"args": ["nowhere"]}"#),
-        ("no-error", r#"{"args": [], "expects": "error"}"#),
-        ("other", r#"{"args": [], "expects": "eror"}"#),
-    ] {
-        copy_dir(&cases.join("link-cycle"), &dir.join("acc").join(name));
-        std::fs::write(dir.join("acc").join(name).join("expected.json"), expected).unwrap();
-    }
-    let run = |more: &[&str]| {
-        let mut args = vec!["self-test", "--cases", "acc", "--format", "json"];
-        args.extend(more);
-        let r = tyr(&dir, &args).json();
-        let team = r["results"]["team_cases"].as_array().unwrap().clone();
-        let of = |c: &serde_json::Value| {
-            let first = c["differences"][0].as_str().unwrap_or_default();
-            (
-                c["verdict"].as_str().unwrap().to_string(),
-                first.to_string(),
-            )
-        };
-        team.iter().map(of).collect::<Vec<_>>()
-    };
-    let r = run(&["--bless"]);
-    assert_eq!(r[0].0, "blessed", "{r:?}");
-    for (k, want) in [
+    let run = team_run();
+    assert_eq!(run.case("about-it").0, "blessed");
+    for (name, want) in [
         (
-            1,
+            "mistyped",
             "every command gave an error: no file or directory 'nowhere'",
         ),
-        (1, "add `\"expects\": \"error\"` to expected.json"),
-        (2, "but not every command gave only an error"),
-        (3, "`expects` takes only \"error\", not \"eror\""),
+        ("mistyped", "add `\"expects\": \"error\"` to expected.json"),
+        ("no-error", "but not every command gave only an error"),
+        ("other", "`expects` takes only \"error\", not \"eror\""),
+        ("reports", "holds a report that is none"),
     ] {
+        let (verdict, why) = run.case(name);
         assert!(
-            r[k].0 == "fail" && r[k].1.contains(want),
-            "{want}: {:?}",
-            r[k]
+            verdict == "fail" && why.contains(want),
+            "{name}: {want}: {verdict} {why}"
         );
     }
-    assert_eq!(
-        read(&dir, "acc/mistyped/expected.json"),
-        r#"{"args": ["nowhere"]}"#
-    );
-    let blessed = read(&dir, "acc/about-it/expected.json");
+    assert_eq!(run.expected["mistyped"], MISTYPED);
+    let blessed = &run.expected["about-it"];
     assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
     // As `--bless` wrote it before it refused.
     let before = blessed.replace("  \"expects\": \"error\",\n", "");
-    assert_ne!(before, blessed);
-    std::fs::write(dir.join("acc/mistyped/expected.json"), before).unwrap();
-    // A report beside `expects` contradicts it.
-    let own = read(&cases, "link-cycle/expected.json");
-    let own = own.replacen('{', "{\"expects\": \"error\",", 1);
-    std::fs::write(dir.join("acc/other/expected.json"), own).unwrap();
-    let r = run(&[]);
-    assert!(
-        r[3].0 == "fail" && r[3].1.contains("holds a report that is none"),
-        "{r:?}"
-    );
-    for name in ["no-error", "other"] {
-        std::fs::remove_dir_all(dir.join("acc").join(name)).unwrap();
+    assert_ne!(before, *blessed);
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    for (name, expected) in [("about-it", blessed), ("mistyped", &before)] {
+        copy_dir(
+            &tyrs_cases().join("link-cycle"),
+            &dir.join("acc").join(name),
+        );
+        std::fs::write(dir.join("acc").join(name).join("expected.json"), expected).unwrap();
     }
     let r = tyr(&dir, &["self-test", "--cases", "acc"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);

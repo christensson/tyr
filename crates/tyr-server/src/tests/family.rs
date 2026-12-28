@@ -499,31 +499,43 @@ async fn a_family_answers_as_a_fresh_load() {
     let number =
         |name: &str, or: usize| (std::env::var(name).ok()).map_or(or, |v| v.parse().unwrap());
     let (first, seeds) = (number("TYR_FAMILY_FIRST", 1), number("TYR_FAMILY_SEEDS", 2));
+    // Side by side: each has a family and a server of its own.
+    let mut runs = tokio::task::JoinSet::new();
     for seed in first..first + seeds {
-        let f = Family::new(4);
-        // Opened from the product, or from a variant that takes a definition.
-        let hub = f.serve_from(["product", "v3"][seed % 2]).await;
-        let mut dice = Dice(seed as u64);
-        for step in 1..=number("TYR_FAMILY_STEPS", 12) {
-            let (what, wrote) = change(&f, &hub, &mut dice, step).await;
-            let when = format!("seed {seed}, step {step}, {what}");
-            if let Some(p) = wrote.and_then(|id| hub.project(&id).ok())
-                && p.served().broken.is_none()
-                && when.ends_with("None")
-            {
-                let (hub, when) = (hub.clone(), format!("{when}, at once"));
-                blocking(move || same_as_fresh(&hub, &[p], &when)).await;
-            }
-            // The look finds every change but a first tag written in place, which is for the
-            // walk; now and then the walk finds the others too.
-            match what.contains("plain") || dice.below(3) == 0 {
-                true => hub.rescan(Source::Disk).await,
-                false => look(&hub).await,
-            }
-            let of = hub.projects();
-            let hub = hub.clone();
-            blocking(move || same_as_fresh(&hub, &of, &when)).await;
+        runs.spawn(family_changes(seed, number("TYR_FAMILY_STEPS", 12)));
+    }
+    while let Some(run) = runs.join_next().await {
+        if let Err(e) = run {
+            std::panic::resume_unwind(e.into_panic());
         }
+    }
+}
+
+/// A served family after each of `steps` changes, chosen by `seed`, against a fresh load.
+async fn family_changes(seed: usize, steps: usize) {
+    let f = Family::new(4);
+    // Opened from the product, or from a variant that takes a definition.
+    let hub = f.serve_from(["product", "v3"][seed % 2]).await;
+    let mut dice = Dice(seed as u64);
+    for step in 1..=steps {
+        let (what, wrote) = change(&f, &hub, &mut dice, step).await;
+        let when = format!("seed {seed}, step {step}, {what}");
+        if let Some(p) = wrote.and_then(|id| hub.project(&id).ok())
+            && p.served().broken.is_none()
+            && when.ends_with("None")
+        {
+            let (hub, when) = (hub.clone(), format!("{when}, at once"));
+            blocking(move || same_as_fresh(&hub, &[p], &when)).await;
+        }
+        // The look finds every change but a first tag written in place, which is for the
+        // walk; now and then the walk finds the others too.
+        match what.contains("plain") || dice.below(3) == 0 {
+            true => hub.rescan(Source::Disk).await,
+            false => look(&hub).await,
+        }
+        let of = hub.projects();
+        let hub = hub.clone();
+        blocking(move || same_as_fresh(&hub, &of, &when)).await;
     }
 }
 
