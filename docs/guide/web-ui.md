@@ -276,7 +276,8 @@ file and line, to open it in your editor.
   They belong to the project you started it in, so with another project chosen in the top bar the view
   shows no results.
 - `tyr webui --events` for a project whose web UI runs already opens it when it shows the same
-  files. With others it says so: stop the running one (Ctrl+C) and start again.
+  files, also when you name them from another directory. With others it says so: stop the running
+  one (Ctrl+C) and start again.
 
 ### Review
 

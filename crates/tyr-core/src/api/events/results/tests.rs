@@ -284,6 +284,109 @@ fn files_named_from_anywhere_are_found() {
     assert_eq!(command_word("a run.log"), "\"a run.log\"");
 }
 
+/// <tyr-item id="c2f8b17d-94a3-4d6e-b0c5-17e3a85d6f04" type="unittest">
+/// A result file, or a pattern, has one place however it is spelled and from wherever it is
+/// named: with `/` or `\` on Windows, with `.` and `..`; `..` after a link stays, since it is
+/// another folder there, and so does all of a path that keeps its `\\?\`.
+/// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_file_has_one_place_however_it_is_named() {
+    // `link` stands for a link, in whose place `..` is another folder.
+    let spelt = |path: &str, windows| one_spelling(path, windows, |dir| !dir.ends_with("link"));
+    for (path, one) in [
+        (r"C:\p\test-results/run.log", r"C:\p\test-results\run.log"),
+        (
+            r"c:/p/.\test-results//run.log",
+            r"C:\p\test-results\run.log",
+        ),
+        (
+            r"C:\p\link\../test-results/*.log",
+            r"C:\p\test-results\*.log",
+        ),
+        (r"C:\..\p\.", r"C:\p"),
+        (r"\\host\share/../p\../a.log", r"\\host\share\a.log"),
+        (r"\\?\C:\p\a/b\..\c", r"\\?\C:\p\a/b\..\c"),
+    ] {
+        assert_eq!(spelt(path, true), one, "{path}");
+        assert_eq!(spelt(one, true), one);
+    }
+    for (path, one) in [
+        ("/p/./logs//a.log", "/p/logs/a.log"),
+        ("/p/more/../logs/*.log", "/p/logs/*.log"),
+        ("/p/a/b/../../../../logs/a.log", "/logs/a.log"),
+        ("/p/link/../logs/a.log", "/p/link/../logs/a.log"),
+        ("/p/link/../../a.log", "/p/link/../../a.log"),
+        (r"/p/a\b.log", r"/p/a\b.log"),
+    ] {
+        assert_eq!(spelt(path, false), one, "{path}");
+        assert_eq!(spelt(one, false), one);
+    }
+
+    // As the files of a project, from its folder and from one in it.
+    let (_d, dir) = two_tests();
+    write(&dir.join("logs/a.log"), RUN, LONG_AGO);
+    let at = |from: &Path, name: &str| places(&opened(from), &named(&[name]));
+    let one = at(&dir, "logs/a.log");
+    for name in ["./logs/a.log", "logs//a.log", "logs/../logs/./a.log"] {
+        assert_eq!(at(&dir, name), one, "{name}");
+    }
+    for name in ["a.log", "./a.log", "../logs/a.log"] {
+        assert_eq!(at(&dir.join("logs"), name), one, "{name}");
+    }
+    assert_ne!(at(&dir, "logs/b.log"), one);
+    #[cfg(unix)]
+    {
+        // Another file with the same words: `..` of a link is not the folder it stands in.
+        let other = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(other.path().join("in")).unwrap();
+        std::fs::create_dir(other.path().join("logs")).unwrap();
+        write(&other.path().join("logs/a.log"), RUN, LONG_AGO);
+        std::os::unix::fs::symlink(other.path().join("in"), dir.join("link")).unwrap();
+        assert_ne!(at(&dir, "link/../logs/a.log"), one);
+    }
+}
+
+/// <tyr-item id="d1c7e0a6-3b52-4f0e-8a94-6e2b9f41c705" type="unittest">
+/// A change of a file is seen, and judged, however the file or its pattern was named, with
+/// either separator where the system has two.
+/// <tyr-link type="verifies" target="1316a5ad-b88a-44eb-b351-83e4d5edbe13"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_is_seen_however_the_file_is_named() {
+    let (_d, dir) = two_tests();
+    let log = dir.join("logs/a.log");
+    let mut names = vec![
+        "logs/a.log".to_string(),
+        "./logs/../logs//a.log".into(),
+        "logs/*.log".into(),
+        log.display().to_string(),
+    ];
+    if cfg!(windows) {
+        names.extend([r"logs\a.log".into(), r".\logs\*.log".into()]);
+        names.push(plain(&log).replace('\\', "/"));
+        names.push(plain(&log).to_lowercase());
+    }
+    for name in &names {
+        let ws = opened(&dir);
+        let args = named(&[name]);
+        write(&log, &(RUN.to_string() + &event(0x12, "failed")), LONG_AGO);
+        let mut watch = Watch::default();
+        watch.judged(Files::find(&ws, &args));
+        assert!(judged(&ws, &[name]).failed, "{name}");
+        let look = |w: &Watch, walk| w.files().unwrap().again(&ws, &args, walk);
+        assert_eq!(watch.looked(&look(&watch, false)), Next::Stands, "{name}");
+        // Of the same length: only its time tells.
+        let passed = RUN.to_string() + &event(0x12, "passed");
+        write(&log, &passed, LONG_AGO / 2);
+        for walk in [false, true] {
+            let now = look(&watch, walk);
+            let next = watch.clone().looked(&now);
+            assert_eq!(next, Next::Judge { changed: true }, "{name}");
+        }
+    }
+}
+
 /// <tyr-item id="a4b0c0f1-5d8e-4a37-9b61-2f0d7c3e5a04" type="unittest">
 /// The row selected before is found again after a run is judged anew: the same item below the
 /// same one, though rows came before it, also where a test stands at two items; else none.

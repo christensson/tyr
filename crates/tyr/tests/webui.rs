@@ -1597,7 +1597,7 @@ fn webui_shows_the_results_of_the_files_named() {
     assert!(shown.results.command.contains(" run.log"), "{v}");
 
     // The same files, by another name; and none named.
-    let same = [&web[..], &["test-results/run.log", "SW-BRK-1"]].concat();
+    let same = [&web[..], &["./test-results/run.log", "SW-BRK-1"]].concat();
     let again = start(d.path(), runtime.path(), &same, 2);
     let lines = again.lines.concat();
     assert!(lines.contains(&format!("127.0.0.1:{port}/")), "{lines}");

@@ -22,6 +22,7 @@ use crate::api::coverage::may_be_in_line;
 use crate::api::{Workspace, command_word};
 use crate::diagnostic::{Code, Severity};
 use crate::disk::{Stamp, racy};
+use crate::store::Stands;
 
 /// The files a person named, and the version to judge them at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -411,12 +412,63 @@ pub fn places(ws: &Workspace, args: &ResultsArgs) -> Vec<String> {
             let raw = &plain(Path::new(raw));
             let at = glob_dir(raw).unwrap_or(raw);
             let base = (bases.iter()).find(|b| crate::store::exists(&b.join(at)));
-            plain(&base.unwrap_or(&bases[0]).join(raw))
+            let whole = plain(&base.unwrap_or(&bases[0]).join(raw));
+            one_spelling(&whole, cfg!(windows), |dir| {
+                matches!(crate::store::stands(Path::new(dir)), Some(Stands::Folder))
+            })
         })
         .collect();
     out.sort();
     out.dedup();
     out
+}
+
+/// The whole path or pattern `path` as every other spelling of it gives it: one separator
+/// between two parts, on Windows `\\` and a capital drive letter, no `.`, and no `..` where that
+/// means the same. Windows takes `..` for the part before it by the text alone; elsewhere the
+/// part before it must be a folder (`is_folder`), not a link, whose `..` is somewhere else. A
+/// path that keeps its `\\?\` stays as it is: after it every part means itself. On text only, so
+/// that it works the same on every platform. Upper and lower case count: whether they name the
+/// same file is up to each folder.
+fn one_spelling(path: &str, windows: bool, is_folder: impl Fn(&str) -> bool) -> String {
+    if windows && path.starts_with(r"\\?\") {
+        return path.to_string();
+    }
+    let separates = |c: char| c == '/' || (windows && c == '\\');
+    let sep = if windows { "\\" } else { "/" };
+    let mut rest = path;
+    let mut root = String::new();
+    // Parts that `..` never leaves: a network path's server and share.
+    let mut fixed = 0;
+    let drive = path.as_bytes();
+    if windows && drive.len() > 1 && drive[0].is_ascii_alphabetic() && drive[1] == b':' {
+        root = path[..2].to_ascii_uppercase();
+        rest = &path[2..];
+    } else if windows && path.starts_with(separates) && path[1..].starts_with(separates) {
+        root.push_str(sep);
+        fixed = 2;
+    }
+    let rooted = rest.starts_with(separates);
+    if rooted {
+        root.push_str(sep);
+    }
+    let whole = |parts: &[&str]| format!("{root}{}", parts.join(sep));
+    let mut parts: Vec<&str> = Vec::new();
+    for part in rest.split(separates).filter(|p| !p.is_empty()) {
+        match part {
+            _ if parts.len() < fixed => parts.push(part),
+            "." => {}
+            ".." if parts.len() == fixed && rooted => {}
+            ".." if parts.len() > fixed
+                && parts.last() != Some(&"..")
+                && (windows || is_folder(&whole(&parts))) =>
+            {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    whole(&parts)
 }
 
 fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Results> {
