@@ -505,7 +505,8 @@ pub enum Command {
 
     /// Remove links: FROM [LINKTYPE] TO….
     ///
-    /// Without LINKTYPE, links of every type are removed. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
+    /// Without LINKTYPE, links of every type are removed. With several TO, FROM is still one
+    /// item, and its link to each of them goes: when one is missing, nothing is written. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Unlink(UnlinkCli),
 
     /// Change fields of items: NAME=VALUE, and one's title or text.

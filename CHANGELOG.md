@@ -680,6 +680,13 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr unlink` (MCP `tyr_unlink`) removes every link it is asked to, or none: a TO that FROM has no
+  link to is an error naming both, and nothing is written. `tyr unlink T-1 T-2 SW-1`, meant as both
+  tests' link to SW-1, removed one, said "1 pair without such a link" and ended with 0; now it
+  gives the two commands that were meant. **A script that relied on exit code 0 when some of the links
+  were gone already gets 2.** `unchanged` in the JSON of several links stays, and is 0 for `unlink`.
+  Its messages name items by key or as you typed them, no longer by an id you did not type, and it also
+  removes a link that is written with its target's key.
 - In C and C++, `--line N` of `tyr create` and `tyr move` (MCP `line`) puts the item above the
   whole declaration or statement that line N belongs to, with its return type, template head,
   attributes and arguments, whichever of its lines is given; `code_below`, `place` and the

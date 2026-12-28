@@ -3525,3 +3525,52 @@ fn an_answer_to_go_on_from() {
         "{said}"
     );
 }
+
+/// <tyr-item id="bbf539ff-c0f2-430b-b906-b15fe1d4ac11" type="integrationtest">
+/// `tyr_unlink` with several `from`, one of which has no link to `to`, is an error that names
+/// the pair and writes nothing; without that one the links go, and none is counted as left.
+/// Where a target holds the link, the refusal gives the tool calls that remove it.
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn unlink_takes_out_every_link_or_none() {
+    let d = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_link", json!({"from": "SW-BRK-2", "to": "SYS-BRK-1"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let was = std::fs::read_to_string(&file).unwrap();
+    let all = json!({"from": ["SW-BRK-1", "SW-BRK-2", "SYS-BRK-2"], "to": ["SYS-BRK-1"]});
+    let r = c.call("tyr_unlink", all);
+    let error = &r["structuredContent"]["error"];
+    assert_eq!(
+        (&r["isError"], &error["kind"]),
+        (&true.into(), &"not-found".into()),
+        "{r}"
+    );
+    assert_eq!(
+        error["message"], "nothing was changed: SYS-BRK-2 has no link to SYS-BRK-1",
+        "{r}"
+    );
+    let r = c.call(
+        "tyr_unlink",
+        json!({"from": "SW-BRK-1", "to": ["SW-BRK-2", "SYS-BRK-1"]}),
+    );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains(
+            "but SW-BRK-2 links to SYS-BRK-1: `tyr_unlink (SW-BRK-1, SYS-BRK-1)`, \
+             `tyr_unlink (SW-BRK-2, SYS-BRK-1)`"
+        ),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
+    let both = json!({"from": ["SW-BRK-1", "SW-BRK-2"], "to": ["SYS-BRK-1"]});
+    let r = c.call("tyr_unlink", both);
+    let done = &r["structuredContent"];
+    assert_eq!(
+        (&done["links"], &done["unchanged"]),
+        (&2.into(), &0.into()),
+        "{r}"
+    );
+}

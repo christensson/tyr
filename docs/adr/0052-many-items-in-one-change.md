@@ -35,6 +35,11 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
   model's way to say a field does not count.
 - **Links that are there already are counted, not refused**, when linking many: "all of
   these shall refine X" is then true whichever had the link.
+- **A link to remove that is not there refuses the call**, naming the pair (it was counted at
+  first). `tyr unlink T-1 T-2 R-1` reads as one source and two targets; meant as two sources
+  it removed one link, counted the other pair and ended with 0, so T-2 kept its link unseen.
+  The refusal gives the commands for that. A link whose target is gone, obsolete or in a project
+  that is not available is there, and is removed.
 - **One pass per file** (`edit/many.rs`): a file is parsed once however many of its items
   change, and written once, with the bytes the changes one by one would write. When keys
   change, the references that show them are in the same write (ADR 0015).

@@ -1,6 +1,6 @@
 //! `tyr link` and `tyr unlink`.
 
-use crate::{Result, bail, err};
+use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace};
@@ -8,6 +8,7 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 
 pub(super) mod many;
+mod removing;
 pub use many::{LinkChange, LinkManyResult};
 
 /// What `link` takes: every item of `from` is linked to every item of `to`.
@@ -45,18 +46,18 @@ pub struct LinkArgs {
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnlinkArgs {
-    /// The items the links are written in.
+    /// The items holding the links.
     #[serde(deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub from: Vec<String>,
-    /// Without it, links of every type go.
+    /// Default: links of any type.
     #[serde(default)]
     pub link_type: Option<String>,
     /// The targets.
     #[serde(deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub to: Vec<String>,
-    /// The `hash`es of `from`: refused if one changed since.
+    /// The `hash`es of `from`: refused if one changed.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -126,7 +127,7 @@ pub struct LinkResult {
     pub from: ItemSummary,
     pub link_types: Vec<String>,
     pub to: ItemSummary,
-    /// False when nothing changed (the link already existed, or there was none to remove).
+    /// False when nothing changed: the link existed already.
     pub changed: bool,
     /// The new link is of a reviewed type and records the target as it is now: it counts as
     /// reviewed until the target changes.
@@ -445,50 +446,23 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     let f = ws.resolve_own(&args.from, "remove a link from")?;
     ws.check_expected(f, args.expected.as_deref())?;
     let from = ws.item(f);
-    // The target may no longer exist (a dangling link) or its project may be unavailable:
-    // accept a raw id then.
-    let (to_id, to_summary) = match ws.resolve_named(&args.to) {
-        Ok(t) => {
-            let s = ws.summary_ref(t);
-            (s.id.clone(), s)
-        }
-        Err(e) => {
-            let canon = crate::scan::canonical_id(&args.to);
-            if let Some(l) = from.links.iter().find(|l| l.target == canon) {
-                (
-                    canon.clone(),
-                    ItemSummary::missing(&canon, l.project.clone()),
-                )
-            } else {
-                return Err(e);
-            }
-        }
+    let (link_type, to) = (args.link_type.as_deref(), [args.to.clone()]);
+    // The target may no longer exist (a dangling link), or its project be unavailable.
+    let to = removing::targets(ws, &[], &to)?;
+    let named = removing::Named {
+        from: &[f],
+        words: std::slice::from_ref(&args.from),
+        to: &to,
+        link_type,
     };
-    let have: Vec<&str> = from
-        .links
-        .iter()
-        .filter(|l| l.target == to_id)
-        .map(|l| l.link_type.as_str())
-        .collect();
-    if have.is_empty() {
-        return Err(err!(
-            NotFound,
-            "{} has no link to {}",
-            from.short_id(),
-            to_summary.short_id
-        ));
-    }
-    if let Some(t) = &args.link_type
-        && !have.contains(&t.as_str())
-    {
-        bail!(
-            NotFound,
-            "{} has no '{t}' link to {} (it has: {})",
-            from.short_id(),
-            to_summary.short_id,
-            have.join(", ")
-        );
-    }
+    named.all_linked(ws)?;
+    let to = &to[0];
+    let links = to.links(&ws.snapshot().world(), from, link_type);
+    let to_id = to.id.clone();
+    let to_summary = match to.item {
+        Some(r) => ws.summary_ref(r),
+        None => ItemSummary::missing(&to_id, links[0].project.clone()),
+    };
     // The check before, for the source and a local target, to report only what changed.
     let mut ids = vec![from.id.as_str()];
     if to_summary.project.is_none() && to_summary.line > 0 {
@@ -499,18 +473,15 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     } else {
         ws.findings(&ids, false, true)?
     };
-    let removed = crate::edit::remove_link(
-        &ws.project().model,
-        &from.path,
-        &from.id,
-        args.link_type.as_deref(),
-        &to_id,
-    )?;
-    let fresh = if removed.is_empty() {
-        None
-    } else {
-        ws.after_write()
+    let change = crate::edit::ItemChanges {
+        id: from.id.clone(),
+        changes: removing::Target::changes(&links, link_type),
     };
+    let removed = crate::edit::change_items(&ws.project().model, &from.path, &[change])?;
+    if removed.iter().flatten().all(|n| *n == 0) {
+        return Err(removing::gone_since(ws, f, &args.from, to));
+    }
+    let fresh = ws.after_write();
     let findings = match &fresh {
         Some(now) if !args.quiet => {
             super::new_findings(&before, now.findings(&ids, false, true).unwrap_or_default())
@@ -524,8 +495,8 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         .unwrap_or(to_summary);
     Ok(LinkResult {
         from: now.summary_of(&from.id).unwrap_or_else(|| ws.summary(f)),
-        changed: !removed.is_empty(),
-        link_types: removed,
+        changed: true,
+        link_types: links.iter().map(|l| l.link_type.clone()).collect(),
         to: to_summary,
         reviewed: false,
         unreviewed: false,

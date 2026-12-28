@@ -245,7 +245,7 @@ What was read shall be compared before anything is written: a new item never goe
 
 ### Remove links
 
-`tyr unlink` shall remove the matching links, together with the lines they occupied; a link to an item that does not exist shall be named by its target as written (not cut to an id's length).
+`tyr unlink` shall remove the matching links, together with the lines they occupied; a link to an item that does not exist shall be named by its target as written (not cut to an id's length). It shall remove a link whose target is gone, obsolete, in a project that is not available or written as its key, and every copy of a link written twice. An item without such a link to a TO shall be refused with an error naming both, each by its key or, without one, as the user named it.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-2</tyr-field>
@@ -259,7 +259,7 @@ What was read shall be compared before anything is written: a new item never goe
 
 ### Links between many items
 
-With several TO (MCP: several `from`, several `to`), `tyr link` shall link every source to every target, and with `-q QUERY` in place of FROM every item the query finds, as `tyr set` takes one (SW-EDIT-25); `tyr unlink` shall take several TO. The word before TO shall be the link type when the model has one of that name. It shall be all or nothing: when one link may not be written, nothing is, and the items in the way are named with why. A link that exists, or one to remove that is not there, shall be counted, not refused, but removing none at all shall be. The answer shall give the number of links, items and files, the links by type and target, how many record their target as reviewed or need a review, and what the change added to the check's report by code. A call for one source and one target shall answer as before.
+With several TO (MCP: several `from`, several `to`), `tyr link` shall link every source to every target, and with `-q QUERY` in place of FROM every item the query finds, as `tyr set` takes one (SW-EDIT-25); `tyr unlink` shall take several TO. The word before TO shall be the link type when the model has one of that name. It shall be all or nothing: when one link may not be written, nothing is, and the items in the way are named with why. A link that exists shall be counted, not refused. One to remove that is not there shall be refused, and nothing written: the error shall name each such pair, at most ten and then their number, and, where the TO without a link has one itself to the last TO, or else to a FROM, the `tyr unlink` commands that remove those links; likewise where the link type stands after several items. The answer shall give the number of links, items and files, the links by type and target, how many record their target as reviewed or need a review, and what the change added to the check's report by code. A call for one source and one target shall answer as before.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-3</tyr-field>

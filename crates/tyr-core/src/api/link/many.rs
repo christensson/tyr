@@ -1,16 +1,17 @@
 //! `link` and `unlink` of many items (ADR 0052): every item of `from` with every item of
-//! `to`, all or nothing. A link that is there already, or none to remove, is counted.
+//! `to`, all or nothing. A link to write that is there already is counted; one to remove
+//! that is not there refuses the call ([`removing`]).
 
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::{LinkOne, Target};
+use super::{LinkOne, removing};
 use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount};
 use crate::api::set::many::{plan_all, write_all};
 use crate::edit::{Change, FilesPlan};
-use crate::{Result, bail, err};
+use crate::{Result, bail};
 
 /// How many different links the answer lists, and how many sources each names.
 const GROUPS: usize = 50;
@@ -36,7 +37,7 @@ pub struct LinkManyResult {
     /// How many items and files they are in.
     pub items: usize,
     pub files: usize,
-    /// How many pairs of items had the link already, or none to remove.
+    /// How many of the links were there already. `unlink` has none to count.
     pub unchanged: usize,
     /// How many obsolete items the query finds that were left out.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
@@ -155,7 +156,7 @@ fn write(
 
 /// The links a call adds, and the files with them made in memory.
 pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, FilesPlan)> {
-    let mut to: Vec<Target> = Vec::new();
+    let mut to: Vec<super::Target> = Vec::new();
     for t in args.to {
         let t = super::resolve_target(ws, t)?;
         if !to.iter().any(|o| o.item == t.item) {
@@ -250,56 +251,33 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     if !chosen.refused.is_empty() {
         return Err(chosen::in_the_way(total, chosen.refused));
     }
-    // The ids to remove links to, each with its name.
-    let mut to: Vec<(String, String)> = Vec::new();
-    for t in args.to {
-        let (id, name) = match ws.resolve_named(t) {
-            Ok(r) => (ws.summary_ref(r).id, ws.name_across(r)),
-            // Gone, or its project is: by the id a link is written with.
-            Err(e) => {
-                let id = crate::scan::canonical_id(t);
-                let links = |i: &&usize| ws.item(**i).links.iter().any(|l| l.target == id);
-                if !chosen.items.iter().any(|i| links(&i)) {
-                    return Err(e);
-                }
-                (id, t.clone())
-            }
-        };
-        if !to.iter().any(|(o, _)| *o == id) {
-            to.push((id, name));
-        }
-    }
+    let to = removing::targets(ws, args.from, args.to)?;
+    let named = removing::Named {
+        from: &chosen.items,
+        words: args.from,
+        to: &to,
+        link_type: args.link_type,
+    };
+    named.all_linked(ws)?;
+    let names: Vec<String> = (to.iter())
+        .map(|t| (t.item).map_or(t.typed.to_string(), |r| ws.name_across(r)))
+        .collect();
+    let w = ws.snapshot().world();
     let mut plan = Plan::default();
-    let mut unchanged = 0;
     for &f in &chosen.items {
         let from = ws.item(f);
         let name = chosen::name(ws, f);
         let mut changes = Vec::new();
-        for (id, to_name) in &to {
-            let have: Vec<&str> = (from.links.iter())
-                .filter(|l| l.target == *id && args.link_type.is_none_or(|t| l.link_type == t))
-                .map(|l| l.link_type.as_str())
-                .collect();
-            if have.is_empty() {
-                unchanged += 1;
-                continue;
+        for (t, to_name) in to.iter().zip(&names) {
+            let links = t.links(&w, from, args.link_type);
+            for l in &links {
+                plan.add(&l.link_type, to_name, &name);
             }
-            for lt in have {
-                plan.add(lt, to_name, &name);
-            }
-            changes.push(Change::Unlink {
-                link_type: args.link_type.map(str::to_string),
-                target: id.clone(),
-            });
+            changes.extend(removing::Target::changes(&links, args.link_type));
         }
-        if !changes.is_empty() {
-            plan.out.push((f, changes));
-        }
+        plan.out.push((f, changes));
     }
-    if plan.out.is_empty() {
-        return Err(err!(NotFound, "none of the items has such a link"));
-    }
-    let made = plan.made(ws, unchanged, 0, total)?;
+    let made = plan.made(ws, 0, 0, total)?;
     write(ws, made)
 }
 

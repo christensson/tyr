@@ -60,10 +60,10 @@ impl LinkText for LinkManyResult {
         }
         let mut left = Vec::new();
         if self.unchanged > 0 {
-            left.push(match removing {
-                true => format!("{} without such a link", count_of(self.unchanged, "pair")),
-                false => format!("{} there already", count_of(self.unchanged, "link")),
-            });
+            left.push(format!(
+                "{} there already",
+                count_of(self.unchanged, "link")
+            ));
         }
         if self.obsolete > 0 {
             left.push(format!(

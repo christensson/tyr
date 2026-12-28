@@ -794,17 +794,8 @@ fn link_many_items() {
         0
     );
     assert_eq!(tyr(p, &["obsolete", "SW-4", "--undo"]).code, 0);
-    let r = tyr(p, &["unlink", "SW-1", "SYS-2", "SYS-3"]);
-    assert!(
-        r.stdout.starts_with(concat!(
-            "removed 1 link in 1 item, 1 file\n",
-            "  refines → SYS-2  1: SW-1\n",
-            "  1 pair without such a link\n",
-        )),
-        "{}{}",
-        r.stdout,
-        r.stderr
-    );
+    let r = tyr(p, &["unlink", "SW-1", "SYS-2"]);
+    assert!(r.stdout.starts_with("unlinked: SW-1 "), "{}", r.stderr);
     assert_eq!(tyr(p, &["unlink", "SW-2", "refines", "SYS-1"]).code, 0);
     let r = tyr(p, &["unlink", "SW-3", "refines", "SYS-1", "SYS-2"]);
     assert!(
@@ -813,19 +804,6 @@ fn link_many_items() {
         r.stdout
     );
     assert_eq!(files(p), was);
-    // A target that is gone, by the id its link has, first or last.
-    let gone = "00000003-0000-4000-8000-0000000000dd";
-    let b = read(p, "b.md");
-    let link = |id: &str| format!("<tyr-link type=\"refines\" target=\"{id}\"");
-    let sys = "00000003-0000-4000-8000-0000000000aa";
-    assert_eq!(b.matches(&link(sys)).count(), 1, "{b}");
-    for args in [[gone, "SYS-1"], ["SYS-1", gone]] {
-        std::fs::write(p.join("b.md"), b.replace(&link(sys), &link(gone))).unwrap();
-        let r = tyr(p, &["unlink", "SW-3", args[0], args[1]]);
-        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
-        assert!(!read(p, "b.md").contains(gone), "{args:?}");
-    }
-    std::fs::write(p.join("b.md"), &b).unwrap();
     // Links needing a review, and links there already.
     let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3", "--unreviewed"]);
     assert!(r.stdout.contains("  2 links to review\n"), "{}", r.stdout);
@@ -854,7 +832,7 @@ fn link_many_items() {
         (&["link", "SW-1"], "expected FROM [LINKTYPE] TO…"),
         (
             &["unlink", "SW-1", "SYS-4", "SW-2"],
-            "none of the items has such a link",
+            "nothing was changed: SW-1 has no link to SYS-4; SW-1 has no link to SW-2\n",
         ),
     ] {
         let r = tyr(p, args);

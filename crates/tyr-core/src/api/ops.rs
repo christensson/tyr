@@ -999,7 +999,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "unlink",
             title: "Unlink items",
-            description: "Remove the links from `from` to `to`, all or nothing.",
+            description: "Remove each link from `from` to `to`: if one is missing, none.",
             kind: Kind::Destructive,
             args_schema: schema::<UnlinkArgs>,
             result_schema: schema::<LinkOutput>,
