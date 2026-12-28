@@ -346,8 +346,8 @@ fn rules(list: Vec<Value>) -> AnyView {
                                 }.into_any(),
                             }}
                             {(missing > 0).then(|| match to {
-                                Some((href, q)) => view! { <a href=href data-q=q.clone() title=q>{format!("{missing} not covered")}</a> }.into_any(),
-                                None => view! { <span>{format!("{missing} not covered")}</span> }.into_any(),
+                                Some((href, q)) => view! { <a href=href data-q=q.clone() title=q>{format!("{missing} not linked")}</a> }.into_any(),
+                                None => view! { <span>{format!("{missing} not linked")}</span> }.into_any(),
                             })}
                             {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
@@ -383,7 +383,7 @@ fn types(m: &Value, info: Counts) -> AnyView {
 }
 
 /// A click in the Summary: an anchor of its own (`#…`) scrolls the pane to it below the
-/// contents row, a rule's "not covered" opens Search with its query, and "Open the source"
+/// contents row, a rule's "not linked" opens Search with its query, and "Open the source"
 /// the Source; with Ctrl, Shift or Meta the browser opens the link.
 fn follow(ev: web_sys::MouseEvent) {
     if crate::shell::opens_elsewhere(&ev) {

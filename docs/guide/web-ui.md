@@ -409,7 +409,7 @@ browser.
 
 Under **Coverage and review** each coverage rule reads as a sentence, such as "Every sw_req
 and every sys_req needs a verifies link from test", with how many items meet it ("none
-written yet" when there are none) and **N not covered**, which opens Search with a query
+written yet" when there are none) and **N not linked**, which opens Search with a query
 that lists them. The query takes a link from an obsolete item, or one from another project
 that coverage doesn't count, as given, so it may list fewer.
 

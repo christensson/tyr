@@ -3111,7 +3111,7 @@ fn check_unscanned_in_tui() {
 
 /// <tyr-item id="c326bf83-8d4e-4813-b3b2-4882b9ad1a1f" type="unittest">
 /// Coverage in the Check: started as `tyr coverage --tui`, each rule with
-/// covered/total and ✓, the item without its link below and selected and focused, the
+/// linked/total (no ✓: it is no approval), the item without its link below, selected and focused, the
 /// footer naming z c; z c switches to the problems and back, the status then the last line
 /// of `tyr coverage`; the paths the tree is limited to limit problems and coverage; the
 /// left pane stays under 120 columns; an unknown rule is an error.
@@ -3154,7 +3154,10 @@ fn coverage_in_check() {
     assert!(app.tree.visible, "the Check stays under 120 columns");
     assert!(screen(&app, 160, 30).contains("Coverage: what tyr coverage finds"));
     let s = screen(&app, 100, 30);
-    assert!(s.contains("2/2 ✓") && s.contains("3/4"), "{s}");
+    assert!(
+        s.contains(" 2/2│") && s.contains("3/4") && !s.contains("2/2 ✓"),
+        "{s}"
+    );
     assert!(s.contains("SW-BRK-2"), "{s}");
     assert!(s.contains("z c problems"), "{s}");
 
@@ -3267,7 +3270,7 @@ fn coverage_from_users_in_check_and_model() {
     let says = |s: &str| {
         assert!(s.contains("missing links may be in away (not avai"), "{s}");
         assert!(s.contains("covered by links in part (1 item)"), "{s}");
-        assert!(s.contains("PRD-2") || s.contains("1 not covered"), "{s}");
+        assert!(s.contains("PRD-2") || s.contains("1 not linked"), "{s}");
     };
     says(&s);
     app.handle_key(key(KeyCode::Char('8')));
@@ -9691,7 +9694,7 @@ fn model_perspective_lists_trace_rules_and_types() {
 }
 
 /// <tyr-item id="b4ee884e-b41b-4c79-ae3a-1575e1780868" type="unittest">
-/// In the Model, ↑ ↓ move from rule to type; Enter on a rule with items not covered opens
+/// In the Model, ↑ ↓ move from rule to type; Enter on a rule with items not linked opens
 /// Search with the query for them, and Esc comes back; on a rule every item meets, it
 /// says so; on a type it opens Search with the type's items.
 /// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
@@ -9701,7 +9704,7 @@ fn model_rule_opens_search_with_uncovered() {
     let (_d, mut app) = broken();
     app.handle_key(key(KeyCode::Char('8')));
     let s = screen(&app, 160, 40);
-    assert!(s.contains("3/4 ███████░░░ 1 not covered"), "{s}");
+    assert!(s.contains("3/4 ███████░░░ 1 not linked"), "{s}");
     // The first rule: every item has its link.
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.perspective, app::Perspective::Model);

@@ -816,7 +816,7 @@ fn chars(spans: &[Span]) -> usize {
     spans.iter().map(|s| s.content.chars().count()).sum()
 }
 
-/// A rule's count, gauge and what is not covered, as `tyr coverage` says them.
+/// A rule's count, gauge and what is not linked, as `tyr coverage` says them.
 fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>> {
     let o = r.obligation();
     let warn = r.severity == Severity::Warning;
@@ -838,23 +838,23 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
         ));
         return out;
     }
-    let short = if warn { Color::Yellow } else { Color::Red };
+    let short = Style::new().fg(if warn { Color::Yellow } else { Color::Red });
     let full = r.covered == r.total;
     out.push(Span::styled(
         format!("{}/{} ", r.covered, r.total),
-        Style::new().fg(if full { Color::Green } else { short }),
+        if full { Style::new() } else { short },
     ));
     let on = if full {
         cells
     } else {
         (r.covered * cells / r.total).min(cells - 1)
     };
-    out.push(Span::styled("█".repeat(on), Style::new().fg(Color::Green)));
-    out.push(Span::styled("░".repeat(cells - on), Style::new().fg(short)));
+    out.push(Span::raw("█".repeat(on)));
+    out.push(Span::styled("░".repeat(cells - on), short));
     if !full {
         out.push(Span::styled(
-            format!(" {} not covered", r.total - r.covered),
-            Style::new().fg(short),
+            format!(" {} not linked", r.total - r.covered),
+            short,
         ));
     }
     out

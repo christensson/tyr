@@ -596,7 +596,7 @@ and the boxes at their other ends; a tap on a line keeps it lit until the next t
 (`data-pin`, the line `.pin`), a tap on a box follows its link. Opacity eases in 120 ms, not under reduced
 motion. Lines are no tab stops: a box's focus says them. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
-in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
+in mono and Check's `.bar`, "none written yet" for none, and "N not linked" linking to
 Search with the rule's query; under 760 px the counts go below the sentence. What a rule's
 exceptions excuse follows over the full width (`.mt-except`, muted, `--t-sm`), in `tyr
 coverage`'s lines, also in Check's coverage table; `no item needs it` stands for the numbers

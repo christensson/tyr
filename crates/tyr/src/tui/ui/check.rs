@@ -69,16 +69,16 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             }
             check::Row::Rule(k) => {
                 let r = &app.check.coverage[*k];
-                // Met, and all of it checked: an unavailable project gets no ✓.
+                // Met, and all of it checked: nothing stands out, since it is no approval.
                 let full = r.covered == r.total && r.unavailable.is_empty() && !r.none_needed();
-                let color = if full {
-                    Color::Green
+                let style = if full {
+                    Style::new()
                 } else if r.covered == r.total
                     || r.severity == tyr_core::diagnostic::Severity::Warning
                 {
-                    Color::Yellow
+                    Style::new().fg(Color::Yellow)
                 } else {
-                    Color::Red
+                    Style::new().fg(Color::Red)
                 };
                 let count = if r.not_checked() {
                     "not checked".to_string()
@@ -94,10 +94,7 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 } else {
                     format!("{}/{}", r.covered, r.total)
                 };
-                let mut right = vec![Span::styled(count, Style::new().fg(color))];
-                if full && r.total > 0 {
-                    right.push(Span::styled(" ✓", Style::new().fg(color)));
-                }
+                let mut right = vec![Span::styled(count, style)];
                 if !r.unavailable.is_empty() && !r.not_checked() {
                     // Part of it lies in a project that is not available.
                     right.push(Span::styled(
@@ -108,7 +105,7 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 ListItem::new(row(
                     vec![Span::styled(
                         r.sentence.clone(),
-                        Style::new().fg(color).add_modifier(Modifier::BOLD),
+                        style.add_modifier(Modifier::BOLD),
                     )],
                     right,
                     width,

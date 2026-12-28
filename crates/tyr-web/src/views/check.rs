@@ -232,7 +232,7 @@ fn coverage_view(v: Value) -> AnyView {
     let rules = v["rules"].as_array().cloned().unwrap_or_default();
     view! {
         <table class="coverage">
-            <thead><tr><th>"Rule"</th><th>"Covered"</th><th></th><th>"Not covered"</th></tr></thead>
+            <thead><tr><th>"Rule"</th><th>"Linked"</th><th></th><th>"Not linked"</th></tr></thead>
             <tbody>{rules.into_iter().map(|r| {
                 // No percent: no items, or nothing of the rule could be checked.
                 let pct = r["percent"].as_f64();

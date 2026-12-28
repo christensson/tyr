@@ -233,7 +233,7 @@ After a write that was cut off (tyr killed between two files), Check says [what 
 left](configuration.md#editing-behaviour) above the rows, until the files are whole again.
 
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
-sentence, covered/total, and ✓ when every item has its link. `z c` again shows the problems.
+sentence and linked/total, how many of its items have the link. `z c` again shows the problems.
 In place of a count it can say:
 
 - `none written yet`: there are no items to cover;
@@ -391,7 +391,7 @@ changed word far down a long paragraph. Impact and Review show a diff the same w
 The model, read-only, in the words of `tyr model` and `tyr coverage`: the trace of the item
 types, the most upstream first, each with the links into it (required or wanted, reviewed)
 and the types no rule traces; each coverage rule as its sentence with how many items have
-the link, a gauge, `none written yet` or `not checked`, and how many are not covered, with
+the link, a gauge, `none written yet` or `not checked`, and how many are not linked, with
 what its exceptions excuse and why; each item type with its number of items, where it is
 written, its links and its fields in columns (marks such as `several` after the values,
 under them when the row does not fit); then the link types, external projects, documents,

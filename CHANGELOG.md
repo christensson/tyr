@@ -734,6 +734,9 @@ pre-release and builds from source.
 
 ### Changed
 
+- Both UIs say `Linked` and `Not linked` of a rule's items in Check's coverage and in the Model, no
+  longer `Covered` and `not covered`, and the terminal UI marks a rule met in full neither green nor
+  with `✓`: a link is no test result. `tyr coverage`, its JSON and the view Coverage keep their names.
 - `P` in the terminal UI selects the project's row also without external projects; it only said that
   there are none.
 - `tyr unlink` (MCP `tyr_unlink`) removes every link it is asked to, or none: a TO that FROM has no
