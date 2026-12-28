@@ -677,7 +677,8 @@ assistant: `--select key,title,priority` gives only those columns (`links` gives
 outgoing links as `type KEY`, `link_ids` the same with the target's whole id, `linked_from`
 the incoming ones as `KEY type`, "SYS-1 satisfies", from other projects too; `hash` is the
 fingerprint `tyr set --expected` takes, `end_line` where the item ends, `laid` the values
-its document's layout places, as `tyr doc --item-text` gives them), `--count` only the
+its document's layout places, as `tyr doc --item-text` gives them, `tyr-found-in` with
+`--search` the fields that alone hold a word), `--count` only the
 number, `--group-by stakeholder,priority` the number per combination of values, `--limit N`
 the first N items together with how many there are in all, and `--offset N` skips N first,
 so that `--offset 200 --limit 200` is the second page of 200.

@@ -347,7 +347,7 @@ mod tests {
         }
         let owner = leptos::prelude::Owner::new();
         let next: fn(&Latest) = |l| {
-            let _ = Seen::default().ask(l, &Told::default(), &Told::default(), "next");
+            drop(Seen::default().ask(l, &Told::default(), &Told::default(), "next"));
         };
         for stop in [Some(next), Some(Latest::forget as fn(&Latest)), None] {
             let l = owner.with(Latest::of_view);

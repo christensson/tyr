@@ -1971,8 +1971,8 @@ pub struct ListCli {
     /// Only these properties of each item (comma-separated): key, id, short_id, type,
     /// title, file, line, end_line, text, obsolete, hash, links (outgoing, as `type KEY`),
     /// link_ids (outgoing, as `type ID`), linked_from (incoming, as `KEY type`), laid (the
-    /// values its document's layout places), found_in (with --search: the fields that alone
-    /// hold a word), or field names.
+    /// values its document's layout places), tyr-found-in (with --search: the fields that
+    /// alone hold a word), or field names.
     #[arg(
         long,
         value_delimiter = ',',

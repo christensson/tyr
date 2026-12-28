@@ -178,7 +178,7 @@ pub const SELECTABLE: [&str; 16] = [
     "link_ids",
     "linked_from",
     "laid",
-    "found_in",
+    "tyr-found-in",
 ];
 
 /// The properties a `<tyr-table>` may show besides fields: those of [`SELECTABLE`] a
@@ -743,7 +743,8 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             "text" => Some(it.data.clone().into()),
                             "obsolete" => Some(it.obsolete.into()),
                             // The fields a word was found in alone, with `search`.
-                            "found_in" => {
+                            // A model's own `found_in` stays its field's.
+                            "tyr-found-in" => {
                                 Some(found_in.get(&i).cloned().unwrap_or_default().into())
                             }
                             "hash" => Some(it.hash().into()),

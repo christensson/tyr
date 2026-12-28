@@ -653,7 +653,8 @@ pre-release and builds from source.
   and derived fields are not searched. A script that counts what `tyr list -s` gives can get more.
   Queries, rules of the model and lists in documents find what they did. Where nothing in the
   project has the words but a project it lists does, the answer names it (`elsewhere`).
-- The pickers of items offer one with a key before one without where both match alike, and leave
+- The web UI's pickers of items to link or refer to offer one with a key before one without where both
+  match alike, and every picker leaves
   out what only has the letters typed, scattered, when something holds the words.
 - Web UI: an answer that a later search, choice or closed view made old is dropped with its request,
   so that the server stops working on it. In Search it can no longer change what is chosen, and

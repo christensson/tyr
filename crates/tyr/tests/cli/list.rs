@@ -384,6 +384,7 @@ fn climate() -> tempfile::TempDir {
         "      - {name: key, type: string, unique: true}\n",
         "      - {name: acceptance, type: markdown}\n",
         "      - {name: rationale, type: text}\n",
+        "      - {name: found_in, type: string}\n",
         "      - {name: source, type: string, multiple: true}\n",
         "      - {name: priority, type: {type: enum, values: [must, manager]}}\n",
         "      - {name: copy, type: string, derive: rationale}\n",
@@ -430,7 +431,11 @@ fn climate() -> tempfile::TempDir {
         text.push_str(&item("req", n, &said, &fields));
     }
     write_file(d.path(), "app/r.md", &text);
-    let part = [("key", "K-1"), ("acceptance", "Accuracy of 0.1 K")];
+    let part = [
+        ("key", "K-1"),
+        ("acceptance", "Accuracy of 0.1 K"),
+        ("found_in", "0.2.0"),
+    ];
     write_file(d.path(), "kit/k.md", &item("part", 20, "A probe", &part));
     d
 }
@@ -439,7 +444,7 @@ fn climate() -> tempfile::TempDir {
 /// `list --search` finds words in text fields too, after those in titles, keys and texts, each
 /// such row ending in the fields that hold them (`found_in` in the JSON, also with `--select`);
 /// a value of a fixed set or a derived one is not searched, and `--sort` decides the order as
-/// ever. `--count` counts them all.
+/// ever. A field of the model named `found_in` is still selected by that name. `--count` counts them all.
 /// <tyr-link type="verifies" target="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -477,7 +482,7 @@ fn words_in_text_fields() {
             "rule mail °c",
             "--sort=-key",
             "--select",
-            "key,found_in",
+            "key,tyr-found-in",
         ],
     );
     assert_eq!(
@@ -518,6 +523,8 @@ fn words_found_in_another_project() {
         &["list", "--project", "probe-kit", "--search", "accuracy 0.1"],
     );
     assert!(there.stdout.contains("K-1"), "{}", there.stdout);
+    let field = ["list", "-s", "accuracy", "--select", "key,found_in"];
+    assert_eq!(tyr(&d.path().join("kit"), &field).stdout, "K-1\t0.2.0\n");
     let elsewhere = |args: &[&str]| {
         let mut a = vec!["list", "--format", "json", "-s"];
         a.extend(args);

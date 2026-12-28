@@ -101,8 +101,17 @@ fn listed(list: &ListResult, s: &Styles) -> String {
         }
     };
     let lw = rows.iter().map(|r| width(&loc_of(r))).max().unwrap_or(0);
-    // Columns: id, key, type, title, location. Only the title is cut to fit a terminal.
-    let fixed = if iw > 0 { iw + 2 } else { 0 } + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
+    let found_in = |item: &tyr_core::api::list::ListItem| match item.found_in.as_slice() {
+        [] => String::new(),
+        names => format!("  in {}", names.join(", ")),
+    };
+    let fw = (list.items.iter())
+        .map(|i| width(&found_in(i)))
+        .max()
+        .unwrap_or(0);
+    // Columns: id, key, type, title, location, fields. Only the title is cut to fit a terminal.
+    let fixed =
+        if iw > 0 { iw + 2 } else { 0 } + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw + fw;
     let title_w = terminal_width().map(|w| w.saturating_sub(fixed).max(20));
     let mut out = String::new();
     for (r, item) in rows.into_iter().zip(&list.items) {
@@ -136,9 +145,9 @@ fn listed(list: &ListResult, s: &Styles) -> String {
             format!("  {}", s.dim(&loc))
         };
         // Words found in fields alone: which.
-        let found_in = match item.found_in.as_slice() {
-            [] => String::new(),
-            fields => format!("  {}", s.dim(&format!("in {}", fields.join(", ")))),
+        let found_in = match found_in(item) {
+            none if none.is_empty() => none,
+            said => s.dim(&said),
         };
         let line = format!(
             "{id}{key}{}{}  {title}{loc}{found_in}",

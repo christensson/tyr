@@ -187,10 +187,22 @@ mod tests {
     use any_spawner::{CustomExecutor, Executor, PinnedFuture, PinnedLocalFuture};
 
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::task::Wake;
 
     thread_local! {
         /// The tasks of this test's thread, run by hand.
-        static TASKS: RefCell<Vec<PinnedLocalFuture<()>>> = const { RefCell::new(Vec::new()) };
+        static TASKS: RefCell<Vec<(Arc<Woken>, PinnedLocalFuture<()>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+
+    /// Whether a task is to be polled: as in the browser, only once it was woken.
+    struct Woken(AtomicBool);
+
+    impl Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Relaxed);
+        }
     }
 
     struct ByHand;
@@ -201,15 +213,20 @@ mod tests {
         }
 
         fn spawn_local(&self, f: PinnedLocalFuture<()>) {
-            TASKS.with_borrow_mut(|t| t.push(f));
+            TASKS.with_borrow_mut(|t| t.push((Arc::new(Woken(true.into())), f)));
         }
 
         fn poll_local(&self) {
             // More rounds than any of these tasks needs.
             for _ in 0..20 {
-                for mut f in TASKS.take() {
-                    if (f.as_mut().poll(&mut Context::from_waker(Waker::noop()))).is_pending() {
-                        TASKS.with_borrow_mut(|t| t.push(f));
+                for (woken, mut f) in TASKS.take() {
+                    let waker = Waker::from(woken.clone());
+                    if !woken.0.swap(false, Relaxed)
+                        || f.as_mut()
+                            .poll(&mut Context::from_waker(&waker))
+                            .is_pending()
+                    {
+                        TASKS.with_borrow_mut(|t| t.push((woken, f)));
                     }
                 }
             }
@@ -252,6 +269,7 @@ mod tests {
     struct Reading(
         Rc<RefCell<Vec<(&'static str, String)>>>,
         Rc<RefCell<String>>,
+        Rc<RefCell<Vec<Waker>>>,
     );
 
     impl Reading {
@@ -266,9 +284,12 @@ mod tests {
             async move {
                 me.log("sent", &what);
                 let ends = Dropped(me.clone(), what);
-                std::future::poll_fn(|_| match *me.1.borrow() == ends.1 {
-                    true => Poll::Ready(()),
-                    false => Poll::Pending,
+                std::future::poll_fn(|cx| {
+                    me.2.borrow_mut().push(cx.waker().clone());
+                    match *me.1.borrow() == ends.1 {
+                        true => Poll::Ready(()),
+                        false => Poll::Pending,
+                    }
                 })
                 .await;
                 let answer = ends.1.clone();
@@ -284,6 +305,9 @@ mod tests {
         /// Answer `what`, and what went on since the last look.
         fn answer(&self, what: &str) -> Vec<String> {
             *self.1.borrow_mut() = what.to_string();
+            if !what.is_empty() {
+                self.2.take().into_iter().for_each(Waker::wake);
+            }
             Executor::poll_local();
             let log = self.0.take();
             log.iter().map(|(how, w)| format!("{how} {w}")).collect()

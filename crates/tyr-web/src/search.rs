@@ -575,7 +575,7 @@ pub fn run() {
             // server once typing rests (the index holds neither). The chosen items no longer found
             // are let go only after its answer, by all the words find; not when the
             // request fails or the box has changed meanwhile.
-            let a = json!({"search": &text, "select": ["id", "found_in"], "sort": sort_json()});
+            let a = json!({"search": &text, "select": ["id", "tyr-found-in"], "sort": sort_json()});
             let then = move |answer: Result<Value, api::ApiError>| {
                 st.results.update(|r| r.loading = false);
                 let (found_in, elsewhere) = match &answer {
@@ -725,7 +725,17 @@ fn keep_by_query(query: &str) {
     let a = json!({"query": q, "select": ["id"]});
     st.keeps.with_value(|keeps| {
         keeps.read(0, "list", Some(a), move |answer| {
-            let Ok(v) = answer else { return };
+            let v = match answer {
+                Ok(v) => v,
+                Err(e) => {
+                    return st.results.update(|r| {
+                        r.error = Some(format!(
+                            "Every chosen item is still chosen: which of them match could not be read ({})",
+                            e.message
+                        ))
+                    });
+                }
+            };
             let found: HashSet<String> = ids_of(&v).into_iter().collect();
             restore(&found, true);
             let now = st.selected.get_untracked();
@@ -1044,7 +1054,10 @@ pub fn search() -> AnyView {
         st.text.set(from_address);
         st.forced.set(None);
         run();
-    } else if (sort_differs || st.ran_at.get_value() != s.index.with_untracked(|i| i.revision))
+    // An answer that came while another project was shown was dropped: asked again.
+    } else if (sort_differs
+        || st.results.with_untracked(|r| r.loading)
+        || st.ran_at.get_value() != s.index.with_untracked(|i| i.revision))
         && st.results.with_untracked(|r| r.mode.is_some())
     {
         run();
@@ -2355,6 +2368,11 @@ mod tests {
             &f[..f.find("\n}\n").unwrap()]
         };
         assert!(f("pub fn run() {").contains("for asked in [st.asks, st.keeps, st.every] {"));
+        // One dropped while another project was shown is asked for again.
+        assert!(
+            f("pub fn search() -> AnyView {")
+                .contains("|| st.results.with_untracked(|r| r.loading)")
+        );
         for choice in ["pub fn clear_choice() {", "fn choose("] {
             assert!(
                 f(choice).contains("st.every.with_value(Latest::forget);"),

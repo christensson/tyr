@@ -223,7 +223,8 @@ The tool descriptions are short; what they leave out is here.
 - **`select`** takes `key`, `id`, `short_id`, `type`, `title`, `file`, `line`, `end_line`,
   `text`, `obsolete`, `hash` (what writes take as `expected`), `links` (`type KEY`),
   `link_ids` (`type ID`, `PROJECT:ID` in another project), `linked_from` (`KEY type`),
-  `laid` (the values the document's layout places) and field names.
+  `laid` (the values the document's layout places), `tyr-found-in` (with `search`: the
+  fields that alone hold a word) and field names.
 - **Fields** in `tyr_create` and `tyr_set`: an object or `name=value` strings; a multiple
   field takes a list or `name=a,b`, and in `set` `name+=c` / `name-=a`. A value ending in
   `#` (`key: SW-BRK-#`) takes the next free number; a required key with a fixed prefix

@@ -64,7 +64,13 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
                 if let Some(id) = w.ids[k].filter(|_| k > 0) {
                     text.push_str(&format!("  {id}:{key}"));
                 }
-                crate::fuzzy::matched(words, &text)
+                // By the text without its key too: a long key moves the title to the right,
+                // which must not put it behind the same title without a key.
+                let keyless = keyed.then(|| &text[key.len()..]);
+                crate::fuzzy::matched(words, &text).map(|(score, typed)| {
+                    let other = keyless.and_then(|t| crate::fuzzy::matched(words, t));
+                    (other.map_or(score, |(s, _)| s.max(score)), typed)
+                })
             };
             let first = named == Some(r);
             if let Some((score, typed)) = matched.or_else(|| first.then_some((0, true))) {
@@ -232,6 +238,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn an_item_with_a_key_comes_first() {
+        const LATE: &str = "The controller shall say to its user the sensor is gone";
         let d = tempfile::tempdir().unwrap();
         let top = crate::store::canonical(d.path()).unwrap();
         std::fs::write(
@@ -245,6 +252,12 @@ mod tests {
         let key = "<tyr-field name=\"key\">R-1</tyr-field>\n";
         let text = item(1, "The probe is missing", "")
             + &item(2, "The probe is missing", key)
+            + &item(4, LATE, "")
+            + &item(
+                5,
+                LATE,
+                "<tyr-field name=\"key\">SW-CONTROL-118</tyr-field>\n",
+            )
             + &item(3, "Promise the boxes, items, moist or not", "");
         std::fs::write(top.join("a.md"), text).unwrap();
         let ws = Workspace::open(&top, Access::ReadOnly).unwrap();
@@ -253,6 +266,7 @@ mod tests {
             r.items.iter().map(|i| i.short_id.clone()).collect()
         };
         assert_eq!(found("probe is mis"), ["10000002", "10000001"]);
+        assert_eq!(found("sensor"), ["10000005", "10000004"]);
         assert!(found("prbe").len() == 3, "{:?}", found("prbe"));
     }
 }

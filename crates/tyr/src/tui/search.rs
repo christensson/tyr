@@ -241,7 +241,7 @@ impl SearchView {
     /// it does not find are let go.
     fn find(&mut self, ws: &Workspace, mode: QueryMode, text: &str, prune: bool) {
         let mut args = ListArgs {
-            select: (["id", "found_in"].map(String::from).into_iter())
+            select: (["id", "tyr-found-in"].map(String::from).into_iter())
                 .chain(self.columns.iter().cloned())
                 .collect(),
             sort: (self.sort.iter())
