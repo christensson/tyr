@@ -241,7 +241,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   `guide_web_keys`; ADR 0034); every relative link of the documentation resolves
   (`documentation_links_resolve`).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
-  (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs`,
+  (`--web --full` for a web change). Without `--full` it leaves out, without
+  default features, the CLI tests that end the same in both builds
+  (`xtask/src/verify/slim.rs`); `--all` runs them. What each runs, the wasm budgets, `--jobs`,
   `TYR_VERIFY_JOBS` and `TYR_TEST_THREADS`, the review agent and the tmux and browser
   checks: `tyr-change` §3–4.
   One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.

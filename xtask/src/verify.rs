@@ -4,8 +4,10 @@
 //! without default features never overwrites `target/debug/tyr`:
 //! - `fmt`: `cargo fmt --check`, then the tests of xtask itself;
 //! - default: clippy and test with the default features in the usual target directory;
-//! - slim: clippy and test with `--no-default-features` in `<target>/slim` (the tests of
-//!   `tyr` only, all crates' with `--full`: `tyr-core` and `tyr-server` have no features);
+//! - slim: clippy and test of `tyr` with `--no-default-features` in `<target>/slim`: its unit
+//!   tests, and those of the command line that can end differently there (`verify/slim.rs`);
+//!   with `--all` or `--full` all of them, and all crates' (`tyr-core` and `tyr-server` have
+//!   no features);
 //! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build:
 //!   the quick build (the app's `quick` profile: release without LTO, seconds after a
 //!   change), with `--full` the release build and clippy on the Rust CI pins, native and
@@ -48,6 +50,8 @@ use std::time::{Duration, Instant};
 
 use crate::{WebProfile, binaryen_pin, gzip_size, wasm_opt_hint, wasm_opt_version};
 
+mod slim;
+
 /// How the browser app is built: the release build with `--full` (what ships, and what
 /// the size budget is for), else the quick one.
 fn web_profile(full: bool) -> WebProfile {
@@ -88,6 +92,8 @@ const NOT_IN_SERVER: &[&str] = &["leptos", "web-sys", "ratatui", "clap"];
 pub struct Options {
     pub web: bool,
     pub full: bool,
+    /// `--all`: every test in the build without default features, as with `--full`.
+    pub all: bool,
     /// `--jobs N`: the run's budget of parallel jobs.
     pub jobs: Option<usize>,
 }
@@ -175,11 +181,12 @@ fn jobs_env(c: &mut Command, jobs: usize, threads: Option<usize>) {
 }
 
 pub fn usage() -> &'static str {
-    "cargo xtask verify [--web] [--full] [--jobs N]\n  \
+    "cargo xtask verify [--web] [--full] [--all] [--jobs N]\n  \
      fmt, clippy and test with and without default features (in parallel), then\n  \
      `tyr check --strict --unscanned` and `tyr coverage` on the repository, and\n  \
      the test results as events in target/tyr-events (`xtask test-events`), with\n  \
-     the self-test's, judged by `tyr events` (--strict with --web)\n  \
+     the self-test's, judged by `tyr events` (--strict with --web); without\n  \
+     default features only the CLI tests that can end differently there\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
@@ -189,6 +196,7 @@ pub fn usage() -> &'static str {
      clippy on that Rust too, its release build on it and its size budgets,\n            \
      6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
+     --all     every test without default features too, as --full\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
      cores. Leave it at the default unless several runs share the\n            \
@@ -434,9 +442,11 @@ impl Env {
     }
 
     /// clippy and test without default features, in a target directory of their own and
-    /// with a runtime directory of their own (lock and registry files of the test copies);
-    /// with `full` CI's feature matrix and then the steps `extra`.
-    fn slim_lane(&self, full: bool, extra: Vec<Step>) -> Vec<Step> {
+    /// with a runtime directory of their own (lock and registry files of the test copies):
+    /// those of `tyr` but for the tests `same`, which end the same as in the default lane;
+    /// `None`: of every crate, all of them. With `full` CI's feature matrix and then the
+    /// steps `extra`.
+    fn slim_lane(&self, full: bool, same: Option<&[String]>, extra: Vec<Step>) -> Vec<Step> {
         let slim = |args: &[&str]| {
             let mut c = self.cargo(&self.root, args);
             c.arg("--target-dir")
@@ -444,20 +454,27 @@ impl Env {
                 .env("TYR_RUNTIME_DIR", self.runtime.join("slim"));
             c
         };
-        let mut clippy = slim(&[
-            "clippy",
-            "--all-targets",
-            "--no-default-features",
-            "--locked",
-        ]);
-        clippy.args(["--", "-D", "warnings"]);
-        // Only tyr has features: the other crates' tests run again only with `--full`
-        // (their dependencies' features differ, their code does not).
-        let test = if full {
-            slim(&["test", "--no-default-features", "--locked"])
-        } else {
-            slim(&["test", "-p", "tyr", "--no-default-features", "--locked"])
+        // Only tyr has features (held by a test in `slim.rs`): the other crates are linted
+        // and tested again only when nothing is left out (their dependencies' features
+        // differ, their code does not).
+        let of = |command: &'static str| {
+            let mut args = vec![command];
+            if same.is_some() {
+                args.extend(["-p", "tyr"]);
+            }
+            args
         };
+        let mut args = of("clippy");
+        args.extend(["--all-targets", "--no-default-features", "--locked"]);
+        let mut clippy = slim(&args);
+        clippy.args(["--", "-D", "warnings"]);
+        let mut args = of("test");
+        args.extend(["--no-default-features", "--locked"]);
+        let mut test = slim(&args);
+        if let Some(same) = same.filter(|s| !s.is_empty()) {
+            test.args(["--", "--exact"]);
+            test.args(same.iter().flat_map(|t| ["--skip", t]));
+        }
         let mut steps = vec![
             Env::step("clippy --no-default-features", clippy),
             Env::step("test --no-default-features", test),
@@ -780,6 +797,64 @@ impl Env {
     }
 }
 
+/// What a run does: the steps of its lanes, and those after them.
+struct Plan {
+    /// fmt, default, slim and web.
+    lanes: [Vec<Step>; 4],
+    web_tail: Vec<Step>,
+}
+
+impl Env {
+    /// The run's steps. `same`: the tests the slim lane leaves to the default one ([`Env::slim_lane`]).
+    fn plan(
+        &self,
+        opts: &Options,
+        same: Option<&[String]>,
+        pinned: Option<&str>,
+        ci_wasm: Option<&str>,
+    ) -> Plan {
+        // With `full`, the cross-target lints go one to each building lane, which take
+        // about as long without them: after CI's clippy in the default lane, at the end of
+        // the slim lane. They share `<target>/cross`: should they meet, cargo's lock runs
+        // one after the other.
+        let (mut cross_default, mut cross_slim) = (Vec::new(), Vec::new());
+        for (i, step) in self.cross_steps(pinned).into_iter().enumerate() {
+            if i % 2 == 0 {
+                cross_default.push(step);
+            } else {
+                cross_slim.push(step);
+            }
+        }
+        let fmt = vec![
+            Env::step(
+                "fmt",
+                self.cargo(&self.root, &["fmt", "--check", "--", "--color", "never"]),
+            ),
+            // The build tasks' own tests (`release-check` among them), as CI runs them.
+            Env::step(
+                "xtask tests",
+                self.cargo(
+                    &self.root,
+                    &["test", "--manifest-path", "xtask/Cargo.toml", "--locked"],
+                ),
+            ),
+        ];
+        let default = self.default_lane(opts.full, pinned, cross_default);
+        let slim = self.slim_lane(opts.full, same, cross_slim);
+        let (web, web_tail) = match opts.web {
+            true => (
+                self.web_lane(opts.full, pinned, ci_wasm),
+                self.web_tail(opts.full, ci_wasm),
+            ),
+            false => (Vec::new(), Vec::new()),
+        };
+        Plan {
+            lanes: [fmt, default, slim, web],
+            web_tail,
+        }
+    }
+}
+
 /// The Rust of each `dtolnay/rust-toolchain@…` in the text of a workflow.
 fn toolchains(workflow: &str) -> impl Iterator<Item = &str> {
     (workflow.split("dtolnay/rust-toolchain@").skip(1))
@@ -1076,35 +1151,16 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         width: 32,
     };
 
-    let fmt = vec![
-        Env::step(
-            "fmt",
-            env.cargo(&env.root, &["fmt", "--check", "--", "--color", "never"]),
-        ),
-        // The build tasks' own tests (`release-check` among them), as CI runs them.
-        Env::step(
-            "xtask tests",
-            env.cargo(
-                &env.root,
-                &["test", "--manifest-path", "xtask/Cargo.toml", "--locked"],
-            ),
-        ),
-    ];
     // The budget goes to the lanes that build (fmt's lane is light), and whole to the
     // steps after them.
     let shares = split(jobs, opts.web);
-    let mut names = vec!["default", "slim", "web"];
-    names.truncate(shares.len());
+    let names = ["default", "slim", "web"];
     let each: Vec<String> = names
         .iter()
         .zip(&shares)
         .map(|(n, j)| format!("{n} {j} ({} test threads)", threads_for(*j, threads)))
         .collect();
     println!("verify: {jobs} jobs ({from}): {}", each.join(", "));
-    // With `full`, the cross-target lints go one to each building lane, which take
-    // about as long without them: after CI's clippy in the default lane, at the end of
-    // the slim lane. They share `<target>/cross`: should they meet,
-    // cargo's lock runs one after the other.
     let pinned = if opts.full {
         pinned_rust(&env.root)
     } else {
@@ -1115,31 +1171,22 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         .as_deref()
         .filter(|_| opts.web)
         .filter(|v| !installed_targets(v, &[("wasm32", "wasm32-unknown-unknown")]).is_empty());
-    let (mut cross_default, mut cross_slim) = (Vec::new(), Vec::new());
-    for (i, step) in env.cross_steps(pinned.as_deref()).into_iter().enumerate() {
-        if i % 2 == 0 {
-            cross_default.push(step);
-        } else {
-            cross_slim.push(step);
-        }
+    // The tests of the command line that need no second run without the front ends.
+    let same = (!opts.full && !opts.all).then(|| slim::same_tests(&env.root));
+    let plan = env.plan(&opts, same.as_deref(), pinned.as_deref(), ci_wasm);
+    if let Some(same) = &same {
+        println!(
+            "test --no-default-features: without {} tests of the command line that end the \
+             same as in `test` (--all, --full and CI run them)",
+            same.len()
+        );
     }
+    let [fmt, default, slim, web] = plan.lanes;
     let lanes = [
         fmt,
-        limited(
-            env.default_lane(opts.full, pinned.as_deref(), cross_default),
-            shares[0],
-            threads,
-        ),
-        limited(env.slim_lane(opts.full, cross_slim), shares[1], threads),
-        if opts.web {
-            limited(
-                env.web_lane(opts.full, pinned.as_deref(), ci_wasm),
-                shares[2],
-                threads,
-            )
-        } else {
-            Vec::new()
-        },
+        limited(default, shares[0], threads),
+        limited(slim, shares[1], threads),
+        limited(web, shares.get(2).copied().unwrap_or(0), threads),
     ];
     let passed: Vec<bool> = std::thread::scope(|s| {
         let handles: Vec<_> = lanes
@@ -1153,13 +1200,11 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     });
 
     // The web lane's wasm build is what `xtask web` needs; without it, its tail is skipped.
-    if opts.web {
-        if passed[3] {
-            report.lane(env.web_tail(opts.full, ci_wasm));
-        } else {
-            for s in env.web_tail(opts.full, ci_wasm) {
-                report.skip(&s.name);
-            }
+    if passed[3] {
+        report.lane(plan.web_tail);
+    } else {
+        for s in plan.web_tail {
+            report.skip(&s.name);
         }
     }
     // A default build that does not compile would only repeat its errors here.
@@ -1180,9 +1225,9 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     // default test step must have passed.
     let (lanes, tested) = {
         let done = report.done.lock().unwrap();
-        let slim_tool = match opts.full {
-            true => "cargo test --no-default-features --locked",
-            false => "cargo test -p tyr --no-default-features --locked",
+        let slim_tool = match same {
+            None => "cargo test --no-default-features --locked",
+            Some(_) => "cargo test -p tyr --no-default-features --locked -- --exact --skip …",
         };
         let lanes: Vec<(&'static str, String, String)> = [
             ("test", "default", "cargo test --locked"),
@@ -1466,5 +1511,37 @@ mod tests {
         let aligned = with_dev.replace("tempfile v3.27.0 default\n", "");
         assert!(features_by_package(&aligned).contains_key("tyr-core v0.1.0 (/my dir/core)"));
         assert!(feature_splits(&aligned, with_dev).is_empty());
+    }
+
+    /// <tyr-item id="13178f75-5837-4668-bdec-c50bfb45d5b4" type="unittest">
+    /// Without `--full` and `--all` the tests that end the same without the front ends are
+    /// left out there by name; with them every test runs.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_run_names_the_steps_it_leaves_out() {
+        let env = Env::new(crate::root(), 2, None);
+        let opts = |full| Options {
+            web: false,
+            full,
+            all: false,
+            jobs: None,
+        };
+        let same = ["list::one".to_string()];
+        let test = |plan: &Plan| {
+            let step = (plan.lanes[2].iter()).find(|s| s.name == "test --no-default-features");
+            match &step.unwrap().action {
+                Action::Cmd(c) => format!("{c:?}").replace('"', ""),
+                Action::Check(_) => unreachable!(),
+            }
+        };
+        let some = test(&env.plan(&opts(false), Some(&same), None, None));
+        assert!(some.contains(" -p tyr "), "{some}");
+        assert!(some.ends_with(" -- --exact --skip list::one"), "{some}");
+        let full = test(&env.plan(&opts(true), None, None, None));
+        assert!(
+            !full.contains("--skip") && !full.contains("-p tyr"),
+            "{full}"
+        );
     }
 }

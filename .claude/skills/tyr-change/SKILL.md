@@ -47,6 +47,12 @@ cargo xtask verify          # add --web for a web change; before a merge --full,
 One command, one line per step: `cargo fmt --check`; clippy (`-D warnings`) and test with
 default features, and in parallel without them (`target/slim`, so `target/debug/tyr`
 stays the full build); then `tyr check --strict --unscanned` and coverage at 100 %.
+Without `--full` this is left out; CI and `--full` run it, `--all` here too:
+- **CLI tests that end the same without the front ends** (`xtask/src/verify/slim.rs`): only those with
+  `tui`, `mcp`, `webui`, `rendered` or `"point` in their code, or `feature = `, run a second
+  time. A new `#[cfg(feature = …)]` inside code both builds have goes into its `GATES`, which
+  a test asks for.
+
 `--web` adds the browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --quick`,
 in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust

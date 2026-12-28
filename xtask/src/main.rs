@@ -1,6 +1,6 @@
 //! Build tasks.
 //!
-//! `cargo xtask verify [--web] [--full] [--jobs N]` runs the checks of every change in one command
+//! `cargo xtask verify [--web] [--full] [--all] [--jobs N]` runs the checks of every change in one command
 //! (see `verify.rs`).
 //!
 //! `cargo xtask release-check vX.Y.Z | --dry-run` says whether a version may be released
@@ -90,6 +90,7 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
     let mut opts = verify::Options {
         web: false,
         full: false,
+        all: false,
         jobs: None,
     };
     let mut args = args.iter();
@@ -103,6 +104,7 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
             (_, Some(n)) => opts.jobs = Some(n.parse().ok().filter(|&n: &usize| n > 0)?),
             ("--web", _) => opts.web = true,
             ("--full", _) => opts.full = true,
+            ("--all", _) => opts.all = true,
             _ => return None,
         }
     }
