@@ -2,10 +2,10 @@
 //! `tyr coverage` (ADR 0003). The trace of the item types, the most upstream first, each
 //! with the links into it; the coverage rules as sentences with their counts; each item
 //! type with its fields; then the link types, event types and sources, external projects, documents, layouts and
-//! autolinks. `v` shows tyr-model.yaml as written. Nothing is written here: the model is
+//! autolinks. `v` shows tyr-model.yaml as written, at the entry chosen. Nothing is written here: the model is
 //! changed with `tyr model --replace` or in the web UI.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -21,9 +21,10 @@ use tyr_core::diagnostic::Severity;
 use tyr_core::model::describe::events::{EventWords, OUT_OF_SCOPE, SourceWords, judged_by};
 use tyr_core::model::describe::{FieldMark, field_marks, wording};
 use tyr_core::model::done::done_marks;
+use tyr_core::model::lines;
 use tyr_core::model::shared::Kind;
 use tyr_core::model::trace::Part;
-use tyr_core::model::{Direction, FieldDef, FieldKind, Model};
+use tyr_core::model::{Direction, FieldDef, FieldKind, LinkRule, Model};
 
 use super::app::{App, Mode};
 use super::ui::{ACCENT, block};
@@ -45,9 +46,20 @@ pub enum Stop {
         missing: usize,
         /// Nothing of it could be checked: a project is not available.
         unchecked: Option<String>,
+        /// The link rule that asks for it, by its name and which of that name it is in the
+        /// file; `None` when it is taken from another project.
+        written: Option<(String, usize)>,
     },
     /// An item type's head, with how many items it has: Search with them.
     Type(String, usize),
+}
+
+/// An entry of the model's source: of the list `section`, the one of this name (which of
+/// several, from 0), or its first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    section: &'static str,
+    name: Option<(String, usize)>,
 }
 
 /// A section of the reading pane, as the outline lists it.
@@ -105,10 +117,57 @@ pub struct Data {
     rules: Vec<RuleCoverage>,
     /// tyr-model.yaml as written, or why it cannot be read.
     pub source: Result<String, String>,
+    /// Where its entries stand: read when first asked for.
+    lines: OnceCell<Vec<lines::Entry>>,
     /// The model file's name, for the titles.
     pub file: String,
     /// Paths limit the coverage counts.
     pub scoped: bool,
+}
+
+impl Data {
+    /// What section `k` of the outline shows, with the cursor on `stop` among the coverage
+    /// rules, as an entry of the source; `None` for the trace, which is no entry.
+    pub fn place(&self, k: usize, stop: usize) -> Option<Place> {
+        let s = self.sections.get(k)?;
+        if s.depth > 0 {
+            return Some(Place {
+                section: "items",
+                name: Some((s.label.clone(), 0)),
+            });
+        }
+        let section = match s.label.as_str() {
+            "Item types" => "items",
+            "Coverage rules" | "Link types" => "links",
+            "Event types" => "events",
+            "Event sources" => "event_sources",
+            "External projects" => "externals",
+            "Documents" => "documents",
+            "Layouts" => "layouts",
+            "Autolinks" => "autolinks",
+            _ => return None,
+        };
+        let name = match (s.label.as_str(), self.stops.get(stop)) {
+            ("Coverage rules", Some(Stop::Rule { written, .. })) => Some(written.clone()?),
+            // No rule: no entry asks for a link.
+            ("Coverage rules", _) => return None,
+            _ => None,
+        };
+        Some(Place { section, name })
+    }
+
+    /// The line of the source (from 1) that `place` begins on; `None` when it is not written
+    /// in this file, as what is taken from another project.
+    pub fn line_of(&self, place: &Place) -> Option<usize> {
+        let entries = (self.lines).get_or_init(|| match &self.source {
+            Ok(text) => lines::entries(text),
+            Err(_) => Vec::new(),
+        });
+        match &place.name {
+            Some((name, nth)) => lines::of_entry(entries, place.section, name, *nth),
+            None => (entries.iter().find(|e| e.section == place.section)).map(|e| e.line),
+        }
+    }
 }
 
 /// The Model perspective's state; kept when another perspective is shown.
@@ -128,6 +187,8 @@ pub struct ModelView {
     /// The first line shown of the summary and of the source.
     pub scroll: Cell<usize>,
     pub source_scroll: Cell<usize>,
+    /// The entry `v` opened the source at, marked there; found again after a scan.
+    pub place: Option<Place>,
     /// Bring the cursor's stop into view at the next draw.
     pub follow: Cell<bool>,
     /// Show this section at the top at the next draw.
@@ -252,6 +313,20 @@ fn field_rows(fields: &[FieldDef], m: &Model, of_items: bool) -> Vec<GridRow> {
         .collect()
 }
 
+/// For each coverage rule, in the order `tyr coverage` has them, the link rule of the model
+/// file that asks for it ([`Stop::Rule`]).
+fn asked_by(m: &Model) -> Vec<Option<(String, usize)>> {
+    let mut out = Vec::new();
+    for (k, l) in m.links.iter().enumerate() {
+        let same = |o: &&LinkRule| !o.taken && o.name == l.name;
+        let nth = m.links[..k].iter().filter(same).count();
+        for _ in [l.require_incoming, l.require_outgoing].iter().flatten() {
+            out.push((!l.taken).then(|| (l.name.clone(), nth)));
+        }
+    }
+    out
+}
+
 /// Build what the perspective shows from the project as scanned; the coverage counted over
 /// `paths` (the TUI's scope), as Check counts it.
 fn compute(ws: &Workspace, paths: &[String]) -> Data {
@@ -268,6 +343,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         source: tyr_core::api::edit_model::raw(&m.root)
             .map(|r| r.text)
             .map_err(|e| e.message),
+        lines: OnceCell::new(),
         file: m
             .model_path
             .file_name()
@@ -454,6 +530,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             )]),
         ),
         Ok(r) => {
+            let asked = asked_by(m);
             for (k, rule) in r.rules.into_iter().enumerate() {
                 let o = rule.obligation();
                 stop(
@@ -463,6 +540,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                         sentence: rule.sentence.clone(),
                         query: (rule.uncovered_query.clone()).or_else(|| o.uncovered_query()),
                         missing: rule.total - rule.covered,
+                        written: asked.get(k).cloned().flatten(),
                         unchecked: rule.not_checked().then(|| rule.unavailable.join(", ")),
                     },
                     Block::Rule(k),
@@ -1216,16 +1294,21 @@ fn draw_source(f: &mut Frame, app: &App, d: &Data, area: Rect) {
     let n = text.lines().count();
     let top = m.source_scroll.get().min(n.saturating_sub(h));
     m.source_scroll.set(top);
+    let at = m.place.as_ref().and_then(|p| d.line_of(p));
     let lines: Vec<Line> = text
         .lines()
         .enumerate()
         .skip(top)
         .take(h)
         .map(|(i, l)| {
-            Line::from(vec![
+            let line = Line::from(vec![
                 Span::styled(format!("{:>4} ", i + 1), dim()),
                 Span::raw(l.to_string()),
-            ])
+            ]);
+            match at == Some(i + 1) {
+                true => line.patch_style(Style::new().bg(Color::DarkGray).fg(Color::Reset)),
+                false => line,
+            }
         })
         .collect();
     f.render_widget(Paragraph::new(lines).block(b), area);

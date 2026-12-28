@@ -9694,16 +9694,82 @@ fn model_perspective_lists_trace_rules_and_types() {
     assert!(!app.model.in_outline);
     let s = screen(&app, 160, 20);
     assert!(s.lines().nth(2).unwrap().contains("Link types"), "{s}");
-    // The file as written, and back.
+    // The file as written, at that section, and back.
     app.handle_key(key(KeyCode::Char('v')));
     let s = screen(&app, 160, 30);
     assert!(s.contains("tyr-model.yaml as written · read-only"), "{s}");
-    assert!(s.contains("   1 # Example tyr model"), "{s}");
+    assert!(s.contains("  60   - name: satisfies"), "{s}");
     app.handle_key(key(KeyCode::Char('v')));
     assert!(screen(&app, 160, 30).contains("Model · tyr-model.yaml"));
     // Help names the Model first.
     app.handle_key(key(KeyCode::Char('?')));
     assert!(screen(&app, 160, 60).contains("Model (8)"));
+}
+
+/// <tyr-item id="4999c0a7-d46e-46dd-a64a-4a18d5773d03" type="unittest">
+/// `v` in the Model opens tyr-model.yaml at the line of the rule or type under the cursor,
+/// each of two rules of one name at its own, marked and still so when lines come above it; before
+/// anything was chosen at its first line.
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// <tyr-link type="verifies" target="c76a0155-1b82-404f-afb6-ec2ebfb01eea"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_source_opens_at_the_entry() {
+    let (d, mut app) = example();
+    let file = d.path().join("tyr-model.yaml");
+    let second = "  - {name: verifies, from: note, to: note, direction: up, require_incoming: warn, review: true}\n";
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replacen(
+        "  - name: relates\n",
+        &format!("{second}  - name: relates\n"),
+        1,
+    );
+    std::fs::write(&file, &text).unwrap();
+    app.reload().unwrap();
+    app.handle_key(key(KeyCode::Char('8')));
+    app.handle_key(key(KeyCode::Char('v')));
+    let s = screen(&app, 160, 12);
+    assert!(s.contains("   1 # Example tyr model"), "{s}");
+    assert!(app.model.place.is_none());
+    app.handle_key(key(KeyCode::Char('v')));
+
+    let data = app.model_data();
+    let mut ours = 0;
+    for stop in data.stops.iter().skip(1) {
+        app.handle_key(key(KeyCode::Char('j')));
+        app.handle_key(key(KeyCode::Char('v')));
+        let line = data.line_of(app.model.place.as_ref().unwrap()).unwrap();
+        let written = text.lines().nth(line - 1).unwrap();
+        match stop {
+            model::Stop::Type(t, _) => assert_eq!(written, format!("  - name: {t}")),
+            model::Stop::Rule { sentence, .. } if sentence.starts_with("Every note ") => {
+                assert_eq!(format!("{written}\n"), second);
+                ours += 1;
+            }
+            model::Stop::Rule { sentence, .. } => {
+                let name = written.strip_prefix("  - name: ").unwrap();
+                assert!(sentence.contains(&format!(" {name} link")), "{sentence}");
+            }
+        }
+        let s = screen(&app, 160, 12);
+        assert!(s.contains(&format!("{line:>4} {written}")), "{s}");
+        assert!(
+            app.status.contains(&format!("line {line} ")),
+            "{}",
+            app.status
+        );
+        app.handle_key(key(KeyCode::Char('v')));
+        assert!(app.model.place.is_none() && !app.model.source);
+    }
+    assert_eq!(ours, 1);
+
+    // The mark follows its entry.
+    app.handle_key(key(KeyCode::Char('v')));
+    let line = |app: &App| app.model_data().line_of(app.model.place.as_ref().unwrap());
+    let before = line(&app).unwrap();
+    std::fs::write(&file, format!("# One.\n# Two.\n{text}")).unwrap();
+    app.reload().unwrap();
+    assert_eq!(line(&app), Some(before + 2));
 }
 
 /// <tyr-item id="b4ee884e-b41b-4c79-ae3a-1575e1780868" type="unittest">

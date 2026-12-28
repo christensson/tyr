@@ -42,10 +42,19 @@ impl App {
             KeyCode::Char('v') => {
                 let m = &mut self.model;
                 m.source = !m.source;
-                self.status = if m.source {
-                    format!("{} as written, read-only (v: the summary)", d.file)
-                } else {
+                m.place = None;
+                self.status = if !m.source {
                     "the summary (v: the model as written)".into()
+                } else {
+                    let place = d.place(m.outline_sel, m.stop);
+                    let line = place.as_ref().and_then(|p| d.line_of(p));
+                    if let Some(line) = line {
+                        // Two lines above it, for what it stands under.
+                        m.source_scroll.set(line.saturating_sub(3));
+                        m.place = place;
+                    }
+                    let at = line.map_or(String::new(), |l| format!(" line {l}"));
+                    format!("{}{at} as written, read-only (v: the summary)", d.file)
                 };
             }
             KeyCode::Char('t') => {
