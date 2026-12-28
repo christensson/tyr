@@ -469,3 +469,22 @@ An item whose closing tag stands below code, such as `</tyr-item>` under the tes
 <tyr-link type="affects" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3fb5eda2-3bd8-486b-b743-63d54adb35ba" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5, U7">
+```
+
+### Two versions read at the same moment could be mixed
+
+With `--head`, `tyr events` and `tyr report` write that version of the project into a temporary directory and read it there. So does every other read of an earlier version whose ignore files (`.gitignore`, `.tyrignore`) differ from those here: `tyr report --base`, a pass made on another commit that is compared with the items of now, and the copy of a project compared with the `version` the model names. The directory's name was made of the process id and the time, and one that was already there was taken. One tyr that answered two such requests at once (`tyr mcp`, `tyr webui`, `tyr tui --mcp`) could so write two versions, also of two projects, into one directory. Mostly this ended in an error, such as `git checkout-index failed`, but the answer could also be made of the other version's items, or lack items, without a word. It takes two requests within one tick of the clock: a microsecond on macOS, where it was seen in tyr's own tests, and much less on Linux and Windows. A command on the command line is not affected, unless several containers share one temporary directory. Workaround: make the reports that are kept as evidence with the command line. Fixed: each version is written into a new directory that nothing else uses.
+
+```xml tyr
+<tyr-field name="key">KI-30</tyr-field>
+<tyr-link type="affects" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"/>
+<tyr-link type="affects" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```

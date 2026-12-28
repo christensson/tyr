@@ -20,8 +20,12 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-24, KI-26 and KI-27, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to KI-24,
-  KI-26 and KI-27 are fixed in this version.
+  KI-1 to KI-24, KI-26, KI-27 and KI-30, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to
+  KI-24, KI-26, KI-27 and KI-30 are fixed in this version.
+- U5, U7: two versions that one tyr reads at the same moment never mix. A server asked for two
+  reports or judged runs with `--head` at once, or for any earlier version whose ignore files
+  differ, could write both versions into one temporary directory and answer from the wrong one,
+  mostly with an error, but not always (KI-30, found and fixed in 0.2.0). No case changed.
 - U3: `tyr move` never takes code out of a source file. Where code stood between an item's tags,
   such as a closing tag below the test function, a move deleted it without a word, and the item
   went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of

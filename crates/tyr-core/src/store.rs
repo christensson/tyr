@@ -8,6 +8,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use crate::disk::Stamp;
@@ -189,12 +190,31 @@ pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
     pub(crate) fn new(name: &str) -> Result<Scratch> {
-        let nanos =
-            (SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)).map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("{name}-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| crate::err!(Io, "cannot create {}: {e}", dir.display()))?;
-        Ok(Scratch(dir))
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let pid = std::process::id();
+        Scratch::first_free(&std::env::temp_dir(), || {
+            format!("{name}-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+        })
+    }
+
+    /// The first of `names` that is not in `top` yet, made there for this user only. One that is
+    /// there is never taken, whoever made it: a thread that writes another version out at the
+    /// same time, or a tyr that was killed and had this process id.
+    fn first_free(top: &Path, mut names: impl FnMut() -> String) -> Result<Scratch> {
+        let cannot = |dir: &Path, e: io::Error| err!(Io, "cannot create {}: {e}", dir.display());
+        std::fs::create_dir_all(top).map_err(|e| cannot(top, e))?;
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut only_new = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut only_new, 0o700);
+        loop {
+            let dir = top.join(names());
+            match only_new.create(&dir) {
+                Ok(()) => return Ok(Scratch(dir)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(cannot(&dir, e)),
+            }
+        }
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -567,6 +587,95 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// <tyr-item id="ea86cd31-76cc-4175-af61-ab1e911c4dce" type="unittest">
+    /// Versions of two repositories written out by eight threads at once, each trying the same
+    /// names, are each in a directory of its own with its own files; one left there by a tyr that
+    /// was killed is not taken, and each goes when it is no longer used. On Unix only the user
+    /// can look into it. The names tyr gives are never the same twice in one process.
+    /// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn versions_written_out_at_once_do_not_mix() {
+        use crate::vcs::testing::{git, has_git};
+        if !has_git() {
+            return;
+        }
+        const FILES: [&str; 3] = ["a.md", "b.md", "c.md"];
+        const THREADS: usize = 8;
+        let t = tempfile::tempdir().unwrap();
+        let repositories = ["one", "two"].map(|name| {
+            let dir = t.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            git(&dir, &["init", "-q"]);
+            for f in FILES {
+                std::fs::write(dir.join(f), name).unwrap();
+            }
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-qm", "First"]);
+            (name, dir)
+        });
+        let top = t.path().join("scratch");
+        std::fs::create_dir_all(top.join("v-1")).unwrap();
+        std::fs::write(top.join("v-1/a.md"), "left").unwrap();
+        let (start, end) = (
+            std::sync::Barrier::new(THREADS),
+            std::sync::Barrier::new(THREADS),
+        );
+        let mut made: Vec<PathBuf> = std::thread::scope(|s| {
+            let each = |n: usize| {
+                let (name, repository) = &repositories[n % 2];
+                let (top, start, end) = (&top, &start, &end);
+                s.spawn(move || {
+                    start.wait();
+                    let mut n = 0;
+                    let names = || {
+                        n += 1;
+                        format!("v-{n}")
+                    };
+                    let written = Scratch::first_free(top, names).map(|dir| {
+                        let vcs = crate::vcs::git_at(repository);
+                        let root = vcs.map(|v| v.export("HEAD", dir.path()));
+                        (dir, root)
+                    });
+                    // All of them are there before the first one goes. Nothing fails before
+                    // this: the others would wait for ever.
+                    end.wait();
+                    let (dir, root) = written.unwrap();
+                    let root = root.unwrap().unwrap();
+                    for f in FILES {
+                        assert_eq!(std::fs::read_to_string(root.join(f)).unwrap(), *name);
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
+                        assert_eq!(mode & 0o777, 0o700);
+                    }
+                    dir.path().to_path_buf()
+                })
+            };
+            let threads: Vec<_> = (0..THREADS).map(each).collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        made.sort();
+        made.dedup();
+        assert_eq!(made.len(), THREADS);
+        assert_eq!(std::fs::read_dir(&top).unwrap().count(), 1);
+        assert_eq!(std::fs::read(top.join("v-1/a.md")).unwrap(), b"left");
+
+        // The names tyr gives never come again, whatever the clock says.
+        let named: Vec<Scratch> = (0..THREADS)
+            .map(|_| Scratch::new("tyr-test").unwrap())
+            .collect();
+        let number = |d: &Scratch| {
+            let name = d.path().file_name().unwrap().to_str().unwrap().to_string();
+            let (rest, n) = name.rsplit_once('-').unwrap();
+            assert_eq!(rest, format!("tyr-test-{}", std::process::id()));
+            n.parse::<u64>().unwrap()
+        };
+        assert!(named.is_sorted_by(|a, b| number(a) < number(b)));
     }
 
     /// <tyr-item id="d7f6c7ec-2fa8-4918-af77-605335fe7225" type="unittest">
