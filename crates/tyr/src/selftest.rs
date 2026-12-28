@@ -1515,8 +1515,11 @@ mod tests {
     /// duration, paths and system do not change, and a case's verdict does; and Markdown
     /// whose head names the binary, the cases and the verdict, and lists each use with its
     /// requirements and every case with its verdict, title and the requirements it
-    /// verifies, its description named as its item in `validation/cases.md`.
+    /// verifies, its description named as its item in `validation/cases.md`. Cases that
+    /// could not be run, as where git cannot be, are listed as not run and fail neither a
+    /// requirement nor the verdict.
     /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+    /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
     /// </tyr-item>
     #[test]
     fn the_report_names_what_ran() {
@@ -1546,6 +1549,18 @@ mod tests {
         let failing = results(&index, b"tyr", control(), found(true), Vec::new());
         assert_eq!(failing.verdict, "fail");
         assert_ne!(digest(&passing), digest(&failing));
+        // Cases that could not be run, such as where git cannot be, fail nothing.
+        let mut without = found(false);
+        for (name, _, r) in &mut without {
+            if name.starts_with("report-change-") {
+                *r = Err(format!("{}git cannot be run: none", built::NOT_RUN));
+            }
+        }
+        let skipping = results(&index, b"tyr", control(), without, Vec::new());
+        assert_eq!((skipping.verdict.as_str(), skipping.failed), ("pass", 0));
+        assert!(skipping.not_run > 0);
+        let mut requirements = skipping.uses.iter().flat_map(|u| &u.requirements);
+        assert!(requirements.any(|r| r.verdict == "not run"));
         assert_eq!(
             digest(&passing),
             digest(&results(
@@ -1570,6 +1585,12 @@ mod tests {
                 team_cases: None,
             },
         };
+        let md = report::markdown(&report(skipping));
+        assert!(md.contains("**Verdict: PASS.**"), "{md}");
+        assert!(
+            md.contains("\n### `report-change-model`: not run\n"),
+            "{md}"
+        );
         let md = report::markdown(&report(failing));
         assert!(md.starts_with("# tyr self-test report\n\n- tyr "), "{md}");
         assert!(md.contains("- binary `/usr/bin/tyr`, sha256 `"), "{md}");

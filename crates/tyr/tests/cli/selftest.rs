@@ -6,14 +6,18 @@ use super::*;
 /// noticed in its one wrong line, every case passes, every classified requirement has a
 /// passing case; `--out` writes the Markdown and JSON reports and prints the head; the
 /// report names this binary's SHA-256 and the known issues of its version with the
-/// address of the current list, and a second run (`--format json`) gives the same
-/// results digest. `--events` writes the run as events that `tyr events` reads with tyr's
+/// address of the current list, and another run (`--format json`) gives the same results,
+/// of which alone the digest is made; on Unix that run is without git, and only the cases
+/// both ran are compared. Two cases of a team, one that `--bless` wrote with `"expects":
+/// "error"` and the same without that line, pass, and the verdict names them as cases
+/// that expect an error. `--events` writes the run as events that `tyr events` reads with tyr's
 /// own model: every case of tyr's passes, but on Windows the cases of symbolic links and
 /// file modes are not run and their events are not concluded; no problem in the events.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
 /// <tyr-link type="verifies" target="b699eaa4-62e5-4561-99c1-5bb49cb91f03"></tyr-link>
+/// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn self_test_passes_on_this_binary() {
@@ -26,11 +30,26 @@ fn self_test_passes_on_this_binary() {
         ("TYR_CONFIG", config.as_str()),
         ("TYR_PROJECTS", "regs=/nowhere"),
     ];
-    let first = tyr_env(
-        &dir,
-        &["self-test", "--out", "reports", "--events", "ev.log"],
-        &env,
-    );
+    // Two cases of a team that expect an error: as `--bless` wrote one, and as it wrote
+    // such a case before it refused to.
+    let blessed = &team_run().expected["about-it"];
+    let before = blessed.replace("  \"expects\": \"error\",\n", "");
+    assert_ne!(before, *blessed);
+    for (name, expected) in [("about-it", blessed), ("mistyped", &before)] {
+        let case = dir.join("acc").join(name);
+        copy_dir(&tyrs_cases().join("link-cycle"), &case);
+        std::fs::write(case.join("expected.json"), expected).unwrap();
+    }
+    let args = [
+        "self-test",
+        "--cases",
+        "acc",
+        "--out",
+        "reports",
+        "--events",
+        "ev.log",
+    ];
+    let first = tyr_env(&dir, &args, &env);
     assert_eq!(first.code, 0, "{}{}", first.stdout, first.stderr);
     assert!(
         first.stdout.starts_with("# tyr self-test report\n"),
@@ -42,6 +61,8 @@ fn self_test_passes_on_this_binary() {
         "{}",
         first.stdout
     );
+    let want = "your 2 cases: 2 passed; 2 of your cases expect an error: `about-it`, `mistyped`";
+    assert!(first.stdout.contains(want), "{}", first.stdout);
     assert!(first.stdout.contains("\nwritten: "), "{}", first.stdout);
     // The head only: the cases are in the files.
     assert!(!first.stdout.contains("## Cases"), "{}", first.stdout);
@@ -155,9 +176,10 @@ fn self_test_passes_on_this_binary() {
         counts["not_concluded"] = json!(not_run);
     }
     assert_eq!(section["counts"], counts, "{section}");
-    let second = tyr_env(&dir, &["self-test", "--format", "json"], &env);
-    assert_eq!(second.code, 0, "{}", second.stderr);
-    assert_eq!(second.json()["results_sha256"], report["results_sha256"]);
+    same_results(results, &team_run().results);
+    // The digest is of the results alone, so it is the same too.
+    let digest = tyr_core::model::sha256_hex(results.to_string().as_bytes());
+    assert_eq!(report["results_sha256"], json!(digest));
 }
 
 /// <tyr-item id="c259d05c-13f6-42fc-a111-41b836ec37f4" type="integrationtest">
@@ -178,6 +200,39 @@ fn self_test_refuses_a_work_tree() {
         r.stderr
     );
     assert!(r.stderr.contains(".git"), "{}", r.stderr);
+}
+
+/// The results of `whole`, a run that had git, are those of `other`, but for the cases
+/// that `other` could not run without it (on Unix, see `team_run`) and what is counted
+/// from them, and for the team's cases, which are not the same ones.
+fn same_results(whole: &Value, other: &Value) {
+    let names = |r: &Value| -> Vec<Value> {
+        let cases = r["cases"].as_array().unwrap();
+        cases.iter().map(|c| c["case"].clone()).collect()
+    };
+    assert_eq!(names(other), names(whole));
+    let cases = whole["cases"].as_array().unwrap().iter();
+    for (a, b) in cases.zip(other["cases"].as_array().unwrap()) {
+        let reason = b["reason"].as_str().unwrap_or_default();
+        if !(cfg!(unix) && reason.starts_with("git cannot be run: ")) {
+            assert_eq!(b, a);
+        }
+    }
+    let rest = |r: &Value| {
+        let mut r = r.clone();
+        for k in [
+            "cases",
+            "team_cases",
+            "uses",
+            "verdict",
+            "passed",
+            "not_run",
+        ] {
+            assert!(r.as_object_mut().unwrap().remove(k).is_some(), "no {k}");
+        }
+        r
+    };
+    assert_eq!(rest(other), rest(whole));
 }
 
 /// What a run on a team's cases gave.
@@ -203,8 +258,9 @@ fn tyrs_cases() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases")
 }
 
-/// `tyr self-test --cases DIR --bless` on the team's cases of the two tests below, run
-/// once for both: each run also runs tyr's own cases, which takes many seconds.
+/// `tyr self-test --cases DIR --bless` on the team's cases, run once for every test here
+/// that reads it, since each run also runs tyr's own cases, which takes many seconds: on
+/// Unix where git cannot be run, which `self_test_fails_nothing_without_git` is about.
 fn team_run() -> &'static TeamRun {
     static RUN: std::sync::OnceLock<TeamRun> = std::sync::OnceLock::new();
     RUN.get_or_init(|| {
@@ -250,7 +306,11 @@ fn team_run() -> &'static TeamRun {
             }
         }
         let args = ["self-test", "--cases", "acc", "--bless", "--format", "json"];
-        let r = tyr(&dir, &args);
+        // A `PATH` with nothing on it.
+        std::fs::create_dir(dir.join("bin")).unwrap();
+        let path = dir.join("bin").to_string_lossy().into_owned();
+        let without_git = [("PATH", path.as_str())];
+        let r = tyr_env(&dir, &args, if cfg!(unix) { &without_git } else { &[] });
         let text = |name: &str| std::fs::read_to_string(file(name)).unwrap();
         TeamRun {
             code: r.code,
@@ -306,9 +366,8 @@ fn self_test_runs_and_blesses_a_teams_cases() {
 /// <tyr-item id="036d9aaf-80da-40b1-aa8c-da9b8960c455" type="integrationtest">
 /// `--bless` writes nothing for a team's case whose every command gives an error (a path
 /// that is not there), which fails with the error and how to accept it; one that says
-/// `"expects": "error"` gets it written and passes after, as does one written before; one
-/// that says so and gives reports fails, and so does another value of `expects`. The
-/// verdict names the cases that expect an error.
+/// `"expects": "error"` gets it written, and keeps that line; one that says so and gives
+/// reports fails, and so does another value of `expects`.
 /// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -334,44 +393,54 @@ fn self_test_does_not_bless_only_errors() {
     assert_eq!(run.expected["mistyped"], MISTYPED);
     let blessed = &run.expected["about-it"];
     assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
-    // As `--bless` wrote it before it refused.
-    let before = blessed.replace("  \"expects\": \"error\",\n", "");
-    assert_ne!(before, *blessed);
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    for (name, expected) in [("about-it", blessed), ("mistyped", &before)] {
-        copy_dir(
-            &tyrs_cases().join("link-cycle"),
-            &dir.join("acc").join(name),
-        );
-        std::fs::write(dir.join("acc").join(name).join("expected.json"), expected).unwrap();
-    }
-    let r = tyr(&dir, &["self-test", "--cases", "acc"]);
-    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
-    let want = "your 2 cases: 2 passed; 2 of your cases expect an error: `about-it`, `mistyped`";
-    assert!(r.stdout.contains(want), "{}", r.stdout);
 }
 
 /// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest" runs_on="linux, macos">
-/// Self-test passes without git: where git cannot be run, the change cases are listed as
-/// not run, with their requirements, and the verdict still passes.
+/// Self-test fails nothing without git: where git cannot be run, the change cases and
+/// those built at run time that need it, and no others, are listed as not run with that
+/// reason; every other case of tyr's passes, and no requirement fails.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
 #[test]
-fn self_test_passes_without_git() {
-    let t = tempfile::tempdir().unwrap();
-    let dir = real_path(t.path());
-    std::fs::create_dir(dir.join("bin")).unwrap();
-    let path = dir.join("bin").to_string_lossy().into_owned();
-    let r = tyr_env(&dir, &["self-test", "--out", "reports"], &[("PATH", &path)]);
-    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("**Verdict: PASS.**"), "{}", r.stdout);
-    let md = std::fs::read_dir(dir.join("reports"))
+fn self_test_fails_nothing_without_git() {
+    let results = &team_run().results;
+    assert_eq!(results["failed"], 0);
+    assert_eq!(results["control"]["noticed"], true);
+    let mut not_run = Vec::new();
+    for c in results["cases"].as_array().unwrap() {
+        let name = c["case"].as_str().unwrap();
+        if c["verdict"] == "not run" {
+            let reason = c["reason"].as_str().unwrap();
+            assert!(
+                reason.starts_with("git cannot be run: "),
+                "{name}: {reason}"
+            );
+            not_run.push(name);
+        } else {
+            assert_eq!(c["verdict"], "pass", "{c}");
+        }
+    }
+    assert_eq!(results["not_run"], not_run.len());
+    // Exactly the cases that commit a base, and two built at run time: any other must run
+    // without git.
+    let mut change: Vec<String> = std::fs::read_dir(tyrs_cases())
         .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| p.extension().is_some_and(|e| e == "md"))
-        .map(|p| std::fs::read_to_string(p).unwrap())
-        .unwrap();
-    assert!(md.contains("### `report-change-model`: not run"), "{md}");
+        .map(|e| e.unwrap())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .filter(|(name, path)| {
+            name.starts_with("report-change-")
+                || name.starts_with("events-change-")
+                || name.starts_with("review-") && path.join("base").is_dir()
+        })
+        .map(|(name, _)| name)
+        .collect();
+    change.extend(["hidden-changes", "review-group-changed"].map(|n| format!("run-time/{n}")));
+    change.sort();
+    assert_eq!(not_run, change);
+    for u in results["uses"].as_array().unwrap() {
+        for r in u["requirements"].as_array().unwrap() {
+            assert_ne!(r["verdict"], "fail", "{r}");
+        }
+    }
 }
