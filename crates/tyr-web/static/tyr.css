@@ -558,6 +558,22 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .overview { max-width: 900px; padding: 32px var(--s6); }
 .overview h1 { font: 600 var(--t-2xl)/1.2 var(--serif); margin: 0 0 var(--s2); }
 .overview .lead { max-width: 640px; margin: 0 0 var(--s6); }
+/* How far the project is: a line's name, then its rows, each broken only between two parts. */
+.how-far { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s5); margin: var(--s4) 0 var(--s6); line-height: 1.6; }
+.how-far dt { grid-column: 1; font-weight: 600; }
+.how-far dd { grid-column: 2; margin: 0; }
+.how-far dt:not(:first-child), .how-far dt:not(:first-child) + dd { margin-top: var(--s2); }
+.overview .part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.overview .part > a { color: var(--text); text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 3px; }
+.overview .part > a:hover { color: var(--accent); text-decoration-color: currentColor; }
+.overview .part > .muted { color: var(--muted); }
+.overview .part > .warn { color: var(--warn); }
+.overview .part > .failed { color: var(--err); font-weight: 600; }
+@media (max-width: 759.98px) {
+  .how-far { grid-template-columns: minmax(0, 1fr); }
+  .how-far dt, .how-far dd { grid-column: 1; }
+  .how-far dt:not(:first-child) + dd { margin-top: 0; }
+}
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s3); }
 .stat { display: grid; justify-items: start; justify-content: stretch; align-content: start; gap: 2px; height: auto; white-space: normal; text-align: left; font-weight: 400; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s3) var(--s4); }
 button.stat:hover { border-color: var(--accent); background: var(--panel); }
@@ -674,6 +690,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* What only the strict check finds: no problems, so without their colours and icons. */
 .only-strict .msg { color: var(--muted); }
 .check-view .only-strict h2 { color: var(--muted); }
+.check-view h2 .of-gaps { margin-left: var(--s2); color: var(--muted); font-size: var(--t-sm); font-weight: 400; }
 .check-view .only-strict > p { margin: 0 0 var(--s2); }
 .cut-off { overflow-wrap: anywhere; }
 /* Results: the view is as high as its place, so that only the list of rows scrolls. */

@@ -32,14 +32,14 @@ const UNREAD: usize = 4;
 
 /// What a question is about: the project, the files of this window, and the item, if only one is
 /// asked about. An answer about anything else is not shown.
-fn about(asked: &Value) -> [&Value; 3] {
+pub(super) fn about(asked: &Value) -> [&Value; 3] {
     [&asked[0], &asked[5], &asked[6]]
 }
 
 /// All that an answer depends on, as this window knows it: an answer to another question than
 /// this one is out of date. A change of the project counts from when the server tells of it,
 /// before its items are read.
-fn asked_now(item: Option<&Item>) -> Value {
+pub(super) fn asked_now(item: Option<&Item>) -> Value {
     let s = store();
     let project = s.route.with(|r| r.project.clone());
     let (changes, unread) = (s.changes_told.get(), s.broken().is_some());
@@ -112,7 +112,7 @@ fn may_focus(keyboard: Keyboard, writes: bool) -> bool {
 }
 
 /// The class of a tone, whose colours the style sheet has.
-fn class_of(t: Tone) -> &'static str {
+pub(super) fn class_of(t: Tone) -> &'static str {
     match t {
         Tone::Plain => "",
         Tone::Muted => "muted",
@@ -344,7 +344,7 @@ fn here(r: &Results, k: usize) -> Option<String> {
 }
 
 /// The files of this window in a question, and which window it is.
-fn files_asked() -> Value {
+pub(super) fn files_asked() -> Value {
     let s = store();
     let window = s
         .hello
@@ -367,10 +367,10 @@ struct Answers {
 /// The question asked with what was answered, or why nothing was.
 type Answer = Result<(Value, Arc<Shown>), String>;
 
-const UNREADABLE: &str = "The server's answer cannot be read: load the page again";
+pub(super) const UNREADABLE: &str = "The server's answer cannot be read: load the page again";
 
 /// An item's id, and its project when that is another one than the project shown.
-type Item = (String, Option<String>);
+pub(super) type Item = (String, Option<String>);
 
 /// Asks for the results of the files shown, of the item `item` alone if one is given, and again
 /// with each change that may make them others.

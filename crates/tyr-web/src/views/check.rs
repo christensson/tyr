@@ -1,14 +1,16 @@
 use super::*;
+use crate::state::{COVERAGE, RESULTS};
 use tyr_core::api::check::shown;
 
 pub(super) fn check() -> AnyView {
     let s = store();
     // Not the route: a row chosen does not draw the list again.
     let wait = crate::effects::memo(move || s.check_wait());
-    let tab = RwSignal::new(false);
-    // In the address, as a run is looked at for long: a reload stays there.
-    let on_results =
-        crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some("results")));
+    // In the address, so that a reload stays there and a link can lead there.
+    let view = |name: &'static str| {
+        crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some(name)))
+    };
+    let (on_results, on_coverage) = (view(RESULTS), view(COVERAGE));
     crate::effects::effect(move || {
         // Check left for another perspective comes back to them.
         if s.route.with(|r| r.persp == Persp::Check) {
@@ -16,10 +18,9 @@ pub(super) fn check() -> AnyView {
             s.left_results.set_value(on);
         }
     });
-    let show = move |coverage: bool, results: bool| {
-        tab.set(coverage);
+    let show = move |view: Option<&str>| {
         let mut r = s.route.get_untracked();
-        r.view = results.then(|| "results".to_string());
+        r.view = view.map(str::to_string);
         s.go(r);
     };
     // Only for a model that says what a run's events are.
@@ -36,14 +37,13 @@ pub(super) fn check() -> AnyView {
     crate::effects::effect(move || {
         if let Some(Pick::Problems { item, file, label }) = s.pick.get() {
             s.pick.set(None);
-            tab.set(false);
             only.set(Some((item, file, label)));
         }
     });
     let coverage = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = s.rev.get();
-        let on = tab.get();
+        let on = on_coverage.get();
         async move {
             if on {
                 Some(api::read(&p, "coverage", json!({})).await)
@@ -55,16 +55,15 @@ pub(super) fn check() -> AnyView {
     // A memo, read where it is drawn: read here, every change of the project would draw all of
     // Check again, and the results would lose their selected row and their place.
     let can_write = crate::effects::memo(crate::edit::writable);
-    let coverage_on = move || tab.get() && !on_results.get();
-    let problems = move || !tab.get() && !on_results.get();
+    let problems = move || !on_coverage.get() && !on_results.get();
     view! {
         <div class="pad check-view" class:with-results=move || on_results.get()>
             <div class="toolbar">
                 <div class="seg" role="group" aria-label="Check">
-                    <button class:active=problems aria-pressed=move || problems().to_string() on:click=move |_| show(false, false)>{icon(Icon::Warning)}"Problems"</button>
-                    <button class:active=coverage_on aria-pressed=move || coverage_on().to_string() on:click=move |_| show(true, false)>{icon(Icon::Table)}"Coverage"</button>
+                    <button class:active=problems aria-pressed=move || problems().to_string() on:click=move |_| show(None)>{icon(Icon::Warning)}"Problems"</button>
+                    <button class:active=move || on_coverage.get() aria-pressed=move || on_coverage.get().to_string() on:click=move |_| show(Some(COVERAGE))>{icon(Icon::Table)}"Coverage"</button>
                     {part(move || has_events.get().then(|| view! {
-                        <button class:active=move || on_results.get() aria-pressed=move || on_results.get().to_string() on:click=move |_| show(false, true)
+                        <button class:active=move || on_results.get() aria-pressed=move || on_results.get().to_string() on:click=move |_| show(Some(RESULTS))
                             title="What the files of a test run leave open, and why: tyr events">{icon(Icon::Run)}"Results"</button>
                     }))}
                 </div>
@@ -88,7 +87,7 @@ pub(super) fn check() -> AnyView {
             }))}
             {part(move || if on_results.get() {
                 super::results::results()
-            } else if tab.get() {
+            } else if on_coverage.get() {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
                     Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
@@ -170,7 +169,7 @@ fn section(
     let only_strict = about.is_some();
     (!list.is_empty()).then(|| view! {
         <section class:only-strict=only_strict>
-            <h2>{label}<span class="count">{n}</span></h2>
+            <h2>{label}<span class="count">{n}</span>{of_gaps(label, &list).map(|t| view! { <span class="of-gaps">{t}</span> })}</h2>
             {about.map(|t| view! { <p class="muted">{crate::shell::said(&t)}</p> })}
             {more}
             <ul class="diags">{list.into_iter().map(|x| {
@@ -220,6 +219,18 @@ pub(super) fn group(d: &crate::state::Diag) -> &'static str {
         "error" => "Errors",
         _ => "Warnings",
     }
+}
+
+/// What the gaps are in the words of `tyr check` and of the first page, which count each as an
+/// error or a warning: `1 error, 2 warnings`.
+pub(super) fn of_gaps(label: &str, list: &[crate::state::Diag]) -> Option<String> {
+    let errors = list.iter().filter(|d| d.severity == "error").count();
+    let n = |n: usize, one: &str| {
+        let s = if n == 1 { "" } else { "s" };
+        (n > 0).then(|| format!("{n} {one}{s}"))
+    };
+    let said = [n(errors, "error"), n(list.len() - errors, "warning")];
+    (label == "Gaps").then(|| said.into_iter().flatten().collect::<Vec<_>>().join(", "))
 }
 
 /// Whether a problem of this code is a link waiting for review, which its row offers to

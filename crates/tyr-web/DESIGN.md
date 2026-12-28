@@ -1010,6 +1010,14 @@ shows its error and a link to the Source.
   what to do. Only its first sentence is an alert. A window that was away, or whose
   server was started again, reads everything again (`Store::read_anew`), and the same model
   read again draws nothing again.
+- **The first page starts with how far the project is** (`views/overview.rs`, ADR 0063): a
+  `<dl>`, the names of the lines at the left, their rows at the right, under 760 px the name
+  above its rows. Words, numbers and tones are the core's (`HowFar`); the page breaks a row
+  only between two parts and gives each number the address its `Open` names. Nothing is
+  green, as in Results. A link there is text underlined in `--control`, so that a block of numbers
+  is no block of accent. Asked again on a revision and on the `results` event of this window, the older lines
+  stay meanwhile, with the doubt that Results has (`results::doubt`). It never waits
+  for a judgement (`judging…`).
 - **A change read does not move the view.** Document scrolls to the focused item when
   another file or item is shown (`views::should_scroll` on the `DocPlace` scrolled to
   last), never when the same document is read again after a change on disk, by an agent or

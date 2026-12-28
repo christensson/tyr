@@ -747,7 +747,7 @@ impl Store {
                 && self
                     .left_results
                     .with_value(|l| l.as_ref() == Some(&r.project));
-            r.view = back.then(|| "results".to_string());
+            r.view = back.then(|| RESULTS.to_string());
         }
         r.persp = p;
         if p == Persp::Document && r.file.is_none() {

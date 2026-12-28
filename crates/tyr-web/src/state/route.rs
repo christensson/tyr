@@ -220,11 +220,15 @@ pub fn place_route(
     }
 }
 
+/// Check's views other than the problems, as an address names them.
+pub const COVERAGE: &str = "coverage";
+pub const RESULTS: &str = "results";
+
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
 /// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
 /// adds what was searched, `&q=…`, and the sort, `&sort=-status`; Impact the version it
-/// compares with, `?base=v0.9`; Model its Source, `?view=source`, and Check a run's results,
-/// `?view=results`.
+/// compares with, `?base=v0.9`; Model its Source, `?view=source`, and Check its coverage,
+/// `?view=coverage`, or a run's results, `?view=results`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
@@ -233,8 +237,8 @@ pub struct Route {
     pub file: Option<String>,
     /// What Search searches for (only in Search).
     pub q: Option<String>,
-    /// Model's view other than the Summary: `source`; Check's other than the problems and the
-    /// coverage: `results`.
+    /// Model's view other than the Summary: `source`; Check's other than the problems:
+    /// [`COVERAGE`] or [`RESULTS`].
     pub view: Option<String>,
     /// What Search's matches are sorted by, `-NAME` descending (only in Search).
     pub sort: Option<String>,

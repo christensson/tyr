@@ -731,6 +731,10 @@ pre-release and builds from source.
   a run's files named: `tyr events FILE… --tui`, or `z f` in Check), `To review`, `To repair`.
   `Enter` goes to its numbers and opens the list of what one counts, `Esc` comes back; `g` or `P`
   selects the row. tyr still starts on an item.
+- The web UI's first page starts with how far the project is: the lines of `tyr info`, each number a
+  link to what it counts, such as `4 without a status` to those in Search. `Tested` is there once the
+  browser tab has the files of a run, with when they were judged and what may be out of date.
+- Coverage in the web UI's Check has an address (`?view=coverage`): a reload stays on it.
 
 ### Changed
 

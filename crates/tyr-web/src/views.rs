@@ -383,7 +383,6 @@ fn focus() -> Focus {
 #[cfg(test)]
 pub(crate) const SOURCE: &str = concat!(
     include_str!("views/browse.rs"),
-    include_str!("views/overview.rs"),
     include_str!("views/document.rs"),
     include_str!("views/check.rs"),
     include_str!("views/results.rs"),
@@ -396,6 +395,7 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/review/rows.rs"),
     include_str!("views/review.rs"),
     include_str!("views/log.rs"),
+    include_str!("views/overview.rs"),
     include_str!("views.rs"),
 );
 
@@ -811,7 +811,7 @@ mod tests {
             check,
             "s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done))",
         );
-        assert!(at(check, "s.cut_off.get()") < at(check, "if tab.get()"));
+        assert!(at(check, "s.cut_off.get()") < at(check, "if on_coverage.get()"));
         let pane = include_str!("shell/inspector.rs");
         at(
             pane,
@@ -2716,6 +2716,15 @@ mod tests {
         assert_eq!(group(&d("error", "missing-incoming-link")), "Gaps");
         assert_eq!(group(&d("warning", "missing-outgoing-link")), "Gaps");
         assert_eq!(group(&d("error", "dangling-link")), "Errors");
+        // The first page counts them as `tyr check` does: its numbers are found again here.
+        let gap = |severity| d(severity, "missing-incoming-link");
+        let gaps = [gap("error"), gap("warning"), gap("warning")];
+        assert_eq!(
+            of_gaps("Gaps", &gaps).as_deref(),
+            Some("1 error, 2 warnings")
+        );
+        assert_eq!(of_gaps("Gaps", &gaps[1..]).as_deref(), Some("2 warnings"));
+        assert_eq!(of_gaps("Warnings", &gaps), None);
         assert_eq!(group(&d("warning", "suspect-link")), "Warnings");
     }
 

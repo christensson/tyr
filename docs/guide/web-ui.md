@@ -140,6 +140,30 @@ title and text, or the document's items and the text between them (not what **It
 only** hides). Every match is marked, **Enter** and **Shift+Enter** step through them, and
 **Esc** closes the bar; Ctrl+F again in the bar is the browser's own find.
 
+## The first page
+
+Without an item chosen the web UI shows the project: first how far it is, in the lines and numbers of
+[`tyr info`](commands.md#tyr-info), then what it holds.
+
+```text
+Decided     sw_req: 41, 25 review, 12 approved, 4 without a status
+Linked      38 of 41 sw_req have a test
+Tested      41 sw_req: 35 pass, 4 fail, 2 not run
+            commit 3f9a1c2
+            judged 5 min ago; this view is not the evidence
+To review   3 links changed since their review, 2 never reviewed
+To repair   2 errors, 3 warnings
+```
+
+- A number is a link to what it counts: the requirements in Search, Check's Problems, Coverage or
+  Results, Review.
+- **Decided** needs a type that says [which values mean done](model.md#which-values-mean-done), and
+  **To review** `review: true` in the model.
+- **Tested** is there once this browser tab has [a run's files](#results-of-a-test-run), and says when
+  tyr judged them. It says `judging…` until that is done, the rest of the page doesn't wait; and
+  `may be out of date` with why once a file or the project has changed. A link is no test result: only this line
+  says that something passed.
+
 ## Perspectives
 
 ### Browse
@@ -237,7 +261,8 @@ A list or table in an item's text whose query fails says why in its place, as Do
 Check has two views, and a third, [Results](#results-of-a-test-run), where the model has events.
 **Problems** lists what `tyr check` finds in the terminal UI's groups:
 errors, gaps (a link a rule requires or wants and an item lacks, see
-[Coverage](model.md#coverage)) and warnings; the top bar counts them the same way. A click
+[Coverage](model.md#coverage)) and warnings; the top bar counts them the same way. `tyr check` and the
+first page count a gap as the error or warning it is, which its heading says (`1 error, 2 warnings`). A click
 on a problem focuses its item, and a `suspect-link` or `unreviewed-link` warning has a
 **Review** button that opens Review at its item. **Fix what tyr can** writes the text tyr
 keeps up to date (`tyr check --fix`).
@@ -253,7 +278,7 @@ After a write that was cut off (tyr killed between two files), Check says [what 
 left](configuration.md#editing-behaviour) above both views, until the files are whole again.
 
 **Coverage** shows each rule as a sentence with how many items have the link, and the items
-without it, as `tyr coverage` does.
+without it, as `tyr coverage` does. The address says which view is open, so a reload stays on it.
 
 #### Results of a test run
 
@@ -279,7 +304,8 @@ other tabs and windows keep theirs. An empty line shows those `tyr webui` was st
 are refused, such as a name that no file has, are told so beside the line, and those shown before stay.
 
 - It is **not the evidence**: the command whose output is stands above the rows, with a button that
-  copies it. No count, mark or verdict elsewhere in the web UI changes with the results.
+  copies it. Besides this view, the item pane and [the first page](#the-first-page)'s Tested nothing shows them:
+  no count, mark or verdict of the check changes with the results.
 - When a file, the project or its history changes, the view says `may be out of date` and why, and
   follows by itself, as the terminal UI does. It says so too when the server stops answering.
 - The files belong to the project you started the server in, and names count from the directory you started
