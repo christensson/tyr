@@ -64,8 +64,6 @@ struct Doc {
     parsed: Arc<FileScan>,
     /// The file's format, to read back what is saved.
     format: std::sync::Arc<dyn crate::formats::Format>,
-    /// Where its block comments open and close, built when first asked for.
-    blocks: std::cell::OnceCell<BlockIndex>,
     /// [`Doc::comments`], found when first asked for.
     comments: std::cell::OnceCell<Comments>,
     /// Which item an edit by id is of, where several of the file have the id
@@ -134,84 +132,53 @@ impl<'a> From<&'a String> for Which<'a> {
     }
 }
 
-/// Where each block comment style's opener and closer occur in a text (every start,
-/// overlapping ones too), by style: the comment holding a tag is found by bisection, not by
-/// searching all of the text before each tag, which grew with the square of the tags.
-#[derive(Clone)]
-pub(crate) struct BlockIndex(Vec<(Vec<usize>, Vec<usize>)>);
-
-impl BlockIndex {
-    fn new(text: &str, styles: &[CommentStyle]) -> BlockIndex {
-        let all = |pat: &str| {
-            let mut out = Vec::new();
-            let mut from = 0;
-            while let Some(p) = text[from..].find(pat) {
-                out.push(from + p);
-                // The next one may overlap this one (`**` in `***`).
-                from += p + pat.chars().next().map_or(1, char::len_utf8);
-            }
-            out
-        };
-        BlockIndex(
-            styles
-                .iter()
-                .map(|s| match s {
-                    CommentStyle::Block { open, close, .. } if !open.is_empty() => {
-                        (all(open), all(close))
-                    }
-                    _ => (Vec::new(), Vec::new()),
-                })
-                .collect(),
-        )
-    }
-
-    /// Where the block comment of style `k` (`open` … `close`) holding `offset` opens: the
-    /// last opener ending at or before `offset`, unless a closer lies wholly between.
-    fn open_before(&self, k: usize, open: &str, close: &str, offset: usize) -> Option<usize> {
-        let (opens, closes) = &self.0[k];
-        let at = *opens.get(
-            opens
-                .partition_point(|&p| {
-                    #[cfg(test)]
-                    crate::growth::step();
-                    p + open.len() <= offset
-                })
-                .checked_sub(1)?,
-        )?;
-        // The closer starting first after the opener also ends first.
-        let next = closes.partition_point(|&p| {
-            #[cfg(test)]
-            crate::growth::step();
-            p < at + open.len()
-        });
-        let closed = closes.get(next).is_some_and(|&c| c + close.len() <= offset);
-        (!closed).then_some(at)
-    }
-}
-
 /// A file's text with its scan view and its format's comment styles: what the line helpers
 /// need, for edits (through [`Doc`]) and for `scan_text`, which has no `Doc`.
 pub(crate) struct TextLines<'a> {
     pub text: &'a str,
     pub scan: &'a str,
     pub styles: &'a [CommentStyle],
-    /// The text's [`BlockIndex`]: its own, or the one a [`Doc`] keeps for all its callers.
-    blocks: std::borrow::Cow<'a, std::cell::OnceCell<BlockIndex>>,
+    format: &'a dyn crate::formats::Format,
+    /// Where the comments stand, found when first asked for: its own, or those a [`Doc`] keeps
+    /// for all its callers.
+    comments: std::borrow::Cow<'a, std::cell::OnceCell<Comments>>,
 }
 
 impl<'a> TextLines<'a> {
-    pub(crate) fn new(text: &'a str, scan: &'a str, styles: &'a [CommentStyle]) -> Self {
+    pub(crate) fn new(
+        text: &'a str,
+        scan: &'a str,
+        styles: &'a [CommentStyle],
+        format: &'a dyn crate::formats::Format,
+    ) -> Self {
         TextLines {
             text,
             scan,
             styles,
-            blocks: std::borrow::Cow::Owned(std::cell::OnceCell::new()),
+            format,
+            comments: std::borrow::Cow::Owned(std::cell::OnceCell::new()),
         }
     }
 
-    fn blocks(&self) -> &BlockIndex {
-        self.blocks
-            .get_or_init(|| BlockIndex::new(self.text, self.styles))
+    /// The comment holding `offset`, from its opening mark on.
+    fn comment_at(&self, offset: usize) -> Option<&Range<usize>> {
+        let comments = &(self.comments)
+            .get_or_init(|| comments_of(self.format, self.text))
+            .0;
+        let c = comments.get(comments.partition_point(|c| {
+            #[cfg(test)]
+            crate::growth::step();
+            c.end <= offset
+        }))?;
+        (c.start <= offset).then_some(c)
+    }
+}
+
+/// The comments of a source file, markers included, and its string literals; none in Markdown.
+fn comments_of(format: &dyn crate::formats::Format, text: &str) -> Comments {
+    match format.comments() {
+        Some(spec) => crate::formats::comment::comment_ranges(spec, text),
+        None => (Vec::new(), Vec::new()),
     }
 }
 
@@ -286,8 +253,8 @@ impl TextLines<'_> {
     }
 
     /// The comment style of the comment holding `offset`, if any: a line comment whose marker
-    /// is the whole prefix of the line, or the block comment opened last before `offset` and
-    /// not closed since.
+    /// is the whole prefix of the line, or the block comment that holds it: a `/*` in a
+    /// comment's text or in a string opens none.
     pub(crate) fn style_at(&self, offset: usize) -> Option<CommentStyle> {
         let prefix = self.prefix_at(offset);
         let p = prefix.trim();
@@ -298,19 +265,15 @@ impl TextLines<'_> {
         {
             return Some(s.clone());
         }
-        self.styles
-            .iter()
-            .enumerate()
-            .filter_map(|(k, s)| match s {
-                CommentStyle::Block { open, close, .. } => self
-                    .blocks()
-                    .open_before(k, open, close, offset)
-                    .map(|at| (at, open.len(), s)),
-                CommentStyle::Line { .. } => None,
+        let c = self.comment_at(offset)?;
+        // The longest opener: `/**` rather than `/*`.
+        (self.styles.iter())
+            .filter(|s| {
+                matches!(s, CommentStyle::Block { open, .. }
+                    if self.text[c.start..offset].starts_with(open.as_str()))
             })
-            // The nearest opener; at the same place the longest (`/**` rather than `/*`).
-            .max_by_key(|(at, len, _)| (*at, *len))
-            .map(|(_, _, s)| s.clone())
+            .max_by_key(|s| s.name().len())
+            .cloned()
     }
 }
 
@@ -514,7 +477,6 @@ impl Doc {
             line_width: ft.line_width,
             parsed,
             format: ft.format.clone(),
-            blocks: std::cell::OnceCell::new(),
             comments: std::cell::OnceCell::new(),
             nth: None,
             disk: None,
@@ -568,10 +530,7 @@ impl Doc {
     /// The comments of a source file, markers included, and its string literals; none in
     /// Markdown.
     fn comments(&self) -> &Comments {
-        self.comments.get_or_init(|| match self.format.comments() {
-            Some(spec) => crate::formats::comment::comment_ranges(spec, &self.text),
-            None => (Vec::new(), Vec::new()),
-        })
+        (self.comments).get_or_init(|| comments_of(&*self.format, &self.text))
     }
 
     /// The text, scan view and comment styles, for the line helpers of [`TextLines`].
@@ -580,7 +539,8 @@ impl Doc {
             text: &self.text,
             scan: &self.scan_view,
             styles: &self.styles,
-            blocks: std::borrow::Cow::Borrowed(&self.blocks),
+            format: &*self.format,
+            comments: std::borrow::Cow::Borrowed(&self.comments),
         }
     }
 
@@ -1092,7 +1052,7 @@ fn paired_where(
     let self_closing = |text: &str| {
         let views = format.views(text);
         let parsed = crate::parse::parse(&views);
-        let lines = TextLines::new(text, &views.scan, styles);
+        let lines = TextLines::new(text, &views.scan, styles, format);
         (lines.self_closing_in_doc(&parsed), parsed)
     };
     let (spans, parsed) = self_closing(new);

@@ -236,3 +236,77 @@ fn edits_beside_code_between_tags() {
         );
     }
 }
+
+/// <tyr-item id="3e1a1963-3c47-480d-9373-2669904d0ade" type="integrationtest">
+/// A `/*` in an item's text, such as `/dev/*`, or in a string above it opens no comment: in a
+/// documentation comment the tags written behind it are paired, `check` reports one that is not
+/// and `--fix` pairs it, and in a plain comment they stay as they are.
+/// <tyr-link type="verifies" target="574e53ed-e40e-4856-9f02-9eca58442892"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_comment_starts_where_it_opens() {
+    let doc = format!(
+        "const char *s = \"/* \";\n/**\n * <tyr-item id=\"{T}\" type=\"test\" key=\"T-1\">\n * Reads /dev/* there.\n * </tyr-item>\n */\nint t;\n"
+    );
+    let plain = doc
+        .replace("/**\n", "/*\n")
+        .replace(T, U)
+        .replace("T-1", "T-2");
+    let plain = plain.replace("/dev/*", "/dev/** and /**");
+    let d = project(&[("a.c", &doc), ("b.c", &plain)]);
+    let p = d.path();
+    let r = tyr(p, &["link", "T-1", "verifies", "SW-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let paired = read(p, "a.c");
+    assert!(paired.contains("></tyr-link>\n"), "{paired}");
+    std::fs::write(p.join("a.c"), paired.replace("></tyr-link>", "/>")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("a.c:5:4: warning[self-closing-tag]"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert_eq!(read(p, "a.c"), paired);
+    let r = tyr(p, &["link", "T-2", "verifies", "SW-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, "b.c");
+    assert!(
+        text.contains("\"/>\n") && !text.contains("</tyr-link>"),
+        "{text}"
+    );
+    assert!(!tyr(p, &["check"]).stdout.contains("self-closing-tag"));
+}
+
+/// <tyr-item id="d63b746e-819c-4110-bde2-46cc22b3bab8" type="integrationtest">
+/// Where each line of an item is a comment of its own (`/** … */`), `check --fix` writes the rows
+/// of a query and of a table below their tag, under the text, so that the item reads as it did;
+/// a second run changes nothing.
+/// <tyr-link type="verifies" target="574e53ed-e40e-4856-9f02-9eca58442892"></tyr-link>
+/// </tyr-item>
+#[test]
+fn rows_where_each_line_is_a_comment() {
+    let item = |id: &str, tag: &str| {
+        format!(
+            "/** <tyr-item id=\"{id}\" type=\"test\"> */\n/** Tests. */\n/** {tag} */\n/** </tyr-item> */\nint t;\n"
+        )
+    };
+    let query = "<tyr-query q='type == \"req\"'></tyr-query>";
+    let list = item(T, &format!("<tyr-list>{query}</tyr-list>"));
+    let table = item(
+        U,
+        &format!("<tyr-table columns=\"key\">{query}</tyr-table>"),
+    );
+    let d = project(&[("a.c", &list), ("b.c", &table)]);
+    let p = d.path();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let (a, b) = (read(p, "a.c"), read(p, "b.c"));
+    assert!(
+        a.contains("\n *  - SW-1: Pump\n *  </tyr-query></tyr-list> */\n"),
+        "{a}"
+    );
+    assert!(b.contains("\n *  SW-1\n"), "{b}");
+    assert_eq!(tyr(p, &["check", "--fix", "--strict"]).code, 0);
+    assert_eq!((read(p, "a.c"), read(p, "b.c")), (a, b));
+}

@@ -172,6 +172,31 @@ pub fn update_links(
     Ok(fixes.len())
 }
 
+/// What each row of a query or a table starts with whose line's first tag is at `first`: as a
+/// wrapped tag there continues. Where that tag stands right behind the mark that opens its
+/// comment, and the item's other text too (each line `/** … */`), the rows stand under that
+/// text: less indented, they would indent all of it.
+fn row_prefix(doc: &Doc, first: usize) -> String {
+    let mut prefix = doc.lines().continuation_prefix(first);
+    let of =
+        |r: &&RawItem| (r.close.as_ref()).is_some_and(|c| (r.open.end..c.start).contains(&first));
+    let opens = doc.block_comment_at(first).is_some() && !doc.goes_on_at(first);
+    let Some(raw) = doc.parsed.raw.iter().find(of).filter(|_| opens) else {
+        return prefix;
+    };
+    let end = raw.close.as_ref().map_or(first, |c| c.start);
+    let data = doc.format.views(&doc.text).data;
+    // From the first whole line on.
+    let lines = data[raw.open.end..end].split('\n').skip(1);
+    let indent = lines
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.chars().take_while(|c| c.is_whitespace()).count())
+        .min();
+    let has = prefix.chars().count();
+    prefix.push_str(&" ".repeat(indent.unwrap_or(0).saturating_sub(has)));
+    prefix
+}
+
 /// Rewrite the text of the queries named by `fixes` (see [`crate::refs::query_fixes`]) in
 /// the file at `path`: one row per line, each with the prefix a wrapped opening tag there
 /// continues with (the comment's marker, a blockquote's `>`), and in Markdown a blank line
@@ -201,7 +226,7 @@ pub fn update_queries(
         let first = doc.scan_view[ls..raw.open.start]
             .find("<tyr-")
             .map_or(raw.open.start, |p| ls + p);
-        let prefix = doc.lines().continuation_prefix(first);
+        let prefix = row_prefix(&doc, first);
         let blank = prefix.trim_end();
         let content = if f.lines.is_empty() {
             String::new()
@@ -295,7 +320,7 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
         let first = doc.scan_view[ls..raw.open.start]
             .find("<tyr-")
             .map_or(raw.open.start, |p| ls + p);
-        let prefix = doc.lines().continuation_prefix(first);
+        let prefix = row_prefix(&doc, first);
         let blank = prefix.trim_end();
         // A fence's padding lines are blank comment lines.
         let rows: Vec<String> = f

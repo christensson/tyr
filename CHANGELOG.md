@@ -923,6 +923,11 @@ pre-release and builds from source.
 - ↑ ↓ in the web UI's Search start at the focused item also when the page is opened by its address with a
   query of more than 200 matches; they started at the first match. They go on
   from it, too, when another item is focused from outside the list, such as by a link in the item pane.
+- A `/*` in an item's text or in a string above it (`/dev/*`) was taken for the start of the
+  comment: tags in a `/** */` comment were then written self-closing, and `tyr check` did not
+  report it.
+- `tyr check --fix` of a query's or table's rows stopped with an internal error where every
+  line of the item is a `/** … */` comment of its own.
 - `tyr move` out of a source file deleted code that stood between an item's tags. It now takes
   comment lines and blank lines only, and refuses, naming the line, where an item shares its lines
   with code, other text or another item, below a line that ends in `\`, and in a text of a YAML

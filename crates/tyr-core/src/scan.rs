@@ -971,7 +971,7 @@ pub(crate) fn scan_text_views(
     // Tables: the prefix their rows take, and columns the model knows.
     if parsed.lists.iter().any(|l| l.columns.is_some()) {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
         for (l, raw) in lists.iter_mut().zip(&parsed.lists) {
             let Some(columns) = &l.columns else { continue };
             if views.in_tag_block(raw.open.start) {
@@ -1017,7 +1017,7 @@ pub(crate) fn scan_text_views(
     // Opening tags longer than the file type's line width.
     if let Some(width) = ft.line_width {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
         let nl = crate::edit::line_ending(text);
         for raw in &parsed.items {
             // One in a blockquote is not wrapped: it has a finding of its own.
@@ -1041,7 +1041,7 @@ pub(crate) fn scan_text_views(
     // Self-closing tags in documentation comments, which rustdoc warns about.
     {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
         for r in lines.self_closing_in_doc(&parsed) {
             let (line, col) = idx.pos(text, r.start);
             diagnostics.push(Diagnostic {

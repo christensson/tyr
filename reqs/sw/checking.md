@@ -294,7 +294,7 @@ Beside marking a link reviewed, both UIs' Review shall offer the answer no: a sh
 
 ### Tags in documentation comments
 
-In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes without content (links, fields, references, queries, lists, tables) shall be written paired (`<tyr-link …></tyr-link>`), since rustdoc warns about a self-closing tag it does not know (`invalid_html_tags`); only the tags in the part an edit changes shall be paired, so tags the user wrote keep their bytes. `tyr check` shall warn about a self-closing tag in a documentation comment (`self-closing-tag`), and `tyr check --fix` shall write it paired, changing no item's id, fields, links or text. Other comments and Markdown shall keep self-closing tags. Doxygen shows tyr's tags as text; that is accepted.
+In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes without content (links, fields, references, queries, lists, tables) shall be written paired (`<tyr-link …></tyr-link>`), since rustdoc warns about a self-closing tag it does not know (`invalid_html_tags`); only the tags in the part an edit changes shall be paired, so tags the user wrote keep their bytes. The comment is the one that holds the tag as the language reads it: a `/*` in its text or in a string opens none. `tyr check` shall warn about a self-closing tag in a documentation comment (`self-closing-tag`), and `tyr check --fix` shall write it paired, changing no item's id, fields, links or text. Other comments and Markdown shall keep self-closing tags. Doxygen shows tyr's tags as text; that is accepted.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-12</tyr-field>
