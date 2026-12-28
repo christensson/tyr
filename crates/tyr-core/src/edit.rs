@@ -2161,6 +2161,37 @@ mod tests {
         has(&r);
     }
 
+    /// <tyr-item id="67701a5c-983e-450d-9d92-00bd717ae479" type="unittest">
+    /// What a move compares of the items it does not move sees each part of a neighbour
+    /// change: a field's or a link's value, an attribute tyr does not know, the text.
+    /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_move_sees_every_part_of_a_neighbour() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let text = format!(
+            "<tyr-item id=\"{A}\" type=\"req\" origin=\"x\">\n\nText.\n\n<tyr-field name=\"key\" x-by=\"tool\">K-1</tyr-field>\n<tyr-link type=\"refines\" target=\"{B}\" x-seen=\"1\"/>\n\n</tyr-item>\n"
+        );
+        let held = |t: &str| {
+            let doc = Doc::from_text(&m, &d.path().join("r.md"), t.to_string()).unwrap();
+            moving::contents(&doc, None)
+        };
+        let was = held(&text);
+        assert_eq!(held(&format!("Above.\n\n{text}")), was);
+        for (from, to) in [
+            ("origin=\"x\"", "origin=\"y\""),
+            ("Text.", "Test."),
+            ("K-1", "K-2"),
+            ("tool", "hand"),
+            (" x-by=\"tool\"", ""),
+            ("x-seen=\"1\"", "x-seen=\"2\""),
+            (B, C),
+        ] {
+            assert_ne!(held(&text.replace(from, to)), was, "{from}");
+        }
+    }
+
     /// <tyr-item id="774846a4-c652-4ccc-8997-d6eb43b7c0f8" type="unittest">
     /// Marking an item obsolete adds the attribute to its open tag (visible Markdown tags,
     /// plain tags and code comments), changes nothing when repeated, keeps other attributes

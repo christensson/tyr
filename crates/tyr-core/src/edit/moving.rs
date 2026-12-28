@@ -653,19 +653,13 @@ pub(super) fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
     )
 }
 
-/// What each item of `d` but `without` holds: id, text, and how many fields and links.
-fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String, usize, usize)> {
+/// What each item of `d` but `without` holds: its id, and the hash of all the rest
+/// ([`crate::scan::Item::hash`]), attributes tyr does not know included.
+pub(super) fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String)> {
     let without = without.map(canonical_id);
     (d.parsed.items.iter())
         .filter(|it| without.is_none() || it.raw_id.as_deref().map(canonical_id) != without)
-        .map(|it| {
-            (
-                it.raw_id.clone(),
-                it.data.clone(),
-                it.raw_fields.len(),
-                it.links.len(),
-            )
-        })
+        .map(|it| (it.raw_id.clone(), it.hash()))
         .collect()
 }
 

@@ -207,34 +207,102 @@ pub fn text_hash(text: &str) -> String {
 
 impl Item {
     /// A hash of what the item holds as read: its type, fields, links (with their review
-    /// state), text and whether it is obsolete; not where it stands. A write given an
-    /// `expected` hash is refused when the item's hash differs (ADR 0022). 16 hex digits.
+    /// state), text, the attributes tyr does not know, and whether it is obsolete; not
+    /// where it stands. A write given an `expected` hash is refused when the item's hash
+    /// differs (ADR 0022). 16 hex digits.
     /// Computed once per item: a parse kept for a rescan keeps it (ADR 0030).
     pub fn hash(&self) -> String {
         self.hashed.0.get_or_init(|| self.compute_hash()).clone()
     }
 
+    /// The item, its fields and its links are taken apart by name, without `..`: a new part
+    /// does not compile until it is decided here whether it counts. One that few items have
+    /// is added at the end and only where it is there, as `unknown` is, so that the hash of
+    /// every other item stays as it was.
     fn compute_hash(&self) -> String {
         use sha2::{Digest, Sha256};
+        let Item {
+            item_type,
+            raw_fields,
+            obsolete,
+            links,
+            data,
+            // What it is called, which whoever compares items looks at itself.
+            raw_id: _,
+            id: _,
+            short: _,
+            // Where it stands and how it is written.
+            file: _,
+            path: _,
+            file_type: _,
+            line: _,
+            col: _,
+            end_line: _,
+            terminated: _,
+            tag_style: _,
+            doc: _,
+            // Read from the parts above, by the model or the project.
+            fields: _,
+            title: _,
+            anchor: _,
+            ref_targets: _,
+            hashed: _,
+        } = self;
         let mut h = Sha256::new();
         let mut put = |s: &str| {
             h.update((s.len() as u64).to_le_bytes());
             h.update(s.as_bytes());
         };
-        put(&self.item_type);
-        put(if self.obsolete { "obsolete" } else { "" });
-        for f in &self.raw_fields {
-            put(&f.name);
-            put(&f.value);
+        put(item_type);
+        put(if *obsolete { "obsolete" } else { "" });
+        // Of which field or link, by its place, and each attribute.
+        let mut unknowns: Vec<(&str, usize, &[(String, String)])> = Vec::new();
+        for (n, f) in raw_fields.iter().enumerate() {
+            let RawFieldValue {
+                name,
+                value,
+                line: _,
+                col: _,
+                node: _,
+                unknown,
+            } = f;
+            put(name);
+            put(value);
+            if !unknown.is_empty() {
+                unknowns.push(("field", n, unknown));
+            }
         }
-        for l in &self.links {
-            put(&l.link_type);
-            put(&l.target);
-            put(l.project.as_deref().unwrap_or(""));
-            put(l.reviewed.as_deref().unwrap_or(""));
-            put(l.text.as_deref().unwrap_or(""));
+        for (n, l) in links.iter().enumerate() {
+            let Link {
+                link_type,
+                target,
+                project,
+                reviewed,
+                text,
+                unknown,
+                nth: _,
+                line: _,
+                col: _,
+            } = l;
+            put(link_type);
+            put(target);
+            put(project.as_deref().unwrap_or(""));
+            put(reviewed.as_deref().unwrap_or(""));
+            put(text.as_deref().unwrap_or(""));
+            if !unknown.is_empty() {
+                unknowns.push(("link", n, unknown));
+            }
         }
-        put(&self.data);
+        put(data);
+        for (what, n, unknown) in unknowns {
+            put(what);
+            put(&n.to_string());
+            put(&unknown.len().to_string());
+            for (name, value) in unknown {
+                put(name);
+                put(value);
+            }
+        }
         h.finalize()
             .iter()
             .take(8)
@@ -2240,6 +2308,45 @@ mod tests {
                 "CRLF: {}",
                 text.contains('\r')
             );
+        }
+    }
+
+    /// <tyr-item id="f9cd9034-fc6d-46b2-9139-6203a43e9a05" type="unittest">
+    /// An item's hash is pinned by value, with every part it counts, bare and obsolete; an
+    /// attribute tyr does not know on a field or a link changes it, by its name, its value and
+    /// where it is, and two items that differ only there have different hashes.
+    /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn hashes_by_value() {
+        let full = format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-1\">\n\n### Title\n\nText.\n\n<tyr-field name=\"note\">N</tyr-field>\n<tyr-link type=\"refines\" target=\"22222222-2222-4222-8222-222222222222\" project=\"x/y\" reviewed=\"v2:sha256:0123456789abcdef\">R-2</tyr-link>\n<tyr-link type=\"refines\" target=\"33333333-3333-4333-8333-333333333333\"/>\n\n</tyr-item>\n",
+            id(1)
+        );
+        let bare = format!(
+            "<tyr-item id=\"{}\" type=\"req\">\nBare.\n</tyr-item>\n",
+            id(1)
+        );
+        let hash = |text: &str| scan(text).items[0].hash();
+        // As tyr gave them before it read these attributes: they are only added at the end.
+        assert_eq!(hash(&full), "a7c19913406b0f41");
+        let obsolete = full.replace("key=\"R-1\"", "key=\"R-1\" obsolete=\"true\"");
+        assert_eq!(hash(&obsolete), "638571eaf9112174");
+        assert_eq!(hash(&bare), "6099bcec8b209a3a");
+        let mut seen = vec![hash(&full)];
+        for (from, to) in [
+            ("name=\"note\"", "name=\"note\" x-a=\"1\""),
+            ("name=\"note\"", "name=\"note\" x-a=\"2\""),
+            ("name=\"note\"", "name=\"note\" x-b=\"1\""),
+            ("name=\"note\"", "name=\"note\" x-a=\"1\" x-b=\"1\""),
+            ("project=\"x/y\"", "project=\"x/y\" x-a=\"1\""),
+            ("8333-333333333333\"", "8333-333333333333\" x-a=\"1\""),
+        ] {
+            assert!(full.contains(from), "{from}");
+            let h = hash(&full.replace(from, to));
+            assert!(!seen.contains(&h), "{to}");
+            seen.push(h);
         }
     }
 }

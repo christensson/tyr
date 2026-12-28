@@ -441,6 +441,12 @@ pre-release and builds from source.
 - U7: words only. When every target of a wrong type (`event-target-type`) is of one listed
   project whose own model judges it, a line after the errors names that project and the command
   that judges the files there. No case changed.
+- U2, U5: an item's `hash` in reports counts the attributes tyr does not know on its fields and
+  links, which `check` warns of (`unknown-attribute`), so that a write with `--expected` sees them
+  changed; two copies of an id that differ only there are now said to differ (`duplicate-id`), and
+  a report on a change lists an item of another project as modified for them. The hash of every
+  item without such an attribute is as before, and no fingerprint changes: no link becomes
+  suspect. The one recorded hash of the case `unknown-attribute` changed; no other case did.
 
 ### Added
 

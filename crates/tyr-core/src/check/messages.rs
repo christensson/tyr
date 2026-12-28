@@ -466,6 +466,17 @@ fn differences(
         (first.links.iter()).any(|l| has(it, l).is_some_and(|o| changed(l, &o))),
         "the review of a link",
     );
+    let unknown = |x: &Item| -> Vec<(String, String)> {
+        let fields = x.raw_fields.iter().flat_map(|f| &f.unknown);
+        (fields
+            .chain(x.links.iter().flat_map(|l| &l.unknown))
+            .cloned())
+        .collect()
+    };
+    add(
+        unknown(first) != unknown(it),
+        "an attribute tyr does not know",
+    );
     let only = |x: &Item, other: &Item| -> Option<String> {
         let mut links: Vec<String> = (x.links.iter())
             .filter(|l| has(other, l).is_none())
