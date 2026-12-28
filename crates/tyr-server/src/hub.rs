@@ -226,7 +226,7 @@ pub struct Hub {
     /// Passes an answer given here on to the other UIs (`Options::relay`).
     pub relay: Option<crate::Relay>,
     /// The result files named for the opened project, and what they were judged as.
-    pub(crate) run: Option<Arc<crate::results::Run>>,
+    pub(crate) runs: crate::results::Runs,
     /// The windows open on the events (and a terminal UI's link): who a request reaches.
     windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
@@ -401,7 +401,7 @@ impl Hub {
             locations,
             points: Default::default(),
             relay: None,
-            run: None,
+            runs: Default::default(),
             windows: Default::default(),
             gate: Default::default(),
             released: Default::default(),

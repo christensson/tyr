@@ -217,8 +217,9 @@ not available in which a missing link may be, what the rule's exceptions excuse,
 reasons, and the items without the link.
 
 `z e` shows Results, what the files of a test run leave open and why, when tyr was started with
-them (`tyr events PATH… --tui`, `tyr tui --events PATH`): `↑` `↓` go from row to row, `e` opens
-the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. See
+them (`tyr events PATH… --tui`, `tyr tui --events PATH`) or they were named with `z f`: `↑` `↓` go from row to row, `e` opens
+the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. What the
+run says of the focused item stands in its item pane too, in the other perspectives as well. See
 [Events](events.md#in-the-terminal-ui).
 
 With paths, Check and Review show only what the paths hold.
@@ -705,7 +706,7 @@ window manager takes for itself.
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |
 | `.` | in Browse and Search (in the Log: a newer version), the tree as current: the focused item's trace, its upstream items with the roots at the top, the item (`◉`), its downstream items, each row naming its link and another project's item as `PROJECT:KEY`; a row chosen in it keeps the trace, an item focused elsewhere (a search, a link) is traced, `.` traces from the focused one; `z R` unfolds a level, `z M` folds it as first shown, `z m` goes on to by trace |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
-| `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
+| `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z f` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Check: name the files of a test run / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |

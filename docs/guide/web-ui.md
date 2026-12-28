@@ -268,16 +268,30 @@ notes, the files read and what is not open. A click on a row, or ↑ ↓, focuse
 item pane shows; the selected row stands whole below the list, with **Copy the place** for the
 file and line, to open it in your editor.
 
+**Beside the item you read**, in any perspective, the item pane then has a part Results below the
+problems: a requirement's status, its tests with their outcome and each result with its run and line in
+the log (a click copies the place); for a test its own results and the requirements it counts for, with
+their status, since a test can pass while its requirement is only partly tested.
+
+**Change**, beside the files at the top of Results, names others in one line, with patterns and quotes as
+in a shell: `'logs/night run/*.log' logs/hil.xml`. They are for this browser tab, also after a reload;
+other tabs and windows keep theirs. An empty line shows those `tyr webui` was started with. Files that
+are refused, such as a name that no file has, are told so beside the line, and those shown before stay.
+
 - It is **not the evidence**: the command whose output is stands above the rows, with a button that
   copies it. No count, mark or verdict elsewhere in the web UI changes with the results.
 - When a file, the project or its history changes, the view says `may be out of date` and why, and
   follows by itself, as the terminal UI does. It says so too when the server stops answering.
-- The server reads the files you named when you started it, and no others: the page can't name any.
-  They belong to the project you started it in, so with another project chosen in the top bar the view
-  shows no results.
+- The files belong to the project you started the server in, and names count from the directory you started
+  it in. With another project chosen in the top bar no results are shown.
+- The server reads any file you name that you can read, as `tyr events` does, and shows what stands in tyr's
+  event tags in it. Only signed-in browsers can ask for it; think of that before you open the server to
+  other computers with `--allowed-host`.
+- It follows the files of a tab while that is open, of at most four different lists besides those of the
+  start. A fifth is refused: close a tab that shows others, or empty its line.
 - `tyr webui --events` for a project whose web UI runs already opens it when it shows the same
-  files, also when you name them from another directory. With others it says so: stop the running
-  one (Ctrl+C) and start again.
+  files, also when you name them from another directory. With others it says so: name them in
+  Results, or stop the running one (Ctrl+C) and start again.
 
 ### Review
 

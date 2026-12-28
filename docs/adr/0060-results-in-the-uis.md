@@ -1,6 +1,7 @@
 # ADR 0060: Results in the UIs
 
-Status: accepted (2026-12). Extends ADR 0044 (events), whose rule stands: events are read only
+Status: accepted (2026-12), amended the same month: what a run says of an item also stands beside that
+item, and the files can be named in the UI. Extends ADR 0044 (events), whose rule stands: events are read only
 from files a person names. Uses the rows of `tyr events --summary` and the version of ADR 0059.
 ADR 0063 amends it: a named run's counts may also stand where a UI says how far the project is.
 
@@ -14,18 +15,23 @@ looks like one of now.
 
 ## Decision
 
-- **A view of Check, Results, beside the problems and the coverage** (`z e`). Nothing of a run
-  stands anywhere else: no mark on an item, no count in the header. The check is the
-  same whatever files are named.
-- **The files are named for one start** (`tyr events PATH… --tui`, `tyr tui --events PATH`), never
-  found, kept or configured. The scan and `tyr check` never read them.
+- **A view of Check, Results, beside the problems and the coverage** (`z e`), **and a part of the item
+  pane for the one item read there.** Nothing of a run stands anywhere else: no mark on an item in a list
+  or tree, no count in the header. The check is the same whatever files are named.
+- **The item pane judges nothing by itself** (`results/by_item.rs`): it looks the item up in the run judged
+  last. It has no pass without its doubts: how old the judgement is, that it is not the evidence, that it may be
+  out of date, that the run has problems. A test shows the requirements it counts for, with their
+  status: its own pass is not theirs. An item the run does not name is said to be so.
+- **The files are named by a person**, for one start (`tyr events PATH… --tui`, `tyr tui --events PATH`) or
+  in Check's Results, in one line read as a shell reads it (`results/naming.rs`), never found or
+  configured. The scan and `tyr check` never read them. A line that is refused changes nothing.
 - **The view is not the evidence and says so, always**, with the command that gives it. It says
   "nothing open", never `ok` or ✓. A UI stays U6, reading, which is not classified.
 - **One source, in the core** (`api/events/results.rs`): the verdict, the lines above the rows, the
   rows and their order, with every item and target judged in a row. A UI draws them, and maps a row
   to the item of now by its id.
 - **When an answer is out of date is the core's to say too** (`Files`, `Watch`): a file changed,
-  came, is gone or is back, or the tag or branch of `--head` moved. The UI looks every 2 s while the view is shown. What it shows says that
+  came, is gone or is back, or the tag or branch of `--head` moved. The UI looks every 2 s while files are named. What it shows says that
   it may be out of date from the moment a change is seen until it is judged again. The same holds
   for a change of the project or its history, and for a view shown again before its files were looked at.
 - **What is written still is waited for**: files whose time lies less than 2 s back are judged once
@@ -52,7 +58,14 @@ looks like one of now.
 - A run on a machine whose log never arrived is not known to a UI either: the model's expected runs
   (ADR 0055) name it.
 - The web UI shows the same view from the same functions (`Shown`, which the server writes and the
-  browser reads through the core). Which files it shows is said on the command line that starts it and
-  by no request, and only for the project it was started in. The server looks at them while a window is
-  open and judges when one asks; an answer to an earlier question than the present one says that it
-  may be out of date.
+  browser reads through the core), and only for the project it was started in. The server looks at the files
+  while a window is open and judges when one asks; an answer to an earlier question than the present one
+  says that it may be out of date.
+- A browser tab names files for itself: it keeps the line (`sessionStorage`) and sends it with each question,
+  and an answer about another line or item is not shown. The server numbers the windows (`Hello::window`),
+  looks at a list of files while a window that named it is open, tells only those windows of its changes, and
+  takes four lists besides that of the start. A signed-in browser can thereby have any file read that the user can,
+  as it already could with the operation `events`.
+- One item's results are asked for by themselves (`item`), from the run the server judged and keeps: the whole
+  answer is 1 MB for 5,000 rows. Going on to another item does not end a judgement, which would begin anew
+  each time.

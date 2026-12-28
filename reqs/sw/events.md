@@ -288,6 +288,22 @@ It shall say when an answer is out of date: when a file it was made of changed, 
 ```
 
 ```xml tyr
+<tyr-item id="efd732e5-ed21-4543-94f5-3d03e3e86611" type="sw-req" status="implemented">
+```
+
+### What a run says of one item
+
+The core shall give a UI what the run judged last says of one item, looked up in the whole run and never judged by itself: through each link the item's status as `tyr events` gives it, or why the model excuses it; the targets that give it, each with its outcome for this item and why that is not enough; and every result of theirs, those that pass too, with its run and its line of the log, the worst first. For a target it shall give its own outcome and results, and the items it counts for with their status, so that its pass is not taken for theirs. An item that the run does not name shall be said to be so. With them shall stand when the run was judged, that it is not the evidence, what makes the run less sure (runs on another commit, problems and notes), and the version it was judged at when that is not the project as it is now; and for files that `tyr events` refuses, that refusal alone.
+
+The files of a run named in a UI shall be read from one line of text as a shell reads it, quotes and escapes, on Windows with `\` as the separator it is there; patterns shall be left to tyr. A quote that is not closed shall be refused. A line that tyr writes shall be read back as the names it was made of.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-21</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
   status="implemented"
   uses="U5, U7">

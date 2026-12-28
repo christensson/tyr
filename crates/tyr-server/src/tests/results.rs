@@ -108,7 +108,12 @@ impl Served {
 
     /// What a browser reads of the results for `project`.
     async fn ask(&self, project: &str) -> Shown {
-        let a = self.post(project, "{}", &[]).await;
+        self.get(project, serde_json::json!({})).await
+    }
+
+    /// What it reads for the question `ask`.
+    async fn get(&self, project: &str, ask: Value) -> Shown {
+        let a = self.post(project, &ask.to_string(), &[]).await;
         assert_eq!(a.status, 200, "{}", a.body);
         let v: Value = serde_json::from_str(&a.body).unwrap();
         Shown::read(&v["result"]).unwrap_or_else(|| panic!("{v}"))
@@ -126,7 +131,8 @@ fn word<'a>(s: &'a Shown, id: &str) -> Vec<&'a str> {
 /// The next event on the results: why they are out of date.
 fn told(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Option<Option<String>> {
     while let Ok(e) = rx.try_recv() {
-        if let Event::Results { stale, .. } = e {
+        if let Event::Results { stale, windows, .. } = e {
+            assert_eq!(windows, [0; 0], "told to windows that named none");
             return Some(stale);
         }
     }
@@ -221,14 +227,14 @@ async fn a_browser_gets_what_the_core_judged() {
 }
 
 /// <tyr-item id="66737b4c-e159-4012-a5f2-85201f571b85" type="unittest">
-/// No request chooses the files: arguments are refused, whatever they name, and so is a request
-/// from a page of another origin, or without a session. Results are those of the project the
+/// A request takes the arguments it has and no others: no path outside its line of files, no
+/// version. It is refused from a page of another origin, or without a session. Results are those of the project the
 /// files were named for: asked for another one, or where none were named, the answer holds no
 /// row and no verdict and says why.
 /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
-async fn a_browser_names_no_file_and_gets_no_other_projects_results() {
+async fn a_browser_gets_no_other_projects_results() {
     let (d, root) = example();
     std::fs::write(d.path().join("secret.txt"), "not for a browser").unwrap();
     let s = Served::new(&root, &[RUN]).await;
@@ -236,13 +242,13 @@ async fn a_browser_names_no_file_and_gets_no_other_projects_results() {
         r#"{"paths":["../secret.txt"]}"#,
         r#"{"events":["test-results/hil.xml"]}"#,
         r#"{"head":"HEAD"}"#,
+        r#"{"files":["../secret.txt"]}"#,
         r#"["../secret.txt"]"#,
         r#""../secret.txt""#,
     ] {
         let a = s.post("_", body, &[]).await;
         assert_eq!(a.status, 400, "{body}: {}", a.body);
         assert!(!a.body.contains("not for a browser"), "{}", a.body);
-        assert!(a.body.contains("tyr webui --events"), "{}", a.body);
     }
     let foreign = [
         ("Origin", "http://evil.example"),
@@ -386,7 +392,7 @@ async fn a_judgement_cut_off_was_told() {
         &text.replace("status=\"failed\"", "status=\"passed\""),
     );
     age(&log, 500);
-    let run = s.hub.run.clone().unwrap();
+    let run = s.hub.runs.all().remove(0);
     // Stopped once it judges, as the hub stops a read nobody waits for.
     let waiting = tyr_core::stop::Waiting::default();
     let flag = waiting.flag();
@@ -396,8 +402,8 @@ async fn a_judgement_cut_off_was_told() {
         tyr_core::stop::with(&flag, || {
             let (ws, _) = home.workspace().unwrap();
             let (long, args) = (ws.clone(), serde_json::json!({"query": "title == \"\""}));
-            run.answer(&home, ws, false, |ev| {
-                hub.emit(ev);
+            run.answer(&Default::default(), ws, false, |stale| {
+                hub.emit(hub.runs.event(&run, &home, stale).unwrap());
                 drop(waiting.lock().unwrap().take());
                 // A small run may be judged before it looks whether to stop: as a long one does.
                 let list = tyr_core::api::ops::find("list").unwrap();
@@ -491,4 +497,245 @@ async fn a_commit_in_a_library_is_seen() {
     let after = s.ask("_").await;
     assert!(after.results.failed, "{after:?}");
     assert_eq!(after.results.rows[0].word, "outdated pass", "{after:?}");
+}
+
+/// <tyr-item id="b618310f-0b12-4b95-8fd2-4250c4002533" type="unittest">
+/// Every item of the brake example, asked for by itself, has the status `tyr events` gives it for
+/// the same files, or an answer that says that the run says nothing of it, and nothing of the
+/// rest of the run comes with it.
+/// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_has_the_status_of_the_whole_run() {
+    let (_d, root) = example();
+    let s = Served::new(&root, &["test-results/*"]).await;
+    let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+    let args = tyr_core::api::events::EventsArgs {
+        paths: vec!["test-results/*".into()],
+        strict: true,
+        ..Default::default()
+    };
+    let run = tyr_core::api::events::run(&ws, &args).unwrap();
+    let (mut judged, mut silent) = (0, 0);
+    for item in &ws.project().items {
+        let got = s.get("_", serde_json::json!({"item": item.id})).await;
+        assert!(got.at > 0 && got.stale.is_none() && got.none.is_none());
+        let own = |level: u8| -> Vec<&str> {
+            let rows = got.results.rows.iter().filter(|r| r.level == level);
+            let rows = rows.filter(|r| r.id == item.id && r.name.is_empty());
+            rows.map(|r| r.word.as_str()).collect()
+        };
+        let through = run.types.iter().flat_map(|t| &t.through);
+        let status = through
+            .flat_map(|x| &x.items)
+            .filter(|i| i.item.id == item.id);
+        let status: Vec<&str> = status.map(|i| i.status.word()).collect();
+        assert_eq!(own(1), status, "{}", item.title);
+        let targets = run.types.iter().flat_map(|t| &t.targets);
+        let outcome = targets.filter(|t| t.item.id == item.id);
+        let outcome: Vec<&str> = outcome.filter_map(|t| Some(t.outcome?.word())).collect();
+        assert_eq!(own(2), outcome, "{}", item.title);
+        judged += status.len() + outcome.len();
+        silent += usize::from(got.results.rows[0].text == core::NOTHING_OF_IT);
+    }
+    assert!(judged > 4 && silent > 0, "{judged} {silent}");
+}
+
+/// The windows the next event on the results is for.
+fn told_windows(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Option<Vec<u64>> {
+    while let Ok(e) = rx.try_recv() {
+        if let Event::Results { windows, .. } = e {
+            return Some(windows);
+        }
+    }
+    None
+}
+
+/// <tyr-item id="33c8f9b4-4e3a-4a1d-a2b5-fe710579d4ca" type="unittest">
+/// Windows that name files of their own get the results of those, each its own, and one that
+/// names none those of the start. A change is told to the windows that named the file and to no
+/// other. The files of a window are forgotten when it names others, empties its line or is gone,
+/// but not while another window shows them; an older question that comes late does not bring them
+/// back, and nothing is kept for a window that is not open.
+/// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_gets_its_own_files() {
+    let (_d, root) = example();
+    let hil = root.join("test-results/hil.xml");
+    for file in [&hil, &root.join(RUN)] {
+        write_settled(file, &std::fs::read_to_string(file).unwrap());
+    }
+    let named = "'my run.log'";
+    let mine = root.join("my run.log");
+    let text = std::fs::read_to_string(root.join(RUN)).unwrap();
+    write_settled(
+        &mine,
+        &text.replace("status=\"failed\"", "status=\"passed\""),
+    );
+    let s = Served::new(&root, &["test-results/hil.xml"]).await;
+    let ask = |w: u64, turn: u64, files: &str| serde_json::json!({"window": w, "turn": turn, "files": files});
+    let files = |s: &Shown| -> Vec<String> {
+        let rows = s.results.rows.iter().filter(|r| r.level == 1);
+        let read = rows.filter(|r| r.text.contains(" in ") && !r.file.is_empty());
+        read.map(|r| r.file.clone()).collect()
+    };
+    for _ in 0..3 {
+        s.hub.window(true);
+    }
+    let [one, two, none] = [(); 3].map(|()| s.hub.runs.window());
+    let first = s.get("_", ask(one, 1, named)).await;
+    let second = s.get("_", ask(two, 1, RUN)).await;
+    let third = s.get("_", ask(none, 0, "")).await;
+    assert_eq!(files(&first), ["my run.log"]);
+    assert_eq!(files(&second), [RUN]);
+    assert_eq!(files(&third), ["test-results/hil.xml"]);
+    assert_eq!(word(&first, FAILED)[0], "pass");
+    assert_eq!(word(&second, FAILED)[0], "fail");
+    let item = serde_json::json!({"window": one, "turn": 1, "files": named, "item": FAILED});
+    assert_eq!(word(&s.get("_", item).await, FAILED), ["pass"]);
+    assert_eq!(s.hub.runs.all().len(), 3);
+
+    let mut rx = s.hub.subscribe(&Principal::local());
+    write_settled(&mine, &text);
+    age(&mine, 500);
+    s.hub.look_at_results(true);
+    let windows = loop {
+        if let Some(w) = told_windows(&mut rx) {
+            break w;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        s.hub.look_at_results(true);
+    };
+    assert_eq!(windows, [one]);
+    assert_eq!(told_windows(&mut rx), None);
+    assert_eq!(
+        word(&s.get("_", ask(one, 1, named)).await, FAILED)[0],
+        "fail"
+    );
+
+    // The other window shows the same files too, and then alone.
+    s.get("_", ask(two, 2, named)).await;
+    assert_eq!(s.hub.runs.all().len(), 2);
+    s.hub.runs.gone(one);
+    assert_eq!(s.hub.runs.all().len(), 2);
+    // An answer, but nothing kept: the window names others since, or is gone.
+    let late = s.get("_", ask(two, 1, RUN)).await;
+    assert_eq!(files(&late), [RUN]);
+    s.get("_", ask(one, 5, RUN)).await;
+    assert_eq!(s.hub.runs.all().len(), 2);
+    s.get("_", ask(two, 3, "  ")).await;
+    assert_eq!(s.hub.runs.all().len(), 1);
+}
+
+/// <tyr-item id="5f55d909-6382-4f4d-b044-838e70797fd1" type="unittest">
+/// A line of files that is tried is refused with why, whether it can't be read as a line, finds no
+/// file or names a directory, and the files the window showed are kept for it and looked at on;
+/// one that is good is kept from then on. A fifth list of files is refused, saying why; a window
+/// may still name the files that another one shows, and others once a window is gone.
+/// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_line_changes_nothing() {
+    let (_d, root) = example();
+    for n in 0..5 {
+        write_settled(&root.join(format!("{n}.log")), "nothing\n");
+    }
+    let s = Served::new(&root, &[]).await;
+    let w = s.hub.runs.window();
+    let ask = |w: u64, files: &str, tries: bool| serde_json::json!({"window": w, "turn": 1, "files": files, "try": tries});
+    let named = || -> Vec<String> {
+        let all = s.hub.runs.all();
+        all.iter()
+            .map(|r| core::line(&r.named.args.paths))
+            .collect()
+    };
+    s.get("_", ask(w, "0.log", false)).await;
+    for (line, why) in [
+        ("'0.log", "the quote ' is not closed"),
+        ("gone.log", "no such file: gone.log"),
+        ("*.none", "no file matches '*.none'"),
+        ("test-results", "test-results is a directory"),
+    ] {
+        let got = s.get("_", ask(w, line, true)).await;
+        let said = got.results.refused.unwrap();
+        assert!(said.starts_with(why), "{said}");
+        assert_eq!(named(), ["0.log"], "{line}");
+    }
+    assert_eq!(
+        s.get("_", ask(w, "1.log", true)).await.results.refused,
+        None
+    );
+    assert_eq!(named(), ["0.log", "1.log"]);
+    s.get(
+        "_",
+        serde_json::json!({"window": w, "turn": 2, "files": "1.log"}),
+    )
+    .await;
+    assert_eq!(named(), ["1.log"]);
+
+    let more = [(); 4].map(|()| s.hub.runs.window());
+    for (w, file) in more.iter().zip(["2.log", "3.log", "4.log"]) {
+        s.get("_", ask(*w, file, false)).await;
+    }
+    for tries in [true, false] {
+        let full = s.get("_", ask(more[3], "0.log", tries)).await;
+        assert!(
+            full.results
+                .refused
+                .unwrap()
+                .contains("the most there can be")
+        );
+        assert_eq!(named().len(), 4);
+    }
+    let same = s.get("_", ask(more[3], "4.log", false)).await;
+    assert_eq!((same.results.refused, named().len()), (None, 4));
+    s.hub.runs.gone(more[0]);
+    let now = s.get("_", ask(more[3], "0.log", false)).await;
+    assert_eq!((now.results.refused, named().len()), (None, 4));
+}
+
+/// <tyr-item id="fa83ac44-7475-4980-a3b1-962301d3ca79" type="unittest">
+/// A window learns its number as its event stream opens, and names files by it; once the stream is
+/// closed they are forgotten.
+/// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_windows_files_are_forgotten() {
+    let (_d, root) = example();
+    let s = Served::new(&root, &[]).await;
+    let (port, bearer) = (s.port, s.bearer.clone());
+    let (stream, window) = blocking(move || {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let req = format!(
+            "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: {bearer}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let (mut got, mut some) = (Vec::new(), [0u8; 4096]);
+        loop {
+            let n = s.read(&mut some).unwrap();
+            assert!(n > 0, "closed: {}", String::from_utf8_lossy(&got));
+            got.extend(&some[..n]);
+            let text = String::from_utf8_lossy(&got).into_owned();
+            let after = text.split_once("\"window\":").map(|(_, t)| t);
+            let end = |t: &str| t.find(|c: char| !c.is_ascii_digit());
+            if let Some((t, end)) = after.and_then(|t| Some((t, end(t)?))) {
+                break (s, t[..end].parse::<u64>().unwrap());
+            }
+        }
+    })
+    .await;
+    assert!(window > 0);
+    let ask = serde_json::json!({"window": window, "turn": 1, "files": RUN});
+    assert_eq!(s.get("_", ask).await.none, None);
+    assert_eq!(s.hub.runs.all().len(), 1);
+    drop(stream);
+    for _ in 0..500 {
+        if s.hub.runs.all().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the files of a closed window are kept");
 }

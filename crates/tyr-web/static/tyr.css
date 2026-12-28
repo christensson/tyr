@@ -706,6 +706,28 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 #results-list .where { flex: 0 1 auto; min-width: 8em; max-width: 45%; overflow: hidden; text-overflow: ellipsis; direction: rtl; font-family: var(--mono); }
 .results-foot { flex: none; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s2); border-top: 1px solid var(--border); font-size: var(--t-sm); }
 .results-foot p { flex: 1 1 20em; max-height: 6em; overflow: auto; }
+/* The files of the run, and the line that names others. */
+.run-results .run-named { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; margin-bottom: var(--s1); font-size: var(--t-ui); }
+.run-named code { min-width: 0; overflow-wrap: anywhere; }
+.run-files { flex: none; margin-top: 0; }
+.run-files input { width: 100%; font-family: var(--mono); }
+.run-files > p { font-size: var(--t-sm); }
+/* What a run says of the item, in the item pane: what came of it, then the test, then the line. */
+.run-of p { margin: 0; font-size: var(--t-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.run-of .warn { color: var(--warn); }
+.run-of .failed { color: var(--err); font-weight: 600; }
+.run-of .strong { font-weight: 600; }
+.run-of.stale ul { opacity: .75; }
+.run-of ul { list-style: none; margin: var(--s1) 0; padding: 0; font-size: var(--t-ui); }
+.run-of li { display: flex; flex-wrap: wrap; gap: 0 var(--s2); align-items: baseline; padding: 3px 0; }
+.run-of li > span { min-width: 0; overflow-wrap: anywhere; }
+.run-of li.r0 { margin-top: var(--s2); }
+.run-of li.r1, .run-of li.r2 { padding-left: var(--s3); }
+.run-of li.r3 { padding-left: 24px; }
+.run-of li.own { border-top: 1px solid var(--border); }
+.run-of .text, .run-of .title { color: var(--muted); }
+.run-of .place { border: 0; background: none; padding: 0; height: auto; min-height: 0; font: var(--t-xs) var(--mono); color: var(--muted); text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.run-of .place:hover { color: var(--accent); text-decoration: underline; }
 .coverage td.num { font-family: var(--mono); text-align: right; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; background: var(--warn); }

@@ -162,7 +162,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `--warn`, `--muted`, 600), the only part that scrolls (`#results-list`, rows of 32 px, those in sight
   drawn, one Tab stop, the place in a log cut at its start), and the selected row whole
   (`.results-foot`) with Copy the place. No green and no ✓: it is not the evidence. What may be out of
-  date is drawn at 75 % under the line that says why. The order on screen is
+  date is drawn at 75 % under the line that says why. Above it stand the files (`.run-named`, mono) with Change,
+  which opens the form for their line (`.run-files`, an `.edit-form` with one mono input, what it takes below it in
+  `--muted`, or why it is refused in `--err`); with no files named the form stands open. The item pane has the
+  same rows of its item (`.run-of`, below its problems), wrapping, first what came of it, then the test's chip, the
+  place in the log last as a button that copies it; twelve at first, then Show all N rows. The order on screen is
   the page's, and so the Tab order. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select

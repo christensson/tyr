@@ -46,6 +46,8 @@ pub struct Store {
     /// How often the server said that the results of a run may be others, 0 until its stream
     /// is open, and why those shown are out of date, as it said last.
     pub results_told: RwSignal<(u64, Option<String>)>,
+    /// The files of a run that this tab named.
+    pub run_files: crate::views::results::files::Files,
     /// How many changes of the project shown the server told of, those not read yet included.
     pub changes_told: RwSignal<u64>,
     /// The project whose results Check showed last, unless it shows another view since.
@@ -312,6 +314,12 @@ struct CachedDoc {
     revision: u64,
 }
 
+/// The id of the project the server was started in.
+pub fn home(h: &Hello) -> Option<&str> {
+    let home = h.projects.iter().find(|p| p.home)?;
+    Some(&home.id)
+}
+
 /// The key of a document in [`Store::doc_versions`].
 pub fn doc_key(project: &str, file: &str) -> String {
     format!("{project}\u{0}{file}")
@@ -375,6 +383,7 @@ impl Store {
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
             results_told: RwSignal::new((0, None)),
+            run_files: Default::default(),
             changes_told: RwSignal::new(0),
             left_results: StoredValue::new(None),
             shown: RwSignal::new(None),
@@ -1451,6 +1460,7 @@ impl Store {
                         x.id == p && x.revision != self.index.with_untracked(|i| i.revision)
                     });
                 self.requests.set(requests);
+                self.run_files.of_home(home(&h));
                 self.hello.set(Some(h));
                 self.results_may_differ(None);
                 if new_instance {
@@ -1572,8 +1582,13 @@ impl Store {
                     self.read_check(&project);
                 }
             }
-            Event::Results { project, stale } => {
-                if project == self.project() {
+            Event::Results {
+                project,
+                stale,
+                windows,
+            } => {
+                let window = (self.hello).with_untracked(|h| h.as_ref().map_or(0, |h| h.window));
+                if project == self.project() && self.run_files.are_told(&windows, window) {
                     self.results_may_differ(stale);
                 }
             }

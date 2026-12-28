@@ -319,12 +319,19 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
             _ => n.clone(),
         })
     });
+    // A document is no item of a run.
+    let results_of = {
+        let doc = v.with_untracked(|v| v["type"] == tyr_core::model::DOC_TYPE);
+        let id = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
+        move || (!doc).then(|| crate::views::results::item::of_item(id))
+    };
     let referring = RwSignal::new(false);
     let asking = crate::edit::Asking::new();
     let gone = Signal::from(gone);
     view! {
         <div class="insp">
             {part(move || insp_head(v.get()))}
+            {untrack(results_of)}
             {crate::edit::fields_editor(v.into(), gone)}
             <section>
                 {part(move || v.with(|v| links_list(v, true)))}

@@ -775,12 +775,22 @@ pub struct FilterPrompt {
     pub review: bool,
 }
 
+/// The prompt for the files of a run (`z f` in Check), one line quoted as in a shell.
+#[derive(Debug, Clone, Default)]
+pub struct FilesPrompt {
+    pub value: String,
+    /// Why they were refused; the prompt stays open with it.
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Mode {
     Browse,
     Search(Picker),
     Wizard(Box<Wizard>),
     Filter(FilterPrompt),
+    /// The files of a test run to show.
+    ResultFiles(FilesPrompt),
     /// The actions menu for the focused item.
     Actions(ActionsMenu),
     /// The view menu (`z`): what the current perspective shows, and how.
@@ -1975,6 +1985,10 @@ impl App {
                     }
                 }
                 Action::None
+            }
+            Mode::ResultFiles(p) => {
+                self.result_files_key(p, key);
+                return Action::None;
             }
             Mode::Filter(fp) => {
                 let review = fp.review;

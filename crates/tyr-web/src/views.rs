@@ -22,7 +22,7 @@ mod document;
 mod impact;
 mod log;
 mod overview;
-mod results;
+pub mod results;
 mod review;
 
 pub use diff::*;

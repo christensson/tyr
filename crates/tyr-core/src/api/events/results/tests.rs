@@ -5,6 +5,7 @@ use super::*;
 use crate::api::events::tests::{event, id, project};
 use crate::api::events::{Linking, run};
 use crate::api::{Access, cases};
+use crate::graph::ItemRef;
 
 const RUN: &str = "<tyr-event-source type=\"run\"/>\n";
 
@@ -573,4 +574,237 @@ fn the_head_says_how_sure_the_results_are() {
         "{:?}",
         r.rows
     );
+}
+
+/// The rows of the item `id` that are its own: its status through each link, and as a target its
+/// outcome.
+fn own<'a>(r: &'a Results, id: &str, level: u8) -> Vec<&'a OpenRow> {
+    let own = |x: &&OpenRow| x.level == level && x.id == id && x.name.is_empty();
+    r.rows.iter().filter(own).collect()
+}
+
+/// <tyr-item id="b66305ca-2a05-4e55-b47e-b8ae0bdfc898" type="unittest">
+/// Of every item of the brake example and of every case with a run, the item pane says what
+/// `tyr events` says of the whole run: the status through each link, each test that gives it with
+/// its outcome for that item, each result of a test once with its line of the log, passes too, and
+/// for a test its own outcome and the status of each item it counts for. An item that the run does
+/// not name has one row that says so. Each status and outcome is met in some item.
+/// <tyr-link type="verifies" target="efd732e5-ed21-4543-94f5-3d03e3e86611"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_has_the_status_that_events_gives_it() {
+    let brake = cases::cases_dir().join("../../examples/brake");
+    let mut all = vec![(brake, vec!["test-results/*".to_string()])];
+    for name in cases::case_names() {
+        let dir = cases::cases_dir().join(&name);
+        let text = std::fs::read_to_string(dir.join("expected.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let args: Vec<String> = serde_json::from_value(v["args"].clone()).unwrap_or_default();
+        all.push((dir, cases::event_paths(&args)));
+    }
+    let mut met = std::collections::BTreeSet::new();
+    let mut silent = 0;
+    for (dir, paths) in all {
+        let Ok(ws) = Workspace::open(&dir, Access::ReadOnly) else {
+            continue;
+        };
+        let args = EventsArgs {
+            paths: paths.clone(),
+            strict: true,
+            ..Default::default()
+        };
+        let Some(r) = Some(&paths)
+            .filter(|p| !p.is_empty())
+            .and_then(|_| run(&ws, &args).ok())
+        else {
+            continue;
+        };
+        let at = ResultsArgs { paths, head: None };
+        let (shown, by_item) = super::judged(&ws, &at, &Kept::default());
+        let world = ws.snapshot().world();
+        let items = (world.members.iter().enumerate()).flat_map(|(k, m)| {
+            let n = m.as_ref().map_or(0, |m| m.project.items.len());
+            (0..n).map(move |item| ItemRef { project: k, item })
+        });
+        for i in items {
+            let of = ws.summary_ref(i);
+            let pane = by_item.item(&shown, of.project.as_deref(), &of.id);
+            let name = format!("{}: {}", dir.display(), qualified(&of));
+            assert_eq!((&pane.refused, &pane.against), (&None, &shown.against));
+            let is = |x: &crate::api::ItemSummary| x.id == of.id && x.project == of.project;
+            // Its status, and what gives it.
+            let through = || {
+                r.types
+                    .iter()
+                    .flat_map(|t| t.through.iter().map(move |x| (t, x)))
+            };
+            let want: Vec<_> = through()
+                .flat_map(|(t, x)| x.items.iter().map(move |i| (t, i)))
+                .filter(|(_, i)| is(&i.item))
+                .collect();
+            let rows = own(&pane, &of.id, 1);
+            let said: Vec<&str> = rows.iter().map(|r| r.word.as_str()).collect();
+            let statuses: Vec<&str> = want.iter().map(|(_, i)| i.status.word()).collect();
+            assert_eq!(said, statuses, "{name}");
+            met.extend(statuses);
+            for (row, (t, i)) in rows.iter().zip(&want) {
+                let at = pane
+                    .rows
+                    .iter()
+                    .position(|r| std::ptr::eq(r, *row))
+                    .unwrap();
+                let below = || pane.rows[at + 1..].iter().take_while(|r| r.level > 1);
+                let targets: Vec<(&str, &str)> = below()
+                    .filter(|r| r.level == 2)
+                    .map(|r| (r.id.as_str(), r.word.as_str()))
+                    .collect();
+                let want: Vec<(&str, &str)> = (i.targets.iter())
+                    .map(|l| match l.out_of_scope {
+                        Some(_) => (l.id.as_str(), Status::OutOfScope.word()),
+                        None => (l.id.as_str(), l.outcome.word()),
+                    })
+                    .collect();
+                assert_eq!(targets, want, "{name}");
+                let results = below().filter(|r| r.level == 3).count();
+                let names: Vec<&String> = i.targets.iter().map(|l| &l.name).collect();
+                let of_them =
+                    |t: &&crate::api::events::TargetRow| names.contains(&&qualified(&t.item));
+                let events: usize = (t.targets.iter())
+                    .filter(of_them)
+                    .map(|t| t.events.len())
+                    .sum();
+                assert_eq!(results, events, "{name}");
+            }
+            // As a target.
+            let targets = r
+                .types
+                .iter()
+                .flat_map(|t| &t.targets)
+                .filter(|t| is(&t.item));
+            let rows = own(&pane, &of.id, 2);
+            for t in targets {
+                let word = t.outcome.map_or("", Verdict::word);
+                assert!(rows.iter().any(|r| r.word == word), "{name}: {rows:?}");
+                for e in &t.events {
+                    let place = |r: &&OpenRow| (&r.file, r.line) == (&e.file, e.line);
+                    let found: Vec<_> = pane.rows.iter().filter(place).collect();
+                    assert_eq!(found.len(), 1, "{name}: {}:{}", e.file, e.line);
+                    let word = e.outcome.map_or("", Verdict::word);
+                    assert!(found[0].word.starts_with(word), "{name}: {:?}", found[0]);
+                }
+            }
+            let links = |i: &&crate::api::events::StatusRow| {
+                i.targets.iter().any(|l| ws.summary_ref(l.at) == of)
+            };
+            for i in through().flat_map(|(_, x)| &x.items).filter(links) {
+                assert!(!rows.is_empty(), "{name}");
+                let says = |r: &OpenRow| {
+                    (r.level, &r.id, r.word.as_str()) == (1, &i.item.id, i.status.word())
+                };
+                assert!(pane.rows.iter().any(says), "{name}: {}", i.item.id);
+            }
+            if pane.rows.iter().any(|r| r.text == NOTHING_OF_IT) {
+                assert_eq!(pane.rows.len(), 1, "{name}");
+                silent += 1;
+            } else {
+                assert!(rows.len() + want.len() > 0, "{name}: {:?}", pane.rows);
+            }
+        }
+    }
+    assert_eq!(met.len(), Status::ALL.len(), "{met:?}");
+    assert!(silent > 0);
+}
+
+/// <tyr-item id="56c13c71-5ac8-4856-816e-65c3d7fb8217" type="unittest">
+/// What is said of an item says how sure it is: a run on another commit and problems in the
+/// events, whether or not the item has a part in them; the version it was judged at when that is
+/// not the project of now; and of files that `tyr events` refuses that refusal and no row. The
+/// other results of the run stay out of it, and it is read back in the browser as it was made.
+/// <tyr-link type="verifies" target="efd732e5-ed21-4543-94f5-3d03e3e86611"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_says_how_sure_its_results_are() {
+    let (_d, dir) = two_tests();
+    let log = dir.join("logs/a.log");
+    let text = format!(
+        "{RUN}{}{}{}",
+        event(0x11, "passed"),
+        event(0x12, "failed"),
+        event(0x77, "passed")
+    );
+    write(&log, &text, LONG_AGO);
+    let ws = opened(&dir);
+    let at = named(&["logs/a.log"]);
+    let (all, by_item) = super::judged(&ws, &at, &Kept::default());
+    let pane = by_item.item(&all, None, &id(0x11));
+    let said = |r: &Results, doubt: Option<&str>| -> Vec<String> {
+        let lines = r.brief(100, 100, doubt, true);
+        lines.into_iter().map(|(_, l)| l).collect()
+    };
+    let lines = said(&pane, None);
+    assert_eq!(lines[0], format!("judged now; {NOT_THE_EVIDENCE}"));
+    assert!(lines[1].contains("problem"), "{lines:?}");
+    assert!(lines[1].ends_with("in Check's Results"), "{lines:?}");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let doubted = said(&pane, Some(FILES_CHANGED));
+    let first = "may be out of date: the result files changed; judging again…";
+    assert_eq!(doubted[0], first);
+    assert!(
+        pane.rows.iter().all(|r| r.word != "fail"),
+        "{:?}",
+        pane.rows
+    );
+    let old = Results {
+        against: "at v0.9: its requirements".into(),
+        ..pane.clone()
+    };
+    assert!(said(&old, None).contains(&"judged at v0.9: its requirements".to_string()));
+    let shown = Shown {
+        at: 100,
+        results: pane,
+        ..Shown::default()
+    };
+    assert_eq!(Shown::read(&shown.to_json()), Some(shown));
+
+    let (all, by_item) = super::judged(&ws, &named(&["gone.log"]), &Kept::default());
+    let pane = by_item.item(&all, None, &id(0x11));
+    assert_eq!(said(&pane, None)[1..], ["no such file: gone.log"]);
+    assert!(pane.rows.is_empty());
+}
+
+/// <tyr-item id="8909c3ad-bfad-473b-a27b-103500514ae3" type="unittest">
+/// A server without result files at its start looks up those a browser names later as the command
+/// that started it would: in the directory it was started in, in the project or one with an index
+/// that leads to it, after the one it was told to run in, and for the project that opened it.
+/// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_server_opens_as_its_command_does() {
+    let d = tempfile::tempdir().unwrap();
+    let above = crate::store::canonical(d.path()).unwrap();
+    let dir = above.join("reqs");
+    std::fs::create_dir(&dir).unwrap();
+    project(&dir, &[(0x11, &[0x01], false)], &[1]);
+    let index = "projects: [reqs]\n";
+    write(
+        &above.join(crate::model::index::INDEX_NAME),
+        index,
+        LONG_AGO,
+    );
+    let home = crate::api::Home {
+        dir: above.clone(),
+        vcs: None,
+        id: "demo/home".into(),
+        read_only: None,
+    };
+    for start in [&dir, &dir.join("logs"), &above] {
+        std::fs::create_dir_all(start).unwrap();
+        for (shell, home) in [(start, None), (&above, Some(&home))] {
+            let ws = Workspace::open(start, Access::ReadOnly).unwrap();
+            let ws = ws.with_shell_dir(shell.clone()).with_home(home.cloned());
+            let model = crate::model::Model::discover(start).unwrap();
+            let of = crate::api::AsOpened::of(&model, start, shell, home);
+            assert_eq!(of, ws.as_opened(), "{start:?} {shell:?}");
+        }
+    }
 }

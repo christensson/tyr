@@ -85,6 +85,9 @@ pub struct Options {
     pub walk_every: Duration,
     /// The files of a test run to show in Check (`--events`), named for the opened project.
     pub results: Option<results::Named>,
+    /// The workspace the server was started in, where the files a window names are looked up;
+    /// the opened project's root without.
+    pub opened: Option<tyr_core::api::AsOpened>,
 }
 
 /// How often the watcher walks the whole tree unless told otherwise.
@@ -112,6 +115,7 @@ impl Options {
             relay: None,
             walk_every: WALK_EVERY,
             results: None,
+            opened: None,
         }
     }
 }
@@ -201,7 +205,7 @@ impl Server {
         .map_err(|e| e.message)?;
         let mut hub = hub;
         hub.relay = opts.relay.clone();
-        hub.run = (opts.results.clone()).map(|n| Arc::new(results::Run::new(n)));
+        hub.runs = results::Runs::new(opts.results.clone(), opts.opened.clone());
         let hub = Arc::new(hub);
         {
             let h = hub.clone();
@@ -478,6 +482,8 @@ fn hello_of(app: &App, who: &Principal) -> Hello {
         user: who.name.clone(),
         mcp: app.mcp_url.clone(),
         requests: app.hub.points.all(),
+        window: 0,
+        events: app.hub.runs.started_with(),
     }
 }
 
@@ -694,27 +700,25 @@ async fn shown(State(app): State<App>, UrlPath(project): UrlPath<String>) -> Res
     answer(out, revision)
 }
 
-/// `POST …/ops/results`: what the web UI's Check shows of the test run named when the server
-/// started ([`Shown`](tyr_core::api::events::results::Shown)). Which files those are, no
-/// request says: arguments are refused.
+/// `POST …/ops/results`: what a window shows of a test run ([`Shown`]), or of one item of it:
+/// of the files the server was started with, or of those the window names ([`results::Ask`]).
+///
+/// [`Shown`]: tyr_core::api::events::results::Shown
 async fn run_results(
     State(app): State<App>,
     UrlPath(project): UrlPath<String>,
     body: axum::body::Bytes,
 ) -> Response {
-    let named = match body_of(&body) {
-        Ok(serde_json::Value::Null) => false,
-        Ok(v) => v.as_object().is_none_or(|o| !o.is_empty()),
+    let ask = match body_of(&body) {
+        Ok(serde_json::Value::Null) => Ok(Default::default()),
+        Ok(v) => serde_json::from_value(v),
         Err(refused) => return *refused,
     };
-    if named {
-        let e = tyr_core::err!(
-            InvalidInput,
-            "results: takes no arguments; the files are named with `tyr webui --events PATH`"
-        );
-        return answer(Err(e), 0);
-    }
-    let (out, revision) = app.hub.results(&project).await;
+    let ask = match ask {
+        Ok(a) => a,
+        Err(e) => return answer(Err(tyr_core::err!(InvalidInput, "results: {e}")), 0),
+    };
+    let (out, revision) = app.hub.results(&project, ask).await;
     answer(out, revision)
 }
 
@@ -846,18 +850,19 @@ const PING_EVERY: Duration = if cfg!(test) {
 };
 
 /// A window open on the events, counted while it is.
-struct Window(Arc<Hub>);
+struct Window(Arc<Hub>, u64);
 
 impl Window {
     fn open(hub: &Arc<Hub>) -> Window {
         hub.window(true);
-        Window(hub.clone())
+        Window(hub.clone(), hub.runs.window())
     }
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
         self.0.window(false);
+        self.0.runs.gone(self.1);
     }
 }
 
@@ -872,7 +877,11 @@ async fn events(
 async fn send_events(app: App, who: Principal, mut socket: WebSocket) {
     let mut rx = app.hub.subscribe(&who);
     // A window: requests reach it from now on, and those kept are shown in it.
-    let _window = Window::open(&app.hub);
+    let window = Window::open(&app.hub);
+    let hello_of = |app: &App, who: &Principal| Hello {
+        window: window.1,
+        ..hello_of(app, who)
+    };
     let mut hello = hello_of(&app, &who);
     hello.requests = app.hub.points.for_new_window();
     let hello = Event::Hello(hello);

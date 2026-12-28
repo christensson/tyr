@@ -1,6 +1,7 @@
 //! Results, the view of Check that shows a test run (`tyr events --tui`, `z e`).
 
 use super::*;
+use crate::tui::app::{FilesPrompt, Perspective};
 use std::time::{Duration, Instant, SystemTime};
 use tyr_core::api::events::results::{
     FILES_CHANGED, JUDGED_AGAIN, NONE_NAMED, PROJECT_CHANGED, ResultsArgs,
@@ -277,7 +278,7 @@ fn results_follow_the_project() {
 
 /// <tyr-item id="b7d1e2a0-93c4-4f0e-8a55-6c1d2e3f4a04" type="unittest">
 /// Every other view, the check, its marks and the header are drawn the same with result files
-/// named, shown and left as without; without files `z e` says how to name them; without event
+/// named, shown and left as without, but for the item pane (SW-TUI-63); without files `z e` says how to name them; without event
 /// types it is not offered, and a start with files named is refused as `tyr events` refuses it.
 /// <tyr-link type="verifies" target="c279272f-3a3e-4d95-8de9-47e47ffba99a"></tyr-link>
 /// </tyr-item>
@@ -303,7 +304,10 @@ fn results_change_nothing_outside_their_view() {
             press(app, KeyCode::Char(c));
             app.status.clear();
         }
-        assert_eq!(screen(&plain, 160, 45), screen(&named, 160, 45), "{c}");
+        let (a, b) = (screen(&plain, 160, 45), screen(&named, 160, 45));
+        assert_eq!(but_item_pane(&a), but_item_pane(&b), "{c}");
+        assert_eq!(a != b, a.contains("╭ Item "), "{c}");
+        assert_eq!(b.contains("results:"), a.contains("╭ Item "), "{c}");
     }
 
     let bare = tempfile::tempdir().unwrap();
@@ -327,6 +331,25 @@ fn results_change_nothing_outside_their_view() {
         },
     );
     assert_eq!(app.results_refused().unwrap(), said.unwrap_err().message);
+}
+
+/// A screen without what stands in the item pane.
+fn but_item_pane(screen: &str) -> String {
+    let mut rows: Vec<Vec<char>> = screen.lines().map(|l| l.chars().collect()).collect();
+    let is = |r: &[char], x: usize, t: &str| r[x..].starts_with(&t.chars().collect::<Vec<_>>());
+    let top = (0..rows.len()).find_map(|y| {
+        let x = (0..rows[y].len()).find(|&x| is(&rows[y], x, "╭ Item "))?;
+        Some((x, y))
+    });
+    let Some((left, top)) = top else {
+        return screen.to_string();
+    };
+    let right = left + rows[top][left..].iter().position(|c| *c == '╮').unwrap();
+    for r in rows[top + 1..].iter_mut().take_while(|r| r[left] == '│') {
+        r[left + 1..right].fill(' ');
+    }
+    let rows = rows.into_iter().map(|r| r.into_iter().collect::<String>());
+    rows.collect::<Vec<_>>().join("\n")
 }
 
 fn opened(root: &Path) -> App {
@@ -391,4 +414,207 @@ fn a_run_at_a_version() {
         a.results.shown.against != was
     });
     assert!(has(&app, "2 targets: 2 pass"), "{}", screen(&app, 160, 45));
+}
+
+/// The example as `tyr tui --events 'test-results/*'` starts, judged.
+fn beside() -> (Example, App) {
+    let (d, mut app) = example();
+    settle(&d.path().join("test-results"));
+    app.name_results(args("test-results/*"));
+    app.focus_key_for_test("SW-BRK-2");
+    until(&mut app, "judged", |a| a.results.at > 0);
+    quiet(&mut app);
+    (d, app)
+}
+
+/// <tyr-item id="a4637061-a0a1-47a6-b36b-8d4000ff4639" type="unittest">
+/// In Browse and Document the item pane gives a requirement its status with its tests, their runs
+/// and the lines of the log, and a test its own results and the requirement it counts for. When a
+/// file changes there, the pane says that it may be out of date until it is judged again, which
+/// moves no focus and says nothing in the status line; and so it does when the project changes.
+/// Files that are gone leave no status.
+/// <tyr-link type="verifies" target="8ba06711-5682-421e-b541-311f591d36a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_item_pane_gives_what_the_run_says_of_it() {
+    let (d, mut app) = beside();
+    for c in ['1', '2'] {
+        press(&mut app, KeyCode::Char(c));
+        for text in [
+            "fail  1 target",
+            "fail  4a31d54d",
+            "fail (failed)  linux",
+            "run.log:11",
+        ] {
+            assert!(has(&app, text), "{c}: {text}\n{}", screen(&app, 200, 45));
+        }
+        assert!(
+            has(&app, "judged now; this view is not the evidence"),
+            "{c}"
+        );
+    }
+    press(&mut app, KeyCode::Char('1'));
+    app.focus_key_for_test("4a31d54d");
+    for text in [
+        "fail  1 of 2 results failed",
+        "counts for, through verifies",
+        "fail  SW-BRK-2",
+    ] {
+        assert!(has(&app, text), "{text}\n{}", screen(&app, 200, 45));
+    }
+    app.focus_key_for_test("SW-BRK-2");
+    let focus = app.focus;
+    app.status.clear();
+
+    let log = d.path().join(RUN);
+    let text = std::fs::read_to_string(&log).unwrap();
+    std::fs::write(&log, text.replace("status=\"failed\"", "status=\"passed\"")).unwrap();
+    until(&mut app, "seen", |a| a.results.stale.is_some());
+    let old = "results: may be out of date: the result files";
+    assert!(has(&app, old) && has(&app, "fail  1 target"));
+    write_settled(
+        &log,
+        &text.replace("status=\"failed\"", "status=\"passed\""),
+    );
+    until(&mut app, "judged again", |a| a.results.doubt().is_none());
+    assert!(has(&app, "pass  1 target"), "{}", screen(&app, 200, 45));
+    assert!(!has(&app, "fail  1 target"));
+    assert_eq!((app.focus, app.status.as_str()), (focus, ""));
+    assert_eq!(app.perspective, Perspective::Browse);
+
+    let src = d.path().join("requirements/software/brake-sw.md");
+    let had = std::fs::read_to_string(&src).unwrap();
+    std::fs::write(&src, format!("{had}\nMore.\n")).unwrap();
+    app.rescan().unwrap();
+    app.follow_results();
+    assert!(has(&app, "results: may be out of date: the project"));
+    until(&mut app, "judged after it", |a| a.results.doubt().is_none());
+
+    std::fs::remove_file(&log).unwrap();
+    std::fs::remove_file(d.path().join("test-results/hil.xml")).unwrap();
+    until(&mut app, "gone", |a| a.results.shown.refused.is_some());
+    assert!(has(&app, "no file matches 'test-results/*'"));
+    assert!(!has(&app, "1 target"), "{}", screen(&app, 200, 45));
+}
+
+/// <tyr-item id="88ece101-a035-4577-97ab-c318e37e263a" type="unittest">
+/// In an item pane too small for the results, the last row says how many more there are and where;
+/// a doubt is never what is left out: where there is no room for it, no status is shown either.
+/// <tyr-link type="verifies" target="8ba06711-5682-421e-b541-311f591d36a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_small_item_pane_keeps_the_doubt() {
+    let (_d, mut app) = beside();
+    app.results.stale = Some(FILES_CHANGED);
+    let mut cut = 0;
+    for h in 8..45 {
+        for w in [70, 100, 160] {
+            let s = screen(&app, w, h);
+            if s.contains("fail  1 target") {
+                assert!(s.contains("may be out of"), "{w}x{h}\n{s}");
+            }
+            cut += usize::from(s.contains("more rows"));
+        }
+    }
+    assert!(cut > 5, "{cut}");
+}
+
+/// <tyr-item id="6a8ff06c-08ea-4b4b-a43a-2a11bde46956" type="unittest">
+/// `z f` in Check asks for the files, the ones shown to begin with. Every letter is typed there.
+/// A quote left open and files that `tyr events` refuses are refused in the line, which stays, and
+/// the ones before are shown on; Esc leaves them too. Files that are read take their place, with
+/// Results shown and nothing of the run before; an empty line gives those of the start again.
+/// Letters typed while they are judged stay, and end that.
+/// <tyr-link type="verifies" target="8ba06711-5682-421e-b541-311f591d36a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_files_of_a_run_are_named_in_check() {
+    fn asked(app: &App) -> FilesPrompt {
+        match &app.mode {
+            Mode::ResultFiles(p) => p.clone(),
+            m => panic!("{m:?}"),
+        }
+    }
+    fn typed(app: &mut App, text: &str) {
+        press_key(
+            app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        );
+        text.chars().for_each(|c| press(app, KeyCode::Char(c)));
+    }
+    let (d, mut app) = beside();
+    press(&mut app, KeyCode::Char('4'));
+    view(&mut app, 'f');
+    assert_eq!(asked(&app).value, "'test-results/*'".replace('\'', "\""));
+    // Each of these is a command elsewhere.
+    typed(&mut app, "q1 e?/z f'");
+    assert_eq!(asked(&app).value, "q1 e?/z f'");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(asked(&app).error.unwrap(), "the quote ' is not closed");
+    typed(&mut app, "gone.log");
+    press(&mut app, KeyCode::Enter);
+    let refused = |a: &App| matches!(&a.mode, Mode::ResultFiles(p) if p.error.is_some());
+    until(&mut app, "refused", refused);
+    assert_eq!(asked(&app).error.unwrap(), "no such file: gone.log");
+    assert_eq!(asked(&app).value, "gone.log");
+    assert_eq!(app.results.args, args("test-results/*"));
+    assert!(has(&app, "no such file: gone.log"));
+
+    // Typed on while they are judged: what comes of them is not wanted.
+    typed(&mut app, RUN);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.results.trial.is_some());
+    press(&mut app, KeyCode::Char('x'));
+    assert!(app.results.trial.is_none());
+    assert_eq!(asked(&app).value, format!("{RUN}x"));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.results.trial.is_none() && matches!(app.mode, Mode::Browse));
+    assert_eq!(app.results.args, args("test-results/*"));
+
+    let two = d.path().join("two runs.log");
+    let text = std::fs::read_to_string(d.path().join(RUN)).unwrap();
+    write_settled(
+        &two,
+        &text.replace("status=\"failed\"", "status=\"passed\""),
+    );
+    view(&mut app, 'f');
+    typed(&mut app, "'two runs.log'");
+    press(&mut app, KeyCode::Enter);
+    until(&mut app, "taken", |a| matches!(a.mode, Mode::Browse));
+    assert!(app.results_shown());
+    assert_eq!(app.results.args, args("two runs.log"));
+    let rows = &app.results.shown.rows;
+    assert!(
+        rows.iter().all(|r| !r.file.contains("test-results")),
+        "{rows:?}"
+    );
+    assert!(rows.iter().all(|r| !r.word.starts_with("fail")), "{rows:?}");
+    app.focus_key_for_test("SW-BRK-2");
+    press(&mut app, KeyCode::Char('1'));
+    assert!(has(&app, "pass  1 target"), "{}", screen(&app, 200, 45));
+
+    press(&mut app, KeyCode::Char('4'));
+    view(&mut app, 'f');
+    typed(&mut app, " ");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.results.args, args("test-results/*"));
+    assert!(app.results_shown() && !has(&app, "pass  1 target"));
+    until(&mut app, "judged", |a| a.results.at > 0);
+    assert!(has(&app, "3 targets: 1 fail, 2 pass"));
+
+    // Started without: named here, and gone with an empty line.
+    let mut plain = opened(d.path());
+    press(&mut plain, KeyCode::Char('4'));
+    view(&mut plain, 'f');
+    assert_eq!(asked(&plain).value, "");
+    typed(&mut plain, RUN);
+    press(&mut plain, KeyCode::Enter);
+    until(&mut plain, "taken", |a| matches!(a.mode, Mode::Browse));
+    assert!(plain.results_shown() && has(&plain, "results:"));
+    view(&mut plain, 'f');
+    typed(&mut plain, "");
+    press(&mut plain, KeyCode::Enter);
+    assert!(!plain.results.named() && !plain.results_shown());
+    assert!(!has(&plain, "results:"));
 }

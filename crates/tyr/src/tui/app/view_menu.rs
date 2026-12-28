@@ -71,6 +71,12 @@ impl App {
                         item.blocked = Some(tyr_core::api::events::results::NONE_NAMED.into());
                     }
                     items.push(item);
+                    items.push(MenuItem {
+                        key: 'f',
+                        label: "files of a test run…".into(),
+                        blocked: None,
+                        on: None,
+                    });
                 }
             }
             Perspective::Document => {
@@ -286,6 +292,7 @@ impl App {
             }
             'c' => self.toggle_coverage(),
             'e' => self.toggle_results(),
+            'f' if self.perspective == Perspective::Check => self.ask_result_files(),
             'i' => {
                 if let Some(d) = &mut self.doc {
                     d.items_only = !d.items_only;

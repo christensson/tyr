@@ -805,6 +805,9 @@ tyr events 'build/logs/*.log' --tui          # start on the results
 tyr tui --events 'build/logs/*.log'          # z e in Check (4) shows them
 ```
 
+Or name them in the running UI: `z f` in Check asks for them in one line, patterns and quotes as in a
+shell.
+
 Results is a view of [Check](terminal-ui.md#check): what the run leaves open, the worst first, and
 why, down to the failing test, its run and the line in the log. Beside or below it is the item of
 the selected row. `e` opens the log at the line, `Enter` goes to the item's links. Further down
@@ -814,13 +817,20 @@ requirement and test judged is there with its verdict.
 - The words, the counts and the order are those of `tyr events --strict`. The view says when the
   run was judged and by what, and **it is not the evidence**: the command that gives that stands
   above the rows. Where all is well it says `nothing open`.
-- While the view is shown, the files are looked at every 2 s and judged again when they change,
-  come or go, and so they are when the project changes. Until then it says `may be out of date` and why;
+- While files are named, they are looked at every 2 s and judged again when they change,
+  come or go, and so they are when the project changes. Until then what is shown says `may be out of date` and why;
   so it does while the project cannot be read, such as with an error in the model. A run
   still being written is judged once its files stay as they are for 2 s, at the latest after 15 s.
 - When no file matches any more, the view says that and shows nothing else, never the last results.
-- The files are named for this start only. No other view, no count and no mark on an item changes
-  with them, and neither does the check. The whole run is judged, also with `tyr tui PATH…`.
+- **Beside the item you read**, below its problems, the item pane says what the run says of it, in every
+  perspective but Review: a requirement's status, its tests with their outcome and each result with its
+  line in the log; for a test its own results and the requirements it counts for, with their status,
+  since a test can pass while its requirement is only partly tested. In a pane too small for all of it
+  the last line says how many rows are left out.
+- The files are named for this start only, on the command line or with `z f`, which begins with those
+  shown and says in the line why files are refused; those shown before then stay. An empty line shows
+  those of the start again. No count and no mark on an item changes with them, and neither does the
+  check. The whole run is judged, also with `tyr tui PATH…`.
 - `--head REV` with `tyr events … --tui` judges [at a version](#judging-a-version-that-was-released); the
   items beside the rows are those of now, and one that is gone since is said to be so.
 

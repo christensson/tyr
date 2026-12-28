@@ -1529,8 +1529,8 @@ pub struct TuiCli {
     /// Start with the tree filtered by this CEL query (see `tyr list --help`).
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
-    /// Files of a test run, for Results in Check (`z e`): what is open and why, as
-    /// `tyr events` says it (one file, or a glob in quotes; repeatable).
+    /// Files of a test run, for Results in Check (`z e`) and the item pane: what is open and
+    /// why, as `tyr events` says it (one file, or a glob in quotes; repeatable).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
     /// Browse without changing any file (with --mcp, the agent only reads too).
@@ -1686,8 +1686,8 @@ pub struct WebuiCli {
     /// Print the address instead of opening the browser.
     #[arg(long)]
     pub no_open: bool,
-    /// Files of a test run, for Results in Check: what is open and why, as `tyr events`
-    /// says it (one file, or a glob in quotes; repeatable).
+    /// Files of a test run, for Results in Check and the item pane: what is open and why, as
+    /// `tyr events` says it (one file, or a glob in quotes; repeatable).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
     /// Browse and review without changing any file.

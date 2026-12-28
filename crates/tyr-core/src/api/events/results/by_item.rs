@@ -1,0 +1,226 @@
+//! What a judged run says of one item, for the item pane of a UI (ADR 0060): looked up in the
+//! run judged last, never judged by itself, so that a requirement has the status `tyr events`
+//! gives it, whichever tests it is read beside.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::super::open::{List, Section};
+use super::super::words::{count_of, linking_reasons, qualified, target_reasons};
+use super::super::{
+    EventsResult, Linking, OpenRow, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
+};
+use super::{Results, Workspace, alert};
+use crate::graph::ItemRef;
+
+/// Of an item that no part of the run names.
+pub const NOTHING_OF_IT: &str = "this run says nothing of this item";
+
+/// A run as judged last, to look items up in: empty for one that was refused.
+#[derive(Clone, Default)]
+pub struct ByItem(Option<Arc<Run>>);
+
+struct Run {
+    judged: EventsResult,
+    sections: Vec<Section>,
+    /// The project and title of each target that has no event.
+    others: HashMap<ItemRef, (Option<String>, String)>,
+    alert: Option<String>,
+}
+
+impl ByItem {
+    /// Of `judged`, by the project as `ws` has it. Nothing of `ws` is kept.
+    pub(super) fn new(ws: &Workspace, judged: EventsResult) -> ByItem {
+        let sections: Vec<Section> = (judged.types.iter()).map(|t| Section::new(ws, t)).collect();
+        let mut others = HashMap::new();
+        for (t, s) in judged.types.iter().zip(&sections) {
+            for l in t
+                .through
+                .iter()
+                .flat_map(|x| &x.items)
+                .flat_map(|i| &i.targets)
+            {
+                if s.row(t, l).is_none() {
+                    others.entry(l.at).or_insert_with(|| {
+                        let of = ws.summary_ref(l.at);
+                        (of.project, of.title)
+                    });
+                }
+            }
+        }
+        let alert = alert(&judged, super::notes(&judged).len(), "in Check's Results");
+        ByItem(Some(Arc::new(Run {
+            alert,
+            judged,
+            sections,
+            others,
+        })))
+    }
+
+    /// What `all`, the results of this run, say of the item `id` of `project` (`None`: the
+    /// opened one): its status with each test and every result of it, or a test's own results
+    /// and the items it counts for, the worst first. What makes them less sure stays.
+    pub fn item(&self, all: &Results, project: Option<&str>, id: &str) -> Results {
+        let mut out = Results {
+            refused: all.refused.clone(),
+            against: all.against.clone(),
+            command: all.command.clone(),
+            ..Results::default()
+        };
+        let Some(run) = &self.0 else {
+            return out;
+        };
+        out.alert.clone_from(&run.alert);
+        for (t, s) in run.judged.types.iter().zip(&run.sections) {
+            run.of_type(t, s, project, id, &mut out.rows);
+        }
+        if out.rows.is_empty() {
+            out.rows.push(OpenRow {
+                level: 1,
+                text: NOTHING_OF_IT.to_string(),
+                ..OpenRow::default()
+            });
+        }
+        let named = |file: &String| out.rows.iter().any(|r| r.file == *file);
+        out.files = (all.files.iter())
+            .filter(|(f, _)| named(f))
+            .cloned()
+            .collect();
+        out
+    }
+}
+
+impl Run {
+    fn of_type(
+        &self,
+        t: &TypeSection,
+        s: &Section,
+        project: Option<&str>,
+        id: &str,
+        out: &mut Vec<OpenRow>,
+    ) {
+        let label = match self.judged.types.len() {
+            1 => String::new(),
+            _ => t.label.clone(),
+        };
+        let is = |l: &Linking| l.id == id && self.of(t, s, l).0.as_deref() == project;
+        // What it is a target of, with its outcome there.
+        let for_items: Vec<(&Through, &StatusRow, &Linking)> = (t.through.iter())
+            .flat_map(|x| x.items.iter().map(move |i| (x, i)))
+            .filter_map(|(x, i)| Some((x, i, i.targets.iter().find(|l| is(l))?)))
+            .collect();
+        let from = out.len();
+        let own =
+            (t.targets.iter()).find(|r| r.item.id == id && r.item.project.as_deref() == project);
+        let unlinked = || {
+            let mut all = t.without_result.iter().flat_map(|w| &w.unlinked);
+            all.any(|i| i.id == id && i.project.as_deref() == project)
+        };
+        if let Some(row) = own {
+            let mut why = target_reasons(row);
+            if row.outcome.is_none() {
+                why.push(count_of(row.events.len(), "event"));
+            }
+            s.results(t, row, row.outcome, why, List::All, out);
+        } else if let Some((_, _, l)) = for_items.first() {
+            let (word, text) = without_event(t, l);
+            out.push(row(2, word, text));
+        } else if unlinked() {
+            out.push(row(2, Verdict::None.word(), String::new()));
+        }
+        // It is the item the pane shows.
+        if let Some(first) = out.get_mut(from) {
+            (first.id, first.name) = (id.to_string(), String::new());
+            first.title.clone_from(&label);
+        }
+        for x in &t.through {
+            let mut items = for_items
+                .iter()
+                .filter(|(of, ..)| std::ptr::eq(*of, x))
+                .peekable();
+            if items.peek().is_none() {
+                continue;
+            }
+            let mut heading = row(0, &format!("counts for, through {}", x.link), String::new());
+            heading.text = items.clone().count().to_string();
+            out.push(heading);
+            out.extend(items.map(|(_, i, _)| OpenRow {
+                id: i.item.id.clone(),
+                project: i.item.project.clone(),
+                name: qualified(&i.item),
+                title: i.item.title.clone(),
+                ..row(1, i.status.word(), String::new())
+            }));
+        }
+        for x in &t.through {
+            let is = |i: &&StatusRow| i.item.id == id && i.item.project.as_deref() == project;
+            for i in x.items.iter().filter(is) {
+                let tests = match i.targets.len() {
+                    0 => String::new(),
+                    n => count_of(n, "target"),
+                };
+                let why = i.excused_by().map(|k| match i.status {
+                    Status::NoLinkNeeded => x.exceptions[k].reason.clone(),
+                    _ => reason(&t.out_of_scope, k),
+                });
+                out.push(OpenRow {
+                    id: id.to_string(),
+                    title: match t.through.len() {
+                        1 => label.clone(),
+                        _ => format!("{label} through {}", x.link).trim().to_string(),
+                    },
+                    ..row(1, i.status.word(), why.unwrap_or(tests))
+                });
+                for l in &i.targets {
+                    self.target(t, s, l, out);
+                }
+            }
+        }
+    }
+
+    /// The project and title of the target `l` links from.
+    fn of(&self, t: &TypeSection, s: &Section, l: &Linking) -> (Option<String>, String) {
+        match s.row(t, l) {
+            Some(r) => (r.item.project.clone(), r.item.title.clone()),
+            None => self.others.get(&l.at).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// A target of an item, its outcome the one for that item, with every result of it.
+    fn target(&self, t: &TypeSection, s: &Section, l: &Linking, out: &mut Vec<OpenRow>) {
+        if let Some(r) = s.row(t, l) {
+            s.results(t, r, Some(l.outcome), linking_reasons(l), List::All, out);
+            return;
+        }
+        let (project, title) = self.of(t, s, l);
+        let (word, text) = without_event(t, l);
+        out.push(OpenRow {
+            id: l.id.clone(),
+            project,
+            name: l.name.clone(),
+            title,
+            ..row(2, word, text)
+        });
+    }
+}
+
+fn row(level: u8, word: &str, text: String) -> OpenRow {
+    OpenRow {
+        level,
+        word: word.to_string(),
+        text,
+        ..OpenRow::default()
+    }
+}
+
+/// What there is to say of a target without an event, and why.
+fn without_event(t: &TypeSection, l: &Linking) -> (&'static str, String) {
+    match l.out_of_scope {
+        Some(k) => (Status::OutOfScope.word(), reason(&t.out_of_scope, k)),
+        None => (l.outcome.word(), linking_reasons(l).join("; ")),
+    }
+}
+
+fn reason(rules: &[ScopeRule], k: usize) -> String {
+    rules.get(k).map_or(String::new(), |r| r.reason.clone())
+}

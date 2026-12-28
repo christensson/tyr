@@ -25,6 +25,11 @@ use crate::diagnostic::{Code, Severity};
 use crate::disk::{Stamp, racy};
 use crate::store::Stands;
 
+mod by_item;
+mod naming;
+pub use by_item::{ByItem, NOTHING_OF_IT};
+pub use naming::{line, names};
+
 /// The files a person named, and the version to judge them at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResultsArgs {
@@ -71,6 +76,7 @@ const PROBLEMS: &str = "problems in the events";
 const NOTES: &str = "notes";
 const FILES: &str = "files read";
 const NOT_JUDGED: &str = "listed only, since the model gives no outcome";
+const AGAINST_NOW: &str = "against the project as it is now";
 const TARGETS_PASS: &str = "other targets that pass";
 
 /// Beside when it was judged; and beside the command.
@@ -86,13 +92,14 @@ pub const LOOKING: &str = "looking whether the result files changed";
 /// Said once it is.
 pub const JUDGED_AGAIN: &str = "result files changed: judged again";
 /// Where nobody named files.
-pub const NONE_NAMED: &str = "no result files named: start with `tyr events PATH… --tui`";
+pub const NONE_NAMED: &str =
+    "no result files named: z f in Check asks for them, as does `tyr events PATH… --tui`";
 /// The same in the browser.
-pub const NONE_NAMED_WEB: &str = "no result files named: tyr reads results only from the files you name, `tyr webui --events PATH`";
+pub const NONE_NAMED_WEB: &str = "no result files named: tyr reads results only from the files you name, here or with `tyr webui --events PATH`";
 
-/// In the browser with another project chosen than `named`, the one the files were named for.
+/// In the browser with another project chosen than `named`, the one files are named for.
 pub fn named_elsewhere(named: &str) -> String {
-    format!("the result files were named for {named}: choose it in the top bar to see them")
+    format!("result files are named for {named}: choose it in the top bar to see its results")
 }
 
 /// Beside a run's counts where the rest shown is a part of the project.
@@ -170,6 +177,15 @@ impl OpenRow {
 }
 
 impl Results {
+    /// Those of files that cannot be judged, and why.
+    pub fn refusal(why: String, command: String) -> Results {
+        Results {
+            refused: Some(why),
+            command,
+            ..Results::default()
+        }
+    }
+
     /// Where the file a row names is.
     pub fn path(&self, file: &str) -> Option<&Path> {
         let found = self.files.iter().find(|(name, _)| name == file);
@@ -196,6 +212,46 @@ impl Results {
         again: bool,
         part: bool,
     ) -> Vec<(Tone, String)> {
+        let mut out = self.sure(at, now, doubt, again);
+        if at == 0 || self.refused.is_some() {
+            return out;
+        }
+        let tone = match self.failed {
+            true => Tone::Failed,
+            false => Tone::Strong,
+        };
+        out.push((tone, self.verdict.clone()));
+        out.extend(self.alert.clone().map(|a| (Tone::Warn, a)));
+        out.extend(self.counts.iter().map(|c| (Tone::Plain, c.clone())));
+        out.push((Tone::Muted, self.against.clone()));
+        if part {
+            out.push((Tone::Warn, WHOLE_RUN.to_string()));
+        }
+        out.push((Tone::Muted, format!("{THE_EVIDENCE} `{}`", self.command)));
+        out
+    }
+
+    /// What stands above the rows of one item ([`ByItem::item`]), always: how sure they are, and
+    /// at which version they were judged when that is not the project of now.
+    pub fn brief(
+        &self,
+        at: u64,
+        now: u64,
+        doubt: Option<&str>,
+        again: bool,
+    ) -> Vec<(Tone, String)> {
+        let mut out = self.sure(at, now, doubt, again);
+        if at > 0 && self.refused.is_none() {
+            out.extend(self.alert.clone().map(|a| (Tone::Warn, a)));
+            let other = Some(&self.against).filter(|a| *a != AGAINST_NOW);
+            out.extend(other.map(|a| (Tone::Warn, format!("judged {a}"))));
+        }
+        out
+    }
+
+    /// Whether what is shown is out of date, when it was judged and that it is not the
+    /// evidence, and why there is nothing.
+    fn sure(&self, at: u64, now: u64, doubt: Option<&str>, again: bool) -> Vec<(Tone, String)> {
         let mut out = Vec::new();
         match (doubt, at) {
             (Some(why), 0) => out.push((Tone::Warn, why.to_string())),
@@ -212,22 +268,7 @@ impl Results {
         // Before what a small screen has no room for.
         let when = judged_ago(at, now);
         out.push((Tone::Muted, format!("{when}; {NOT_THE_EVIDENCE}")));
-        if let Some(why) = &self.refused {
-            out.push((Tone::Warn, why.clone()));
-            return out;
-        }
-        let tone = match self.failed {
-            true => Tone::Failed,
-            false => Tone::Strong,
-        };
-        out.push((tone, self.verdict.clone()));
-        out.extend(self.alert.clone().map(|a| (Tone::Warn, a)));
-        out.extend(self.counts.iter().map(|c| (Tone::Plain, c.clone())));
-        out.push((Tone::Muted, self.against.clone()));
-        if part {
-            out.push((Tone::Warn, WHOLE_RUN.to_string()));
-        }
-        out.push((Tone::Muted, format!("{THE_EVIDENCE} `{}`", self.command)));
+        out.extend(self.refused.clone().map(|why| (Tone::Warn, why)));
         out
     }
 
@@ -405,14 +446,15 @@ const COMMITS_KEPT: usize = 8;
 
 /// Judge the files `args` names, as `tyr events --strict` does.
 pub fn results(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> Results {
+    judged(ws, args, kept).0
+}
+
+/// [`results`], with what they say of each item.
+pub fn judged(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> (Results, ByItem) {
     let command = command(ws, args);
     match judge(ws, args, kept) {
-        Ok(r) => Results { command, ..r },
-        Err(e) => Results {
-            refused: Some(e.message),
-            command,
-            ..Results::default()
-        },
+        Ok((r, by_item)) => (Results { command, ..r }, by_item),
+        Err(e) => (Results::refusal(e.message, command), ByItem::default()),
     }
 }
 
@@ -485,7 +527,7 @@ fn one_spelling(path: &str, windows: bool, is_folder: impl Fn(&str) -> bool) -> 
     whole(&parts)
 }
 
-fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Results> {
+fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Results, ByItem)> {
     let args = EventsArgs {
         paths: args.paths.clone(),
         head: args.head.clone(),
@@ -506,14 +548,14 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Resul
     let names = super::labels(judged, &found).into_iter().map(|(n, _)| n);
     let files = names.zip(found.into_iter().map(|(p, _)| p)).collect();
     let (rows, open) = rows(judged, &r);
-    Ok(Results {
+    let shown = Results {
         refused: None,
         failed: !r.ok,
         verdict: match r.ok {
             true => format!("nothing open: {}", verdict_words(&r)),
             false => format!("{}: {}", r.overall().word(), verdict_words(&r)),
         },
-        alert: alert(&r, notes(&r).len()),
+        alert: alert(&r, notes(&r).len(), "below"),
         counts: (r.types.iter())
             .map(|t| match r.types.len() {
                 1 => section_counts(t),
@@ -522,7 +564,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Resul
             .collect(),
         against: match &r.head {
             Some(h) => judged_line(h).trim_start_matches("judged ").to_string(),
-            None => "against the project as it is now".to_string(),
+            None => AGAINST_NOW.to_string(),
         },
         command: String::new(),
         tested: Some(Tested::of(judged, &r, String::new())),
@@ -530,28 +572,29 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<Resul
         rows,
         open,
         files,
-    })
+    };
+    Ok((shown, ByItem::new(judged, r)))
 }
 
 /// `tyr events PATH… --strict`, from the directory the UI was started in.
 pub(crate) fn command(ws: &Workspace, args: &ResultsArgs) -> String {
     let named: Vec<String> = (args.paths.iter())
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .map(command_word)
+        .filter(|p| !p.trim().is_empty())
+        .cloned()
         .collect();
     let project = ws.home_id().map(|id| format!("--project {id} "));
     let head = args.head.as_deref().map(command_word);
     format!(
         "tyr {}events {}{} --strict",
         project.unwrap_or_default(),
-        named.join(" "),
+        line(&named),
         head.map_or(String::new(), |h| format!(" --head {h}")),
     )
 }
 
-/// What a reader must know beside the verdict, whatever row is in sight.
-fn alert(r: &EventsResult, notes: usize) -> Option<String> {
+/// What a reader must know beside the verdict, whatever row is in sight; `at`: where the
+/// problems and notes stand.
+fn alert(r: &EventsResult, notes: usize, at: &str) -> Option<String> {
     let sources = || r.types.iter().flat_map(|t| &t.sources);
     let mut places = HashSet::new();
     let mut other = HashSet::new();
@@ -574,7 +617,7 @@ fn alert(r: &EventsResult, notes: usize) -> Option<String> {
         below.push(count_of(notes, "note"));
     }
     if !below.is_empty() {
-        said.push(format!("{} below", below.join(" and ")));
+        said.push(format!("{} {at}", below.join(" and ")));
     }
     (!said.is_empty()).then(|| said.join("; "))
 }

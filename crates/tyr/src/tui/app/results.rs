@@ -1,14 +1,105 @@
 use super::*;
 use crate::tui::results::Found;
 use tyr_core::api::events::results::{
-    JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED, PROJECT_UNREAD,
+    JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED, PROJECT_UNREAD, ResultsArgs, line, names,
+    results,
 };
-use tyr_core::api::events::results::{ResultsArgs, results};
 
 impl App {
     /// Name the files of a run for the view Results of Check, for as long as tyr runs.
     pub fn name_results(&mut self, args: ResultsArgs) {
-        self.results.args = args;
+        self.results.started = args.clone();
+        self.results.name(args);
+    }
+
+    /// Ask for the files of a run (`z f`), the ones shown to begin with.
+    pub(super) fn ask_result_files(&mut self) {
+        if self.has_events() {
+            self.mode = Mode::ResultFiles(FilesPrompt {
+                value: line(&self.results.args.paths),
+                error: None,
+            });
+        }
+    }
+
+    /// Keys of that dialog: every letter is typed, none is a command.
+    pub(super) fn result_files_key(&mut self, mut p: FilesPrompt, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.results.trial = None;
+                return;
+            }
+            KeyCode::Enter if self.results.trial.is_some() => {}
+            KeyCode::Enter => match names(&p.value) {
+                Err(e) => p.error = Some(e.message),
+                Ok(paths) if paths.iter().all(|p| p.trim().is_empty()) => {
+                    return self.results_of_the_start();
+                }
+                Ok(paths) => {
+                    let tried = self.results.try_files(&self.ws, &self.vcs_disk, paths);
+                    p.error = tried.err().map(|e| e.to_string());
+                }
+            },
+            _ => {
+                let before = p.value.clone();
+                input_key(&mut p.value, key);
+                if p.value != before {
+                    // What is judged is not what is typed any more.
+                    (self.results.trial, p.error) = (None, None);
+                }
+            }
+        }
+        self.mode = Mode::ResultFiles(p);
+    }
+
+    /// The files tyr was started with again, or none.
+    fn results_of_the_start(&mut self) {
+        let args = self.results.started.clone();
+        if self.results.args != args {
+            self.results.name(args);
+        }
+        if self.results.named() {
+            self.show_results();
+        } else {
+            self.check.options.results = false;
+            self.set_perspective(Perspective::Check);
+            self.status = "no result files named any more".into();
+        }
+    }
+
+    /// Check with the results in place of the problems and the coverage.
+    fn show_results(&mut self) {
+        self.check.options.results = true;
+        self.check.options.coverage = false;
+        self.set_perspective(Perspective::Check);
+    }
+
+    /// The files typed are judged: shown, or why they are refused said where they were typed.
+    fn take_trial(&mut self) {
+        let of = |t: &crate::tui::results::Trial| t.job.take(Default::default());
+        let Some(found) = self.results.trial.as_ref().and_then(of) else {
+            return;
+        };
+        let Some(trial) = self.results.trial.take() else {
+            return;
+        };
+        let refused = match found {
+            Ok(Found::Judged(files, r, at)) => match r.0.refused.clone() {
+                Some(why) => why,
+                None => {
+                    self.mode = Mode::Browse;
+                    self.results.adopt(trial, files, *r, at);
+                    self.show_results();
+                    self.results.stale = None;
+                    return;
+                }
+            },
+            Ok(Found::Looked(_)) => return,
+            Err(why) => why.to_string(),
+        };
+        if let Mode::ResultFiles(p) = &mut self.mode {
+            p.error = Some(refused);
+        }
     }
 
     /// Why the files named cannot be judged whatever they hold: the model has no events.
@@ -159,17 +250,16 @@ impl App {
         Action::Edit(path, row.line.max(1), 1)
     }
 
-    /// While the results are shown: take what was found of them, look at the files every
+    /// While files are named: take what was found of them, look at the files every
     /// [`crate::tui::LOOK`], and judge them again when they, the project or its history changed. A dialog
     /// open keeps the rows as they are, which then say that they are out of date.
     pub fn follow_results(&mut self) {
-        if !self.results_shown() || !self.results.named() {
-            // A judgement left behind is made anew when the results are shown again.
-            if self.results.job.take().is_some_and(|j| j.judges) {
-                self.results.due = true;
-            }
+        self.take_trial();
+        if !self.results.named() {
             return;
         }
+        // Elsewhere only the item pane shows them: neither its item nor the status line changes.
+        let shown = self.results_shown();
         let may = self.may_rescan();
         let v = &mut self.results;
         if let Some(found) = v.job.as_ref().and_then(|j| j.take(Default::default())) {
@@ -183,10 +273,10 @@ impl App {
                     let was = v.sel;
                     v.take(files, *r, at);
                     let sel = v.sel;
-                    if said {
+                    if said && shown {
                         self.status = JUDGED_AGAIN.into();
                     }
-                    if self.pane == Pane::Tree && (was != sel || self.focus.is_none()) {
+                    if shown && self.pane == Pane::Tree && (was != sel || self.focus.is_none()) {
                         self.select_result(sel, true);
                     }
                 }
@@ -196,6 +286,8 @@ impl App {
         }
         let v = &mut self.results;
         let judging = v.job.as_ref().is_some_and(|j| j.judges);
+        // Named, and never judged: at once, unless that failed.
+        v.due |= v.at == 0 && !judging && v.failed.is_none();
         if v.at > 0 && v.other_project(self.ws.snapshot(), &self.vcs_disk) {
             v.stale = v.stale.filter(|s| *s != LOOKING).or(Some(PROJECT_CHANGED));
             v.due |= !judging;
@@ -220,6 +312,7 @@ impl App {
 
     /// How long to wait at most for a key while something is found out about the results.
     pub fn results_wait(&self) -> Option<std::time::Duration> {
-        (self.results.job.is_some()).then_some(std::time::Duration::from_millis(50))
+        let busy = self.results.job.is_some() || self.results.trial.is_some();
+        busy.then_some(std::time::Duration::from_millis(50))
     }
 }

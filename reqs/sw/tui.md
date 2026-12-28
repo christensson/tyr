@@ -764,12 +764,28 @@ On Linux and macOS, SIGTERM (`kill PID`) shall end the terminal UI as `q` does, 
 
 ### Results in the terminal UI
 
-`z e` in Check shall show Results, what the files of a test run say (SW-EVT-20), in place of the problems, and the problems again; `tyr events PATH… --tui` shall start there, at the first row, also with `--head`, and `tyr tui --events PATH` (repeatable) shall name the files for `z e`. Without files named `z e` shall say how to name them, and without event types in the model the setting shall not be offered. ↑ ↓, page up and down, g and G shall go from row to row over the headings, focusing the row's item, whose text stands beside or below the rows; Enter shall go to its links; `e` shall open the file a row names at its line, else the item; the selected row shall stand whole below the rows, and an item the project does not hold now shall be said to be so.
+`z e` in Check shall show Results, what the files of a test run say (SW-EVT-20), in place of the problems, and the problems again; `tyr events PATH… --tui` shall start there, at the first row, also with `--head`, and `tyr tui --events PATH` (repeatable) shall name the files for `z e`. Without files named `z e` shall say how to name them (`z f`, SW-TUI-63), and without event types in the model the setting shall not be offered. ↑ ↓, page up and down, g and G shall go from row to row over the headings, focusing the row's item, whose text stands beside or below the rows; Enter shall go to its links; `e` shall open the file a row names at its line, else the item; the selected row shall stand whole below the rows, and an item the project does not hold now shall be said to be so.
 
-While Results is shown, the files shall be looked at every 2 s, and what is shown shall say that it may be out of date, and why, from the moment a file, the project or its history is seen to have changed until it is judged again, which shall come by itself, the selected row kept, but not under an open dialog nor while the project cannot be read. It shall always say when it was judged and that it is not the evidence, and, where there is room above the rows, by what and the command that gives the evidence. Judging shall never keep a key waiting. The check, its marks and its counts shall be the same whatever files are named (ADR 0060).
+While files are named, they shall be looked at every 2 s, and what is shown of them shall say that it may be out of date, and why, from the moment a file, the project or its history is seen to have changed until it is judged again, which shall come by itself, the selected row kept, but not under an open dialog nor while the project cannot be read. It shall always say when it was judged and that it is not the evidence, and, where there is room above the rows, by what and the command that gives the evidence. Judging shall never keep a key waiting. The check, its marks and its counts shall be the same whatever files are named (ADR 0060).
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-62</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8ba06711-5682-421e-b541-311f591d36a8" type="sw-req" status="implemented">
+```
+
+### Results beside the item in the terminal UI
+
+With result files named, the item pane shall show below the item's problems what the run says of it (SW-EVT-21), in every perspective with that pane but Review; without them nothing of it. They shall be looked at, judged and marked as out of date there as in Results (SW-TUI-62), without a key waiting. Where the pane has no room for all of it, what makes the results less sure and the item's status shall stay, and the last row say how many more there are and where.
+
+`z f` in Check shall ask for the files of a run in one line, begun with those shown. Every letter shall be typed there and none be a command. The files shall be judged beside the UI, at the version given with `--head` if one was, and then be shown in place of the ones before, of which nothing stays; when `tyr events` refuses them, the line shall stay with why, and the files shown before stay as they are. An empty line shall give the files tyr was started with, or none.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-63</tyr-field>
 <tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
 </tyr-item>
 ```

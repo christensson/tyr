@@ -561,7 +561,12 @@ pub fn results_named(
 }
 
 #[cfg(feature = "webui")]
-pub fn run(dir: &Path, a: WebuiCli, results: Option<tyr_server::results::Named>) -> Result<()> {
+pub fn run(
+    dir: &Path,
+    a: WebuiCli,
+    results: Option<tyr_server::results::Named>,
+    (shell, home): (&Path, Option<&tyr_core::api::Home>),
+) -> Result<()> {
     let model = Model::discover(dir)?;
     let root = model.root.clone();
     let (config, _) = crate::config::load().unwrap_or_default();
@@ -626,6 +631,7 @@ pub fn run(dir: &Path, a: WebuiCli, results: Option<tyr_server::results::Named>)
         opts.externals_writable = true;
         opts.locations = crate::config::locations();
         opts.results = results;
+        opts.opened = Some(tyr_core::api::AsOpened::of(&model, dir, shell, home));
         if let Some(h) = a.host {
             opts.host = h;
         }

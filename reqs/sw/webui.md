@@ -934,14 +934,30 @@ What is shown shall never be more than it is:
 
 - When the files, the project, its history or that of a project it uses changed since they were judged, when the project can't be read, or when the server does not answer, the view says that it may be out of date and why, until the server's next answer. Files that are gone show the refusal of `tyr events` and nothing else.
 - Results are those of the project the files were named for: with another project chosen the view says so and shows none.
-- No request names a file: a browser gets the results of the files named on the command line and of no others.
+- A window gets the results of the files it named itself (SW-WEB-67), else of those named on the command line, and never of those another window named. An argument the request does not have is refused.
 - A web UI that runs already is opened again only with the same files, from whatever directory and with whichever separators, `.` and `..` they are named; with others `tyr webui --events` is refused and names those it shows.
-- Outside this view no count, mark or verdict changes with the results.
+- Outside this view and the item pane (SW-WEB-67) nothing of the results is shown, and no count, mark or verdict of the check changes with them.
 
 While a window is open, the files shall be looked at every 2 s and the view follow their change; a run still being written is waited for as in the terminal UI. The selected row stays what it was when they are judged again, and so does the keyboard; no form the user writes in is closed. ↑ ↓ and `j` `k` step the rows. Only the rows in sight are drawn, so that a run of thousands of results opens and scrolls as a short one. The view is in the address, so that a reload stays on it.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-65</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="47ecdaa5-499a-43c2-af3a-85ff444abc71" type="sw-req" status="implemented">
+```
+
+### Results beside the item in the web UI
+
+With result files named, the item pane shall show below the item's problems what the run says of it (SW-EVT-21), whatever perspective is open; without them the pane shall be as it is, and the server not be asked. A click on a test or requirement shall focus it, one on a line of the log copy its place. The rest of the pane shall not wait for a judgement, and going on to another item shall not begin it anew. What is shown shall be of the item and files at hand and of no other, and say that it may be out of date as Results does (SW-WEB-65).
+
+Results shall have a line for the files of a run, for the project the web UI was started in, looked up as on its command line and read with what `tyr events` may read there, nothing more. They shall be kept for that browser tab, also when it is loaded again, and show in no other window; an empty line shall give the files of the start. Files that are refused shall be told so beside the line, which stays as typed, and leave the files shown as they are. The server shall keep and look at the files of a window only while one that named them is open, tell of their changes only those windows, and refuse a fifth list of files, saying why.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-67</tyr-field>
 <tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
 </tyr-item>
 ```

@@ -317,6 +317,7 @@ mod tests {
             (include_str!("../builder.rs"), 1),
             (include_str!("../chapters/form.rs"), 1),
             (include_str!("../itemize/form.rs"), 1),
+            (include_str!("../views/results/files.rs"), 1),
         ] {
             assert_eq!(code.matches(" data-form=").count(), forms);
         }

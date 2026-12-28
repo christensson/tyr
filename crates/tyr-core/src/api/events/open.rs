@@ -63,15 +63,15 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
     let mut shown: HashSet<(usize, Key)> = HashSet::new();
     let mut named: HashSet<(usize, Key)> = HashSet::new();
     for status in Status::ALL.into_iter().filter(|s| !s.accepted()) {
-        for (k, s) in sections.iter().enumerate() {
-            for x in &s.t.through {
+        for (k, (s, t)) in sections.iter().zip(&r.types).enumerate() {
+            for x in &t.through {
                 let items: Vec<_> = x.items.iter().filter(|i| i.status == status).collect();
                 if items.is_empty() {
                     continue;
                 }
                 out.push(OpenRow {
                     word: status.word().to_string(),
-                    title: of(s.t, Some(&x.link)),
+                    title: of(t, Some(&x.link)),
                     text: items.len().to_string(),
                     ..OpenRow::default()
                 });
@@ -91,7 +91,11 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
                     });
                     for l in open {
                         let target = (k, key(&l.name, &l.id));
-                        if s.target(ws, l, shown.contains(&target), &mut out) {
+                        let title = || {
+                            let of = ws.summary_ref(l.at);
+                            (of.project, of.title)
+                        };
+                        if s.target(t, l, title, shown.contains(&target), &mut out) {
                             shown.insert(target.clone());
                         }
                         named.insert(target);
@@ -101,15 +105,15 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
         }
     }
     let items = out.iter().any(|r| r.level == 1 && !r.id.is_empty());
-    for (k, s) in sections.iter().enumerate() {
-        let left: Vec<&TargetRow> = (s.t.targets.iter())
+    for (k, (s, t)) in sections.iter().zip(&r.types).enumerate() {
+        let left: Vec<&TargetRow> = (t.targets.iter())
             .filter(|t| t.outcome.is_some_and(|v| v != Verdict::Pass))
             .filter(|t| !named.contains(&(k, key(&qualified(&t.item), &t.item.id))))
             .collect();
         // Where a result is expected in each run, one that links to nothing is missed too; a
         // query looks at part of the run, and the counts of the whole name them.
-        let without = (s.t.without_result.iter())
-            .filter(|_| !s.t.runs.is_empty() && s.t.matching.is_none())
+        let without = (t.without_result.iter())
+            .filter(|_| !t.runs.is_empty() && t.matching.is_none())
             .flat_map(|w| &w.unlinked);
         let without: Vec<_> = without.collect();
         if left.is_empty() && without.is_empty() {
@@ -117,12 +121,19 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
         }
         out.push(OpenRow {
             word: if items { OTHER_TARGETS } else { TARGETS }.to_string(),
-            title: of(s.t, None),
+            title: of(t, None),
             text: (left.len() + without.len()).to_string(),
             ..OpenRow::default()
         });
-        for t in left {
-            s.results(t, t.outcome, target_reasons(t), &mut out);
+        for row in left {
+            s.results(
+                t,
+                row,
+                row.outcome,
+                target_reasons(row),
+                List::Open,
+                &mut out,
+            );
         }
         out.extend(without.into_iter().map(|i| OpenRow {
             level: 2,
@@ -134,8 +145,8 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
             ..OpenRow::default()
         }));
     }
-    for s in &sections {
-        excused(s.t, of(s.t, None), &mut out);
+    for t in &r.types {
+        excused(t, of(t, None), &mut out);
     }
     out
 }
@@ -182,8 +193,8 @@ fn files(r: &EventsResult, sections: &[Section], out: &mut Vec<OpenRow>) {
         ));
         // The runs in it, as far as they can be told.
         let mut runs: Vec<String> = Vec::new();
-        for s in sections {
-            for (src, run) in s.t.sources.iter().zip(&s.runs) {
+        for (s, t) in sections.iter().zip(&r.types) {
+            for (src, run) in t.sources.iter().zip(&s.runs) {
                 if src.file == file && !run.is_empty() && !runs.contains(run) {
                     runs.push(run.clone());
                 }
@@ -270,19 +281,27 @@ fn key(name: &str, id: &str) -> Key {
 
 /// An event type's section, with its targets by name, what its sources are called, and which
 /// of them are of one run: the expected run and the commit they name.
-struct Section<'a> {
-    t: &'a TypeSection,
-    targets: HashMap<Key, &'a TargetRow>,
+pub(super) struct Section {
+    /// Where each target is in the section's `targets`.
+    targets: HashMap<Key, usize>,
     runs: Vec<String>,
     same: Vec<Option<(usize, String)>>,
 }
 
-impl<'a> Section<'a> {
-    fn new(ws: &Workspace, t: &'a TypeSection) -> Section<'a> {
+/// Which results of a target are listed below it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum List {
+    /// Those that do not pass.
+    Open,
+    /// Every one, the worst first.
+    All,
+}
+
+impl Section {
+    pub(super) fn new(ws: &Workspace, t: &TypeSection) -> Section {
         Section {
-            t,
-            targets: (t.targets.iter())
-                .map(|t| (key(&qualified(&t.item), &t.item.id), t))
+            targets: (t.targets.iter().enumerate())
+                .map(|(k, t)| (key(&qualified(&t.item), &t.item.id), k))
                 .collect(),
             runs: run_names(ws, t),
             same: {
@@ -320,45 +339,59 @@ impl<'a> Section<'a> {
         (!names.is_empty()).then(|| format!("on {} another one passed", first_names(&names)))
     }
 
+    /// The target `l` links from, where the run has a result of it.
+    pub(super) fn row<'t>(&self, t: &'t TypeSection, l: &Linking) -> Option<&'t TargetRow> {
+        Some(&t.targets[*self.targets.get(&key(&l.name, &l.id))?])
+    }
+
     /// The row of a target that keeps an item from passing, with its results that do not pass
-    /// unless they stand `above` already; whether they stand here.
-    fn target(&self, ws: &Workspace, l: &Linking, above: bool, out: &mut Vec<OpenRow>) -> bool {
+    /// unless they stand `above` already; whether they stand here. `of`: its project and title.
+    fn target(
+        &self,
+        t: &TypeSection,
+        l: &Linking,
+        of: impl FnOnce() -> (Option<String>, String),
+        above: bool,
+        out: &mut Vec<OpenRow>,
+    ) -> bool {
         // Its own results and not its outcome for this item: one that is only partly may hold
         // a result that is not concluded in a run the item, or the model, does not expect.
         let bad = |e: &EventRow| matches!(e.outcome, Some(Verdict::Fail | Verdict::NotConcluded));
-        let row = (self.targets.get(&key(&l.name, &l.id))).filter(|t| t.events.iter().any(bad));
+        let row = self.row(t, l).filter(|t| t.events.iter().any(bad));
         let mut why = linking_reasons(l);
         if let Some(row) = row.filter(|_| !above) {
-            return self.results(row, Some(l.outcome), why, out);
+            return self.results(t, row, Some(l.outcome), why, List::Open, out);
         }
         if above {
             why.push(RESULTS_ABOVE.to_string());
         }
-        let of = ws.summary_ref(l.at);
+        let (project, title) = of();
         out.push(OpenRow {
             level: 2,
             word: l.outcome.word().to_string(),
             id: l.id.clone(),
-            project: of.project,
+            project,
             name: l.name.clone(),
-            title: of.title,
+            title,
             text: why.join("; "),
             ..OpenRow::default()
         });
         false
     }
 
-    /// A target's row, `outcome` its own or for one item, then its results that do not pass;
-    /// whether it has such rows. Counted only: those that pass, and those with a value that
-    /// passes in a file with an error, which is named already.
-    fn results(
+    /// A target's row, `outcome` its own or for one item, then the results that `list` says;
+    /// whether it has such rows. Of those that are open, counted only: those that pass, and those
+    /// with a value that passes in a file with an error, which is named already.
+    pub(super) fn results(
         &self,
+        section: &TypeSection,
         t: &TargetRow,
         outcome: Option<Verdict>,
         why: Vec<String>,
+        list: List,
         out: &mut Vec<OpenRow>,
     ) -> bool {
-        let rule = self.t.outcome.as_ref();
+        let rule = section.outcome.as_ref();
         let value = |e: &EventRow| rule.and_then(|o| e.fields.get(&o.field)).map(value_text);
         let doubted = |e: &EventRow| {
             let passes = |v: String| rule.is_some_and(|o| o.pass.contains(&v));
@@ -403,7 +436,11 @@ impl<'a> Section<'a> {
             ..OpenRow::default()
         });
         let before = out.len();
-        for e in failed().chain(not()) {
+        let rest = (t.events.iter()).filter(|e| {
+            let said = e.outcome.is_some_and(|v| v != Verdict::Pass);
+            list == List::All && (doubted(e) || !said)
+        });
+        for e in failed().chain(not()).chain(rest) {
             let word = e.outcome.map_or("", Verdict::word);
             let fields: Vec<String> = (e.fields.iter())
                 .filter(|(f, _)| rule.is_none_or(|o| o.field != **f))

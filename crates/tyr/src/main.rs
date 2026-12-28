@@ -584,7 +584,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 anyhow::bail!("tyr webui takes one ITEM, and '{more}' is another one");
             }
             say_cut_off(&dir);
-            crate::webui::run(&dir, a, results)?;
+            crate::webui::run(&dir, a, results, (&cwd, home.as_ref()))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "webui")]

@@ -437,7 +437,7 @@ pub struct Home {
 }
 
 /// How a workspace was opened ([`Workspace::as_opened`]).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AsOpened {
     cwd: PathBuf,
     shell: Option<PathBuf>,
@@ -445,6 +445,25 @@ pub struct AsOpened {
     home_vcs: Option<crate::vcs::VcsKind>,
     home_dir: Option<PathBuf>,
     home_id: Option<String>,
+}
+
+impl AsOpened {
+    /// How a command run in `shell` opens the project of `model` from `start`, as `home`'s
+    /// external if there is one: for a server, which need not open it once more to know.
+    pub fn of(model: &Model, start: &Path, shell: &Path, home: Option<&Home>) -> AsOpened {
+        let (cwd, opened) = match model.index {
+            Some(_) => (model.root.clone(), Some(start.to_path_buf())),
+            None => (start.to_path_buf(), None),
+        };
+        AsOpened {
+            shell: (shell != cwd).then(|| shell.to_path_buf()),
+            cwd,
+            opened,
+            home_vcs: home.and_then(|h| h.vcs),
+            home_dir: home.map(|h| h.dir.clone()),
+            home_id: home.map(|h| h.id.clone()),
+        }
+    }
 }
 
 impl Workspace {

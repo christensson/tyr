@@ -249,6 +249,13 @@ pub struct Hello {
     /// offers them too.
     #[serde(default)]
     pub requests: Vec<PointRequest>,
+    /// The window its event stream is, by which it asks for the results of files of its own;
+    /// 0 without a stream.
+    #[serde(default)]
+    pub window: u64,
+    /// The result files the server was started with, as one line quoted for a shell.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub events: String,
 }
 
 /// Where a change came from.
@@ -363,6 +370,10 @@ pub enum Event {
         project: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stale: Option<String>,
+        /// The windows that named these files ([`Hello::window`]); none: they are those the
+        /// server was started with, shown by every window that named none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        windows: Vec<u64>,
     },
     /// A request to point the user at places (`tyr point`), new or changed: answered,
     /// a place seen, or marked by a change. A window shows it by its id.

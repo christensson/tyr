@@ -1,5 +1,6 @@
 //! Results, the view of Check that shows a test run (ADR 0060): the lines and rows the core
-//! makes of the files named when the server started. Nothing is judged here, and what is shown
+//! makes of the files named, when the server started or in this tab (`files`), and what they say
+//! of the item in the item pane (`item`). Nothing is judged here, and what is shown
 //! says that it may be out of date from the moment something is known to have changed under it
 //! until the server's next answer.
 
@@ -10,6 +11,9 @@ use tyr_core::api::events::OpenRow;
 use tyr_core::api::events::results::{
     LOOKING, PROJECT_CHANGED, PROJECT_UNREAD, Part, Results, Shown, Tone,
 };
+
+pub mod files;
+pub mod item;
 
 use super::review::rows::{ROW_H, in_sight, scrolled};
 use super::*;
@@ -26,15 +30,22 @@ const TOLD: usize = 3;
 /// The place of whether the project on disk can't be read.
 const UNREAD: usize = 4;
 
+/// What a question is about: the project, the files of this window, and the item, if only one is
+/// asked about. An answer about anything else is not shown.
+fn about(asked: &Value) -> [&Value; 3] {
+    [&asked[0], &asked[5], &asked[6]]
+}
+
 /// All that an answer depends on, as this window knows it: an answer to another question than
 /// this one is out of date. A change of the project counts from when the server tells of it,
 /// before its items are read.
-fn asked_now() -> Value {
+fn asked_now(item: Option<&str>) -> Value {
     let s = store();
     let project = s.route.with(|r| r.project.clone());
     let (changes, unread) = (s.changes_told.get(), s.broken().is_some());
     let told = s.results_told.with(|t| t.0);
-    json!([project, changes, s.vcs_rev.get(), told, unread])
+    let files = s.run_files.line.get();
+    json!([project, changes, s.vcs_rev.get(), told, unread, files, item])
 }
 
 /// Why the answer to the question `asked` may be out of date `now`, and whether another one is
@@ -332,36 +343,65 @@ fn here(r: &Results, k: usize) -> Option<String> {
         .with_untracked(|x| x.find(&i.id).map(Row::name))
 }
 
-pub(super) fn results() -> AnyView {
+/// The files of this window in a question, and which window it is.
+fn files_asked() -> Value {
     let s = store();
-    let now = memo(asked_now);
+    let window = s
+        .hello
+        .with_untracked(|h| h.as_ref().map_or(0, |h| h.window));
+    let (turn, files) = s.run_files.line.get_untracked();
+    json!({"window": window, "turn": turn, "files": files})
+}
+
+/// What the server says of the files shown, of the whole run or of one item.
+#[derive(Clone, Copy)]
+struct Answers {
+    answer: Memo<Option<Result<(Value, Arc<Shown>), String>>>,
+    shown: Memo<Option<Arc<Shown>>>,
+    /// Why it may be out of date, and whether another answer is on its way.
+    doubts: Memo<(Option<String>, bool)>,
+    /// Now and then, for how long ago it was judged.
+    tick: RwSignal<u32>,
+}
+
+const UNREADABLE: &str = "The server's answer cannot be read: load the page again";
+
+/// Asks for the results of the files shown, of the item `item` alone if one is given, and again
+/// with each change that may make them others.
+fn answers(item: Option<String>) -> Answers {
+    let s = store();
+    let of = item.clone();
+    let now = memo(move || asked_now(item.as_deref()));
     // Asked once the server tells this window of changes: one made before would go unseen.
     let ready = memo(move || s.results_told.with(|t| t.0 > 0));
     let read = crate::effects::resource_for(
-        move || now.with(|n| n[0].to_string()),
+        move || now.with(|n| json!(about(n)).to_string()),
         move || {
-            let (asked, ready) = (now.get(), ready.get());
+            let (asked, ready, item) = (now.get(), ready.get(), of.clone());
             let p = asked[0].as_str().unwrap_or_default().to_string();
             async move {
                 if !ready || p.is_empty() {
                     return None;
                 }
-                let r = api::read(&p, "results", json!({})).await;
+                let mut ask = files_asked();
+                if let (Some(o), Some(item)) = (ask.as_object_mut(), item) {
+                    o.insert("item".into(), item.into());
+                }
+                let r = api::read(&p, "results", ask).await;
                 // With the question: what is shown while another one is asked is of this one.
                 Some(r.map(|shown| json!([asked, shown])))
             }
         },
     );
-    // The answer for the project shown, with its question.
+    // The answer for the project, files and item shown, with its question.
     let answer = memo(move || {
         let a = read.get()??;
         let a = a.map_err(|e| e.message).and_then(|v| {
-            let not = "The server's answer cannot be read: load the page again";
-            let shown = Shown::read(&v[1]).ok_or_else(|| not.to_string())?;
+            let shown = Shown::read(&v[1]).ok_or_else(|| UNREADABLE.to_string())?;
             Ok((v[0].clone(), Arc::new(shown)))
         });
         match &a {
-            Ok((asked, _)) if now.with(|n| n[0] != asked[0]) => None,
+            Ok((asked, _)) if now.with(|n| about(n) != about(asked)) => None,
             _ => Some(a),
         }
     });
@@ -376,13 +416,6 @@ pub(super) fn results() -> AnyView {
             _ => (None, true),
         })
     });
-    let list = List {
-        shown,
-        sel: RwSignal::new(None),
-        seen: RwSignal::new((0, 0)),
-    };
-    list.follow();
-    steps_list(Persp::Check, move |down| list.step(down));
     let tick = RwSignal::new(0u32);
     let aged = move || {
         tick.try_update(|t| *t = t.wrapping_add(1));
@@ -390,36 +423,81 @@ pub(super) fn results() -> AnyView {
     if let Ok(h) = set_interval_with_handle(aged, Duration::from_secs(30)) {
         on_cleanup(move || h.clear());
     }
-    let head = memo(move || {
-        tick.track();
-        let (why, again) = doubts.get();
-        shown.with(|v| {
-            let v = v.as_ref().filter(|v| v.none.is_none())?;
-            let secs = (js_sys::Date::now() / 1000.0) as u64;
-            Some(v.results.head(v.at, secs, why.as_deref(), again, false))
+    Answers {
+        answer,
+        shown,
+        doubts,
+        tick,
+    }
+}
+
+type Lines = Vec<(Tone, String)>;
+
+impl Answers {
+    /// The lines `of` makes of the results, when they were judged, now, why they may be out of
+    /// date, and whether they are judged again.
+    fn lines(self, of: fn(&Results, u64, u64, Option<&str>, bool) -> Lines) -> Memo<Option<Lines>> {
+        memo(move || {
+            self.tick.track();
+            let (why, again) = self.doubts.get();
+            self.shown.with(|v| {
+                let v = v.as_ref().filter(|v| v.none.is_none())?;
+                let secs = (js_sys::Date::now() / 1000.0) as u64;
+                Some(of(&v.results, v.at, secs, why.as_deref(), again))
+            })
         })
-    });
+    }
+
+    /// What stands where there are no results: why, or that they are waited for.
+    fn instead(self) -> AnyView {
+        let instead = memo(move || match self.answer.get()? {
+            Err(e) => Some(Err(e)),
+            Ok((_, v)) => v.none.clone().map(Ok),
+        });
+        let said = part(move || {
+            instead.get().map(|why| match why {
+                Err(e) => view! { <p class="error-text">{crate::shell::said(&e)}</p> }.into_any(),
+                Ok(why) => {
+                    view! { <p class="muted">{crate::shell::said(&sentence(&why))}</p> }.into_any()
+                }
+            })
+        });
+        let waits = part(move || {
+            let waits = self.answer.with(Option::is_none);
+            waits.then(|| crate::shell::loading_block("Judging the run…"))
+        });
+        vec![said, waits].into_any()
+    }
+}
+
+fn said_lines(lines: Lines) -> Vec<AnyView> {
+    let line = |(t, l): (Tone, String)| view! { <p class=class_of(t)>{crate::shell::said(&l)}</p> };
+    lines.into_iter().map(line).collect_view()
+}
+
+pub(super) fn results() -> AnyView {
+    let a = answers(None);
+    let shown = a.shown;
+    let list = List {
+        shown,
+        sel: RwSignal::new(None),
+        seen: RwSignal::new((0, 0)),
+    };
+    list.follow();
+    steps_list(Persp::Check, move |down| list.step(down));
+    let head = a.lines(|r, at, now, why, again| r.head(at, now, why, again, false));
     let command = memo(move || {
         shown.with(|v| {
             let r = &v.as_ref().filter(|v| v.at > 0)?.results;
             r.refused.is_none().then(|| r.command.clone())
         })
     });
-    let instead = memo(move || match answer.get()? {
-        Err(e) => Some(Err(e)),
-        Ok((_, v)) => v.none.clone().map(Ok),
-    });
     view! {
-        <div class="run-results" class:stale=move || doubts.with(|d| d.0.is_some())>
-            {part(move || instead.get().map(|why| match why {
-                Err(e) => view! { <p class="error-text">{crate::shell::said(&e)}</p> }.into_any(),
-                Ok(why) => view! { <p class="muted">{crate::shell::said(&sentence(&why))}</p> }.into_any(),
-            }))}
-            {part(move || answer.with(Option::is_none).then(|| crate::shell::loading_block("Judging the run…")))}
+        <div class="run-results" class:stale=move || a.doubts.with(|d| d.0.is_some())>
+            {files::form()}
+            {a.instead()}
             <div class="results-head">
-                {part(move || head.get().map(|lines| lines.into_iter().map(|(t, l)| {
-                    view! { <p class=class_of(t)>{crate::shell::said(&l)}</p> }
-                }).collect_view()))}
+                {part(move || head.get().map(said_lines))}
                 {part(move || command.get().map(|c| view! {
                     <button class="sm" title="Copy the command whose output is the evidence" on:click=move |_| crate::shell::copy(&c, "the command")>
                         {icon(Icon::Copy)}"Copy the command"</button>
@@ -439,7 +517,7 @@ mod tests {
     use tyr_core::api::events::results::FILES_CHANGED;
 
     fn question(project: &str, changes: u64, history: u64, told: u64, unread: bool) -> Value {
-        json!([project, changes, history, told, unread])
+        json!([project, changes, history, told, unread, [0, null], null])
     }
 
     /// <tyr-item id="64896ff2-4b81-46d4-a776-8c543d39bdd7" type="unittest">
@@ -552,19 +630,23 @@ mod tests {
     /// <tyr-item id="8d47c3c0-4725-479a-98b0-5c26a977e477" type="unittest">
     /// The results view judges nothing: it takes the answer through the core's reader, names no
     /// field of it, and has no word of an outcome of its own. It draws an answer for the project
-    /// it was asked for only.
+    /// it was asked for only, and never one for other files or another item.
     /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
     /// </tyr-item>
     #[test]
     fn the_view_only_draws_what_the_core_said() {
         let all = include_str!("results.rs");
         let code = &all[..all.find("#[cfg(test)]").unwrap()];
+        let pane = include_str!("results/item.rs");
+        for word in ["[\"", "\"pass\"", "\"fail\"", "\"none\"", "outdated"] {
+            assert!(!pane.contains(word), "{word}");
+        }
         assert!(code.contains("Shown::read(&v[1])"));
         assert!(!code.contains("[\""), "a field read by name");
         for word in ["\"pass\"", "\"fail\"", "\"none\"", "outdated"] {
             assert!(!code.contains(word), "{word}");
         }
-        assert!(code.contains("if now.with(|n| n[0] != asked[0]) => None"));
+        assert!(code.contains("if now.with(|n| about(n) != about(asked)) => None"));
         // A change counts as soon as it is told, not once its items are read.
         let events = include_str!("../state.rs");
         let told = events.find("Event::Changed {").unwrap();
@@ -574,5 +656,33 @@ mod tests {
         let check = include_str!("check.rs");
         assert_eq!(check.matches("writable").count(), 1);
         assert!(check.contains("memo(crate::edit::writable)"));
+    }
+
+    /// <tyr-item id="605fbbcc-2303-400d-85b9-8cf6c78d6256" type="unittest">
+    /// An answer is about one project, one list of files and one item, or the whole run: another
+    /// line named, also the same one again, and another item are other questions, while a change
+    /// of the files or the project makes the answer old, not another's.
+    /// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_answer_is_about_its_files_and_item() {
+        let q = |p: &str, told: u64, files: Value, item: Value| {
+            json!([p, 1, 2, told, false, files, item])
+        };
+        let this = q("p", 1, json!([1, "a.log"]), json!("x"));
+        for other in [
+            q("o", 1, json!([1, "a.log"]), json!("x")),
+            q("p", 1, json!([2, "a.log"]), json!("x")),
+            q("p", 1, json!([1, "b.log"]), json!("x")),
+            q("p", 1, json!([0, null]), json!("x")),
+            q("p", 1, json!([1, "a.log"]), json!("y")),
+            q("p", 1, json!([1, "a.log"]), json!(null)),
+        ] {
+            assert_ne!(about(&this), about(&other), "{other}");
+        }
+        assert_eq!(
+            about(&this),
+            about(&q("p", 2, json!([1, "a.log"]), json!("x")))
+        );
     }
 }

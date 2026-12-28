@@ -179,6 +179,20 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
             Prompt::Input(i) => draw_input_at(f, area, i, &Asked::of(w)),
             Prompt::Look(l) => draw_look(f, area, l, &Asked::of(w)),
         },
+        Mode::ResultFiles(p) => {
+            let judging = app.results.trial.is_some();
+            draw_input(
+                f,
+                area,
+                "Files of a test run, quoted as in a shell",
+                match judging {
+                    true => "judging…   esc: leave the files as they were",
+                    false => "a path or pattern, or several   empty: those tyr was started with",
+                },
+                &p.value,
+                p.error.as_deref(),
+            )
+        }
         Mode::Filter(fp) => draw_input(
             f,
             area,
@@ -1155,7 +1169,20 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
     // Wrapped here, not by the paragraph, to know on which rows the links end up.
     let b = block(" Item ", false);
     let inner = b.inner(area);
-    let rows = wrap_with_links(app, lines, &links, inner, 0);
+    let results = ui_results::of_item(app, i, inner);
+    let own = Rect {
+        height: inner.height - results.least,
+        ..inner
+    };
+    let mut rows = wrap_with_links(app, lines, &links, own, 0);
+    if results.least > 0 && rows.len() > own.height as usize {
+        // What is cut off, such as half a message, is seen to be.
+        rows.truncate((own.height as usize).saturating_sub(1));
+        rows.push(Line::raw("…"));
+    }
+    rows.truncate(inner.height as usize);
+    let room = inner.height as usize - rows.len();
+    rows.extend(results.within(room));
     f.render_widget(Paragraph::new(rows).block(b), area);
 }
 
@@ -2587,6 +2614,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("e", "open the file at the line"),
                 ("enter", "to the item's links"),
                 ("z e", "problems"),
+                ("z f", "files"),
                 ("z c", "coverage"),
                 ("space", "actions"),
                 ("1", "browse"),
@@ -3440,6 +3468,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  z R z M       unfold the whole tree / fold it around the focused item\n",
             "  z c           in Check: the coverage of each rule, or the problems\n",
             "  z e           in Check: the results of a test run (--events), or the problems\n",
+            "  z f           in Check: name the files of a test run, in one line\n",
             "  z S           in Search: sort the matches (z c: their columns)\n",
             "  z i           in Document: items only, the text around them hidden\n",
             "  z a           in the Log: the log of this item or of all items\n",
@@ -3549,6 +3578,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                again the problems\n",
             "  z e           Results: what the files of a test run leave open and why, as\n",
             "                tyr events says it (tyr events PATH… --tui); again the problems\n",
+            "  z f           name the files of a run, quoted as in a shell; what they say of\n",
+            "                an item then also stands in its item pane; an empty line: those\n",
+            "                tyr was started with\n",
             "  e             in Results: open the file a row names at its line\n",
             "  space         actions for the item, such as set a field or add a link\n",
             "  tab           next pane: list, the item's links (shift+tab: back)\n",

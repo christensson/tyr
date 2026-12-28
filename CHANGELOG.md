@@ -521,10 +521,14 @@ pre-release and builds from source.
   why, each requirement and test beside its rows, `e` for the log at the line. Start it with `tyr
   events 'logs/*.log' --tui` or `tyr tui --events 'logs/*.log'`. The files are judged again when they
   or the project change; the view says when and by what they were judged, and that it is not the
-  evidence. No other view and no check changes with them.
+  evidence. No count, mark or check changes with them.
 - The web UI shows them too: `tyr webui --events 'logs/*.log'` opens Check on **Results**, with the
-  rows, words and rules of the terminal UI, and copies the place in the log. The server reads only the
-  files named when it starts, and shows them for the project it was started in alone.
+  rows, words and rules of the terminal UI, and copies the place in the log. It shows them for the
+  project it was started in alone.
+- Both UIs show what the run says of the item you read, in the item pane: a requirement's status, its
+  tests with their outcome, runs and lines of the log; for a test its own results and the requirements
+  it counts for. And the files can be named without a restart, in one line quoted as in a shell: `z f`
+  in Check in the terminal UI, **Change** in Results in the web UI, there for that browser tab alone.
 - `--head REV` for `tyr events`, and for `tyr report` without `--base` (`head` over MCP): the results
   of a release are judged by the requirements, tests and model of that release, with each other
   project at the version its model named, so that the same evidence gives the same answer later.

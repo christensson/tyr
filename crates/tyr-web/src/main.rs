@@ -126,6 +126,7 @@ fn start(s: Store) {
                 // The revision the project is at: views read once, not again when the
                 // items come at that revision (the app loads them, `shell::App`).
                 let rev = h.projects.iter().find(|p| p.home).map_or(0, |p| p.revision);
+                s.run_files.of_home(state::home(&h));
                 s.hello.set(Some(h));
                 route_from_location(s);
                 let project = s.project();

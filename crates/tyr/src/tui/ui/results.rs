@@ -1,4 +1,5 @@
-//! The drawing of Results, the view of Check that shows a test run.
+//! The drawing of Results, the view of Check that shows a test run, and of what the run says of
+//! the item in the item pane.
 
 use super::*;
 use tyr_core::api::events::OpenRow;
@@ -182,4 +183,97 @@ fn row_spans(r: &OpenRow, tone: Tone) -> (Vec<Span<'static>>, Vec<Span<'static>>
         _ => r.place().map(|p| Span::styled(p, dim)),
     };
     (left, right.into_iter().collect())
+}
+
+/// What the run named says of an item, as rows of the item pane.
+#[derive(Default)]
+pub(super) struct OfItem {
+    rows: Vec<Line<'static>>,
+    /// The rows it takes from the item's own when there is not room for all: how sure it is,
+    /// before its status, and how much more there is.
+    pub least: u16,
+}
+
+impl OfItem {
+    /// The rows as far as there is room, the last one then saying how many more there are.
+    pub fn within(mut self, room: usize) -> Vec<Line<'static>> {
+        let all = self.rows.len();
+        if all > room {
+            self.rows.truncate(room.saturating_sub(1));
+            let more = all - self.rows.len();
+            let said = format!("… {more} more rows: 4, z e shows the run");
+            self.rows.push(Line::styled(said, style_of(Tone::Muted)));
+            self.rows.truncate(room);
+        }
+        self.rows
+    }
+}
+
+/// The results of item `i`, for a pane of `inner`; nothing where no files are named.
+pub(super) fn of_item(app: &App, i: tyr_core::graph::ItemRef, inner: Rect) -> OfItem {
+    let v = &app.results;
+    if !v.named() {
+        return OfItem::default();
+    }
+    let project = app.ws.summary_ref(i).project;
+    let r = (v.by_item).item(&v.shown, project.as_deref(), &app.ws.item_ref(i).id);
+    let judging = v.job.as_ref().is_some_and(|j| j.judges) || v.due;
+    let now = crate::tui::app::tyr_server_now();
+    let head = r.brief(v.at, now, v.doubt(), judging && !app.project_unread);
+    let width = inner.width as usize;
+    let mut rows = Vec::new();
+    for (k, (tone, l)) in head.into_iter().enumerate() {
+        let l = if k == 0 { format!("results: {l}") } else { l };
+        rows.extend(crate::tui::document::plain_lines(&l, width, style_of(tone)));
+    }
+    let above = rows.len();
+    if v.at > 0 {
+        rows.extend(r.rows.iter().enumerate().map(|(k, x)| {
+            let line = item_row(x, r.tone(k), width);
+            match v.doubt() {
+                Some(_) => line.style(Style::new().add_modifier(Modifier::DIM)),
+                None => line,
+            }
+        }));
+    }
+    let least = rows.len().min(above + 2).min(inner.height as usize * 2 / 3);
+    OfItem {
+        rows,
+        least: least as u16,
+    }
+}
+
+/// A row of the item pane, which is narrow: what came of it first, the line of the log last.
+fn item_row(r: &OpenRow, tone: Tone, width: usize) -> Line<'static> {
+    let own = r.name.is_empty() && r.level < 3;
+    let indent = match r.level {
+        _ if own => 0,
+        3 => 4,
+        _ => 2,
+    };
+    let dim = style_of(Tone::Muted);
+    let word = match own {
+        true => style_of(tone).add_modifier(Modifier::BOLD),
+        false => style_of(tone),
+    };
+    let parts = [
+        (&r.word, word),
+        (
+            &r.name,
+            if r.level < 3 {
+                Style::new().fg(ACCENT)
+            } else {
+                Style::new()
+            },
+        ),
+        (&r.text, if own { Style::new() } else { dim }),
+        (&r.title, dim),
+    ];
+    let mut left = vec![Span::raw(" ".repeat(indent))];
+    left.extend(
+        (parts.into_iter().filter(|(t, _)| !t.is_empty()))
+            .map(|(t, style)| Span::styled(format!("{t}  "), style)),
+    );
+    let right = r.place().map(|p| Span::styled(p, dim));
+    row(left, right.into_iter().collect(), width)
 }
