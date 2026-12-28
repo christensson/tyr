@@ -1165,6 +1165,7 @@ mod changes;
 pub mod describe;
 pub mod done;
 pub mod index;
+pub mod lines;
 mod raw;
 pub mod shared;
 mod shown;

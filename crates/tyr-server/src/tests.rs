@@ -356,6 +356,50 @@ async fn a_look_at_a_chapters_move() {
     }
 }
 
+/// <tyr-item id="a8cf1d10-ebff-4027-a76d-d84f573d6e5e" type="unittest">
+/// The web UI asks where an entry of the model, or what an error says, stands in the text it
+/// sends, also while the model on disk does not load; the lines are those of that text, and
+/// nothing is written. Arguments of another shape are refused.
+/// <tyr-link type="verifies" target="c76a0155-1b82-404f-afb6-ec2ebfb01eea"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_of_the_models_text() {
+    let (_d, root) = example();
+    let (port, token, _, _hub) = serve(&root).await;
+    std::fs::write(root.join("tyr-model.yaml"), "items: [\n").unwrap();
+    let bearer = format!("Bearer {token}");
+    let ask = move |body: serde_json::Value| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/model_lines",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            )
+        })
+    };
+    let text = "items:\r\n  - name: a\r\nlinks:\r\n  - {name: a, from: a, to: b}\r\n";
+    let r = ask(serde_json::json!({
+        "text": text, "message": "2 problems:\n- links 'a': unknown item type 'b'",
+        "entry": {"section": "items", "name": "a"}
+    }))
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(
+        v["result"],
+        serde_json::json!({"said": [[], [4]], "entry": 2})
+    );
+    let r = ask(serde_json::json!({"text": text, "line": 3})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert_eq!(
+        std::fs::read_to_string(root.join("tyr-model.yaml")).unwrap(),
+        "items: [\n"
+    );
+}
+
 /// <tyr-item id="95573db6-11d2-4c09-8f12-98a344b6dd02" type="unittest">
 /// The web UI reads the places of a document as an operation: its headings with their
 /// lines and what stands under each, from which the browser offers the core's words and

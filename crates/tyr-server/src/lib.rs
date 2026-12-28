@@ -31,7 +31,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
-    JudgedArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
+    JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -262,6 +262,10 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
                 .route("/api/v1/projects/{project}/ops/users", post(users))
+                .route(
+                    "/api/v1/projects/{project}/ops/model_lines",
+                    post(model_lines),
+                )
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -764,6 +768,19 @@ async fn users(
     };
     let (out, revision) = app.hub.using(&project, ask).await;
     answer(out, revision)
+}
+
+/// `POST …/ops/model_lines`: where in the text of a model file an entry or what an error says
+/// is ([`ModelLinesArgs`]), for the web UI's Source. Of the text sent alone: the project need
+/// not load.
+async fn model_lines(body: axum::body::Bytes) -> Response {
+    let ask: ModelLinesArgs = match asked("model_lines", &body) {
+        Ok(ask) => ask,
+        Err(refused) => return *refused,
+    };
+    let lines = tyr_core::model::lines::answer(&ask);
+    let lines = serde_json::to_value(lines).map_err(|e| tyr_core::err!(Internal, "{e}"));
+    answer(lines, 0)
 }
 
 /// `POST …/ops/chapter`: what `edit_doc` with these arguments would do to a chapter

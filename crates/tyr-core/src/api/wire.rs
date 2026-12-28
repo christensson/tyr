@@ -109,6 +109,43 @@ pub struct NarrowArgs {
     pub query: Option<String>,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/model_lines` takes: a question for the web UI
+/// alone, about the text of a model file as its Source shows or edits it, which may be no
+/// valid model. It answers with [`ModelLines`] ([`crate::model::lines`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelLinesArgs {
+    pub text: String,
+    /// What was said of that text, line by line: where each is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// An entry of it: where it begins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<ModelEntry>,
+}
+
+/// An entry of the model by the list it stands in (`items`, `links`), its name, and which
+/// of that name it is, from 0: a link type may have several rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelEntry {
+    pub section: String,
+    pub name: String,
+    #[serde(default)]
+    pub nth: usize,
+}
+
+/// Lines of a model file, 1-based.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelLines {
+    /// For each line of the message, those it is about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<Vec<usize>>,
+    /// The entry's; none when the text has no such entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<usize>,
+}
+
 /// What a new item downstream of another may be.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Way {

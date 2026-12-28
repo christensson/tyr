@@ -434,6 +434,21 @@ An `enum` field type, under `field_types` or written on a field, may name with `
 ```
 
 ```xml tyr
+<tyr-item id="c76a0155-1b82-404f-afb6-ec2ebfb01eea" type="sw-req" status="implemented">
+```
+
+### The lines of the model's entries
+
+tyr shall know the line on which each entry of the model file begins, an entry being a file type, field type, item type, link rule, layout, event source, event type, autolink or external project, and that of each field of one, for a front end that leads to a place in the file. An entry shall be told apart by the list it stands in, its name and, among several of one name, its number in the order written. For an error of the model the lines shall be the one the error says, else those of the entry or the field it begins with: of two of one name both, and none for what is about no entry of this file, never a guess. A line shall be counted as `tyr check` and an editor count it, also with CR LF line ends and a byte order mark. The errors shall read as they do without it.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-32</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

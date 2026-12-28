@@ -423,7 +423,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   the asking window's files, never waiting for a judgement
   (`api::how_far`, [ADR 0063](adr/0063-how-far-a-project-is.md)),
   `ops/users` with the projects that use this one, ten at a time, each counted again
-  only after a change of it or of a project its model lists, and
+  only after a change of it or of a project its model lists,
+  `ops/model_lines` with where an entry, or what an error says, stands in the text of a model
+  file it is sent (`model::lines`), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects
