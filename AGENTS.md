@@ -48,7 +48,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
   (`report/weakened.rs` what a change of the model makes weaker), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
-  TUI's `/`), `from_text.rs` what diffs say of an item made from a
+  TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
+  long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once;
   `used.rs` what `obsolete` and `delete` say of those projects' links;
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
@@ -157,7 +158,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in
   a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
-  changed together, ADR 0052; its tests `tests/many.rs`), `place.rs` (where `n` and
+  changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
   drawing and help (`ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),

@@ -53,6 +53,19 @@ impl App {
     pub(super) fn filter_key(&mut self, mut fp: FilterPrompt, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => return,
+            // Review's list, not the tree.
+            KeyCode::Enter if fp.review => {
+                let q = fp.value.trim().to_string();
+                if q.is_empty() {
+                    self.widen();
+                    return;
+                }
+                let words = tyr_core::api::review::narrow::found_by(&q);
+                match self.narrow_to(q, words) {
+                    Ok(()) => return,
+                    Err(e) => fp.error = Some(query_error(&e)),
+                }
+            }
             KeyCode::Enter => {
                 let q = fp.value.trim().to_string();
                 if q.is_empty() {
@@ -63,12 +76,7 @@ impl App {
                 }
                 match self.apply_filter(&q) {
                     Ok(()) => return,
-                    // The parser's message spans lines (source and caret): its first line
-                    // says enough in a one-line prompt.
-                    Err(e) => {
-                        let first = e.lines().next().unwrap_or_default();
-                        fp.error = Some(first.replace("ERROR: <input>:", "at ").trim().to_string());
-                    }
+                    Err(e) => fp.error = Some(query_error(&e)),
                 }
             }
             KeyCode::Up | KeyCode::Down if !self.filter_history.is_empty() => {
@@ -476,4 +484,11 @@ impl App {
             .collect();
         format!("external projects: {}", parts.join(", "))
     }
+}
+
+/// What is wrong with a query, for a prompt of one line: the first line of the parser's
+/// message, which spans lines (source and caret).
+fn query_error(e: &str) -> String {
+    let first = e.lines().next().unwrap_or_default();
+    first.replace("ERROR: <input>:", "at ").trim().to_string()
 }

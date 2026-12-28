@@ -43,6 +43,9 @@ pub(in crate::tui) enum Seen {
     /// Items or texts as they were read, by their hashes: given to the operation, which
     /// compares them with what the files hold (`expected`, ADR 0022).
     Hash(Vec<String>),
+    /// Links with the same small change, by the id of their group, a hash of all it holds:
+    /// given to `tyr review --group`, which works the groups out again (ADR 0057).
+    Group(String),
     /// One value, compared under the lock.
     Value(Value),
     /// Nothing is compared, and why nothing unseen is written over.

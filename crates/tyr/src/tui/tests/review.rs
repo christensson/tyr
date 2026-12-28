@@ -540,7 +540,10 @@ fn no_is_about_the_link_it_was_asked_of() {
     let Mode::Actions(m) = &mut app.mode else {
         panic!("{}", app.status)
     };
-    m.no.as_mut().unwrap().0 = BOIL.into();
+    let Some(app::Judging::Link(asked)) = &mut m.no else {
+        panic!("{:?}", m.no)
+    };
+    asked.0 = BOIL.into();
     press(&mut app, KeyCode::Char('x'));
     assert!(matches!(app.mode, Mode::Browse));
     assert!(app.status.contains("another link"), "{}", app.status);

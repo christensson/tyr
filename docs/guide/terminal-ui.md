@@ -208,7 +208,8 @@ With paths, Check and Review show only what the paths hold.
 ### Review
 
 The links to review, one decision at a time; only with `review: true` on a link type (see
-[Reviewed links](review-and-history.md#reviewed-links)). The list groups the suspect links
+[Reviewed links](review-and-history.md#reviewed-links)). The list has the [groups with the same small
+change](#groups-in-review) first, then the other suspect links
 under the target that changed, the unreviewed ones last, each by its item and title. Where not
 all fit, its lower edge says where you are: `412 of 1000  ▼ 580 more`. Beside it stands what
 you judge:
@@ -238,8 +239,40 @@ reviewed version marked (for an item of another project, says where its log is, 
 has none), and the diff takes the Log's keys. `Space` opens the actions for the item, as
 everywhere.
 
+`f` shows only the links written in items of a type, in a folder or in a document, or in what a
+query finds; the title then says `42 of 1287 links to review, in tests/pump/`. `F` shows all
+again. The list's lower edge counts what you marked since the terminal UI started.
+
 Links an external project writes to items here are reviewed there: a line below the list (or
 below "Nothing to review.") counts them, with `tyr --project ID review --list --tui`.
+
+#### Groups in Review
+
+Links whose targets have only [the same small
+change](review-and-history.md#many-links-at-once), such as a value renamed in the model, are one
+row with their number:
+
+```
+ Only a small change, the same in each
+▶ ▸ priority: high → essential        300
+  ▸ key                               150
+ To judge one by one
+ SYS-12 changed (suspect): text         1
+ SW-7 Closes the valve            refines
+```
+
+Beside it stand the change in words and every item it was made to, with the links to each;
+`PgDn` reads on. Then:
+
+- `R` asks `Mark 300 links to 100 items reviewed?`, and `Enter` marks them. If one of them
+  changed since you read it, nothing is marked and the group is shown anew.
+- `→` (or `Enter`) shows the group's links as rows of their own; on one of them `R` and `x`
+  answer for that link alone. `←` hides them.
+- `x` opens the group at its first link, or leaves it suspect and goes on.
+
+Reading the history can take a moment in a large project: until then the lower edge says
+`looking for equal changes…`, and every link stands by itself. With `f`, a group holds only the links
+shown.
 
 ### Impact
 
@@ -548,7 +581,8 @@ type requires. `space` `b` turns an item back into text.
 ### Review changed links
 
 `5` opens [Review](#review): read what changed in the target, then `R` marks the link
-reviewed and goes to the next one, and `x` offers what to do when it does not hold. `space` `r` opens Review on the focused
+reviewed and goes to the next one, and `x` offers what to do when it does not hold. Links with the same small change are [marked
+together](#groups-in-review). `space` `r` opens Review on the focused
 item's first link that waits, from any perspective.
 
 ## Changes by others and an agent's requests
@@ -628,7 +662,7 @@ window manager takes for itself.
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |
-| in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `x` what to do when it does not hold (change an item, remove the link, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
+| in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, remove the link, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected; with `--mcp`, also the MCP address and token / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](configuration.md#pinned-items); the item pane says `(pinned)` |

@@ -26,10 +26,14 @@ pub(super) fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) 
         draw_review_rows(f, app, r, left, r.elsewhere_lines());
         right
     };
+    if let Some(k) = r.small() {
+        let area = below_panes(f, r, stacked, right);
+        return draw_group(f, app, r, k, area);
+    }
     let Some(l) = r.current() else {
         let dim = Style::new().fg(Color::DarkGray);
         f.render_widget(
-            Paragraph::new(review_empty(r))
+            Paragraph::new(review_empty(app, r))
                 .style(dim)
                 .wrap(Wrap { trim: false })
                 .block(block("", false)),
@@ -37,25 +41,7 @@ pub(super) fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) 
         );
         return;
     };
-    // The list hidden or low: what waits for review in other projects goes below the panes.
-    let others = r.elsewhere_lines();
-    let right = if (r.list && !stacked) || others.is_empty() {
-        right
-    } else {
-        let h = (others.iter())
-            .map(|l| wrapped_rows(l, right.width as usize))
-            .sum::<usize>();
-        let h = (h as u16).min(right.height / 4);
-        let [panes, foot] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(right);
-        let lines: Vec<Line> = others.into_iter().map(Line::from).collect();
-        let dim = Style::new().fg(Color::DarkGray);
-        f.render_widget(
-            Paragraph::new(lines).style(dim).wrap(Wrap { trim: false }),
-            foot,
-        );
-        panes
-    };
+    let right = below_panes(f, r, stacked, right);
     // The item as high as it needs, at most 40 % of the height, or what its target leaves.
     let width = right.width.saturating_sub(2);
     let target = target_lines(app, r, l, width);
@@ -71,6 +57,116 @@ pub(super) fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) 
     draw_review_target(f, app, r, l, bottom, target);
 }
 
+/// What is left of `right` for the panes above what waits for review in other projects,
+/// which is drawn below them while the list is hidden or low.
+fn below_panes(f: &mut Frame, r: &ReviewView, stacked: bool, right: Rect) -> Rect {
+    let others = r.elsewhere_lines();
+    if (r.list && !stacked) || others.is_empty() {
+        return right;
+    }
+    let h = (others.iter())
+        .map(|l| wrapped_rows(l, right.width as usize))
+        .sum::<usize>();
+    let h = (h as u16).min(right.height / 4);
+    let [panes, foot] = Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(right);
+    let dim = Style::new().fg(Color::DarkGray);
+    let lines: Vec<Line> = others.into_iter().map(Line::from).collect();
+    f.render_widget(
+        Paragraph::new(lines).style(dim).wrap(Wrap { trim: false }),
+        foot,
+    );
+    panes
+}
+
+/// Links with the same small change, in place of the two panes of one link: the change in
+/// words, then every item it was made to with the links to it, a row each, so that none is
+/// confirmed that is not named here. Only the rows in sight are made.
+fn draw_group(f: &mut Frame, app: &App, r: &ReviewView, k: usize, area: Rect) {
+    let dim = Style::new().fg(Color::DarkGray);
+    let (g, links) = (&r.groups[k], &r.members[k]);
+    let inner = block("", false).inner(area);
+    let width = inner.width as usize;
+    let counts = format!("  {} ", g.counts());
+    let room = width.saturating_sub(counts.chars().count() + 1).max(8);
+    let whole = Span::raw(&g.words).width() <= room;
+    let words = match whole {
+        true => g.words.clone(),
+        false => cut(&g.words, room),
+    };
+    let title = Line::from(vec![
+        Span::raw(format!(" {words}")),
+        Span::styled(counts, dim),
+    ]);
+    let mut head = Vec::new();
+    if !whole {
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        head.push(Line::styled(g.words.clone(), bold));
+    }
+    head.push(Line::raw(g.explained()));
+    let mut head = wrapped(head, inner.width);
+    head.push(Line::raw(""));
+    // The links stand in the order of the targets: a target's row comes before its first.
+    let id = |i: usize| {
+        let t = &r.links[i].target;
+        (t.project.as_deref(), t.id.as_str())
+    };
+    let mut rows: Vec<(bool, usize)> = Vec::with_capacity(links.len() + g.targets.len());
+    for (n, &i) in links.iter().enumerate() {
+        if n == 0 || id(links[n - 1]) != id(i) {
+            rows.push((true, i));
+        }
+        rows.push((false, i));
+    }
+    let targets: std::collections::HashMap<_, _> = (g.targets.iter())
+        .map(|t| ((t.item.0.as_deref(), t.item.1.as_str()), t))
+        .collect();
+    let height = inner.height as usize;
+    let total = head.len() + rows.len();
+    let most = total.saturating_sub(height).min(u16::MAX as usize);
+    r.target_max.set(most as u16);
+    let top = (r.target_scroll as usize).min(most);
+    let accent = Style::new().fg(ACCENT);
+    let drawn = |&(target, i): &(bool, usize)| {
+        let l = &r.links[i];
+        if !target {
+            let spans = vec![
+                Span::styled(format!("  {} ← ", l.link_type), dim),
+                Span::styled(review::name(&l.item), accent),
+                Span::raw(format!("  {}", l.item.title)),
+            ];
+            return row(spans, Vec::new(), width);
+        }
+        let mut spans = Vec::new();
+        let known = targets.get(&id(i));
+        if let Some(t) = known.filter(|t| !t.was.is_empty()) {
+            spans.push(Span::styled(format!("{} → ", t.was.join(" and ")), dim));
+        }
+        let name = known.map_or_else(|| review::name(&l.target), |t| t.name.clone());
+        spans.push(Span::styled(name, accent.add_modifier(Modifier::BOLD)));
+        spans.push(Span::raw(format!("  {}", l.target.title)));
+        row(spans, Vec::new(), width)
+    };
+    let above = rows.iter().skip(top.saturating_sub(head.len()));
+    let mut lines: Vec<Line> = head.into_iter().skip(top).collect();
+    let room = height.saturating_sub(lines.len());
+    lines.extend(above.take(room).map(drawn));
+    app.hits.borrow_mut().diff = Some(inner);
+    let said = out_of_sight(top, total.saturating_sub(top + height), " (PgDn)");
+    let b = bottom_sign(block(title, r.pane != RevPane::List), said);
+    f.render_widget(Paragraph::new(lines).block(b), area);
+}
+
+/// How many lines are out of sight `above` and `below`, and the `keys` that bring these.
+fn out_of_sight(above: usize, below: usize, keys: &str) -> Option<String> {
+    let sign = |n: usize| format!("{n} more line{}", if n == 1 { "" } else { "s" });
+    match (above, below) {
+        (0, 0) => None,
+        (0, below) => Some(format!(" ▼ {}{keys} ", sign(below))),
+        (above, 0) => Some(format!(" ▲ {} ", sign(above))),
+        (above, below) => Some(format!(" ▲ {above}  ▼ {}{keys} ", sign(below))),
+    }
+}
+
 /// Lines in a block, scrolled to `scroll`, with how many are out of sight at the bottom edge
 /// and the keys that bring them.
 fn cut_off(
@@ -84,13 +180,7 @@ fn cut_off(
     let height = b.inner(area).height as usize;
     let most = lines.len().saturating_sub(height);
     let top = (scroll as usize).min(most);
-    let sign = |n: usize| format!("{n} more line{}", if n == 1 { "" } else { "s" });
-    let said = match (top, most - top) {
-        (0, 0) => None,
-        (0, below) => Some(format!(" ▼ {}{keys} ", sign(below))),
-        (above, 0) => Some(format!(" ▲ {} ", sign(above))),
-        (above, below) => Some(format!(" ▲ {above}  ▼ {}{keys} ", sign(below))),
-    };
+    let said = out_of_sight(top, most - top, keys);
     f.render_widget(
         Paragraph::new(lines)
             .scroll((top as u16, 0))
@@ -136,11 +226,17 @@ fn wrapped_rows(text: &str, width: usize) -> usize {
 
 /// Review with no link to show: reading, or nothing to review here, with what waits for
 /// review in other projects below.
-fn review_empty(r: &ReviewView) -> Vec<Line<'static>> {
+fn review_empty(app: &App, r: &ReviewView) -> Vec<Line<'static>> {
     if r.loading {
         return vec![Line::from("reading links to review…")];
     }
-    let mut out = vec![Line::from("Nothing to review.")];
+    let mut out = vec![Line::from(match &r.narrow {
+        Some(n) => format!(
+            "Nothing to review {}. F shows all {}.",
+            n.words, app.to_review
+        ),
+        None => "Nothing to review.".into(),
+    })];
     for l in r.elsewhere_lines() {
         out.push(Line::from(""));
         out.push(Line::from(l));
@@ -148,13 +244,21 @@ fn review_empty(r: &ReviewView) -> Vec<Line<'static>> {
     out
 }
 
-/// The links to review, grouped by the target that changed; the unreviewed ones last. Below
-/// them `others`, what waits for review in other projects.
+/// The links to review: those with the same small change, a row for each such group, then
+/// the others by the target that changed, the unreviewed ones last. Below them `others`, what
+/// waits for review in other projects.
 fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect, others: Vec<String>) {
     let dim = Style::new().fg(Color::DarkGray);
     let n = r.links.len();
     let title = if r.loading && r.links.is_empty() {
         " Review ".to_string()
+    } else if let Some(only) = &r.narrow {
+        let title = format!("{n} of {} links to review, {}", app.to_review, only.words);
+        let room = (area.width as usize).saturating_sub(4).max(1);
+        match Span::raw(&title).width() > room {
+            true => format!(" {} ", cut(&title, room)),
+            false => format!(" {title} "),
+        }
     } else {
         format!(" {n} link{} to review ", if n == 1 { "" } else { "s" })
     };
@@ -167,6 +271,7 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect, others
         } else {
             "Nothing to review."
         };
+        let b = b.title_bottom(Line::styled(below_left(app, r, area.width, 0), dim));
         f.render_widget(Paragraph::new(text).style(dim).block(b), area);
         return;
     }
@@ -184,22 +289,43 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect, others
         .min(last);
     r.first.set(first);
     let seen = first..(first + height).min(r.rows.len());
-    let links = |rows: &[review::Row]| {
+    // A closed group's row stands for its links.
+    let links = |rows: &[review::Row]| -> usize {
         (rows.iter())
-            .filter(|k| matches!(k, review::Row::Link(_)))
-            .count()
+            .map(|k| match k {
+                review::Row::Link(_) => 1,
+                review::Row::Small(k) if !r.is_open(*k) => r.members[*k].len(),
+                _ => 0,
+            })
+            .sum()
     };
     let place = (seen.len() < r.rows.len()).then(|| {
-        let at = links(&r.rows[..=r.sel]);
+        let at = match r.current() {
+            Some(_) => format!(" {} of {n} ", links(&r.rows[..=r.sel])),
+            None => String::new(),
+        };
         match (links(&r.rows[seen.end..]), links(&r.rows[..first])) {
-            (0, above) => format!(" {at} of {n}  ▲ {above} more "),
-            (below, _) => format!(" {at} of {n}  ▼ {below} more "),
+            (0, 0) => at,
+            (0, above) => format!("{at} ▲ {above} more "),
+            (below, _) => format!("{at} ▼ {below} more "),
         }
     });
+    let taken = place.as_ref().map_or(0, |p| p.chars().count());
+    let b = b.title_bottom(Line::styled(below_left(app, r, area.width, taken), dim));
     f.render_widget(bottom_sign(b, place), area);
     let width = list.width.saturating_sub(2) as usize;
     let rows: Vec<ListItem> = (r.rows[seen].iter())
         .map(|kind| match kind {
+            review::Row::Section(heading) => {
+                ListItem::new(row(vec![Span::styled(*heading, dim)], Vec::new(), width))
+            }
+            review::Row::Small(k) => {
+                let fold = if r.is_open(*k) { "▾ " } else { "▸ " };
+                let bold = Style::new().add_modifier(Modifier::BOLD);
+                let words = Span::styled(r.groups[*k].words.clone(), bold);
+                let count = Span::styled(r.members[*k].len().to_string(), dim);
+                ListItem::new(row(vec![Span::raw(fold), words], vec![count], width))
+            }
             review::Row::Group { label, count } => ListItem::new(row(
                 vec![Span::styled(
                     label.clone(),
@@ -224,12 +350,35 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect, others
     app.hits.borrow_mut().left = Some((list, first));
 }
 
-/// A link's row: the item it is written in, an unreviewed one's target (its group does not
-/// name it), the title; its type at the right edge where the title leaves room for it.
+/// What stands at the left of the list's lower edge, `width` columns wide of which `taken` are:
+/// that the groups are looked for, else how many links were marked since the UI started.
+fn below_left(app: &App, r: &ReviewView, width: u16, taken: usize) -> String {
+    let room = (width as usize).saturating_sub(2 + taken);
+    let said = match (r.finding_groups() && !r.loading, app.marked) {
+        (true, _) => [
+            " looking for equal changes… ".to_string(),
+            " looking… ".into(),
+        ],
+        (false, 0) => return String::new(),
+        (false, n) => [
+            format!(" {n} marked since you started "),
+            format!(" {n} marked "),
+        ],
+    };
+    (said.into_iter())
+        .find(|s| s.chars().count() <= room)
+        .unwrap_or_default()
+}
+
+/// A link's row: the item it is written in, the target of an unreviewed one and of one in a
+/// group with the same small change (no heading names it), the title; its type at the right edge where the title leaves room for it.
 fn link_row(l: &tyr_core::api::review::ReviewLink, width: usize) -> Line<'static> {
     let dim = Style::new().fg(Color::DarkGray);
     let mut left = vec![Span::styled(review::name(&l.item), Style::new().fg(ACCENT))];
-    if l.state != "suspect" {
+    if l.group.is_some() {
+        left.insert(0, Span::raw("    "));
+    }
+    if l.state != "suspect" || l.group.is_some() {
         left.push(Span::styled(" → ", dim));
         left.push(Span::raw(review::name(&l.target)));
     }

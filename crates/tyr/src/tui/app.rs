@@ -34,6 +34,7 @@ use tyr_core::query::Query;
 mod actions;
 mod chapter;
 mod fields;
+mod groups;
 pub(in crate::tui) mod heading;
 mod item;
 mod itemize;
@@ -663,8 +664,16 @@ pub struct ActionsMenu {
     pub selected: usize,
     /// The actions are for the items chosen in Search together.
     pub many: bool,
-    /// The answers to a link that does not hold any more (`x` in Review): the link.
-    pub no: Option<Judged>,
+    /// The answers to a link that does not hold any more, or to a group of which not all do
+    /// (`x` in Review).
+    pub no: Option<Judging>,
+}
+
+/// What an answer is about: a link, or a group of links by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Judging {
+    Link(Judged),
+    Group(String),
 }
 
 /// The link an answer is about: its item's id, its type and its target's id.
@@ -748,6 +757,8 @@ pub struct FilterPrompt {
     pub error: Option<String>,
     /// Position in the query history while browsing it with ↑↓.
     pub recall: Option<usize>,
+    /// The query narrows Review's list, not the tree.
+    pub review: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -762,6 +773,10 @@ pub enum Mode {
     View(ActionsMenu),
     /// The quick filters of the tree, and the way to a query.
     QuickFilter(Picker),
+    /// What Review's list can be narrowed to, and the way to a query.
+    Narrow(Picker),
+    /// Whether to mark a group of links reviewed.
+    MarkGroup(groups::GroupQuestion),
     /// The versions the Impact can compare with, from the log (empty while it is read).
     BasePicker(Picker),
     /// The focused item's links, to open one.
@@ -995,6 +1010,11 @@ pub struct App {
     pub hist: Option<History>,
     /// The links of the Review perspective; kept when another perspective is shown.
     pub rev: Option<ReviewView>,
+    /// How many links were marked reviewed since the TUI started.
+    pub marked: usize,
+    /// How long one [`App::load`] waits for Review's groups, between two keys; a test waits
+    /// until they are found, or with zero leaves them unread.
+    pub group_wait: std::time::Duration,
     /// The Model perspective's state.
     pub model: super::model::ModelView,
     /// How many links need review (suspect or unreviewed), counted at every scan.
@@ -1256,6 +1276,11 @@ impl App {
             choice: None,
             hist: None,
             rev: None,
+            marked: 0,
+            group_wait: match cfg!(test) {
+                true => std::time::Duration::from_secs(120),
+                false => std::time::Duration::from_millis(50),
+            },
             to_review: 0,
             back: Vec::new(),
             search: Default::default(),
@@ -1912,9 +1937,15 @@ impl App {
                 Action::None
             }
             Mode::Filter(fp) => {
+                let review = fp.review;
                 self.filter_key(fp, key);
-                Action::None
+                match review {
+                    true => Action::Load,
+                    false => Action::None,
+                }
             }
+            Mode::Narrow(p) => self.narrow_key(p, key),
+            Mode::MarkGroup(q) => self.mark_group_key(q, key),
             Mode::Find(f) => self.find_key(f, key),
             Mode::Builder(b) => self.builder_key(b, key),
             Mode::Columns(mut p) => {
@@ -2435,14 +2466,22 @@ impl App {
     }
 
     /// Read the links to review, the selected one's reviewed version, and what changed in
-    /// its target since. A list that cannot be read closes the perspective with the
-    /// reason.
+    /// its target since; then the groups of links with the same small change, a while at a
+    /// time. A list that cannot be read closes the perspective with the reason.
     fn load_review(&mut self) {
         let Some(r) = &mut self.rev else {
             return;
         };
         if r.loading {
-            if let Err(e) = r.load(&mut self.ws, &self.scope_paths) {
+            let mut read = r.load(&mut self.ws, &self.scope_paths);
+            // A query that the model of now refuses.
+            if let Err(e) = &read
+                && let Some(n) = r.narrow.take()
+            {
+                self.status = format!("all links are shown again, not those {}: {e}", n.words);
+                read = r.load(&mut self.ws, &self.scope_paths);
+            }
+            if let Err(e) = read {
                 self.status = e.message;
                 self.rev = None;
                 let p = self.back.pop().unwrap_or(Perspective::Browse);
@@ -2454,6 +2493,46 @@ impl App {
             }
             self.follow_review();
         }
+        if let Some(r) = &mut self.rev
+            && let Err(e) = r.look(&self.ws, &self.scope_paths)
+        {
+            self.status = format!("cannot look for equal changes: {e}");
+        }
+        self.read_chosen();
+        if self.take_groups() {
+            self.read_chosen();
+        }
+    }
+
+    /// Take Review's groups when they are found by now; whether they are.
+    fn take_groups(&mut self) -> bool {
+        if self.group_wait.is_zero() {
+            return false;
+        }
+        let Some(found) = (self.rev.as_mut()).and_then(|r| r.take_groups(self.group_wait)) else {
+            return false;
+        };
+        match found {
+            Ok((other, changed)) => {
+                if other {
+                    self.follow_review();
+                }
+                // Read by a rescan, not by what this UI wrote.
+                if changed && !self.status.contains("look again") {
+                    let said = "the group shown changed: look again";
+                    self.status = match self.status.is_empty() {
+                        true => said.into(),
+                        false => format!("{} · {said}", self.status),
+                    };
+                }
+            }
+            Err(e) => self.status = format!("cannot look for equal changes: {}", e.message),
+        }
+        true
+    }
+
+    /// Read what stands beside Review's list for the link chosen.
+    fn read_chosen(&mut self) {
         if let Some(r) = &mut self.rev
             && r.version_pending
         {
@@ -2493,6 +2572,10 @@ impl App {
             .as_ref()
             .and_then(|r| r.current())
             .map(|l| l.item.id.clone());
+        let focus = self.focused_id();
+        if let Some(r) = &mut self.rev {
+            r.beside_group = focus.filter(|_| r.small().is_some());
+        }
         if let Some(r) = id.and_then(|id| self.by_id(&id))
             && self.focus != Some(r)
         {
@@ -2814,6 +2897,7 @@ impl App {
         self.before_write = Some((self.kept_focus(), self.search_ids()));
         let done = match seen {
             Seen::Hash(read) => op(self, read.clone()),
+            Seen::Group(id) => op(self, vec![id.clone()]),
             Seen::Value(v) => (self.still_as_seen(v)).and_then(|()| op(self, Vec::new())),
             Seen::NotAsked(why) => {
                 debug_assert!(!why.is_empty(), "say why nothing is compared");

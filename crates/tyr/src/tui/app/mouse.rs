@@ -220,7 +220,14 @@ impl App {
             Perspective::Review => {
                 if let Some(r) = &mut self.rev {
                     r.pane = super::review::Pane::List;
-                    if row != r.sel && matches!(r.rows.get(row), Some(super::review::Row::Link(_)))
+                    (r.touched, r.moved) = (true, false);
+                    use super::review::Row;
+                    if row == r.sel
+                        && let Some(k) = r.small()
+                    {
+                        r.set_open(k, !r.is_open(k));
+                    } else if row != r.sel
+                        && matches!(r.rows.get(row), Some(Row::Link(_) | Row::Small(_)))
                     {
                         r.sel = row;
                         r.follow();

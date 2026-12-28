@@ -153,7 +153,10 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
             draw_picker(f, area, p)
         }
-        Mode::Search(p) | Mode::Columns(p) | Mode::Sort(p) => draw_picker(f, area, p),
+        Mode::Search(p) | Mode::Columns(p) | Mode::Sort(p) | Mode::Narrow(p) => {
+            draw_picker(f, area, p)
+        }
+        Mode::MarkGroup(q) => draw_look(f, area, &q.look, &Asked::default()),
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
@@ -164,8 +167,14 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Filter(fp) => draw_input(
             f,
             area,
-            "Filter the tree (CEL query)",
-            "↑↓: earlier queries   empty: remove filter",
+            match fp.review {
+                true => "Show only links written in what a CEL query finds",
+                false => "Filter the tree (CEL query)",
+            },
+            match fp.review {
+                true => "empty: show all links",
+                false => "↑↓: earlier queries   empty: remove filter",
+            },
             &fp.value,
             fp.error.as_deref(),
         ),
@@ -2469,16 +2478,27 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         let list = if r.list { "hide list" } else { "show list" };
         // Tab names the pane it goes to.
         let next = match r.pane {
+            RevPane::List if r.small().is_some() => "items",
             RevPane::List => "item",
-            RevPane::Item => "target",
-            RevPane::Diff if r.list => "list",
-            RevPane::Diff => "item",
+            RevPane::Item if r.small().is_none() => "target",
+            _ if r.list => "list",
+            _ => "item",
         };
         let first = match r.pane {
             RevPane::List => ("↑↓", "link"),
             _ => ("↑↓", "scroll"),
         };
-        let mut keys: Vec<(&str, &str)> = vec![("R", "mark reviewed"), ("x", "no…"), first];
+        let group = r.small().map(|k| (r.is_open(k), r.groups[k].links));
+        let mark = match group {
+            Some((_, n)) => format!("mark {n} reviewed"),
+            None => "mark reviewed".into(),
+        };
+        let mut keys: Vec<(&str, &str)> = vec![("R", &mark), ("x", "no…"), first];
+        match group {
+            Some((false, _)) if r.pane == RevPane::List => keys.push(("→", "its links")),
+            Some((true, _)) if r.pane == RevPane::List => keys.push(("←", "close")),
+            _ => {}
+        }
         let diff = r.diff.as_ref().filter(|_| r.pane == RevPane::Diff);
         if diff.is_some() {
             keys.extend([("n N", "next/prev change"), ("s", "side by side/inline")]);
@@ -2488,11 +2508,16 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if narrow {
             keys.push(("tab", next));
         }
+        if group.is_none() {
+            keys.extend([("enter", "go to item"), ("d", "log"), ("space", "actions")]);
+        }
+        let only = match r.narrow {
+            Some(_) => ("F", "show all"),
+            None => ("f", "show only…"),
+        };
         keys.extend([
-            ("enter", "go to item"),
-            ("d", "log"),
-            ("space", "actions"),
             ("tab", if narrow { "" } else { next }),
+            only,
             ("z", "view"),
             ("t", list),
         ]);
@@ -2504,10 +2529,14 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             // Its state is in the title: this hint can give way first.
             keys.push(("v", if app.rendered { "plain" } else { "rendered" }));
         }
-        match r.current() {
+        let asked = match (r.current(), group) {
+            (Some(l), _) => Some(tyr_core::api::review::holds(l.state == "suspect", narrow)),
+            (None, Some(_)) => Some(tyr_core::api::review::all_hold(narrow)),
+            (None, None) => None,
+        };
+        match asked {
             // What is asked, before the answers.
-            Some(l) => {
-                let asked = tyr_core::api::review::holds(l.state == "suspect", narrow);
+            Some(asked) => {
                 let mut line = key_hints(&keys, width.saturating_sub(asked.len() + 2));
                 line.spans.insert(0, Span::raw(format!(" {asked} ")));
                 line
@@ -3710,8 +3739,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Review (needs review: true on a link type)",
         concat!(
-            "  5             the links to review: left (above, under 90 columns), grouped\n",
-            "                by the target that changed (unreviewed links last); beside\n",
+            "  5             the links to review: left (above, under 90 columns), first the\n",
+            "                groups whose targets have only the same small change, a row\n",
+            "                each (needs vcs:), then the others under the target that\n",
+            "                changed (unreviewed links last); beside\n",
             "                them the item the selected link is written in, a test with the\n",
             "                code below its comment; below it the target: what changed since\n",
             "                the link was reviewed (with vcs: in the model), what did not,\n",
@@ -3723,6 +3754,12 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                changed while you read it: its new text is shown, look again\n",
             "  x             the link does not hold: change the item or the target, remove\n",
             "                the link, or leave it suspect and go on (writes nothing)\n",
+            "  → ←  l h      on a group: show or hide its links, to judge one by one\n",
+            "                (enter: either); ← on one of its links hides them too\n",
+            "  R  x          on a group: R marks all its links reviewed after asking, only\n",
+            "                as they were shown; x opens it, or leaves it and goes on\n",
+            "  f             show only links written in a type, a folder, a document, or\n",
+            "                what a query finds; F shows all again\n",
             "  enter         go to the item the link is written in, in Browse\n",
             "  d             the target in the Log, the version it was reviewed against\n",
             "                marked\n",

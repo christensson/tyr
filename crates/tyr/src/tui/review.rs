@@ -1,14 +1,22 @@
 //! The Review perspective: the links to review, grouped by the target that changed, with
 //! the item the link is written in and what changed in the target since the link was
 //! reviewed beside them. It is `tyr review` in the TUI, and exists only when the model has
-//! a link type with `review: true`.
+//! a link type with `review: true`. Links whose targets have only the same small change (ADR
+//! 0057) are one row, above those to judge one by one: found after the list is shown, on a
+//! thread of its own ([`Looking`]).
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
 
 use tyr_core::api::Workspace;
 use tyr_core::api::review::card;
-use tyr_core::api::review::{self, Listed, ReviewArgs, ReviewElsewhere, ReviewLink};
+use tyr_core::api::review::{
+    self, Listed, ONE_BY_ONE, ONLY_SMALL, ReviewArgs, ReviewElsewhere, ReviewGroup, ReviewLink,
+    ReviewResult,
+};
+use tyr_core::review::same::SmallChange;
 
 use super::diff::{DiffView, Versions};
 
@@ -23,18 +31,103 @@ pub enum Pane {
     Diff,
 }
 
-/// A row of the list: a group heading, or a link (an index into `links`).
+/// A row of the list. A group and a link can be selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
+    /// The heading over the groups of links with the same small change, or over the others.
+    Section(&'static str),
+    /// Links with the same small change, by their place in `groups`; their own rows follow
+    /// while it is open.
+    Small(usize),
+    /// The heading over the links to one target.
     Group { label: String, count: usize },
+    /// By its place in `links`.
     Link(usize),
+}
+
+/// A search for the links with the same small change, on a thread of its own: it reads the
+/// history, which takes seconds in a large project. Dropped, it stops.
+pub struct Looking {
+    _waiting: tyr_core::stop::Waiting,
+    found: Receiver<tyr_core::Result<ReviewResult>>,
+}
+
+impl std::fmt::Debug for Looking {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Looking")
+    }
+}
+
+impl Looking {
+    /// List the links again in the snapshot of `ws`, now with the versions they were reviewed
+    /// against.
+    fn start(ws: &Workspace, args: ReviewArgs) -> std::io::Result<Looking> {
+        let waiting = tyr_core::stop::Waiting::default();
+        let (flag, mut ws) = (waiting.flag(), ws.clone());
+        let (tell, found) = channel();
+        std::thread::Builder::new()
+            .name("review groups".into())
+            .stack_size(crate::STACK_SIZE)
+            .spawn(move || {
+                if let Some(r) = tyr_core::stop::with(&flag, || review::run(&mut ws, &args)) {
+                    // Nobody waits for it any more.
+                    let _ = tell.send(r);
+                }
+            })?;
+        Ok(Looking {
+            _waiting: waiting,
+            found,
+        })
+    }
+}
+
+/// What the list is narrowed to (`f`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrow {
+    pub query: String,
+    /// `in tests/pump/`.
+    pub words: String,
+}
+
+/// What is selected, to be found again in another list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum At {
+    Link {
+        key: (String, String, String),
+        suspect: bool,
+        /// The change of its group.
+        small: Option<Vec<SmallChange>>,
+    },
+    /// A group, by its change and its id.
+    Group(Vec<SmallChange>, String),
 }
 
 #[derive(Debug)]
 pub struct ReviewView {
     pub links: Vec<ReviewLink>,
+    /// The links with the same small change, and the places of each group's in `links`, in the
+    /// order of its targets.
+    pub groups: Vec<ReviewGroup>,
+    pub members: Vec<Vec<usize>>,
+    /// The groups whose links are shown, by their change: their ids change with each link
+    /// marked.
+    open: HashSet<Vec<SmallChange>>,
+    /// The groups are to be looked for, are being looked for, and why they could not be.
+    to_look: bool,
+    pub looking: Option<Looking>,
+    /// A key moved in the list since Review was opened: what is selected stays so.
+    pub touched: bool,
+    /// The next list differs by what the user did here; and so may its groups.
+    pub own: bool,
+    own_groups: bool,
+    /// What was selected is gone from the list, not by what the user did here, and a link
+    /// stands selected in its place: no answer is taken for it before another key.
+    pub moved: bool,
+    /// The item focused while a group was selected, which has none of its own.
+    pub beside_group: Option<String>,
+    pub narrow: Option<Narrow>,
     pub rows: Vec<Row>,
-    /// The selected row: always a link while there is one.
+    /// The selected row: always a link or a group while there is one.
     pub sel: usize,
     pub pane: Pane,
     /// The list is shown (`t`).
@@ -87,6 +180,17 @@ impl ReviewView {
     pub fn new() -> ReviewView {
         ReviewView {
             links: Vec::new(),
+            groups: Vec::new(),
+            members: Vec::new(),
+            open: HashSet::new(),
+            to_look: false,
+            looking: None,
+            touched: false,
+            own: false,
+            own_groups: false,
+            moved: false,
+            beside_group: None,
+            narrow: None,
             rows: Vec::new(),
             sel: 0,
             pane: Pane::List,
@@ -119,50 +223,48 @@ impl ReviewView {
             .collect()
     }
 
+    /// The list as `tyr review --list PATH…` gives it, narrowed as here: what the groups are
+    /// of, and what marks one.
+    pub fn args(&self, paths: &[String]) -> ReviewArgs {
+        ReviewArgs {
+            list: true,
+            items: paths.to_vec(),
+            query: self.narrow.as_ref().map(|n| n.query.clone()),
+            ..ReviewArgs::default()
+        }
+    }
+
     /// Read the links to review, keeping the selection on the same link, else on another
-    /// link of its group (to the same target), else on the one now at its place. Only the
+    /// link of its group (to the same target), else on what is now at its place. Only the
     /// links of items in `paths` (the tree's scope), as `tyr review --list PATH`. Read
     /// without their reviewed versions: the selected link's is looked up alone
-    /// (`look_up`).
+    /// (`look_up`). The groups stay as they were until they are found again (`look`).
     pub fn load(&mut self, ws: &mut Workspace, paths: &[String]) -> tyr_core::Result<()> {
         self.loading = false;
-        let before = self.current().map(key);
-        let group = self
-            .current()
-            .filter(|l| l.state == "suspect")
-            .map(|l| l.target.id.clone());
-        let at = self.sel;
-        let r = review::run(
-            ws,
-            &ReviewArgs {
-                list: true,
-                items: paths.to_vec(),
-                reviewed_version: false,
-                ..ReviewArgs::default()
-            },
-        )?;
+        self.looking = None;
+        let (at, was) = (self.sel, self.at());
+        let args = ReviewArgs {
+            reviewed_version: false,
+            ..self.args(paths)
+        };
+        let r = review::run(ws, &args)?;
         self.looked.clear();
+        let mut known: HashMap<_, _> = (self.links.drain(..))
+            .map(|l| (key(&l), (l.group, l.changed)))
+            .collect();
         self.links = r.links;
+        for l in self.links.iter_mut().filter(|l| l.state == "suspect") {
+            (l.group, l.changed) = known.remove(&key(l)).unwrap_or_default();
+        }
         self.elsewhere = r.elsewhere;
-        self.rows = rows(&self.links);
-        self.sel = before
-            .and_then(|k| {
-                self.rows
-                    .iter()
-                    .position(|r| matches!(r, Row::Link(i) if key(&self.links[*i]) == k))
-            })
-            .or_else(|| {
-                let t = group?;
-                let same = |l: &ReviewLink| l.state == "suspect" && l.target.id == t;
-                let rows = &self.rows;
-                // The next link of the group from where the reviewed one was, else the first.
-                (at..rows.len())
-                    .chain(0..at)
-                    .find(|&r| matches!(rows.get(r), Some(Row::Link(i)) if same(&self.links[*i])))
-            })
-            .or_else(|| self.link_row(at, true))
-            .or_else(|| self.link_row(at, false))
-            .unwrap_or(0);
+        self.to_look = (self.links.iter()).any(|l| l.state == "suspect" && l.history == Some(true));
+        if !self.to_look {
+            self.links.iter_mut().for_each(|l| l.group = None);
+        }
+        self.arrange();
+        self.back_to(was.as_ref(), at);
+        self.own_groups = std::mem::take(&mut self.own);
+        self.note_moved(was.as_ref(), self.own_groups);
         self.follow();
         if let Some(id) = self.want.take() {
             self.select_item(&id);
@@ -175,22 +277,230 @@ impl ReviewView {
         Ok(())
     }
 
-    /// Select a link of item `id`: the selected one when it is written in it or links to it,
-    /// else the first written in it, else the first to it. False when there is none, and
-    /// the selection stays.
-    pub fn select_item(&mut self, id: &str) -> bool {
-        if self
-            .current()
-            .is_some_and(|l| l.item.id == id || l.target.id == id)
-        {
-            return true;
+    /// Start to look for the groups of the list read, when it is due.
+    pub fn look(&mut self, ws: &Workspace, paths: &[String]) -> std::io::Result<()> {
+        if std::mem::take(&mut self.to_look) {
+            self.looking = Some(Looking::start(ws, self.args(paths))?);
         }
-        let find = |of: &dyn Fn(&ReviewLink) -> bool| {
+        Ok(())
+    }
+
+    /// Take the groups when they are found within `wait`: `None` while they are looked for
+    /// still. Else whether something else is selected than before, and whether the group
+    /// selected is not the one that was shown.
+    pub fn take_groups(&mut self, wait: Duration) -> Option<tyr_core::Result<(bool, bool)>> {
+        let found = match self.looking.as_ref()?.found.recv_timeout(wait) {
+            Ok(found) => found,
+            Err(RecvTimeoutError::Timeout) => return None,
+            Err(RecvTimeoutError::Disconnected) => Err(tyr_core::err!(
+                Internal,
+                "the search for equal changes ended without an answer"
+            )),
+        };
+        self.looking = None;
+        let own = self.own_groups;
+        let (at, was) = (self.sel, self.at());
+        let done = match found {
+            Ok(r) => {
+                self.looked = r.links.iter().map(key).collect();
+                (self.links, self.groups) = (r.links, r.groups);
+                Ok(())
+            }
+            Err(e) => {
+                self.links.iter_mut().for_each(|l| l.group = None);
+                Err(e)
+            }
+        };
+        self.arrange();
+        self.back_to(was.as_ref(), at);
+        self.note_moved(was.as_ref(), own);
+        let is = self.at();
+        // A link that came into a group or left one is the same link.
+        let other = match (&was, &is) {
+            (Some(At::Link { key: a, .. }), Some(At::Link { key: b, .. })) => a != b,
+            _ => is != was,
+        };
+        if other
+            || self.current().is_some_and(|l| l.reviewed_version.is_some())
+                && self.diff.is_none()
+                && self.diff_error.is_none()
+        {
+            self.follow();
+        }
+        let changed = match (&was, &is) {
+            (Some(At::Group(a, x)), Some(At::Group(b, y))) => a == b && x != y && !own,
+            _ => false,
+        };
+        Some(done.map(|()| (other, changed)))
+    }
+
+    /// Put the links in their groups, and these in rows.
+    fn arrange(&mut self) {
+        let mut of: HashMap<&str, usize> = HashMap::new();
+        self.groups
+            .retain(|g| (self.links.iter()).any(|l| l.group.as_ref() == Some(&g.group)));
+        for (k, g) in self.groups.iter().enumerate() {
+            of.insert(&g.group, k);
+        }
+        let mut members = vec![Vec::new(); self.groups.len()];
+        for (i, l) in self.links.iter().enumerate() {
+            if let Some(&k) = l.group.as_deref().and_then(|g| of.get(g)) {
+                members[k].push(i);
+            }
+        }
+        for (g, members) in self.groups.iter().zip(&mut members) {
+            let place: HashMap<(Option<&str>, &str), usize> = (g.targets.iter().enumerate())
+                .map(|(n, t)| ((t.item.0.as_deref(), t.item.1.as_str()), n))
+                .collect();
+            members.sort_by_key(|&i| {
+                let t = &self.links[i].target;
+                place.get(&(t.project.as_deref(), t.id.as_str())).copied()
+            });
+        }
+        self.members = members;
+        self.lay_rows();
+    }
+
+    fn lay_rows(&mut self) {
+        let mut rows = Vec::new();
+        if !self.groups.is_empty() {
+            rows.push(Row::Section(ONLY_SMALL));
+        }
+        for (k, g) in self.groups.iter().enumerate() {
+            rows.push(Row::Small(k));
+            if self.open.contains(&g.changes) {
+                rows.extend(self.members[k].iter().copied().map(Row::Link));
+            }
+        }
+        let others = one_by_one(&self.links);
+        if !self.groups.is_empty() && !others.is_empty() {
+            rows.push(Row::Section(ONE_BY_ONE));
+        }
+        rows.extend(others);
+        self.rows = rows;
+    }
+
+    /// The place in `groups` of the group that link `i` is in.
+    fn group_of(&self, i: usize) -> Option<usize> {
+        let id = self.links[i].group.as_ref()?;
+        self.groups.iter().position(|g| g.group == *id)
+    }
+
+    fn at(&self) -> Option<At> {
+        match *self.rows.get(self.sel)? {
+            Row::Link(i) => Some(At::Link {
+                key: key(&self.links[i]),
+                suspect: self.links[i].state == "suspect",
+                small: self.group_of(i).map(|k| self.groups[k].changes.clone()),
+            }),
+            Row::Small(k) => {
+                let g = &self.groups[k];
+                Some(At::Group(g.changes.clone(), g.group.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Select what was selected in the list before, at row `at` there. A link that is in a
+    /// closed group now stays selected, its group opened, when a key chose it; else its group
+    /// is. For a link that is gone the next one to its target, else the next of its group,
+    /// else what is at its place.
+    fn back_to(&mut self, was: Option<&At>, at: usize) {
+        let found = match was {
+            Some(At::Link {
+                key: k,
+                suspect,
+                small,
+            }) => match self.links.iter().position(|l| key(l) == *k) {
+                Some(i) if self.touched => {
+                    self.reveal(i);
+                    return;
+                }
+                Some(i) => self.row_with(i),
+                None => {
+                    let small_of = |i: usize| self.group_of(i).map(|g| &self.groups[g].changes);
+                    let near = |f: &dyn Fn(usize) -> bool| {
+                        // The next from where the reviewed one was, else the first.
+                        (at..self.rows.len())
+                            .chain(0..at.min(self.rows.len()))
+                            .find(|&r| matches!(self.rows[r], Row::Link(i) if f(i)))
+                    };
+                    let beside = |i: usize| {
+                        let l = &self.links[i];
+                        *suspect && l.state == "suspect" && small_of(i) == small.as_ref()
+                    };
+                    near(&|i| beside(i) && self.links[i].target.id == k.2)
+                        .or_else(|| near(&|i| small.is_some() && beside(i)))
+                }
+            },
+            Some(At::Group(changes, _)) => self
+                .rows
+                .iter()
+                .position(|r| matches!(r, Row::Small(k) if self.groups[*k].changes == *changes)),
+            None => None,
+        };
+        self.sel = found
+            .or_else(|| self.stop(at, true))
+            .or_else(|| self.stop(at, false))
+            .unwrap_or(0);
+    }
+
+    /// Whether a link is selected now that `was` not, in a list that changed by itself.
+    fn note_moved(&mut self, was: Option<&At>, own: bool) {
+        let another = match (was, self.current()) {
+            (Some(At::Link { key: k, .. }), Some(l)) => key(l) != *k,
+            (Some(At::Group(..)), Some(_)) => true,
+            _ => false,
+        };
+        self.moved = !own && (self.moved || another);
+    }
+
+    /// The row of link `i`, or of its group while that is closed.
+    fn row_with(&self, i: usize) -> Option<usize> {
+        let group = self.group_of(i);
+        (self.rows.iter().position(|r| *r == Row::Link(i))).or_else(|| {
             self.rows
                 .iter()
-                .position(|r| matches!(r, Row::Link(i) if of(&self.links[*i])))
+                .position(|r| Some(r) == group.map(Row::Small).as_ref())
+        })
+    }
+
+    /// Select link `i`, its group opened.
+    fn reveal(&mut self, i: usize) {
+        if let Some(k) = self.group_of(i)
+            && self.open.insert(self.groups[k].changes.clone())
+        {
+            self.lay_rows();
+        }
+        if let Some(r) = self.rows.iter().position(|r| *r == Row::Link(i)) {
+            self.sel = r;
+        }
+    }
+
+    /// Select what shows a link of item `id`: what is selected when it does, else the first
+    /// written in it, else the first to it; a link in a closed group by its group. False when
+    /// there is none, and the selection stays.
+    pub fn select_item(&mut self, id: &str) -> bool {
+        let written = |i: &usize| self.links[*i].item.id == id;
+        let to = |i: &usize| self.links[*i].target.id == id;
+        let here: &[usize] = match self.rows.get(self.sel) {
+            Some(Row::Link(i)) => std::slice::from_ref(i),
+            Some(Row::Small(k)) => &self.members[*k],
+            _ => &[],
         };
-        let Some(r) = find(&|l| l.item.id == id).or_else(|| find(&|l| l.target.id == id)) else {
+        if here.iter().any(|i| written(i) || to(i)) {
+            return true;
+        }
+        let first = |of: &dyn Fn(&usize) -> bool| {
+            self.rows.iter().position(|r| match r {
+                Row::Link(i) => of(i),
+                Row::Small(k) => {
+                    !self.open.contains(&self.groups[*k].changes) && self.members[*k].iter().any(of)
+                }
+                _ => false,
+            })
+        };
+        let Some(r) = first(&written).or_else(|| first(&to)) else {
             return false;
         };
         if r != self.sel {
@@ -200,19 +510,18 @@ impl ReviewView {
         true
     }
 
-    /// Select the link of type `ty` written in item `id` to `target`; false when it does
-    /// not wait for review (any more), and the selection stays.
+    /// Select the link of type `ty` written in item `id` to `target`, its group opened; false
+    /// when it does not wait for review (any more), and the selection stays.
     pub fn select_link(&mut self, id: &str, ty: &str, target: &str) -> bool {
-        let Some(r) = self.rows.iter().position(|r| {
-            matches!(r, Row::Link(i) if {
-                let l = &self.links[*i];
-                l.item.id == id && l.link_type == ty && l.target.id == target
-            })
-        }) else {
+        let Some(i) = (self.links.iter())
+            .position(|l| l.item.id == id && l.link_type == ty && l.target.id == target)
+        else {
             return false;
         };
-        if r != self.sel {
-            self.sel = r;
+        let before = self.at();
+        self.touched = true;
+        self.reveal(i);
+        if self.at() != before {
             self.follow();
         }
         true
@@ -226,24 +535,88 @@ impl ReviewView {
         }
     }
 
-    /// The first link row from `k` on (down), or before it (up).
-    fn link_row(&self, k: usize, down: bool) -> Option<usize> {
-        let is_link = |r: &usize| matches!(self.rows.get(*r), Some(Row::Link(_)));
-        if down {
-            (k..self.rows.len()).find(is_link)
-        } else {
-            (0..k.min(self.rows.len())).rev().find(is_link)
+    /// The selected group, by its place in `groups`.
+    pub fn small(&self) -> Option<usize> {
+        match self.rows.get(self.sel) {
+            Some(Row::Small(k)) => Some(*k),
+            _ => None,
         }
     }
 
-    /// Select the link `by` rows away (headings skipped). False when there is none that way.
+    pub fn is_open(&self, k: usize) -> bool {
+        self.open.contains(&self.groups[k].changes)
+    }
+
+    /// Show the links of group `k`, or hide them and select it.
+    pub fn set_open(&mut self, k: usize, open: bool) {
+        let changes = self.groups[k].changes.clone();
+        match open {
+            true => self.open.insert(changes),
+            false => self.open.remove(&changes),
+        };
+        self.lay_rows();
+        let row = self.rows.iter().position(|r| *r == Row::Small(k));
+        if let Some(r) = row.filter(|r| *r != self.sel) {
+            self.sel = r;
+            self.follow();
+        }
+    }
+
+    /// Select the first link of group `k`, opened.
+    pub fn open_at_first(&mut self, k: usize) {
+        if let Some(&i) = self.members[k].first() {
+            self.reveal(i);
+            self.follow();
+        }
+    }
+
+    /// Close the group of the selected link and select it; false when it is in none.
+    pub fn out_of_group(&mut self) -> bool {
+        let group = match self.rows.get(self.sel) {
+            Some(Row::Link(i)) => self.group_of(*i),
+            _ => None,
+        };
+        if let Some(k) = group {
+            self.set_open(k, false);
+        }
+        group.is_some()
+    }
+
+    /// Select what comes after the selected group and its links; false when nothing does.
+    pub fn past_group(&mut self) -> bool {
+        let Some(k) = self.small() else { return false };
+        let shown = if self.is_open(k) {
+            self.members[k].len()
+        } else {
+            0
+        };
+        match self.stop(self.sel + shown + 1, true) {
+            Some(r) => {
+                self.sel = r;
+                self.follow();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The first row from `k` on (down), or before it (up), that can be selected.
+    fn stop(&self, k: usize, down: bool) -> Option<usize> {
+        let stops = |r: &usize| matches!(self.rows.get(*r), Some(Row::Link(_) | Row::Small(_)));
+        if down {
+            (k..self.rows.len()).find(stops)
+        } else {
+            (0..k.min(self.rows.len())).rev().find(stops)
+        }
+    }
+
+    /// Select the row `by` rows away (headings skipped). False when there is none that way.
     pub fn step(&mut self, by: isize) -> bool {
         let to = (self.sel as isize + by).clamp(0, self.rows.len() as isize - 1) as usize;
         let found = if by >= 0 {
-            self.link_row(to, true).or_else(|| self.link_row(to, false))
+            self.stop(to, true).or_else(|| self.stop(to, false))
         } else {
-            self.link_row(to + 1, false)
-                .or_else(|| self.link_row(to, true))
+            self.stop(to + 1, false).or_else(|| self.stop(to, true))
         };
         match found {
             Some(r) if r != self.sel => {
@@ -363,9 +736,15 @@ impl ReviewView {
         self.current()?.no_diff_reason()
     }
 
+    /// Whether the groups shown, if any, may not be those of the list.
+    pub fn finding_groups(&self) -> bool {
+        self.loading || self.to_look || self.looking.is_some()
+    }
+
     /// Whether something slow is still to be read.
     pub fn pending(&self) -> bool {
         self.loading
+            || self.finding_groups()
             || self.version_pending
             || (self.current().is_some() && (self.target_hash.is_none() || self.beside.is_none()))
             || self.diff.as_ref().is_some_and(|d| d.loading)
@@ -391,8 +770,9 @@ pub fn name(s: &tyr_core::api::ItemSummary) -> String {
     s.key.clone().unwrap_or_else(|| s.short_id.clone())
 }
 
-/// The rows: the links in their groups ([`tyr_core::api::review::groups`]).
-fn rows(links: &[ReviewLink]) -> Vec<Row> {
+/// The rows of the links in no group with the same small change, under the targets that
+/// changed ([`tyr_core::api::review::groups`]).
+fn one_by_one(links: &[ReviewLink]) -> Vec<Row> {
     let names: Vec<String> = links.iter().map(|l| name(&l.target)).collect();
     let listed: Vec<Listed> = (links.iter().zip(&names))
         .map(|(l, name)| Listed {
@@ -404,6 +784,8 @@ fn rows(links: &[ReviewLink]) -> Vec<Row> {
                 &l.target.file,
                 l.target.line as u64,
             ),
+            changed: &l.changed,
+            grouped: l.group.is_some(),
         })
         .collect();
     let mut out = Vec::new();

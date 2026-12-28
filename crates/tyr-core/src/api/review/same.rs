@@ -1716,4 +1716,41 @@ links:
         write(dir, "tyr-model.yaml", &model(2));
         assert!(list(true).1.is_empty());
     }
+
+    /// <tyr-item id="65082902-65be-47f4-bc63-e8da8617f67a" type="unittest">
+    /// What the list can be narrowed to are the types, folders and documents the links that wait
+    /// are written in, each with their number, but none that holds them all; the query of each
+    /// lists as many links, also for a name with a quote in it.
+    /// <tyr-link type="verifies" target="44870a72-f64a-4d6e-820b-4160811d6777"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_choice_lists_what_it_counts() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        write(dir, "tyr-model.yaml", &model(0).replace("vcs: git\n", ""));
+        write(dir, "r.md", &item(0, "", TITLE));
+        std::fs::create_dir_all(dir.join("tests/it's")).unwrap();
+        write(dir, "tests/a.md", &(test(0, &id(0)) + &test(1, &id(0))));
+        write(dir, "tests/it's/b.md", &test(2, &id(0)));
+        let mut ws = open(dir);
+        let choices = super::super::narrow::choices(&ws, &crate::api::scope::Scope::default());
+        let said: Vec<_> = (choices.iter())
+            .map(|c| (c.by.word(), c.words(), c.links))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("Folder", "in tests/it's/".to_string(), 1),
+                ("Document", "in tests/a.md".to_string(), 2),
+                ("Document", "in tests/it's/b.md".to_string(), 1),
+            ]
+        );
+        for c in choices {
+            let args = ReviewArgs {
+                query: Some(c.query),
+                ..Default::default()
+            };
+            assert_eq!(run(&mut ws, &args).unwrap().links.len(), c.links);
+        }
+    }
 }

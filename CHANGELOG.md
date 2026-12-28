@@ -609,6 +609,10 @@ pre-release and builds from source.
   The list is shown at first at every width; it started hidden under 120 columns.
 - `x` in the terminal UI's Review offers what to do about a link that does not hold: change the
   title or text of its item, change the target, remove the link, or leave it suspect and go on.
+- The terminal UI's Review shows links whose targets have only the same small change, such as a value
+  renamed in the model, as one row, with every item and link of it beside the list; `R` marks them
+  together after asking, `→` shows them to be judged one by one. `f` narrows the list to a type, a
+  folder, a document or a query, `F` shows all again, and the list counts what you marked.
 - The web UI's Review shows the same, and has the same answers (**No…**, `x`): a test's code, what did
   not change in the target and the other links to it stand in the cards, no longer the target folded
   under its diff, and the list names each link by its item's title and says where in it you are. Both

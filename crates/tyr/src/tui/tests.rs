@@ -3,6 +3,7 @@ use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod chapter;
+mod groups;
 mod heading;
 mod many;
 mod questions;
@@ -3675,6 +3676,11 @@ fn review_rows(app: &App) -> Vec<String> {
     r.rows
         .iter()
         .map(|row| match row {
+            Row::Section(heading) => format!("== {heading}"),
+            Row::Small(k) => {
+                let open = if r.is_open(*k) { "v" } else { ">" };
+                format!("{open} {} {}", r.groups[*k].words, r.members[*k].len())
+            }
             Row::Group { label, count } => format!("# {label} {count}"),
             Row::Link(i) => {
                 let l = &r.links[*i];
@@ -3688,7 +3694,8 @@ fn review_rows(app: &App) -> Vec<String> {
 /// The Review perspective reads its list without the reviewed versions and looks up the
 /// selected link's alone: the other links have none until selected, the target pane says
 /// `finding the version reviewed…` meanwhile, a link looked up is not looked up again,
-/// and the list read again looks up only the selected link's.
+/// and the list read again looks up only the selected link's. The versions of all come with
+/// the groups of equal changes.
 /// <tyr-link type="verifies" target="802800b7-a812-49c8-9cf5-519643955393"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -3696,6 +3703,7 @@ fn review_looks_up_the_selected_links_version() {
     let Some((_d, mut app)) = with_history() else {
         return;
     };
+    let found = std::mem::take(&mut app.group_wait);
     press(&mut app, KeyCode::Char('5'));
     let r = rev(&app);
     assert_eq!(r.sel, 1);
@@ -3715,17 +3723,21 @@ fn review_looks_up_the_selected_links_version() {
     let s = screen(&app, 160, 40);
     assert!(s.contains("finding the version reviewed…"), "{s}");
     app.load();
-    assert!(!app.pending());
+    assert!(!rev(&app).version_pending);
     assert_eq!((unread(&app), rev(&app).looked.len()), (0, 2));
     assert!(screen(&app, 160, 40).contains("the reviewed version"));
     // Back: known already.
     press(&mut app, KeyCode::Up);
-    assert!(!rev(&app).version_pending && !app.pending());
+    assert!(!rev(&app).version_pending);
     // Read again: the selected link's version only.
     press(&mut app, KeyCode::Char('r'));
     assert!(app.pending());
     app.load();
     assert_eq!((unread(&app), rev(&app).looked.len()), (1, 1));
+    app.group_wait = found;
+    app.load();
+    assert!(!app.pending());
+    assert_eq!((unread(&app), rev(&app).looked.len()), (0, 2));
 }
 
 /// <tyr-item id="948dd674-1b69-478f-a8da-8eabd91dd48f" type="unittest">
@@ -3831,7 +3843,7 @@ fn review_perspective() {
     assert_eq!(
         review_rows(&app),
         [
-            "# SYS-BRK-1 changed (suspect) 2",
+            "# SYS-BRK-1 changed (suspect): text 2",
             "SW-BRK-1 refines SYS-BRK-1",
             "1cb97a70 verifies SYS-BRK-1"
         ]
@@ -3947,7 +3959,7 @@ fn review_perspective() {
     assert_eq!(
         review_rows(&app),
         [
-            "# SYS-BRK-1 changed (suspect) 1",
+            "# SYS-BRK-1 changed (suspect): text 1",
             "SW-BRK-1 refines SYS-BRK-1"
         ]
     );

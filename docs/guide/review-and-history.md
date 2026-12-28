@@ -120,7 +120,8 @@ clone, whose history doesn't show what the model had.
 
 In a long list, `--query` narrows it to the items you work on, and `--limit 20` shows 20 of the
 links to judge one by one; groups are always shown whole. A narrowed list has groups of its own,
-each with the command that confirms it.
+each with the command that confirms it. In the terminal UI's [Review](terminal-ui.md#groups-in-review)
+a group is one row, and `R` marks it after asking.
 
 Groups hold the links written in this project; the items they point to can be in others (shown
 as `PROJECT:KEY`). Links that other projects write to your items are confirmed there (next section).

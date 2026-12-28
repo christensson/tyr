@@ -390,8 +390,10 @@ impl App {
             self.mode = Mode::Actions(m);
             return Action::None;
         }
-        if let Some(link) = m.no {
-            return self.answer_no(c, &link);
+        match m.no {
+            Some(Judging::Link(link)) => return self.answer_no(c, &link),
+            Some(Judging::Group(id)) => return self.answer_no_group(c, &id),
+            None => {}
         }
         if m.many {
             match c {

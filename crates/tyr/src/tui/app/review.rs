@@ -20,7 +20,7 @@ impl App {
             Some(r) => {
                 if r.loading {
                     r.want = want;
-                } else if let Some(id) = want {
+                } else if let Some(id) = want.filter(|id| r.beside_group.as_ref() != Some(id)) {
                     r.select_item(&id);
                 }
                 r.pane = if r.list {
@@ -48,11 +48,36 @@ impl App {
     pub(super) fn review_key(&mut self, key: KeyEvent) -> Option<Action> {
         use super::review::Pane as RevPane;
         let r = self.rev.as_mut()?;
+        // Pressed for what stood there before a rescan.
+        if std::mem::take(&mut r.moved) && matches!(key.code, KeyCode::Char('R' | 'x')) {
+            self.status = format!(
+                "what you had selected waits no more, another link is selected: look, then {}",
+                if key.code == KeyCode::Char('R') {
+                    "R"
+                } else {
+                    "x"
+                }
+            );
+            return Some(Action::None);
+        }
+        if let Some(k) = r.small()
+            && let Some(done) = self.group_key(k, key)
+        {
+            if let Some(r) = &mut self.rev {
+                r.touched = true;
+            }
+            self.follow_review();
+            return Some(done);
+        }
+        let r = self.rev.as_mut()?;
         let visible = r.list;
         let page = 10;
         match key.code {
             KeyCode::Tab | KeyCode::BackTab => {
-                let mut order = vec![RevPane::Item, RevPane::Diff];
+                let mut order = match r.small() {
+                    Some(_) => vec![RevPane::Diff],
+                    None => vec![RevPane::Item, RevPane::Diff],
+                };
                 if visible {
                     order.insert(0, RevPane::List);
                 }
@@ -75,7 +100,18 @@ impl App {
                 };
                 return Some(Action::None);
             }
-            KeyCode::Char('R') => return Some(self.review_one()),
+            KeyCode::Char('R') => {
+                r.touched = true;
+                return Some(self.review_one());
+            }
+            KeyCode::Char('f') => return Some(self.open_narrow()),
+            KeyCode::Char('F') => return Some(self.widen()),
+            KeyCode::Left | KeyCode::Char('h') if r.pane == RevPane::List => {
+                if r.out_of_group() {
+                    self.follow_review();
+                }
+                return Some(Action::None);
+            }
             KeyCode::Char('x') => {
                 return Some(self.open_no());
             }
@@ -122,13 +158,18 @@ impl App {
             _ => None,
         };
         if let Some(by) = step {
+            r.touched = true;
             if r.step(by) {
                 self.follow_review();
                 return Some(Action::Load);
             }
             return Some(Action::None);
         }
-        let (scroll, max) = match (r.pane, &mut r.diff) {
+        let pane = match r.small() {
+            Some(_) if r.pane == RevPane::Item => RevPane::Diff,
+            _ => r.pane,
+        };
+        let (scroll, max) = match (pane, &mut r.diff) {
             (RevPane::Diff, Some(d)) => {
                 diff_scroll_key(d, key);
                 return none_or_swallow(key);
@@ -201,14 +242,14 @@ impl App {
             Ok(d) if d.links.is_empty() => {
                 self.not_waiting(&l.item.id, &l.link_type, &super::review::target(&l))
             }
-            Ok(d) => with_findings(
-                match before.saturating_sub(d.links.len()) {
-                    0 => format!("reviewed {what}; nothing left to review"),
-                    1 => format!("reviewed {what}; 1 left"),
-                    n => format!("reviewed {what}; {n} left"),
-                },
-                &d.findings,
-            ),
+            Ok(d) => {
+                self.marked += d.links.len();
+                if let Some(r) = &mut self.rev {
+                    r.own = true;
+                }
+                let left = groups::left(before.saturating_sub(d.links.len()));
+                with_findings(format!("reviewed {what}; {left}"), &d.findings)
+            }
             Err(e) => {
                 let refused = e.downcast_ref::<tyr_core::Error>();
                 let (kind, message) = refused.map_or(("", ""), |e| (e.kind.name(), &e.message));
@@ -264,7 +305,7 @@ impl App {
             selected: items.iter().position(|i| i.blocked.is_none()).unwrap_or(0),
             items,
             many: false,
-            no: Some(judged(&l)),
+            no: Some(Judging::Link(judged(&l))),
         });
         Action::None
     }
@@ -402,7 +443,7 @@ impl App {
     /// Show the link of type `ty` from `item` to `target` selected in Review; one that is
     /// not listed there in Browse, with what to say of it. Never another link in its place,
     /// ready to be marked.
-    pub(super) fn open_in_review(
+    pub(in crate::tui) fn open_in_review(
         &mut self,
         item: &str,
         ty: &str,
@@ -419,8 +460,9 @@ impl App {
         let link = (id(self, item), ty.to_string(), id(self, target));
         self.set_perspective(Perspective::Review);
         if let Some(rv) = &mut self.rev {
-            // Read again when the list shown does not have it yet.
+            // Read again when the list shown does not have it yet, or not narrowed as it is.
             if rv.loading || !rv.select_link(&link.0, &link.1, &link.2) {
+                rv.narrow = None;
                 rv.loading = true;
                 rv.want_link = Some(link);
             }
