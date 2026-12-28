@@ -1134,9 +1134,18 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .field-clash .theirs { flex-basis: 100%; margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; }
 .notice { color: var(--accent); font-size: var(--t-sm); margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leave-asks { margin: 0; white-space: normal; }
-.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: var(--s2) 0; }
+.notice.both { white-space: normal; }
+.notice.both.warn { color: var(--warn); }
+.notice.both button { margin-left: 4px; }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: var(--s2) 0; }
+.compare.one { grid-template-columns: minmax(0, 1fr); }
+.compare .lines { font: var(--t-sm)/1.5 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s1) 0; max-height: 300px; overflow: auto; }
+.compare .lines p { margin: 0; padding: 0 10px; font-family: var(--sans); }
+.compare > div > div + div { margin-top: var(--s2); }
 .compare pre { white-space: pre-wrap; font: var(--t-sm)/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2); max-height: 300px; overflow: auto; margin: 0; }
 .compare h4 { margin: 0 0 4px; font-size: var(--t-sm); color: var(--muted); }
+
+@container (max-width: 759.98px) { .compare { grid-template-columns: minmax(0, 1fr); } }
 
 /* Choosing a field or a value (choice.rs): its text in plain words, the text as written
    faint beside it (aria-hidden); a filter over the list while open. */

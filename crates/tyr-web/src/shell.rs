@@ -1203,7 +1203,7 @@ mod tests {
         }
         assert!(include_str!("wysiwyg.rs").contains("within(form, crate::build::REFER_FIRST)"));
         let model = include_str!("model.rs");
-        assert!(model.matches("typing();").count() >= 6);
+        assert!(model.matches("typing();").count() >= 5);
     }
 
     /// <tyr-item id="1bfc2d1b-7ac6-4ba9-bdd4-163befc8fa52" type="unittest">

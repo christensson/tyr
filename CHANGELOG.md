@@ -542,6 +542,10 @@ pre-release and builds from source.
   recorded its review, how many it recorded at once, and why where that is not known. Both UIs show
   the commit in Review beside the other links to the target, and `tyr report --events` beside each
   test.
+- Two people can change the model in the web UI at once: a change that somebody else made to the
+  file is merged into the text being edited where the two don't touch, as in an item's text, with
+  **Compare** to see the lines of each. Before, the whole other file was shown and **Keep mine**
+  undid their change without a word; now it says of how many lines, until the text is saved.
 - A test that is gone from the code is told: mark an item type `test_function: true` in the model,
   and `tyr check` warns (`no-test-function`) of its items in source code that stand neither above a
   test function nor first in its body, with the commands that move or delete the item. Looked for
@@ -1049,6 +1053,11 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI's Source of the model keeps the file's line ends: saving a `tyr-model.yaml` with
+  CR LF changed every line of it to LF.
+- Merging somebody else's change into a text being edited asks where lines repeat so that it isn't
+  sure which of them was changed. An entry added between two that start alike could take over a
+  change made to the one below it.
 - The web UI's rich text keeps formulas and `\$` when the text around them is edited. It took the
   backslashes out: `$S = \{1, 2\}$` was saved as `$S = {1, 2}$`, `$5\,\%$` as `$5,%$`, and `\$5 and
   x\$` as `$5 and x$`, which can read as a formula. Look through formulas in texts edited as rich text

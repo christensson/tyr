@@ -118,7 +118,7 @@ pub fn hunks(old: &str, new: &str, opts: &Options) -> Vec<Hunk> {
 }
 
 /// The lines two texts share, as pairs of their places in each, in order.
-pub(crate) fn same_lines(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
+pub fn same_lines(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
     capture_diff_slices(Algorithm::Myers, old, new)
         .iter()
         .filter(|op| op.tag() == DiffTag::Equal)
@@ -365,6 +365,20 @@ fn changes<'a>(base: &[&str], side: &[&'a str]) -> Vec<Change<'a>> {
     out
 }
 
+/// [`changes`] found from the end of the texts: among lines that repeat, a change stands as
+/// early as it can there, and as late as it can in [`changes`].
+fn changes_from_the_end<'a>(base: &[&str], side: &[&'a str]) -> Vec<Change<'a>> {
+    let turned = |lines: &[&'a str]| lines.iter().rev().copied().collect::<Vec<_>>();
+    let base: Vec<&str> = base.iter().rev().copied().collect();
+    let mut out = changes(&base, &turned(side));
+    out.reverse();
+    for c in &mut out {
+        (c.from, c.to) = (base.len() - c.to, base.len() - c.from);
+        c.with.reverse();
+    }
+    out
+}
+
 /// The lines of `text`, each with its line end (CR LF kept).
 fn lines_of(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
@@ -372,12 +386,33 @@ fn lines_of(text: &str) -> Vec<&str> {
 
 /// Merge `mine` and `theirs`, two edits of `base`, by lines: each side's changes are kept
 /// where the other side left the lines as they were. Changes of both sides to the same
-/// lines, or to lines next to each other, are a [`Conflict`], unless they are the same.
+/// lines, or to lines next to each other, are a [`Conflict`], unless they are the same. So
+/// are changes near lines that repeat, where it is not sure which of them was changed: an
+/// entry added between two that start alike could else take the other side's change to the
+/// one below it.
 pub fn merge(base: &str, mine: &str, theirs: &str) -> Result<Merged, Conflict> {
     let b = lines_of(base);
     let (m, t) = (lines_of(mine), lines_of(theirs));
-    let mut all: Vec<(bool, Change)> = (changes(&b, &m).into_iter().map(|c| (false, c)))
-        .chain(changes(&b, &t).into_iter().map(|c| (true, c)))
+    let merged = put_together(&b, changes(&b, &m), changes(&b, &t), true)?;
+    let (m, t) = (changes_from_the_end(&b, &m), changes_from_the_end(&b, &t));
+    let line = t.first().map_or(1, |c| c.from + 1);
+    match put_together(&b, m, t, false) {
+        Ok(other) if other.text == merged.text => Ok(merged),
+        Ok(_) => Err(Conflict { line }),
+        Err(c) => Err(c),
+    }
+}
+
+/// `base` with the changes of both sides. Those that meet are a conflict; with `apart` also
+/// those that only stand next to each other.
+fn put_together(
+    b: &[&str],
+    mine: Vec<Change>,
+    theirs: Vec<Change>,
+    apart: bool,
+) -> Result<Merged, Conflict> {
+    let mut all: Vec<(bool, Change)> = (mine.into_iter().map(|c| (false, c)))
+        .chain(theirs.into_iter().map(|c| (true, c)))
         .collect();
     all.sort_by_key(|(theirs, c)| (c.from, c.to, *theirs));
     let mut out = String::new();
@@ -387,9 +422,15 @@ pub fn merge(base: &str, mine: &str, theirs: &str) -> Result<Merged, Conflict> {
     while i < all.len() {
         // The changes that touch each other: this one and those starting before its end.
         let mut j = i + 1;
-        let mut end = all[i].1.to;
-        while j < all.len() && all[j].1.from <= end {
-            end = end.max(all[j].1.to);
+        let (start, mut end) = (all[i].1.from, all[i].1.to);
+        while j < all.len() {
+            let c = &all[j].1;
+            // Two that add at one place touch in any case: nobody knows their order.
+            let both_add = c.to == start && end == start;
+            if c.from > end || (!apart && c.from == end && !both_add) {
+                break;
+            }
+            end = end.max(c.to);
             j += 1;
         }
         let group = &all[i..j];
@@ -416,6 +457,61 @@ pub fn merge(base: &str, mine: &str, theirs: &str) -> Result<Merged, Conflict> {
         text: out,
         theirs_lines,
     })
+}
+
+/// How many lines `new` has that `old` lacks, and `old` that `new` lacks: a changed line
+/// counts as both.
+pub fn added_and_removed(old: &str, new: &str) -> (usize, usize) {
+    let (a, b) = (lines_of(old), lines_of(new));
+    let same = same_lines(&a, &b).len();
+    (b.len() - same, a.len() - same)
+}
+
+/// `typed`, a text as a browser's text box gives it (each line ending in LF), with the line
+/// ends that `from`, the text it was filled with, has: each line kept from there its own, a
+/// new one that of the line before it, at the start that of the first line. So a line nobody
+/// touched keeps its bytes.
+pub fn with_line_ends_of(from: &str, typed: &str) -> String {
+    if !from.contains('\r') {
+        return typed.to_string();
+    }
+    let (mut texts, mut ends) = (Vec::new(), Vec::new());
+    let mut rest = from;
+    while !rest.is_empty() {
+        let at = rest.find(['\r', '\n']).unwrap_or(rest.len());
+        let end = match &rest[at..] {
+            r if r.starts_with("\r\n") => "\r\n",
+            r if r.starts_with('\r') => "\r",
+            r if r.starts_with('\n') => "\n",
+            _ => "",
+        };
+        texts.push(&rest[..at]);
+        ends.push(end);
+        rest = &rest[at + end.len()..];
+    }
+    let new: Vec<&str> = typed.split_terminator('\n').collect();
+    let mut kept = vec![None; new.len()];
+    for (o, n) in same_lines(&texts, &new) {
+        kept[n] = Some(ends[o]).filter(|e| !e.is_empty());
+    }
+    let mut last = ends[0];
+    let mut out = String::with_capacity(typed.len() + new.len());
+    for (k, line) in new.iter().enumerate() {
+        last = kept[k].unwrap_or(last);
+        out.push_str(line);
+        if k + 1 < new.len() || typed.ends_with('\n') {
+            out.push_str(last);
+        }
+    }
+    out
+}
+
+/// A text as a browser's text box holds it: every line ending in LF.
+pub fn in_text_box(text: &str) -> String {
+    match text.contains('\r') {
+        true => text.replace("\r\n", "\n").replace('\r', "\n"),
+        false => text.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -589,6 +685,74 @@ mod tests {
         assert_eq!(lines("a\n1\n2\n3\n4\nb\nc\n"), 4);
         assert_eq!(lines("a\nB\nB2\nc\n"), 2);
         assert_eq!(lines("a\n"), 2);
+    }
+
+    /// <tyr-item id="8feb488f-cba6-4dbe-86c8-ffeed1631e43" type="unittest">
+    /// An entry added between two that start alike is no safe merge with a change of the
+    /// lines they share: the change could end in the other entry. A paragraph added after one
+    /// that was changed, where only the empty line repeats, is one, and so are two entries
+    /// added in different places.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_merge_among_lines_that_repeat() {
+        let rule = |name: &str, from: &str| {
+            format!("  - name: {name}\n    review: true\n    from: [{from}]\n")
+        };
+        let of = |rules: &[String]| format!("links:\n{}", rules.concat());
+        let (test, analysis) = (rule("verifies", "test"), rule("verifies", "analysis"));
+        let base = of(&[test.clone(), analysis.clone()]);
+        // They add a rule between the two; I rename the second.
+        let theirs = of(&[test.clone(), rule("verifies", "review"), analysis.clone()]);
+        let mine = of(&[test.clone(), rule("analyses", "analysis")]);
+        assert!(merge(&base, &mine, &theirs).is_err());
+        assert!(merge(&base, &theirs, &mine).is_err());
+        // One added at the end stands in no other's way.
+        let theirs = of(&[test.clone(), analysis.clone(), rule("verifies", "review")]);
+        let mine = of(&[rule("tests", "test"), analysis.clone()]);
+        assert_eq!(
+            merge(&base, &mine, &theirs).unwrap().text,
+            of(&[rule("tests", "test"), analysis, rule("verifies", "review")])
+        );
+        let m = merge(
+            "One.\n\nTwo.\n",
+            "One, mine.\n\nTwo.\n",
+            "One.\n\nNew.\n\nTwo.\n",
+        );
+        assert_eq!(m.unwrap().text, "One, mine.\n\nNew.\n\nTwo.\n");
+    }
+
+    /// <tyr-item id="741deda6-d969-4cc6-ab78-e1e417653178" type="unittest">
+    /// A text from a browser's text box gets the line ends of the text the box was filled
+    /// with: unchanged it is that text byte for byte, with CR LF, CR, a mix of them, a byte
+    /// order mark, and with or without a last line end; a changed line keeps the others as they
+    /// were.
+    /// <tyr-link type="verifies" target="e7e9e35f-4f97-4b39-9ea1-54efe54e0585"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn line_ends_survive_a_text_box() {
+        for from in [
+            "a\r\nb\r\n",
+            "a\r\nb",
+            "\u{feff}a\r\nb\nc\rd\r\n\r\n",
+            "a\nb\n",
+            "",
+            "\r\n",
+        ] {
+            assert_eq!(with_line_ends_of(from, &in_text_box(from)), from);
+        }
+        let from = "a\r\nb\nc\r\nd";
+        assert_eq!(
+            with_line_ends_of(from, "a\nB\nnew\nc\nd"),
+            "a\r\nB\r\nnew\r\nc\r\nd"
+        );
+        assert_eq!(
+            with_line_ends_of(from, "a\nb\nc\nd\n"),
+            "a\r\nb\nc\r\nd\r\n"
+        );
+        assert_eq!(with_line_ends_of(from, "new\na\nb"), "new\r\na\r\nb");
+        assert_eq!(added_and_removed("a\nb\nc\n", "a\nB\nc\nd\n"), (2, 1));
+        assert_eq!(added_and_removed("a\n", "a\n"), (0, 0));
     }
 
     /// <tyr-item id="a4c29297-58b6-46b0-9273-d7f9a0995ae3" type="unittest">

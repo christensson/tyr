@@ -2134,7 +2134,7 @@ pub fn text_editor_read(
 
 /// What the editor does when the item changed while it is open ([`on_change`]).
 #[derive(Debug, PartialEq)]
-enum Follow {
+pub(crate) enum Follow {
     /// Nothing typed: take theirs.
     Take,
     /// Theirs left the edited text as it was: only the hash moves.
@@ -2151,7 +2151,13 @@ enum Follow {
 /// whose start is not known), `now` the text on disk now. A restored draft of the item's
 /// text is never rebased or merged: what it started from is not known. What was typed is on
 /// disk already where the editor was closed while it was saved: nothing to choose.
-fn on_change(text: &str, orig: &str, started: Option<&str>, now: &str, field: bool) -> Follow {
+pub(crate) fn on_change(
+    text: &str,
+    orig: &str,
+    started: Option<&str>,
+    now: &str,
+    field: bool,
+) -> Follow {
     if text == orig || text == now {
         return Follow::Take;
     }
@@ -2166,7 +2172,7 @@ fn on_change(text: &str, orig: &str, started: Option<&str>, now: &str, field: bo
 
 /// How many of their lines Keep mine drops: their changes since the typing started, or,
 /// for a restored draft, the lines where theirs differs from mine.
-fn dropped(started: Option<&str>, mine: &str, theirs: &str) -> usize {
+pub(crate) fn dropped(started: Option<&str>, mine: &str, theirs: &str) -> usize {
     let from = started.unwrap_or(mine);
     tyr_core::diff::merge(from, from, theirs).map_or(0, |m| m.theirs_lines)
 }

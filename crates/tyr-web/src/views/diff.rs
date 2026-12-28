@@ -111,6 +111,23 @@ fn diff_hunk(h: &Value, side: bool) -> AnyView {
     .into_any()
 }
 
+/// What `new` changed in `old`: the changed lines, the words in them marked, with three lines
+/// around each.
+pub(crate) fn hunks_view(old: &str, new: &str) -> AnyView {
+    let hunks = tyr_core::diff::hunks(old, new, &Default::default());
+    if hunks.is_empty() {
+        let same = match old == new {
+            true => "Nothing.",
+            false => "Only how its lines end.",
+        };
+        return view! { <p class="muted">{same}</p> }.into_any();
+    }
+    (hunks.iter())
+        .map(|h| diff_hunk(&serde_json::to_value(h).unwrap_or_default(), false))
+        .collect_view()
+        .into_any()
+}
+
 /// Whether diffs are shown side by side now: as chosen, else when the diff is wide; never
 /// in a narrow window.
 pub fn diff_side_now() -> bool {

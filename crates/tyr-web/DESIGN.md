@@ -634,6 +634,19 @@ are HTML text set at once (`model/cards.rs`, every name escaped), not a view per
 which would cost the wasm dearly. A model that does not load
 shows its error and a link to the Source.
 
+**Two people change the model** (`model/both.rs`, SW-WEB-71). `Edit` is the text being edited and
+the one place that decides: `follow` takes the file as it is now, as `edit::on_change` decides for
+an item's text (Take, Rebase, Merged, Ask), whoever brought it: the project's change or a refused
+Save. The words and the buttons are the item's: a `.notice.both` over the text for what was merged
+("Save writes both") and one for what Keep mine undoes, which stands until the text is saved or
+dropped, each with its number of lines; a `.banner` with Compare, Keep mine and Use theirs
+while the user has to choose, Save off meanwhile. **Compare** is of lines, not of words as for an item
+(`wdiff` gives up on a text of a model's length): two columns of hunks as the Log draws them, They
+changed and You changed, in `.lines` of at most 300 px, stacked in a pane under 760 px. The draft
+keeps where it started, what was merged and what is undone, beside the hash. A text box knows only
+LF: `Edit::text` always has the file's own line ends (`diff::with_line_ends_of`). When the text is
+changed under the user, `caret.rs` keeps the caret, the selection and the lines in sight at the same text.
+
 - **Making items of text** (`itemize.rs`, ADR 0039): Document draws an editable part's
   prose block by block (`prose_blocks`, `part`), each block's first element `data-b` and a
   handle before it (`.blk-h`, Lucide square-dashed-text, "choose this text": the click

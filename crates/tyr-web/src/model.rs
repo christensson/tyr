@@ -2,7 +2,7 @@
 //! `tyr-model.yaml` allows (`summary.rs`: the trace, the coverage rules; `cards.rs`: the
 //! item type cards, link types, externals, documents, autolinks, layouts) and the Source,
 //! the file as written, edited with `edit_model`: checked before it is written, and
-//! refused when the file changed meanwhile.
+//! refused when the file changed meanwhile, whose change is then merged (`both.rs`).
 
 use crate::prelude::*;
 use leptos::task::spawn_local;
@@ -14,8 +14,11 @@ use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
 use crate::leave::Leave;
 use crate::state::{Persp, store};
+use both::Edit;
 
+mod both;
 mod cards;
+mod caret;
 mod diagram;
 pub(crate) mod rows;
 pub mod summary;
@@ -120,8 +123,8 @@ fn checked(r: &Result<Value, api::ApiError>) -> (String, bool) {
     }
 }
 
-/// Said when the file is another than the one the edit started from.
-const CHANGED: &str = "tyr-model.yaml changed since you opened it.";
+/// Said of a refused save, once their change was looked at.
+const REFUSED: &str = "Not saved: tyr-model.yaml had changed. Save again to write your text.";
 
 pub fn model() -> AnyView {
     let s = store();
@@ -159,24 +162,26 @@ pub fn model() -> AnyView {
         let _ = (s.rev.get(), broken.get(), again.get());
         async move { api::read(&p, "model", json!({"raw": true})).await }
     });
-    // The text being edited, the hash of the file it started from, and the last check.
-    let draft = RwSignal::new(None::<(String, String)>);
+    // The text being edited, with what it started from, and the last check.
+    let draft = RwSignal::new(None::<Edit>);
     // It is one from before.
     let restored = RwSignal::new(false);
-    // The text the editor was opened on; not known of one from before.
-    let opened = StoredValue::new(None::<String>);
     let leave = Leave::new();
     let editing = crate::effects::memo(move || draft.with(Option::is_some));
     let verdict = RwSignal::new(None::<(String, bool)>);
-    // The file changed since the draft started: its text and hash, for Keep mine / Use theirs.
-    let theirs = RwSignal::new(None::<(String, String)>);
+    // The file as last read from the disk that was looked at: an older answer that is still
+    // there is no change.
+    let seen = StoredValue::new(String::new());
     let busy = RwSignal::new(false);
     // What is busy: saving (Save), else checking (Check).
     let saving = RwSignal::new(false);
     let fetch_raw = move |then: Box<dyn FnOnce(String, String)>| {
         let p = s.project();
         spawn_local(async move {
-            if let Ok(v) = api::read(&p, "model", json!({"raw": true})).await {
+            // The answer for a project no longer shown is nobody's.
+            if let Ok(v) = api::read(&p, "model", json!({"raw": true})).await
+                && s.project() == p
+            {
                 then(
                     v["text"].as_str().unwrap_or("").to_string(),
                     v["hash"].as_str().unwrap_or("").to_string(),
@@ -189,8 +194,7 @@ pub fn model() -> AnyView {
     crate::effects::effect(move || {
         let (p, writable) = of.get();
         let before = drafts::open(&p, &Of::Model).filter(|_| writable);
-        opened.set_value(None);
-        theirs.set(None);
+        seen.set_value(String::new());
         verdict.set(None);
         leave.stay();
         restored.set(before.is_some());
@@ -199,32 +203,20 @@ pub fn model() -> AnyView {
             r.view = Some("source".to_string());
             s.go_replace(r);
         }
-        draft.set(before.map(|d| (d.text, d.base)));
+        draft.set(before.map(Edit::of_draft));
     });
-    // Nothing was typed: as opened, or as the file is now.
-    let untouched = move || {
-        let now = raw.with_untracked(|r| match r {
-            Some(Ok(v)) => v["text"].as_str().map(str::to_string),
-            _ => None,
-        });
-        draft.with_untracked(|d| {
-            d.as_ref().is_none_or(|(t, _)| {
-                opened.with_value(|o| o.as_ref() == Some(t)) || now.as_ref() == Some(t)
-            })
-        })
-    };
+    let untouched = move || draft.with_untracked(|d| d.as_ref().is_none_or(Edit::untouched));
     // What is typed is kept until it is saved or dropped.
     let kept = move || {
         let p = s.project();
-        match draft.get_untracked() {
-            Some((text, hash)) if !untouched() => drafts::keep(&p, &Of::Model, &hash, &text),
+        draft.with_untracked(|d| match d {
+            Some(d) if !d.untouched() => drafts::keep(&p, &Of::Model, &d.kept(), &d.text),
             _ => drafts::drop(&p, &Of::Model),
-        }
+        });
     };
     let to_edit = || crate::keyboard::after(&[&crate::keyboard::opener(&Of::Model.key())]);
     let drop_it = move || {
         draft.set(None);
-        theirs.set(None);
         verdict.set(None);
         restored.set(false);
         drafts::drop(&s.project(), &Of::Model);
@@ -243,17 +235,42 @@ pub fn model() -> AnyView {
     let start = move || {
         show_view(true);
         fetch_raw(Box::new(move |text, hash| {
-            let _ = verdict.try_set(None);
-            let _ = theirs.try_set(None);
-            let _ = restored.try_set(false);
-            opened.try_update_value(|o| *o = Some(text.clone()));
-            let _ = draft.try_set(Some((text, hash)));
-            typing();
+            // Asked twice, the first answer is typed in already.
+            if draft.try_with_untracked(Option::is_none) == Some(true) {
+                verdict.set(None);
+                restored.set(false);
+                draft.set(Some(Edit::start(text, hash)));
+                typing();
+            }
         }));
     };
-    // The file changed while it is edited: said at once, not first when it is saved. A text
-    // nothing was typed in follows the file.
+    // Another text in the editor, the caret where it was.
+    let changed = move |d: Edit| {
+        let was = draft.with_untracked(|w| w.as_ref().map(|w| w.text.clone()));
+        if let Some(was) = was.filter(|w| *w != d.text) {
+            caret::put_text(&was, &d.text);
+            // It was about the text before.
+            verdict.set(None);
+        }
+        draft.set(Some(d));
+        kept();
+    };
+    // The file is `now`: their change is taken in, merged or asked about.
+    let follow = move |now: String, hash: String| {
+        if let Some(mut d) = draft.try_get_untracked().flatten() {
+            let was = d.clone();
+            d.follow(now, hash);
+            if d != was {
+                changed(d);
+            }
+        }
+    };
+    // The file changed while it is edited: said at once, not first when it is saved. What a
+    // save writes comes back as a change too: looked at once it has answered.
     crate::effects::effect(move || {
+        if busy.get() {
+            return;
+        }
         let Some((t, h)) = raw.with(|r| match r {
             Some(Ok(v)) => Some((
                 v["text"].as_str().unwrap_or("").to_string(),
@@ -263,51 +280,58 @@ pub fn model() -> AnyView {
         }) else {
             return;
         };
-        let Some((mine, base)) = draft.get_untracked() else {
-            return;
-        };
-        if base == h || busy.get_untracked() {
-            return;
-        }
-        if mine == t || untouched() {
-            opened.set_value(Some(t.clone()));
-            theirs.set(None);
-            draft.set(Some((t, h)));
-            kept();
-        } else if opened.with_value(|o| o.as_ref() == Some(&t)) {
-            // The text it started from, written again: saved here while more was typed.
-            theirs.set(None);
-            draft.set(Some((mine, h)));
-            kept();
-        } else {
-            verdict.set(Some((CHANGED.into(), true)));
-            theirs.set(Some((t, h)));
+        if seen.with_value(|s| *s != h) {
+            seen.set_value(h.clone());
+            follow(t, h);
         }
     });
+    let chosen = Callback::new(move |mine: bool| {
+        if let Some(mut d) = draft.get_untracked() {
+            match mine {
+                true => d.keep_mine(),
+                false => d.use_theirs(),
+            }
+            changed(d);
+            typing();
+        }
+    });
+    // Save waits for the choice.
+    let asks = crate::effects::memo(move || {
+        draft.with(|d| d.as_ref().is_some_and(|d| d.theirs.is_some()))
+    });
     let run = move |write: bool| {
-        let Some((text, hash)) = draft.get_untracked() else {
+        let Some(d) = draft.get_untracked() else {
             return;
         };
-        if busy.get_untracked() {
+        if busy.get_untracked() || (write && d.theirs.is_some()) {
             return;
         }
+        let (text, hash) = (d.text, d.base);
         let p = s.project();
         busy.set(true);
         saving.set(write);
         leave.stay();
         let (sent, on_disk) = (drafts::load(&p, &Of::Model), text.clone());
-        let args = json!({"content": text, "expected": hash, "check": !write});
+        let args = match write {
+            true => json!({"content": text, "expected": hash}),
+            // Of the text alone, whatever the file holds by now.
+            false => json!({"content": text, "check": true}),
+        };
         if write {
             spawn_local(async move {
                 let r = api::read(&p, "edit_model", args).await;
                 s.waited();
                 // More was typed meanwhile: it goes on, from the text just written.
-                let more = draft
-                    .try_get_untracked()
-                    .flatten()
-                    .filter(|d| d.0 != on_disk);
-                if more.is_some() && r.is_ok() {
-                    opened.try_set_value(Some(on_disk));
+                // Of another project, gone to meanwhile, nothing here is touched.
+                let here = s.project() == p;
+                let mut more = false;
+                if r.is_ok() && here {
+                    draft.try_update(|d| {
+                        if let Some(d) = d.as_mut().filter(|d| d.text != on_disk) {
+                            d.saved(on_disk);
+                            more = true;
+                        }
+                    });
                 }
                 let _ = busy.try_set(false);
                 match r {
@@ -328,19 +352,26 @@ pub fn model() -> AnyView {
                         // Types and fields the forms offer come from the model.
                         st.model_changed();
                         drafts::saved(&p, &Of::Model, sent.as_ref());
-                        if more.is_none() {
+                        if here && !more {
                             let _ = draft.try_set(None);
                             to_edit();
                         }
-                        let _ = theirs.try_set(None);
-                        let _ = restored.try_set(false);
+                        if here {
+                            let _ = verdict.try_set(None);
+                            let _ = restored.try_set(false);
+                        }
                         again.update(|n| *n += 1);
                     }
+                    _ if !here => {}
                     Err(e) if e.kind == "conflict" => {
-                        let _ = verdict.try_set(Some((CHANGED.into(), true)));
+                        let _ = verdict.try_set(Some((e.message, true)));
                         typing();
                         fetch_raw(Box::new(move |t, h| {
-                            let _ = theirs.try_set(Some((t, h)));
+                            follow(t, h);
+                            // The banner says it where the user has to choose.
+                            let said = (!asks.try_get_untracked().unwrap_or(true))
+                                .then(|| (REFUSED.to_string(), true));
+                            let _ = verdict.try_set(said);
                         }));
                     }
                     Err(e) => {
@@ -353,7 +384,11 @@ pub fn model() -> AnyView {
             spawn_local(async move {
                 let r = api::read(&p, "edit_model", args).await;
                 let _ = busy.try_set(false);
-                let _ = verdict.try_set(Some(checked(&r)));
+                // Of the text as it was sent.
+                let same = |d: &Option<Edit>| d.as_ref().is_some_and(|d| d.text == on_disk);
+                if draft.try_with_untracked(same) == Some(true) {
+                    let _ = verdict.try_set(Some(checked(&r)));
+                }
                 typing();
             });
         }
@@ -400,14 +435,14 @@ pub fn model() -> AnyView {
                     view! {
                         <div class="model-editor" data-form=Of::Model.key() on:keydown=on_key>
                             {part(move || restored.get().then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> }))}
+                            {both::notices(draft, chosen)}
                             <textarea class="source" rows="30" spellcheck="false" aria-label="tyr-model.yaml"
-                                prop:value=move || draft.with(|d| d.as_ref().map(|d| d.0.clone()).unwrap_or_default())
+                                prop:value=move || draft.with(|d| d.as_ref().map(|d| tyr_core::diff::in_text_box(&d.text)).unwrap_or_default())
                                 on:input=move |ev| {
                                     let t = event_target_value(&ev);
-                                    draft.update(|d| if let Some(d) = d { d.0 = t; });
+                                    draft.update(|d| if let Some(d) = d { d.typed(&t); });
                                     leave.stay();
-                                    // That the file changed stands until it is chosen.
-                                    if theirs.with_untracked(Option::is_none) { verdict.set(None); }
+                                    verdict.set(None);
                                     kept();
                                 }></textarea>
                             <div role="status" aria-live="polite">
@@ -415,38 +450,15 @@ pub fn model() -> AnyView {
                                     <pre class=if err { "verdict error-text" } else { "verdict" }>{crate::shell::said(&t)}</pre>
                                 }))}
                             </div>
-                            {part(move || theirs.get().map(|(t, h)| {
-                                let (t2, h2) = (t.clone(), h.clone());
-                                view! {
-                                    <div class="actions">
-                                        <button on:click=move |_| {
-                                            draft.update(|d| if let Some(d) = d { d.1 = h.clone(); });
-                                            kept();
-                                            theirs.set(None);
-                                            verdict.set(None);
-                                            typing();
-                                        } title="Save your text over the file as it is now">"Keep mine"</button>
-                                        <button on:click=move |_| {
-                                            theirs.set(None);
-                                            verdict.set(None);
-                                            opened.set_value(Some(t2.clone()));
-                                            draft.set(Some((t2.clone(), h2.clone())));
-                                            kept();
-                                            typing();
-                                        } title="Drop your changes and edit the file as it is now">"Use theirs"</button>
-                                    </div>
-                                    <details><summary>"The file now"</summary><pre class="source">{t}</pre></details>
-                                }
-                            }))}
                             <div class="actions">
                                 <button prop:disabled=move || busy.get() aria-busy=move || (busy.get() && !saving.get()).to_string() on:click=move |_| run(false)
                                     title="Validate without writing: tyr model --check">{part(move || (busy.get() && !saving.get()).then(crate::icons::spinner))}"Check"</button>
-                                <button class="primary" prop:disabled=move || busy.get() aria-busy=move || (busy.get() && saving.get()).to_string() on:click=move |_| run(true)
+                                <button class="primary" prop:disabled=move || busy.get() || asks.get() aria-busy=move || (busy.get() && saving.get()).to_string() on:click=move |_| run(true)
                                     title="Write it when it is a valid model (Ctrl+Enter)">{part(move || (busy.get() && saving.get()).then(crate::icons::spinner))}"Save"</button>
                                 <button prop:disabled=move || busy.get() on:click=move |_| out() title="Drop your changes">"Cancel"</button>
                                 {leave.note("")}
                             </div>
-                            <p class="muted">"It is written only when the whole file is a valid model, and refused when the file changed since you opened it."</p>
+                            <p class="muted">"It is written only when the whole file is a valid model. When somebody else changes the file meanwhile, both changes are kept, or you choose."</p>
                         </div>
                     }.into_any()
                 } else {

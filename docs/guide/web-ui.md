@@ -478,8 +478,12 @@ from**; a field `added here`, a key's `type set here`), the link type (`taken`) 
 what was left out of a link type, the external project.
 
 The **Source** is the file as written. **Edit** changes it as text: **Check** validates it
-without writing, and **Save** writes only a valid model, refused when the file changed since
-you opened it, with **Keep mine** and **Use theirs** (`tyr model --replace`). An edit not
+without writing, and **Save** writes only a valid model. When somebody else changes the file
+meanwhile, changes to other lines are merged into your text, with a notice; where you both
+changed the same lines, choose with **Compare**, **Keep mine** and **Use theirs**, as [for an
+item](#when-someone-else-changed-it). **Compare** shows the lines each of you changed, also
+after a merge, and after **Keep mine** the editor says what saving undoes. A save refused
+because the file changed does the same: you save again. An edit not
 saved stays, wherever you go and after a reload: a dot on **Model** says so, and `8` goes on
 with it. `Escape` and **Cancel** ask once more before they drop what you typed. A model left broken on disk
 can be repaired there; the Summary shows the error with a link to it.
@@ -759,7 +763,8 @@ together after a question.
 
 Each write sends the item's hash as read, so a change an agent made meanwhile is never
 overwritten. A change to other lines than yours (their new title while you edit the body) is
-merged into your text, with a notice saying so; a change that left the text as it was is
+merged into your text, with a notice saying so (you choose where lines repeat so that it isn't
+sure which of them was changed); a change that left the text as it was is
 taken in silently.
 
 Where both changed the same lines the editor shows who changed the item, with **Compare**,
