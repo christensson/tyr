@@ -230,6 +230,20 @@ Beside a link to review, both UIs shall show its target in the same parts and or
 ```
 
 ```xml tyr
+<tyr-item id="323bbe47-a380-4b78-b5ba-6d8528ec1bb5" type="sw-req" status="implemented">
+```
+
+### The second answer to a review
+
+Beside marking a link reviewed, both UIs' Review shall offer the answer no: a short menu of what to do now, with its words, letters and order from the core: change the title of the item the link is written in, change its text, change the target, remove the link (saying that this ends the trace), or leave the link as it is and go on. Each shall open the action that exists for the same thing, where one exists under its letter in the actions menu; removing shall ask first which link, the one judged being chosen. Leaving it shall write nothing and select the next link: that the link stays suspect, or unreviewed, is the record, which `tyr check` and `tyr review --list --strict` go on reporting, and nothing says that somebody answered no. What cannot be done, in a read-only session or for a target of another project, shall say why.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-33</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="ce20e746-d2fa-4c42-b096-04a33011d54e" type="sw-req" status="implemented">
 ```
 

@@ -19,7 +19,7 @@ impl App {
             .and_then(|d| d.title.as_ref()))
         .or_else(|| model.file_type_for(&it.path)?.title.as_ref());
         match source {
-            Some(TitleSource::Field(name)) => Some(format!("it is the field {name}: s sets it")),
+            Some(TitleSource::Field(name)) => Some(format!("it is the field {name}: space s sets it")),
             _ if it.title.is_empty() => Some("it has no title".into()),
             _ => None,
         }

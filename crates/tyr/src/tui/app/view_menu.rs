@@ -162,6 +162,7 @@ impl App {
             items,
             selected: 0,
             many: false,
+            no: false,
         });
     }
 

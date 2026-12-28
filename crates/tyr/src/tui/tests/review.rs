@@ -354,3 +354,163 @@ fn review_on_narrow_screens() {
     press(&mut app, KeyCode::Char('t'));
     assert!(!screen(&app, 70, 40).contains("links to review"));
 }
+
+/// <tyr-item id="7903a7b1-3926-473c-8a06-40622aed1839" type="unittest">
+/// `x` in Review offers what to do about a link that does not hold: its item's title or text,
+/// the target, taking the link out, or going on; each opens the action that exists, the
+/// target's in Browse, from where Esc comes back to the same link, and the question which link
+/// to remove stands at the one judged. Going on writes nothing, says that the link stays
+/// suspect and selects the next one, at the last one says so. Esc closes the menu.
+/// <tyr-link type="verifies" target="323bbe47-a380-4b78-b5ba-6d8528ec1bb5"></tyr-link>
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_offers_what_to_do() {
+    let (d, mut app) = kettle(false).unwrap();
+    let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    let files = || [read("boil.cpp"), read("power.py"), read("kettle.md")];
+    let before = files();
+    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('x'));
+    let m = menu(&app).clone();
+    assert_eq!(m.title, "No: b0110001 verifies → K-7");
+    let rows: Vec<(char, &str)> = (m.items.iter())
+        .map(|i| (i.key, i.label.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ('T', "change the title of b0110001"),
+            ('e', "change the text of b0110001"),
+            ('C', "change K-7"),
+            ('x', "remove the link, which ends this trace"),
+            ('g', "leave it suspect and go on"),
+        ]
+    );
+    assert!(m.items.iter().all(|i| i.blocked.is_none()));
+    assert!(screen(&app, 70, 30).contains("remove the link, which ends this trace"));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Browse));
+
+    // Go on: the next link, then the last one; no byte written.
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(app.status, "b0110001 verifies → K-7 stays suspect");
+    assert_eq!(rev(&app).current().unwrap().item.name(), "b0110002");
+    assert!(screen(&app, 160, 40).contains("def test_whole"));
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(
+        app.status,
+        "b0110002 verifies → K-7 stays suspect; it is the last one"
+    );
+    assert_eq!(files(), before);
+    assert_eq!(rev(&app).links.len(), 2);
+
+    // The text, in the editor, at the item.
+    press(&mut app, KeyCode::Char('x'));
+    match app.handle_key(key(KeyCode::Char('e'))) {
+        Action::Edit(path, line, _) => assert!(path.ends_with("power.py") && line == 1),
+        a => panic!("{a:?}"),
+    }
+    // The title.
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('T'));
+    assert!(screen(&app, 160, 40).contains("Title of b0110002"));
+    press(&mut app, KeyCode::Esc);
+
+    // The target's own actions, in Browse; back at the same link.
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('C'));
+    assert_eq!(app.perspective, super::app::Perspective::Browse);
+    assert_eq!(menu(&app).title, "Actions for K-7");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.perspective, super::app::Perspective::Review);
+    assert_eq!(rev(&app).current().unwrap().item.name(), "b0110002");
+
+    // Taking the link out: the one judged is chosen among the item's links.
+    let other = "0ec10000-0000-4000-8000-000000000001";
+    let two = read("power.py").replacen(
+        "# <tyr-link",
+        &format!("# <tyr-link type=\"verifies\" target=\"{other}\" reviewed=\"v2:sha256:00000000\"/>\n# <tyr-link"),
+        1,
+    );
+    std::fs::write(d.path().join("power.py"), two).unwrap();
+    let more = format!(
+        "\n```xml tyr\n<tyr-item id=\"{other}\" type=\"requirement\">\n```\n\n### Another\n\nIt shall.\n\n\
+         ```xml tyr\n<tyr-field name=\"key\">K-8</tyr-field>\n</tyr-item>\n```\n"
+    );
+    std::fs::write(d.path().join("kettle.md"), read("kettle.md") + &more).unwrap();
+    app.reload().unwrap();
+    app.load();
+    let l = rev(&app).current().unwrap();
+    assert_eq!(
+        (l.item.name(), l.target.name()),
+        ("b0110002".into(), "K-7".into())
+    );
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('x'));
+    let Mode::Wizard(w) = &app.mode else {
+        panic!("{}", app.status)
+    };
+    let app::Prompt::Pick(p) = &w.prompt else {
+        panic!("no choice")
+    };
+    assert_eq!((p.options.len(), p.selected), (2, 1));
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.starts_with("removed verifies K-7"),
+        "{}",
+        app.status
+    );
+    assert!(read("power.py").contains(other));
+    app.load();
+    assert!(!review_rows(&app).contains(&"b0110002 verifies K-7".to_string()));
+}
+
+/// <tyr-item id="d447f1a3-3583-404b-9fc0-b0802310c243" type="unittest">
+/// In a read-only session `x` in Review offers going on alone, selected at once; the other
+/// answers say why not. A target in another project is not changed from here either, and a
+/// link never reviewed is left unreviewed. With nothing to review `x` says so.
+/// <tyr-link type="verifies" target="323bbe47-a380-4b78-b5ba-6d8528ec1bb5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_where_nothing_may_be_written() {
+    let (d, _) = kettle(false).unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+    let mut app = App::new(ws, Some(BOIL)).unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('x'));
+    let m = menu(&app).clone();
+    let free: Vec<char> = (m.items.iter().filter(|i| i.blocked.is_none()))
+        .map(|i| i.key)
+        .collect();
+    assert_eq!((free, m.selected), (vec!['g'], 4));
+    press(&mut app, KeyCode::Char('x'));
+    assert!(app.status.contains("read-only"), "{}", app.status);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(rev(&app).current().unwrap().item.name(), "b0110002");
+
+    let (d, mut app) = example();
+    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Char('x'));
+    assert_eq!(app.status, "nothing to review");
+    let sys = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&sys).unwrap();
+    let start = text.find(" reviewed=\"").unwrap();
+    let end = start + 11 + text[start + 11..].find('"').unwrap() + 1;
+    std::fs::write(&sys, format!("{}{}", &text[..start], &text[end..])).unwrap();
+    app.reload().unwrap();
+    app.load();
+    let l = rev(&app).current().unwrap();
+    assert!(
+        l.target.project.is_some() && l.state == "unreviewed",
+        "{l:?}"
+    );
+    press(&mut app, KeyCode::Char('x'));
+    let m = menu(&app);
+    assert_eq!(m.items[4].label, "leave it unreviewed and go on");
+    let why = m.items[2].blocked.as_deref().unwrap();
+    assert!(why.contains("belongs to project"), "{why}");
+}

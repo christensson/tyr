@@ -2455,7 +2455,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             RevPane::List => ("↑↓", "link"),
             _ => ("↑↓", "scroll"),
         };
-        let mut keys: Vec<(&str, &str)> = vec![("R", "mark reviewed"), first];
+        let mut keys: Vec<(&str, &str)> = vec![("R", "mark reviewed"), ("x", "no…"), first];
         let diff = r.diff.as_ref().filter(|_| r.pane == RevPane::Diff);
         if diff.is_some() {
             keys.extend([("n N", "next/prev change"), ("s", "side by side/inline")]);
@@ -3698,6 +3698,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  R             mark the selected link reviewed (as tyr review ITEM --to\n",
             "                TARGET --link TYPE) and go to the next one; not when the target\n",
             "                changed while you read it: its new text is shown, look again\n",
+            "  x             the link does not hold: change the item or the target, remove\n",
+            "                the link, or leave it suspect and go on (writes nothing)\n",
             "  enter         go to the item the link is written in, in Browse\n",
             "  d             the target in the Log, the version it was reviewed against\n",
             "                marked\n",

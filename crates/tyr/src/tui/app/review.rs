@@ -71,6 +71,10 @@ impl App {
                 return Some(Action::None);
             }
             KeyCode::Char('R') => return Some(self.review_one()),
+            KeyCode::Char('x') => {
+                self.open_no();
+                return Some(Action::None);
+            }
             KeyCode::Enter => return Some(self.go_to_reviewed()),
             KeyCode::Char('d') => return Some(self.review_log()),
             // The text rendered or plain, in the item pane, the target and the diff.
@@ -217,6 +221,115 @@ impl App {
             }
         };
         self.status = self.after_write(msg);
+        Action::Load
+    }
+
+    /// The other answer (`x`): what there is to do about the selected link when it does not
+    /// hold. Each entry is an action that exists; where nothing may be written, only going on.
+    fn open_no(&mut self) {
+        use tyr_core::api::review::card::{ANSWERS, Answer};
+        let Some(l) = self.rev.as_ref().and_then(|r| r.current()).cloned() else {
+            self.status = "nothing to review".into();
+            return;
+        };
+        let (item, to) = (super::review::name(&l.item), super::review::name(&l.target));
+        let blocked = |a: Answer| match a {
+            Answer::Leave => None,
+            Answer::Title => self.focus.and_then(|f| self.title_blocked(f)),
+            Answer::Text | Answer::Unlink => self.write_blocked(),
+            Answer::Target if self.ws.access() == tyr_core::api::Access::ReadOnly => {
+                Some(self.read_only())
+            }
+            Answer::Target => (l.target.project.as_deref()).map(|p| self.change_elsewhere(p)),
+        };
+        let items: Vec<MenuItem> = (ANSWERS.iter())
+            .map(|&a| MenuItem {
+                on: None,
+                key: a.key(),
+                label: a.words(&item, &to, l.state == "suspect"),
+                blocked: blocked(a),
+            })
+            .collect();
+        self.mode = Mode::Actions(ActionsMenu {
+            title: format!("No: {item} {} → {to}", l.link_type),
+            selected: items.iter().position(|i| i.blocked.is_none()).unwrap_or(0),
+            items,
+            many: false,
+            no: true,
+        });
+    }
+
+    /// Do what answer `c` of [`App::open_no`] says.
+    pub(super) fn answer_no(&mut self, c: char) -> Action {
+        use tyr_core::api::review::card::{ANSWERS, Answer};
+        let answer = ANSWERS.into_iter().find(|a| a.key() == c);
+        let (Some(answer), Some(l)) =
+            (answer, self.rev.as_ref().and_then(|r| r.current()).cloned())
+        else {
+            return Action::None;
+        };
+        match answer {
+            Answer::Title => self.start(WizardKind::Title),
+            Answer::Text => return self.edit_selected(),
+            // Its own actions, in Browse, where it is the item looked at; Esc comes back.
+            Answer::Target => {
+                let Some(t) = self.by_id(&l.target.id) else {
+                    return Action::None;
+                };
+                self.set_focus_ref(t, true);
+                let action = self.set_perspective(Perspective::Browse);
+                self.open_actions();
+                return action;
+            }
+            Answer::Unlink => {
+                self.start(WizardKind::Unlink);
+                self.choose_link(&l.link_type, &l.target.id);
+            }
+            Answer::Leave => return self.leave_link(&l),
+        }
+        Action::None
+    }
+
+    /// Select the link of type `ty` to `target` in the question which link to remove, so that
+    /// Enter answers with the one judged.
+    fn choose_link(&mut self, ty: &str, target: &str) {
+        let same = |value: &str| {
+            let Some((t, to)) = value.split_once('\t') else {
+                return false;
+            };
+            t == ty && (self.ws.resolve_any(to)).is_ok_and(|r| self.ws.item_ref(r).id == target)
+        };
+        let at = match &self.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                Prompt::Pick(p) => (p.filtered.iter()).position(|&i| same(&p.options[i].value)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let (Some(at), Mode::Wizard(w)) = (at, &mut self.mode)
+            && let Prompt::Pick(p) = &mut w.prompt
+        {
+            p.selected = at;
+        }
+    }
+
+    /// Leave link `l` as it is, writing nothing, and go to the next one.
+    fn leave_link(&mut self, l: &tyr_core::api::review::ReviewLink) -> Action {
+        let link = format!(
+            "{} {} → {}",
+            super::review::name(&l.item),
+            l.link_type,
+            super::review::name(&l.target)
+        );
+        let moved = self.rev.as_mut().is_some_and(|r| r.step(1));
+        self.status = match moved {
+            true => format!("{link} stays {}", l.state),
+            false => format!("{link} stays {}; it is the last one", l.state),
+        };
+        if !moved {
+            return Action::None;
+        }
+        self.follow_review();
         Action::Load
     }
 

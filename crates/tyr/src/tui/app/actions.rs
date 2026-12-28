@@ -260,6 +260,7 @@ impl App {
             items,
             selected: 0,
             many: false,
+            no: false,
         });
     }
 
@@ -302,6 +303,7 @@ impl App {
             items,
             selected: 0,
             many: false,
+            no: false,
         });
     }
 
@@ -358,6 +360,7 @@ impl App {
             ],
             selected: 0,
             many: false,
+            no: false,
         });
     }
 
@@ -386,6 +389,9 @@ impl App {
             self.status = why;
             self.mode = Mode::Actions(m);
             return Action::None;
+        }
+        if m.no {
+            return self.answer_no(c);
         }
         if m.many {
             match c {

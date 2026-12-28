@@ -107,6 +107,52 @@ pub fn parts(target: &Target, judged: &str) -> Vec<Part> {
     out
 }
 
+/// What there is to do when the answer is no: the link stays as it is and CI goes on seeing
+/// it; nothing records the no itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Title,
+    Text,
+    Target,
+    Unlink,
+    Leave,
+}
+
+/// The answers, in the order both UIs offer them.
+pub const ANSWERS: [Answer; 5] = [
+    Answer::Title,
+    Answer::Text,
+    Answer::Target,
+    Answer::Unlink,
+    Answer::Leave,
+];
+
+impl Answer {
+    /// Its letter: the one the actions menu has for the same, else one it does not use.
+    pub fn key(self) -> char {
+        match self {
+            Answer::Title => 'T',
+            Answer::Text => 'e',
+            Answer::Target => 'C',
+            Answer::Unlink => 'x',
+            Answer::Leave => 'g',
+        }
+    }
+
+    /// What it does with the link from `item` to `target` (their names), a `suspect` one or
+    /// one never reviewed.
+    pub fn words(self, item: &str, target: &str, suspect: bool) -> String {
+        match self {
+            Answer::Title => format!("change the title of {item}"),
+            Answer::Text => format!("change the text of {item}"),
+            Answer::Target => format!("change {target}"),
+            Answer::Unlink => "remove the link, which ends this trace".to_string(),
+            Answer::Leave if suspect => "leave it suspect and go on".to_string(),
+            Answer::Leave => "leave it unreviewed and go on".to_string(),
+        }
+    }
+}
+
 /// The state of a link as Review writes it at the end of its row: `reviewed`, `suspect` or
 /// `unreviewed`; nothing for a link that is not reviewed.
 pub fn state(link: Option<crate::review::LinkReview>) -> &'static str {

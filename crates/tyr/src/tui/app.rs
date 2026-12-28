@@ -663,6 +663,8 @@ pub struct ActionsMenu {
     pub selected: usize,
     /// The actions are for the items chosen in Search together.
     pub many: bool,
+    /// The answers to a link that does not hold any more (`x` in Review).
+    pub no: bool,
 }
 
 #[derive(Debug, Clone)]
