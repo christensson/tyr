@@ -91,6 +91,10 @@ links as *suspect* until someone confirms them.
   not known). Reading by more than one model names no wrong version: equal
   fingerprints mean equal content. One that does not load is passed over, and then the reason
   given for a version not found says what may have happened, not what did.
+- Links whose targets have only the same small change since their review (a value renamed in the
+  model, a key, a heading level, line breaks) are listed as a group and confirmed together, after
+  one look ([ADR 0057](0057-one-confirmation-for-the-same-small-change.md)). They are suspect
+  until then.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

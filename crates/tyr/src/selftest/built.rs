@@ -45,6 +45,11 @@ pub(super) fn all() -> Vec<Built> {
             build: review_as_read,
             check: review_as_read_reports,
         },
+        Built {
+            name: "review-group-changed",
+            build: review_group_changed,
+            check: review_group_changed_reports,
+        },
     ]
 }
 
@@ -278,6 +283,78 @@ fn review_as_read(env: &Env, dir: &Path) -> Result<PathBuf, String> {
 /// The link whose target changed after it was read is suspect still, the other reviewed.
 fn review_as_read_reports(got: &Value, codes: &[i32]) -> Vec<String> {
     wanted(got, codes, 4, &["a.md:3:1 warning suspect-link"], [0, 0, 0])
+}
+
+/// Three reviewed links whose targets had a value renamed in the model, their group listed; the
+/// text of the second target then changes. The group is confirmed as it was listed, which is
+/// refused, and as it is listed again.
+fn review_group_changed(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        env.run(dir, &args).map_err(|e| format!("{e:#}"))
+    };
+    let git = |args: &[&str]| super::change::git(dir, args).map_err(|e| format!("{e:#}"));
+    let project = |value: &str, second: &str| {
+        let field = format!(
+            "    fields:\n      - {{name: priority, type: {{type: enum, values: [{value}, low]}}}}\n"
+        );
+        let model = REVIEWED.replacen("- name: req\n", &format!("- name: req\n{field}"), 1);
+        write(&dir.join("tyr-model.yaml"), &format!("vcs: git\n{model}"))?;
+        let targets: String = (1..=3)
+            .map(|n| {
+                let of = format!("type=\"req\" priority=\"{value}\"");
+                let text = if n == 2 { second } else { "Within 5 s." };
+                item(n).replace("type=\"req\"", &of).replace("Text.", text)
+            })
+            .collect();
+        write(&dir.join("targets.md"), &targets)
+    };
+    git(&["init", "-q"])?;
+    project("high", "Within 5 s.")?;
+    for (n, file) in [(1, "a.md"), (2, "b.md"), (3, "c.md")] {
+        let target = format!("aaaaaaaa-0000-4000-8000-{n:012}");
+        let link = format!("<tyr-link type=\"refines\" target=\"{target}\"/>\n");
+        let source = item(n + 3).replace("</tyr-item>", &format!("{link}</tyr-item>"));
+        write(&dir.join(file), &source)?;
+    }
+    if run(&["review", "."])?.code != 0 {
+        return Err("the links could not be reviewed at first".into());
+    }
+    git(&["add", "-A"])?;
+    git(&["commit", "-qm", "reviewed"])?;
+    project("essential", "Within 5 s.")?;
+    let group = |links: u64| -> Result<String, String> {
+        let listed = run(&["review", "--list"])?.value;
+        match listed["groups"].as_array().map(Vec::as_slice) {
+            Some([g]) if g["links"].as_u64() == Some(links) => {
+                Ok(g["group"].as_str().unwrap_or("").to_string())
+            }
+            _ => Err(format!(
+                "review --list: expected one group of {links} links, got {}",
+                listed["groups"]
+            )),
+        }
+    };
+    let read = group(3)?;
+    project("essential", "Within 50 s.")?;
+    for (id, want) in [(read, 2), (group(2)?, 0)] {
+        let code = run(&["review", "--group", &id])?.code;
+        if code != want {
+            return Err(format!(
+                "review --group: exit status {code}, expected {want}"
+            ));
+        }
+        if want == 2 {
+            // Nothing is marked by the one refused.
+            group(2)?;
+        }
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// The link whose target changed after the group was listed is suspect still.
+fn review_group_changed_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 6, &["b.md:3:1 warning suspect-link"], [0, 0, 0])
 }
 
 /// Make what a case made unreadable readable again, so that it can be removed.

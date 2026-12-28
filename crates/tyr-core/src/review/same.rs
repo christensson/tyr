@@ -1,0 +1,588 @@
+//! What changed in a link's target since it was reviewed, where that is only a small,
+//! mechanical change that other targets can have too (ADR 0057): a name of the model
+//! replaced by one that is new in it, the key, the level of the headings, the line breaks of
+//! paragraphs.
+//!
+//! The list of changes is not trusted: each is taken back in the item as it is now, and the
+//! fingerprint calculated again must be the one the link recorded; made in the item as it was,
+//! they must give the fingerprint it has now. What this file overlooks so breaks the proof,
+//! and the link is judged alone.
+
+use serde::Serialize;
+
+use super::{Form, counts, digest, matches};
+use crate::Result;
+use crate::markdown::{BlockKind, blocks, heading};
+use crate::model::{FieldKind, ItemType, Model};
+use crate::refs::without_contents;
+use crate::scan::{Item, typed_fields};
+
+/// What kind of small change it is, in the order several of one target are named.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SmallKind {
+    /// The item type has another name in the model.
+    Type,
+    /// A field has another name in the model.
+    Field,
+    /// The item has another key.
+    Key,
+    /// A value of an enum has another name in the model.
+    Value,
+    /// Every heading of the text moved by as many levels.
+    Level,
+    /// The lines of paragraphs break elsewhere.
+    LineBreaks,
+}
+
+/// One small change of a target.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, schemars::JsonSchema)]
+pub struct SmallChange {
+    pub kind: SmallKind,
+    /// The field, for `key` and `value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it was, and is now: a name, a value, the `#`s of the first heading. Not for a key,
+    /// which differs from item to item, nor for line breaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<String>,
+}
+
+impl SmallChange {
+    fn renamed(kind: SmallKind, name: Option<&str>, old: &str, new: &str) -> SmallChange {
+        SmallChange {
+            kind,
+            name: name.map(str::to_string),
+            old: Some(old.to_string()),
+            new: Some(new.to_string()),
+        }
+    }
+
+    fn words(&self) -> String {
+        let to = format!(
+            "{} → {}",
+            self.old.as_deref().unwrap_or_default(),
+            self.new.as_deref().unwrap_or_default()
+        );
+        match self.kind {
+            SmallKind::Type => format!("type {to}"),
+            SmallKind::Field => format!("field {to}"),
+            SmallKind::Key => "key".to_string(),
+            SmallKind::Value => format!("{}: {to}", self.name.as_deref().unwrap_or_default()),
+            SmallKind::Level => format!("heading level {to}"),
+            SmallKind::LineBreaks => "line breaks".to_string(),
+        }
+    }
+}
+
+/// A set of small changes in the words every front end uses: `priority: high → essential`,
+/// `key; heading level ### → ####`, `only line breaks`.
+pub fn words(changes: &[SmallChange]) -> String {
+    match changes {
+        [one] if one.kind == SmallKind::LineBreaks => "only line breaks".to_string(),
+        all => (all.iter().map(SmallChange::words))
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
+/// What a target's change since its review comes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// Only these, each proven, in order.
+    Small {
+        changes: Vec<SmallChange>,
+        /// The key it had, when that changed.
+        was: Option<String>,
+    },
+    /// Something else too: the link is judged alone.
+    Alone(Alone),
+}
+
+/// Why a target's change is judged alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Alone {
+    /// The words of its text, or how it is built of blocks.
+    Text,
+    /// What the references of its text name.
+    References,
+    /// The headings did not all move by as many levels.
+    Levels,
+    /// Its item type, which is not only renamed.
+    Type,
+    /// The field, whose value is not only renamed.
+    Field(String),
+    /// A name of the model replaced by one that was there before, or that is there still.
+    Known(String),
+    /// Its old key, which names another item now.
+    KeyOfAnother(String),
+    /// Nothing of the item: what counts in a review changed in the model.
+    Nothing,
+    /// The changes found do not explain the fingerprints.
+    NotProven,
+}
+
+/// The item as a link to it recorded it.
+pub struct Then<'a> {
+    pub item: &'a Item,
+    /// The model that gives the fingerprint recorded, by which the item's fields are read.
+    pub model: &'a Model,
+    pub recorded: &'a str,
+}
+
+/// What is asked of the project and its history only when a change may be a small one.
+pub trait Past {
+    /// Whether `holds` of the project's model in the version that was reviewed; false when
+    /// that model cannot be read, or is as it is now.
+    fn then(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool>;
+    /// Whether `holds` of the project's model in any commit.
+    fn ever(&mut self, holds: &dyn Fn(&Model) -> bool) -> Result<bool>;
+    /// Whether `key` names another item of the project now.
+    fn names_another(&self, key: &str) -> bool;
+}
+
+/// The parts of a target that changed since it was reviewed, of those that count: `type`,
+/// `text`, and the names of its fields.
+pub fn parts_changed(then: &Then, model: &Model, now: &Item) -> Vec<String> {
+    let old = then.item;
+    let mut out = Vec::new();
+    if old.item_type != now.item_type {
+        out.push("type".to_string());
+    }
+    if without_contents(&old.data) != without_contents(&now.data)
+        || old.ref_targets != now.ref_targets
+    {
+        out.push("text".to_string());
+    }
+    out.extend(
+        (counted(then, model, now).into_iter()).filter(|n| old.fields.get(n) != now.fields.get(n)),
+    );
+    out
+}
+
+/// The fields either version has that count in a review by either model, in order.
+fn counted(then: &Then, model: &Model, now: &Item) -> Vec<String> {
+    let (old_type, new_type) = types(then, model, now);
+    let mut names: Vec<&String> = then.item.fields.keys().chain(now.fields.keys()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let names = names.into_iter();
+    #[cfg(test)]
+    let names = names.filter(|n| !broken::OVERLOOKED.with(|o| o.borrow().contains(n)));
+    names
+        .filter(|n| counts(old_type, n) || counts(new_type, n))
+        .cloned()
+        .collect()
+}
+
+/// For tests of the proof: what this file could overlook, and the proof left out.
+#[cfg(test)]
+pub(crate) mod broken {
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        /// Fields whose change is not seen.
+        pub(crate) static OVERLOOKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// Whether every change found is taken for proven.
+        pub(crate) static UNPROVEN: Cell<bool> = const { Cell::new(false) };
+    }
+}
+
+fn types<'m>(
+    then: &Then<'m>,
+    model: &'m Model,
+    now: &Item,
+) -> (Option<&'m ItemType>, Option<&'m ItemType>) {
+    (
+        then.model.item_type(&then.item.item_type),
+        model.item_type(&now.item_type),
+    )
+}
+
+/// What changed in item `now`, of the project with `model`, since a link recorded it as
+/// `then`: only small changes, or something that is judged alone.
+pub fn small(then: &Then, model: &Model, now: &Item, past: &mut dyn Past) -> Result<Change> {
+    let old = then.item;
+    let mut found = match in_fields(then, model, now, past)? {
+        Ok(found) => found,
+        Err(alone) => return Ok(Change::Alone(alone)),
+    };
+    if old.ref_targets != now.ref_targets {
+        return Ok(Change::Alone(Alone::References));
+    }
+    let texts = (without_contents(&old.data), without_contents(&now.data));
+    let texts = match rewritten(&texts.0, &texts.1) {
+        Ok(t) => t,
+        Err(alone) => return Ok(Change::Alone(alone)),
+    };
+    if let Some((from, to)) = texts.level {
+        found.changes.push(SmallChange::renamed(
+            SmallKind::Level,
+            None,
+            &"#".repeat(from),
+            &"#".repeat(to),
+        ));
+    }
+    if texts.breaks {
+        found.changes.push(SmallChange {
+            kind: SmallKind::LineBreaks,
+            name: None,
+            old: None,
+            new: None,
+        });
+    }
+    if found.changes.is_empty() {
+        return Ok(Change::Alone(Alone::Nothing));
+    }
+    found.changes.sort();
+    if !proven(then, model, now, &found, &texts) {
+        return Ok(Change::Alone(Alone::NotProven));
+    }
+    Ok(Change::Small {
+        changes: found.changes,
+        was: found.key.map(|(old, _)| old),
+    })
+}
+
+/// The small changes of an item's type and fields.
+#[derive(Default)]
+struct InFields {
+    changes: Vec<SmallChange>,
+    /// The key it had, and has.
+    key: Option<(String, String)>,
+}
+
+impl InFields {
+    /// The fields of `it` as written, with every change made (`forward`) or taken back.
+    fn raw(&self, it: &Item, forward: bool) -> Vec<crate::scan::RawFieldValue> {
+        let mut raw = it.raw_fields.clone();
+        let pair = |old: &str, new: &str| match forward {
+            true => (old.to_string(), new.to_string()),
+            false => (new.to_string(), old.to_string()),
+        };
+        for c in &self.changes {
+            let name = c.name.as_deref().unwrap_or_default();
+            let (Some(old), Some(new)) = (match (&self.key, c.kind) {
+                (Some((old, new)), SmallKind::Key) => (Some(old), Some(new)),
+                _ => (c.old.as_ref(), c.new.as_ref()),
+            }) else {
+                continue;
+            };
+            let (from, to) = pair(old, new);
+            match c.kind {
+                SmallKind::Field => {
+                    for f in raw.iter_mut().filter(|f| f.name == from) {
+                        f.name = to.clone();
+                    }
+                }
+                SmallKind::Key | SmallKind::Value => {
+                    for f in raw.iter_mut().filter(|f| f.name == name) {
+                        // One value, or one of several.
+                        let parts = f.value.split(',').map(str::trim);
+                        f.value = match f.value.trim() == from {
+                            true => to.clone(),
+                            false => (parts.map(|p| if p == from { &to } else { p }))
+                                .collect::<Vec<_>>()
+                                .join(","),
+                        };
+                    }
+                }
+                SmallKind::Type | SmallKind::Level | SmallKind::LineBreaks => {}
+            }
+        }
+        raw
+    }
+}
+
+/// The small changes of the type and the fields, or why the link is judged alone.
+fn in_fields(
+    then: &Then,
+    model: &Model,
+    now: &Item,
+    past: &mut dyn Past,
+) -> Result<std::result::Result<InFields, Alone>> {
+    let old = then.item;
+    let mut out = InFields::default();
+    let (old_name, new_name) = (old.item_type.as_str(), now.item_type.as_str());
+    if old_name != new_name {
+        let has = |m: &Model, name: &str| m.item_type(name).is_some();
+        if !renamed(model, past, old_name, new_name, &has)? {
+            return Ok(Err(if model.item_type(old_name).is_some() {
+                Alone::Type
+            } else {
+                Alone::Known(new_name.to_string())
+            }));
+        }
+        out.changes.push(SmallChange::renamed(
+            SmallKind::Type,
+            None,
+            old_name,
+            new_name,
+        ));
+    }
+    // The type in any version, under either of its names.
+    let type_in = |m: &Model, holds: &dyn Fn(&ItemType) -> bool| {
+        [old_name, new_name]
+            .iter()
+            .any(|n| m.item_type(n).is_some_and(holds))
+    };
+    let (old_type, new_type) = types(then, model, now);
+    let changed: Vec<String> = (counted(then, model, now).into_iter())
+        .filter(|n| old.fields.get(n) != now.fields.get(n))
+        .collect();
+    let (gone, rest): (Vec<_>, Vec<_>) =
+        (changed.into_iter()).partition(|n| !now.fields.contains_key(n));
+    let (came, both): (Vec<_>, Vec<_>) =
+        (rest.into_iter()).partition(|n| !old.fields.contains_key(n));
+    match (gone.as_slice(), came.as_slice()) {
+        ([], []) => {}
+        ([from], [to]) if old.fields[from] == now.fields[to] => {
+            let has = |m: &Model, name: &str| type_in(m, &|t| t.field(name).is_some());
+            if !renamed(model, past, from, to, &has)? {
+                return Ok(Err(Alone::Known(to.clone())));
+            }
+            out.changes
+                .push(SmallChange::renamed(SmallKind::Field, None, from, to));
+        }
+        ([name, ..], _) | ([], [name, ..]) => return Ok(Err(Alone::Field(name.clone()))),
+    }
+    for name in both {
+        let (was, is) = (&old.fields[&name], &now.fields[&name]);
+        let key_of = |t: Option<&ItemType>| t.and_then(|t| t.key_field()).map(|f| f.name.clone());
+        if key_of(old_type).as_ref() == Some(&name) && key_of(new_type).as_ref() == Some(&name) {
+            let (Some(was), Some(is)) = (was.as_str(), is.as_str()) else {
+                return Ok(Err(Alone::Field(name)));
+            };
+            if past.names_another(was) {
+                return Ok(Err(Alone::KeyOfAnother(was.to_string())));
+            }
+            out.key = Some((was.to_string(), is.to_string()));
+            out.changes.push(SmallChange {
+                kind: SmallKind::Key,
+                name: Some(name),
+                old: None,
+                new: None,
+            });
+            continue;
+        }
+        let pair = match (was, is) {
+            (serde_json::Value::Array(was), serde_json::Value::Array(is)) => {
+                let gone: Vec<_> = was.iter().filter(|v| !is.contains(v)).collect();
+                let came: Vec<_> = is.iter().filter(|v| !was.contains(v)).collect();
+                match (gone.as_slice(), came.as_slice()) {
+                    // The same values, in the order the model now has.
+                    ([], []) => continue,
+                    ([a], [b]) => (a.as_str(), b.as_str()),
+                    _ => (None, None),
+                }
+            }
+            _ => (was.as_str(), is.as_str()),
+        };
+        let (Some(from), Some(to)) = pair else {
+            return Ok(Err(Alone::Field(name)));
+        };
+        let has = |m: &Model, value: &str| {
+            type_in(m, &|t| {
+                t.field(&name).is_some_and(
+                    |f| matches!(&f.kind, FieldKind::Enum(all) if all.iter().any(|v| v == value)),
+                )
+            })
+        };
+        if !renamed(model, past, from, to, &has)? {
+            return Ok(Err(match has(model, to) {
+                true => Alone::Known(to.to_string()),
+                false => Alone::Field(name),
+            }));
+        }
+        out.changes.push(SmallChange::renamed(
+            SmallKind::Value,
+            Some(&name),
+            from,
+            to,
+        ));
+    }
+    Ok(Ok(out))
+}
+
+/// Whether the model has `new` in place of `old`: `old` was in it in the version reviewed and
+/// is not now, `new` is and was not, and no version of it had both. With both to choose from,
+/// somebody chose the other one for this item, which is no renaming.
+fn renamed(
+    model: &Model,
+    past: &mut dyn Past,
+    old: &str,
+    new: &str,
+    has: &dyn Fn(&Model, &str) -> bool,
+) -> Result<bool> {
+    Ok(!has(model, old)
+        && has(model, new)
+        && past.then(&|m| has(m, old) && !has(m, new))?
+        && !past.ever(&|m| has(m, old) && has(m, new))?)
+}
+
+/// Whether the changes found are all there is: with them taken back in the item as it is now,
+/// it has the fingerprint recorded, by the model that gives that; with them made in the item
+/// as it was, the fingerprint it has now, by the model as it is. The second finds what counts
+/// only now, such as a field that was `suspect: false`.
+fn proven(then: &Then, model: &Model, now: &Item, found: &InFields, texts: &Rewritten) -> bool {
+    #[cfg(test)]
+    if broken::UNPROVEN.with(|u| u.get()) {
+        return true;
+    }
+    let made = |it: &Item, like: &Item, model: &Model, data: &str, forward: bool| {
+        let mut out = it.clone();
+        out.item_type = like.item_type.clone();
+        out.raw_fields = found.raw(it, forward);
+        out.fields = typed_fields(model.item_type(&out.item_type), &out.raw_fields);
+        out.data = data.to_string();
+        out
+    };
+    let back = made(now, then.item, then.model, &texts.back, false);
+    let forth = made(then.item, now, model, &texts.forth, true);
+    matches(then.model, then.recorded, &back)
+        && digest(model, &forth, Form::Current) == digest(model, now, Form::Current)
+}
+
+/// Two versions of a text that differ at most in the level of their headings and in where the
+/// lines of their paragraphs break.
+struct Rewritten {
+    /// The text as it is now, with both taken back.
+    back: String,
+    /// The text as it was, with both made.
+    forth: String,
+    /// The level of the first heading then and now, when they moved.
+    level: Option<(usize, usize)>,
+    breaks: bool,
+}
+
+/// A piece of a text, as far as a change of layout may touch it.
+enum Piece<'t> {
+    /// An ATX heading: its indentation, its level and what stands after the `#`s.
+    Heading(&'t str, usize, &'t str),
+    /// A paragraph whose line breaks say nothing: its lines, and its words as one line.
+    Paragraph(Vec<&'t str>, String),
+    /// Any other line, blank ones too: it says what it says as it is written.
+    Line(&'t str),
+}
+
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut next = 0;
+    for b in blocks(text) {
+        out.extend(lines[next..b.lines.start].iter().map(|l| Piece::Line(l)));
+        next = b.lines.end;
+        let own = &lines[b.lines.clone()];
+        match (b.kind, own) {
+            (BlockKind::Heading(level), [line]) if heading(line).is_some() => {
+                let at = line.len() - line.trim_start().len();
+                out.push(Piece::Heading(&line[..at], level, &line[at + level..]));
+            }
+            (BlockKind::Paragraph, own) if own.iter().all(|l| breaks_freely(l)) => {
+                let joined: Vec<&str> = own.iter().map(|l| l.trim_start_matches(' ')).collect();
+                out.push(Piece::Paragraph(own.to_vec(), joined.join(" ")));
+            }
+            _ => out.extend(own.iter().map(|l| Piece::Line(l))),
+        }
+    }
+    out.extend(lines[next..].iter().map(|l| Piece::Line(l)));
+    out
+}
+
+/// Whether `line` of a paragraph says the same joined to the lines around it: it ends in no
+/// hard break, and nothing in it is, or could be read as, a list item, a table, a tag, a
+/// definition or a formula, for which the start of a line counts. Rather too strict: a line
+/// refused only means that its link is judged alone.
+fn breaks_freely(line: &str) -> bool {
+    let t = line.trim_start_matches(' ');
+    if line.len() - t.len() > 3 || line.ends_with([' ', '\t', '\\']) || t.contains(['|', '\t']) {
+        return false;
+    }
+    let plain = t.replace("<tyr-ref/>", "");
+    let mut before = ' ';
+    for c in plain.chars() {
+        if before == '<' && (c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+            return false;
+        }
+        before = c;
+    }
+    let mut chars = t.chars();
+    let (Some(first), second) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    let starts = match first {
+        '(' | '"' | '\'' | '“' | '‘' | '«' | '„' => true,
+        '`' => !t.starts_with("```"),
+        '*' | '_' => second.is_some_and(|c| c.is_alphanumeric() || matches!(c, '*' | '_' | '`')),
+        '[' => !t.contains("]:"),
+        '<' => t.starts_with("<tyr-ref/>"),
+        c => c.is_alphanumeric(),
+    };
+    // `1.`, `12)`, `a)`, `iv.`: a list to a reader, whatever Markdown makes of it.
+    let mark = t.find(['.', ')']).filter(|&n| {
+        let name = &t[..n];
+        let letters = |of: &str| name.chars().all(|c| of.contains(c.to_ascii_lowercase()));
+        let list = name.chars().count() == 1 || letters("0123456789") || letters("ivxlc");
+        list && (t[n + 1..].is_empty() || t[n + 1..].starts_with(' '))
+    });
+    starts && mark.is_none() && !t.contains("$$")
+}
+
+/// The two versions of a text rewritten into each other, or why they differ in more.
+fn rewritten(old: &str, new: &str) -> std::result::Result<Rewritten, Alone> {
+    let mut out = Rewritten {
+        back: new.to_string(),
+        forth: old.to_string(),
+        level: None,
+        breaks: false,
+    };
+    if old == new {
+        return Ok(out);
+    }
+    let (then, now) = (pieces(old), pieces(new));
+    if then.len() != now.len() {
+        return Err(Alone::Text);
+    }
+    let (mut back, mut forth): (Vec<String>, Vec<String>) = Default::default();
+    // How far each heading moved: `None` for one that cannot (underlined).
+    let mut moved: Vec<isize> = Vec::new();
+    for p in then.iter().zip(&now) {
+        match p {
+            (Piece::Heading(lead, a, rest), Piece::Heading(lead2, b, rest2)) => {
+                moved.push(*b as isize - *a as isize);
+                out.level = out.level.or(Some((*a, *b)));
+                back.push(format!("{lead2}{}{rest2}", "#".repeat(*a)));
+                forth.push(format!("{lead}{}{rest}", "#".repeat(*b)));
+            }
+            (Piece::Paragraph(a, joined), Piece::Paragraph(b, joined2)) if joined == joined2 => {
+                out.breaks |= a != b;
+                back.extend(a.iter().map(|l| l.to_string()));
+                forth.extend(b.iter().map(|l| l.to_string()));
+            }
+            (Piece::Line(a), Piece::Line(b)) if a == b => {
+                back.push(b.to_string());
+                forth.push(a.to_string());
+            }
+            _ => return Err(Alone::Text),
+        }
+    }
+    let by = moved.first().copied().unwrap_or(0);
+    let underlined = |text: &str| {
+        (blocks(text).iter()).any(|b| matches!(b.kind, BlockKind::Heading(_)) && b.lines.len() > 1)
+    };
+    if moved.iter().any(|m| *m != by) || (by != 0 && underlined(new)) {
+        return Err(Alone::Levels);
+    }
+    if by == 0 {
+        out.level = None;
+    }
+    (out.back, out.forth) = (back.join("\n"), forth.join("\n"));
+    match out.back == old && out.forth == new {
+        true => Ok(out),
+        false => Err(Alone::Text),
+    }
+}

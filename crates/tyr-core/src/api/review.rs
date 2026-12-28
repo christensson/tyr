@@ -9,15 +9,16 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
-use super::history::{ReviewedCache, reviewed_in, reviewed_version};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::{ItemRef, World};
 use crate::review::{LinkReview, fingerprint_in, is_fingerprint, link_review};
-use crate::vcs::{Commit, Vcs};
+use crate::vcs::Commit;
 use crate::{Result, bail};
 
 pub mod card;
+mod same;
+pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -34,9 +35,18 @@ pub struct ReviewArgs {
     /// `to`'s `hash`: refused if it changed since.
     #[serde(default)]
     pub expected: Option<String>,
+    /// Mark this one of a list's `groups`, narrowed as the list was; refused if it changed.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Only links written in items this CEL query finds.
+    #[serde(default)]
+    pub query: Option<String>,
     /// List instead of marking.
     #[serde(default)]
     pub list: bool,
+    /// At most this many links listed, `groups` whole; `count` has all.
+    #[serde(default)]
+    pub limit: Option<usize>,
     /// False: no `reviewed_version`, no history read.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
@@ -56,7 +66,10 @@ impl Default for ReviewArgs {
             link_type: None,
             to: None,
             expected: None,
+            group: None,
+            query: None,
             list: false,
+            limit: None,
             reviewed_version: true,
             stamp: false,
         }
@@ -89,6 +102,13 @@ pub struct ReviewLink {
     /// the review cannot be shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<bool>,
+    /// With `reviewed_version`: what of the target changed since: `type`, `text`, names of
+    /// fields.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
+    /// The one of `groups` it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// Why a listed link's target is shown as it is now, and not as a change since its
@@ -150,8 +170,19 @@ pub struct ReviewSkip {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ReviewResult {
-    /// The links that needed review: marked reviewed now, unless `list`.
+    /// The links that needed review: marked reviewed now, unless `list`. With `limit`, those
+    /// to judge one by one come first.
     pub links: Vec<ReviewLink>,
+    /// When listed, with version control: the links whose targets have only the same small
+    /// change, group by group; with `group`, the one that was marked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ReviewGroup>,
+    /// How many links need review, when `limit` left some out of `links`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// How many of all the links listed are suspect, for the last line of the text.
+    #[serde(skip)]
+    pub suspect: usize,
     /// Links that would need review but are not reviewed: their target is obsolete, the
     /// model does not allow them (`check` reports them), or, when marking, their target's
     /// file holds an unresolved merge conflict; left unchanged.
@@ -286,6 +317,9 @@ pub struct ReviewElsewhere {
     pub command: String,
     /// The links, each with its item in that project, as `links` gives them.
     pub links: Vec<ReviewLink>,
+    /// How many there are, when `limit` left some out of `links`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
 }
 
 impl ReviewResult {
@@ -293,14 +327,36 @@ impl ReviewResult {
     /// suspect or unreviewed, neither one to review nor one under `skipped`. Links other
     /// projects write (`elsewhere`) are reviewed there and do not count.
     pub fn none_waiting(&self) -> bool {
-        self.links.is_empty() && self.skipped.is_empty()
+        self.total() == 0 && self.skipped.is_empty()
+    }
+
+    /// How many links need review, those `limit` left out too.
+    pub fn total(&self) -> usize {
+        self.count.unwrap_or(self.links.len())
+    }
+
+    /// At most `limit` links, those in no group first: a group names its targets itself.
+    fn cut(&mut self, limit: usize) {
+        let mut left = limit;
+        let mut cut = |links: &mut Vec<ReviewLink>, count: &mut Option<usize>| {
+            if links.len() > left {
+                *count = Some(links.len());
+                links.sort_by_key(|l| l.group.is_some());
+                links.truncate(left);
+            }
+            left -= links.len();
+        };
+        cut(&mut self.links, &mut self.count);
+        for e in &mut self.elsewhere {
+            cut(&mut e.links, &mut e.count);
+        }
     }
 }
 
 impl ReviewElsewhere {
     /// What waits there, in the words every front end uses ([`waiting`]).
     pub fn waiting(&self, name: &str) -> String {
-        waiting(self.links.len(), name)
+        waiting(self.count.unwrap_or(self.links.len()), name)
     }
 }
 
@@ -425,16 +481,37 @@ struct Pending {
     link: usize,
     target: ItemRef,
     state: LinkReview,
+    /// The target's file holds an unresolved merge conflict (only when listed).
+    conflict: bool,
 }
 
 pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
-    if args.stamp && !(args.list || args.items.is_empty()) {
+    let lists = args.group.is_none() && (args.list || args.items.is_empty());
+    if args.group.is_some() && (args.list || !args.reviewed_version || args.expected.is_some()) {
+        bail!(
+            InvalidInput,
+            "`group` marks one group of a list, as it was listed: leave out `list`, `expected` and `reviewed_version`"
+        );
+    }
+    if args.limit.is_some() && !lists {
+        bail!(
+            InvalidInput,
+            "`limit` shortens a list of the links to review, not a review"
+        );
+    }
+    if args.stamp && !lists {
         bail!(
             InvalidInput,
             "a stamp names the source of a list, not of a review: list the links with `tyr review --list --stamp`"
         );
     }
     let mut r = marked_or_listed(ws, args)?;
+    r.suspect = (r.links.iter())
+        .filter(|l| l.state == LinkReview::Suspect.word().unwrap_or_default())
+        .count();
+    if let Some(limit) = args.limit {
+        r.cut(limit);
+    }
     r.stamp = super::stamp::if_asked(ws, args.stamp)?;
     Ok(r)
 }
@@ -447,7 +524,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         // Listed: nothing here can wait for review, so the list is empty and says why
         // (ADR 0006); another project's links here are reviewed there, whatever this
         // model. Marking, and a `--link` type, are refused.
-        let list = args.list || args.items.is_empty();
+        let list = args.group.is_none() && (args.list || args.items.is_empty());
         if list && args.link_type.is_none() {
             let to = match &args.to {
                 Some(t) => Some(ws.resolve_any(t)?),
@@ -455,11 +532,17 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             };
             return Ok(ReviewResult {
                 links: Vec::new(),
+                groups: Vec::new(),
+                count: None,
+                suspect: 0,
                 skipped: Vec::new(),
                 reviewed: false,
                 to_these: None,
                 findings: Vec::new(),
-                elsewhere: elsewhere(ws, &items, to),
+                elsewhere: match args.query {
+                    Some(_) => Vec::new(),
+                    None => elsewhere(ws, &items, to),
+                },
                 note: Some(OPT_IN.to_string()),
                 stamp: None,
             });
@@ -480,8 +563,9 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             reviewed.join(", ")
         );
     }
-    // Without items nothing is marked: the links are listed, as `tyr review` does.
-    let list = args.list || args.items.is_empty();
+    // Without items nothing is marked but a group: the links are listed, as `tyr review`
+    // does.
+    let list = args.group.is_none() && (args.list || args.items.is_empty());
     if !list {
         ws.require_write("mark links reviewed")?;
     }
@@ -498,7 +582,24 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             ),
         }
     }
-    let (pending, skipped) = pending(ws, &items, args.link_type.as_deref(), to, list);
+    let (mut pending, mut skipped) = pending(ws, &items, args.link_type.as_deref(), to, list);
+    let mut judged = match (list && args.reviewed_version) || args.group.is_some() {
+        true => same::judged(ws, &pending)?,
+        false => pending.iter().map(|_| None).collect(),
+    };
+    let mut groups = same::groups(ws, &pending, &judged, args);
+    if let Some(id) = &args.group {
+        let (group, links) = same::named(ws, &pending, groups, id, args)?;
+        let held: std::collections::HashSet<usize> = links.iter().copied().collect();
+        pending = (pending.into_iter().enumerate())
+            .filter_map(|(k, p)| held.contains(&k).then_some(p))
+            .collect();
+        judged = pending.iter().map(|_| None).collect();
+        // Not asked about: what a review of these items would say of their other links.
+        skipped.clear();
+        let all = (0..pending.len()).collect();
+        groups = vec![(group, all)];
+    }
     // An item named is refused, so that nobody takes its link for reviewed; of a file or a
     // directory the other links are reviewed and these are listed.
     if let Some(s) = skipped
@@ -529,60 +630,18 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             conflict: s.conflict,
         })
         .collect();
-    // Where the walk for each reviewed version starts: the commit that wrote the
-    // fingerprint, found once per link file for all its links, only when listed.
-    let versions = list && args.reviewed_version;
-    let written = if versions {
-        written(ws, &pending)?
-    } else {
-        HashMap::new()
-    };
-    // The reviewed versions, looked up once per target, fingerprint and start.
-    type Lookup = (ItemRef, String, Option<String>);
-    let mut found: HashMap<Lookup, Option<Commit>> = HashMap::new();
-    // The history of each project with a suspect target, opened once.
-    let mut opened: HashMap<usize, Option<Box<dyn Vcs>>> = HashMap::new();
-    for p in pending.iter().filter(|_| versions) {
-        if p.state == LinkReview::Suspect && !opened.contains_key(&p.target.project) {
-            opened.insert(p.target.project, reviewed_in(ws, p.target)?);
-        }
+    let mut group_of: HashMap<usize, &str> = HashMap::new();
+    for (g, links) in &groups {
+        group_of.extend(links.iter().map(|k| (*k, g.group.as_str())));
     }
-    // Each commit, each version of a target's file and each model is read once, for all
-    // the targets of a project.
-    let mut caches: HashMap<_, ReviewedCache> = HashMap::new();
     // Whether each target's project has a history, opened once per project, only when
     // listed.
     let mut histories: HashMap<usize, bool> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
-    for p in &pending {
+    for (k, (p, j)) in pending.iter().zip(&judged).enumerate() {
         crate::stop::here();
         let link = &ws.item(p.item).links[p.link];
-        let reviewed_version = match &link.reviewed {
-            Some(recorded) if versions && p.state == LinkReview::Suspect => {
-                let file = &ws.item(p.item).file;
-                let c = written.get(&(file.clone(), recorded.clone())).cloned();
-                let key = (p.target, recorded.clone(), c);
-                match found.get(&key) {
-                    Some(v) => v.clone(),
-                    None => {
-                        let project = p.target.project;
-                        let v = match opened.get(&project).and_then(|v| v.as_deref()) {
-                            Some(vcs) => {
-                                let cache = (caches.entry(project))
-                                    .or_insert_with(|| ReviewedCache::new(vcs));
-                                let c = key.2.as_deref();
-                                reviewed_version(ws, p.target, recorded, c, cache)?
-                                    .map(|(commit, _)| commit)
-                            }
-                            None => None,
-                        };
-                        found.insert(key, v.clone());
-                        v
-                    }
-                }
-            }
-            _ => None,
-        };
+        let reviewed_version = j.as_ref().map(|j| j.commit.clone());
         let history = list.then(|| {
             reviewed_version.is_some()
                 || *histories
@@ -597,21 +656,31 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             was: None,
             reviewed_version,
             history,
+            changed: j.as_ref().map(|j| j.changed.clone()).unwrap_or_default(),
+            group: group_of.get(&k).map(|g| g.to_string()),
         });
     }
+    let groups: Vec<ReviewGroup> = groups.into_iter().map(|(g, _)| g).collect();
     if list || pending.is_empty() {
         // `--link` names a link type of this model, not of the others.
-        let elsewhere = if list && args.link_type.is_none() {
+        // Nor does a query find items of the others.
+        let elsewhere = if list && args.link_type.is_none() && args.query.is_none() {
             elsewhere(ws, &items, to)
         } else {
             Vec::new()
         };
         // Items named one by one, not a file: whoever changed one expects its reviews here.
-        let to_these = (links.is_empty() && to.is_none() && args.items.len() == named.len())
-            .then(|| to_these(ws, &named, args.link_type.as_deref()))
-            .flatten();
+        let to_these = (links.is_empty()
+            && to.is_none()
+            && args.query.is_none()
+            && args.items.len() == named.len())
+        .then(|| to_these(ws, &named, args.link_type.as_deref()))
+        .flatten();
         return Ok(ReviewResult {
             links,
+            groups,
+            count: None,
+            suspect: 0,
             skipped,
             reviewed: false,
             to_these,
@@ -671,6 +740,9 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         .collect();
     Ok(ReviewResult {
         links,
+        groups,
+        count: None,
+        suspect: 0,
         skipped,
         reviewed: true,
         to_these: None,
@@ -751,6 +823,8 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 was: None,
                 reviewed_version: None,
                 history: None,
+                changed: Vec::new(),
+                group: None,
             };
             match by.iter_mut().find(|(p, _)| *p == other.project) {
                 Some((_, v)) => v.push(link),
@@ -772,6 +846,7 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 name: w.member(p)?.project.model.name.clone(),
                 command: format!("tyr {}review --list", ws.tyr_in(id)),
                 links,
+                count: None,
             })
         })
         .collect()
@@ -783,8 +858,22 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
 fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)> {
     let args = &review.items;
     let n = ws.project().items.len();
+    let found = match &review.query {
+        Some(query) => {
+            let query = super::list::ListArgs {
+                query: Some(query.clone()),
+                ..Default::default()
+            };
+            let mut found = vec![false; n];
+            for i in super::list::found(ws, &query)? {
+                found[i] = true;
+            }
+            found
+        }
+        None => vec![true; n],
+    };
     if args.is_empty() {
-        return Ok(((0..n).collect(), Vec::new()));
+        return Ok(((0..n).filter(|&i| found[i]).collect(), Vec::new()));
     }
     let mut keep = vec![false; n];
     let mut named = Vec::new();
@@ -811,7 +900,8 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)
             named.push(i);
         }
     }
-    Ok(((0..n).filter(|&i| keep[i]).collect(), named))
+    named.retain(|&i| found[i]);
+    Ok(((0..n).filter(|&i| keep[i] && found[i]).collect(), named))
 }
 
 /// `--to TARGET` as given here, named as project `there` names it: an item of this project
@@ -924,6 +1014,7 @@ fn pending(
                     link: e.link,
                     target: e.other,
                     state,
+                    conflict: conflict.is_some(),
                 });
             }
         }
@@ -1576,7 +1667,7 @@ mod tests {
             let (found, models) = t.found();
             assert_eq!(found, [wanted; 4], "{name}");
             assert_eq!(models.len(), 1, "{name}: {models:?}");
-            // Another model since, which is not asked for.
+            // Another model since, which is not asked for to find the version.
             let more = format!("{now}  - {{name: relates}}\n");
             t.commit(
                 "More",
@@ -1585,7 +1676,12 @@ mod tests {
             );
             let (found, models) = t.found();
             assert_eq!(found, [wanted; 4], "{name}");
-            assert_eq!(models.len(), 1, "{name}: {models:?}");
+            // When a name alone changed, every model is asked whether it had both names.
+            let read: &[&str] = match *name {
+                "a value" | "a type" => &["Reviewed", "Renamed"],
+                _ => &["Reviewed"],
+            };
+            assert_eq!(models, read, "{name}");
             // The links in a file no commit has: the walk begins at the last commit and
             // passes "Renamed" on its way, if that changed the items; its model and that
             // of then are read once each.

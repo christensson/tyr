@@ -99,6 +99,22 @@ impl Graph {
         self.copies.binary_search(&i).is_ok()
     }
 
+    /// Whether `key` names another item than `me`: it is a unique value or the id of one, or,
+    /// written in hex digits, the start of an id.
+    pub fn names_another(&self, items: &[Item], key: &str, me: usize) -> bool {
+        #[cfg(test)]
+        crate::growth::step();
+        let hex = key.len() >= 4 && key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+        let ids = self.by_id.get(key).filter(|&&i| i != me).is_some();
+        let values = (self.unique_values.get(key)).is_some_and(|v| v.iter().any(|&i| i != me));
+        let starts = hex.then(|| key.to_lowercase());
+        let start = |s: String| {
+            let holds = |(i, it): (usize, &Item)| i != me && it.id.starts_with(&s);
+            items.iter().enumerate().any(holds)
+        };
+        ids || values || starts.is_some_and(start)
+    }
+
     /// The item `id` (or a unique prefix) means where it is only read or shown: the first,
     /// where several have it. A key or a short id is found without a look at every item: a
     /// report asks it for each of its findings.

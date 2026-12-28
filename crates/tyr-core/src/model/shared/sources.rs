@@ -129,7 +129,7 @@ impl<'a> Repositories<'a> {
     }
 
     /// The version control of the source in `dir`, when it is in this repository.
-    fn same(&self, dir: &Path) -> Option<SourceVcs> {
+    pub(crate) fn same(&self, dir: &Path) -> Option<SourceVcs> {
         if let Some(v) = self.opened.borrow().get(dir) {
             return v.clone();
         }

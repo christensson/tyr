@@ -1779,7 +1779,7 @@ fn hash_in_file(model: &crate::model::Model, it: &Item) -> String {
 
 /// The hashes of the items of the file `path`, of the project with `model`, as it holds them
 /// now, by id; none when it cannot be read.
-fn hashes_in_file(model: &crate::model::Model, path: &Path) -> HashMap<String, String> {
+pub(crate) fn hashes_in_file(model: &crate::model::Model, path: &Path) -> HashMap<String, String> {
     let text = crate::scan::read_text(path).ok().flatten();
     let scan = text.and_then(|t| crate::scan::scan_text(model, path, &model.rel_path(path), &t));
     (scan.into_iter().flat_map(|s| s.items))

@@ -16,9 +16,12 @@ fingerprint of the target's text and fields:
 
 ### What the fingerprint covers
 
-Reformatting does not change the fingerprint, and a field with `suspect: false` (a status,
-say) is left out of it, so approving an item does not flag everything below it; a change of
-the target's item type does change it.
+The fingerprint covers what a reader sees: the item's type, its text and its fields, except
+those with `suspect: false` (a status, say), so approving an item doesn't flag everything below
+it. Moving the item, other comment marks or another indentation of the whole item don't change
+it. A new key, a renamed value, another heading level or other line breaks do: tyr can't know what
+they mean to you. When many links are suspect only for the same such change, `tyr review --list`
+puts them in [one group](#many-links-at-once). Read the change once and confirm the group.
 
 The fingerprint starts with the version of its calculation (`v2:`): one written by an
 earlier tyr (`sha256:…` alone, which did not count the item type) is still compared as it
@@ -75,6 +78,51 @@ stays suspect, which is all that is recorded of a no.
 review, which then shows as unreviewed).
 
 `check --fix` never writes one: a fingerprint says that someone looked.
+
+### Many links at once
+
+One mechanical change can make many links suspect: a value renamed in the model, new keys, a
+chapter moved a level down. With version control, `tyr review --list` puts the links whose
+targets have only the same small change in a group, above those to judge one by one:
+
+```
+Only a small change, the same in each: read it once, confirm them together
+  priority: high → essential  3 links to 2 items
+    SYS-4, SYS-9
+    `tyr review --group 5b1e09c2a7d4f310`
+
+To judge one by one
+SW-7 70124397 sw_req  Closes the valve
+  refines → SYS-12 1c2d3e4f sys_req  Valve (suspect: grade, text) reviewed against 8f1a2b3c
+4 links to review (4 suspect): 3 in 1 group, 1 one by one
+```
+
+Read the change, look through the items, and if it means nothing new for any of them, run the
+command: it marks these links and no other. If anything in the group changed since it was
+listed, nothing is marked (exit status 2): list again.
+
+A small change is one of these, or several of them:
+
+| Shown as | What changed |
+|---|---|
+| `priority: high → essential` | a value renamed in the model: the old one is gone from it, the new one wasn't in it before |
+| `field note → remark`, `type need → demand` | a field or an item type renamed in the same way, the value as it was |
+| `key` | the key (each item is listed as `OLD → NEW`), unless the old key now names another item |
+| `heading level ### → ####` | every heading moved by the same number of levels, the words as they were |
+| `only line breaks` | other line breaks in paragraphs, or another indentation of their first line |
+
+Everything else is judged one by one: a changed word or number, a value set to one that the
+model already had (`should` to `must`, also when many items got it), a value added or removed, a
+list, table, quote or code laid out otherwise, and any of these beside a small change. So is a link
+whose reviewed version isn't found, and a value renamed in steps, where the model had both names in
+some commit.
+
+In a long list, `--query` narrows it to the items you work on, and `--limit 20` shows 20 of the
+links to judge one by one; groups are always shown whole. A narrowed list has groups of its own,
+each with the command that confirms it.
+
+Groups hold the links written in this project; the items they point to can be in others (shown
+as `PROJECT:KEY`). Links that other projects write to your items are confirmed there (next section).
 
 ### Links from another project
 

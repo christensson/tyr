@@ -107,6 +107,11 @@ pub(super) struct PastModels<'a> {
     by_text: HashMap<String, Vec<Parsed>>,
     /// A commit for each other model that a commit wrote, newest first.
     others: OnceCell<Vec<String>>,
+    /// Every other model any commit had, once asked for.
+    every: OnceCell<Rc<[Rc<Model>]>>,
+    /// The projects that definitions were taken from: the directory of each and the name of
+    /// its model file.
+    sources: Vec<(PathBuf, String)>,
 }
 
 /// A model parsed, with what it read of other projects: the same reads give it again.
@@ -127,6 +132,8 @@ struct Taking {
 struct Recording<'a> {
     at: AtRevision<'a>,
     reads: RefCell<Vec<Taking>>,
+    /// Where each project read is, and its model file's name.
+    places: RefCell<Vec<(PathBuf, String)>>,
 }
 
 impl Recording<'_> {
@@ -140,6 +147,9 @@ impl Recording<'_> {
 impl Sources for Recording<'_> {
     fn read(&self, root: &Path, decl: &ExternalDecl) -> std::result::Result<SourceText, Why> {
         let read = self.at.read(root, decl);
+        if let Ok(s) = &read {
+            (self.places.borrow_mut()).push((s.dir.clone(), s.file.clone()));
+        }
         self.reads.borrow_mut().push(Taking {
             root: root.to_path_buf(),
             decl: decl.clone(),
@@ -173,6 +183,8 @@ impl<'a> PastModels<'a> {
             at: HashMap::new(),
             by_text: HashMap::new(),
             others: OnceCell::new(),
+            every: OnceCell::new(),
+            sources: Vec::new(),
         }
     }
 
@@ -207,6 +219,47 @@ impl<'a> PastModels<'a> {
         Ok(self.others.get_or_init(|| found).clone())
     }
 
+    /// Every model but today's that any commit had, each once: also those that differ only in
+    /// what the model takes from a project of the same repository, which commits that leave
+    /// its own file as it is can change.
+    pub(super) fn every(&mut self, now: &Model) -> Result<Rc<[Rc<Model>]>> {
+        if let Some(found) = self.every.get() {
+            return Ok(found.clone());
+        }
+        let mut commits = Vec::new();
+        let (own, _) = self.vcs.touching(&model_paths(now), None, None)?;
+        for c in own {
+            commits.push(c?.commit.id);
+        }
+        let mut found: Vec<Rc<Model>> = Vec::new();
+        let (mut looked, mut sources) = (0, 0);
+        loop {
+            for id in &commits[looked..] {
+                if let Some(m) = self.at(now, id)?
+                    && !found.iter().any(|f| Rc::ptr_eq(f, &m))
+                {
+                    found.push(m);
+                }
+            }
+            looked = commits.len();
+            // Each source found while reading them, and what it takes in turn.
+            let Some((dir, file)) = self.sources.get(sources).cloned() else {
+                break;
+            };
+            sources += 1;
+            let at = (self.repositories.get()).and_then(|r| r.same(&dir));
+            if let Some(vcs) = at {
+                for c in vcs.touching(&[file], None, None)?.0 {
+                    let id = c?.commit.id;
+                    if !commits.contains(&id) {
+                        commits.push(id);
+                    }
+                }
+            }
+        }
+        Ok(self.every.get_or_init(|| found.into()).clone())
+    }
+
     fn read(&mut self, now: &Model, commit: &str) -> Result<Option<Rc<Model>>> {
         let mut text = None;
         for path in model_paths(now) {
@@ -234,8 +287,14 @@ impl<'a> PastModels<'a> {
         let sources = Recording {
             at,
             reads: RefCell::default(),
+            places: RefCell::default(),
         };
         let model = Model::from_str_with(&text, &now.root, &now.model_path, &sources).ok();
+        for place in sources.places.into_inner() {
+            if !self.sources.contains(&place) {
+                self.sources.push(place);
+            }
+        }
         let model = model
             .filter(|m| m.sha256 != now.sha256 || m.taken != now.taken)
             .map(Rc::new);

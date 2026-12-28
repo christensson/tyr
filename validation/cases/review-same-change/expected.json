@@ -1,0 +1,212 @@
+{
+  "args": [],
+  "review": {
+    "groups": [
+      {
+        "changes": [
+          {
+            "kind": "value",
+            "name": "priority",
+            "new": "essential",
+            "old": "high"
+          }
+        ],
+        "command": "tyr review --group d19010ee0c47e416",
+        "group": "d19010ee0c47e416",
+        "links": 3,
+        "targets": [
+          {
+            "links": 1,
+            "name": "R-1"
+          },
+          {
+            "links": 1,
+            "name": "R-2"
+          },
+          {
+            "links": 1,
+            "name": "R-3"
+          }
+        ],
+        "words": "priority: high → essential"
+      }
+    ],
+    "links": [
+      {
+        "changed": [
+          "priority"
+        ],
+        "group": "d19010ee0c47e416",
+        "history": true,
+        "item": {
+          "end_line": 4,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "title": "Test 1.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 3,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "title": "The valve shall close within 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "changed": [
+          "priority"
+        ],
+        "group": "d19010ee0c47e416",
+        "history": true,
+        "item": {
+          "end_line": 9,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 6,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "title": "Test 2.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 7,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "title": "The valve shall close within 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "changed": [
+          "priority"
+        ],
+        "group": "d19010ee0c47e416",
+        "history": true,
+        "item": {
+          "end_line": 14,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 11,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "title": "Test 3.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 11,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "title": "The valve shall close within 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "changed": [
+          "text",
+          "priority"
+        ],
+        "history": true,
+        "item": {
+          "end_line": 19,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 16,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "title": "Test 4.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 15,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "title": "The valve shall close within 6 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "changed": [
+          "priority"
+        ],
+        "history": true,
+        "item": {
+          "end_line": 24,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000015",
+          "key": "T-5",
+          "line": 21,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000015",
+          "title": "Test 5.",
+          "type": "test"
+        },
+        "reviewed_version": {
+          "author": "tyr",
+          "date": "<date>",
+          "id": "<base>",
+          "summary": "base"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 19,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "title": "The valve shall close within 5 s.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

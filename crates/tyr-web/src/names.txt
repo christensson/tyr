@@ -194,6 +194,9 @@ Fixed.refs
 Fixed.reviewed
 Group.count
 Group.values
+GroupTarget.links
+GroupTarget.name
+GroupTarget.was
 Hunk.lines
 ImpactResult.affected
 ImpactResult.also_changed
@@ -451,9 +454,16 @@ RefsRemoved.refs
 ReviewCounts.suspect
 ReviewCounts.unreviewed
 ReviewElsewhere.command
+ReviewElsewhere.count
 ReviewElsewhere.links
 ReviewElsewhere.name
 ReviewElsewhere.project
+ReviewGroup.command
+ReviewGroup.group
+ReviewGroup.links
+ReviewGroup.words
+ReviewLink.changed
+ReviewLink.group
 ReviewLink.history
 ReviewLink.item
 ReviewLink.reviewed_version
@@ -461,6 +471,7 @@ ReviewLink.state
 ReviewLink.target
 ReviewLink.type
 ReviewLink.was
+ReviewResult.count
 ReviewResult.elsewhere
 ReviewResult.findings
 ReviewResult.links
@@ -535,6 +546,10 @@ ShowResult.short_id
 ShowResult.title
 ShowResult.title_source
 ShowResult.type
+SmallChange.kind
+SmallChange.name
+SmallChange.new
+SmallChange.old
 SourceRow.events
 SourceRow.fields
 SourceRow.file

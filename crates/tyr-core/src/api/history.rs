@@ -697,6 +697,16 @@ pub(super) fn reviewed_in(ws: &Workspace, t: ItemRef) -> Result<Option<Box<dyn V
     }
 }
 
+/// The version of an item that a link to it was reviewed against ([`reviewed_version`]).
+pub(super) struct Reviewed {
+    /// The commit that made it so.
+    pub(super) commit: Commit,
+    /// The item as it was, its fields read by `model`.
+    pub(super) item: Item,
+    /// The model that gives it the fingerprint recorded; `None`: the model as it is now.
+    pub(super) model: Option<Rc<Model>>,
+}
+
 /// What [`reviewed_version`] read, for the next lookup in the same project (one per
 /// project: its files are read with its model, its commits from its history).
 pub(super) struct ReviewedCache<'a> {
@@ -723,10 +733,21 @@ impl<'a> ReviewedCache<'a> {
             models: PastModels::new(vcs),
         }
     }
+
+    /// The model of the project, as it is now `now`, at `commit`; `None` when it is the same,
+    /// and when none there loads.
+    pub(super) fn model_at(&mut self, now: &Model, commit: &str) -> Result<Option<Rc<Model>>> {
+        self.models.at(now, commit)
+    }
+
+    /// Every model but today's that the project's history holds, each once.
+    pub(super) fn every_model(&mut self, now: &Model) -> Result<Rc<[Rc<Model>]>> {
+        self.models.every(now)
+    }
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
-/// against (ADR 0006): the commit, and the item as it was. `written`: the commit that last
+/// against (ADR 0006): the commit, the item as it was, and by which model. `written`: the commit that last
 /// wrote that fingerprint into the link's file, when it is known and in the item's
 /// history. When the item has the fingerprint there, the walk starts there
 /// ([`reviewed_from`]): the item's last change at or before it. Otherwise the newest of
@@ -744,7 +765,7 @@ pub(super) fn reviewed_version(
     recorded: &str,
     written: Option<&str>,
     cache: &mut ReviewedCache,
-) -> Result<Option<(Commit, Item)>> {
+) -> Result<Option<Reviewed>> {
     let snap = ws.snapshot();
     let w = snap.world();
     let Some(m) = w.member(t.project) else {
@@ -778,8 +799,13 @@ pub(super) fn reviewed_version(
             let then: Vec<&str> = (std::iter::once(c.commit.id.as_str()))
                 .chain(then.iter().copied())
                 .collect();
-            if let Some(found) = as_recorded(model, models, recorded, now, &then)? {
-                return Ok(Some((c.commit, found)));
+            if let Some((item, model)) = as_recorded(model, models, recorded, now, &then)? {
+                let commit = c.commit;
+                return Ok(Some(Reviewed {
+                    commit,
+                    item,
+                    model,
+                }));
             }
         }
         Ok(None)
@@ -819,16 +845,17 @@ pub(super) fn reviewed_version(
 /// Item `it` of an earlier version as the fingerprint `recorded` was made of it, if it was:
 /// read by `model`, the model as it is now, which it was read with, else by the model of
 /// one of the commits `then`. A renamed value, field or type is told only by its own model:
-/// what a field's values are, and which fields count.
+/// what a field's values are, and which fields count. With the model that gave it, `None` for
+/// `model`.
 fn as_recorded(
     model: &Model,
     models: &mut PastModels,
     recorded: &str,
     mut it: Item,
     then: &[&str],
-) -> Result<Option<Item>> {
+) -> Result<Option<(Item, Option<Rc<Model>>)>> {
     if crate::review::matches(model, recorded, &it) {
-        return Ok(Some(it));
+        return Ok(Some((it, None)));
     }
     let mut tried: Vec<Rc<Model>> = Vec::new();
     for commit in then {
@@ -840,7 +867,7 @@ fn as_recorded(
         }
         it.fields = typed_fields(m.item_type(&it.item_type), &it.raw_fields);
         if crate::review::matches(&m, recorded, &it) {
-            return Ok(Some(it));
+            return Ok(Some((it, Some(m))));
         }
         tried.push(m);
     }

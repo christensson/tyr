@@ -1096,7 +1096,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Obsolete(_) => ("obsolete", none),
         Command::Review(r) => (
             "review",
-            serde_json::json!({"list": r.list, "items": r.targets}),
+            serde_json::json!({"list": r.list, "items": r.targets, "group": r.group}),
         ),
         Command::Model(m) => {
             let edits = m.replace.is_some() || m.content.is_some() || m.from.is_some();
@@ -2316,7 +2316,10 @@ fn run_project(
             link,
             to,
             expected,
+            group,
+            query,
             list,
+            limit,
             no_reviewed_version,
             stamp,
             strict,
@@ -2349,13 +2352,16 @@ fn run_project(
                 .into());
             }
             // Without ITEM|PATH nothing is written: the links are listed, with a hint.
-            let bare = targets.is_empty() && !list;
+            let bare = targets.is_empty() && !list && group.is_none();
             let args = review::ReviewArgs {
                 items: targets,
                 link_type: link,
                 to,
                 expected,
+                group,
+                query,
                 list: list || bare,
+                limit,
                 reviewed_version: !no_reviewed_version,
                 stamp,
             };
@@ -2365,7 +2371,9 @@ fn run_project(
                 // What changed in each target since the version its links were reviewed
                 // against, once for each target and version.
                 let mut seen: Vec<(String, String)> = Vec::new();
-                for l in &r.links {
+                // A group shows its change itself.
+                let alone = r.links.iter().any(|l| l.group.is_none());
+                for l in r.links.iter().filter(|l| l.group.is_none() == alone) {
                     if let Some(c) = &l.reviewed_version {
                         let short = c.id[..c.id.len().min(8)].to_string();
                         let one = (l.target.name(), short);
@@ -3163,6 +3171,9 @@ mod tests {
             ("review SW-1", "review", true),
             ("review --list SW-1", "review", false),
             ("review", "review", false),
+            ("review --group 5b1e09c2a7d4f310", "review", true),
+            ("review SW-1 --group 5b1e09c2a7d4f310", "review", true),
+            ("review -q true", "review", false),
             ("doc a.md --replace a --with b", "edit_doc", true),
             ("doc a.md", "doc", false),
             ("model --replace a --with b", "edit_model", true),

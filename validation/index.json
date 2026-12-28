@@ -1580,6 +1580,25 @@
       ]
     },
     {
+      "case": "review-same-change",
+      "hash": "e8407acbfeaafb3d",
+      "id": "201d68b2-1e57-443b-971f-60300a2af537",
+      "title": "Only the same renamed value is grouped",
+      "verifies": [
+        "SW-CLI-26",
+        "SW-CLI-27"
+      ]
+    },
+    {
+      "case": "review-same-layout",
+      "hash": "1929fe52e6cfc176",
+      "id": "a4fae2d8-6716-4c20-9896-45b73204f820",
+      "title": "Only the same change of layout is grouped",
+      "verifies": [
+        "SW-CLI-26"
+      ]
+    },
+    {
       "case": "reviewed-links",
       "hash": "7acbcf5b0045f5f7",
       "id": "78bb9822-b982-4a3f-8940-fd415784e9e3",
@@ -1597,6 +1616,15 @@
       "title": "A link is not reviewed for a text that was not read, built at run time",
       "verifies": [
         "SW-CLI-14"
+      ]
+    },
+    {
+      "case": "run-time/review-group-changed",
+      "hash": "95b445333ddd6b24",
+      "id": "8312f373-0506-4568-824f-4b24ccc27566",
+      "title": "A group is not confirmed after one of its targets changed, built at run time",
+      "verifies": [
+        "SW-CLI-27"
       ]
     },
     {
@@ -2758,10 +2786,36 @@
         "review-renamed-value",
         "run-time/review-as-read"
       ],
-      "hash": "b34696cb82c504a0",
+      "hash": "aa2185331e0be33d",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",
+      "uses": [
+        "U4"
+      ]
+    },
+    {
+      "cases": [
+        "review-same-change",
+        "review-same-layout"
+      ],
+      "hash": "b390bd1de6fdb4ed",
+      "id": "c2398fe2-e79f-4a4f-8b51-97559096e8b9",
+      "key": "SW-CLI-26",
+      "title": "Links with the same small change",
+      "uses": [
+        "U4"
+      ]
+    },
+    {
+      "cases": [
+        "review-same-change",
+        "run-time/review-group-changed"
+      ],
+      "hash": "d896fcaa86adfc6f",
+      "id": "f3121fe9-397d-4af3-8e22-e4cafc56f723",
+      "key": "SW-CLI-27",
+      "title": "Confirm a group of links",
       "uses": [
         "U4"
       ]
@@ -3851,6 +3905,8 @@
         "SW-CHECK-9",
         "SW-CHECK-21",
         "SW-CLI-14",
+        "SW-CLI-26",
+        "SW-CLI-27",
         "SW-EVT-15",
         "SW-EVT-17",
         "SW-MODEL-8",

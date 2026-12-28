@@ -3185,6 +3185,47 @@ Malfunction it reveals: A reviewed version said not to be in the history though 
 ```
 
 ```xml tyr
+<tyr-item id="201d68b2-1e57-443b-971f-60300a2af537" type="case">
+```
+
+### Only the same renamed value is grouped
+
+Fault: The links to `R-1` to `R-5` were reviewed at the base. The head renames the value `high` of `priority` to `essential`, in the model and in `R-1` to `R-4`. The text of `R-4` also says 6 s instead of 5 s, and `R-5` changes from `should` to `must`, two values that the model had before.
+
+Near miss: `R-1`, `R-2` and `R-3` have the renamed value and no other change.
+
+Expected: `review --list` puts the links to `R-1`, `R-2` and `R-3` in one group (`priority: high → essential`) and leaves those to `R-4` (`text`, `priority`) and `R-5` (`priority`) in none.
+
+Malfunction it reveals: A requirement with another number or another rating confirmed unread with those that only had a value renamed.
+
+```xml tyr
+<tyr-field name="case">review-same-change</tyr-field>
+<tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"/>
+<tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a4fae2d8-6716-4c20-9896-45b73204f820" type="case">
+```
+
+### Only the same change of layout is grouped
+
+Fault: The links to `R-1` to `R-4` were reviewed at the base; in the head every heading of the four is a level deeper and their paragraph breaks its line elsewhere, and in `R-3` an entry of a list is moved into the entry above it, and in `R-4` a line of code is indented.
+
+Near miss: `R-1` holds the same list and `R-2` the same code, laid out as before.
+
+Expected: `review --list` puts the links to `R-1` and `R-2` in one group (`heading level ### → ####; line breaks`) and leaves those to `R-3` and `R-4` in none, though the words of all four are the same.
+
+Malfunction it reveals: A list or code that says something else after its layout changed, confirmed unread with others.
+
+```xml tyr
+<tyr-field name="case">review-same-layout</tyr-field>
+<tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="78bb9822-b982-4a3f-8940-fd415784e9e3" type="case">
 ```
 
@@ -3719,6 +3760,24 @@ Malfunction it reveals: a link confirmed for a wording nobody read, so that a ch
 ```xml tyr
 <tyr-field name="case">run-time/review-as-read</tyr-field>
 <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8312f373-0506-4568-824f-4b24ccc27566" type="case">
+```
+
+### A group is not confirmed after one of its targets changed, built at run time
+
+Fault: tyr self-test builds a project with version control and three reviewed links whose targets had a value renamed in the model, lists their group, changes the text of one target and confirms the group with the id listed (`tyr review --group ID`); then it lists again and confirms the group that is left. Expected: the first confirmation is refused with exit status 2 and marks nothing; the second marks the two links whose targets changed only by the renamed value, and `check` still warns `suspect-link` for the third. Built at run time, since a case in git holds one state of its files.
+
+Near miss: the two other targets, unchanged since they were listed, though in the same group as the third.
+
+Malfunction it reveals: a link confirmed with a group for a change of its target that nobody read, so that a check passes over a target that changed.
+
+```xml tyr
+<tyr-field name="case">run-time/review-group-changed</tyr-field>
+<tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"/>
 </tyr-item>
 ```
 

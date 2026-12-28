@@ -2995,3 +2995,78 @@ fn a_write_without_a_runtime_directory_is_a_tool_error() {
     let r = c.call("tyr_show", json!({"item": "SW-BRK-1"}));
     assert_ne!(r["isError"], true, "{r}");
 }
+
+/// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a09" type="integrationtest">
+/// Over MCP `tyr_review` with `list` and `limit: 0` answers with the group of links whose targets
+/// had only a value renamed and no other link, in under 1,500 bytes for 40 links, the group's
+/// command written as a tool call; `group` marks them, and again is a conflict. A read-only server
+/// lists the group and refuses to mark it.
+/// <tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"></tyr-link>
+/// <tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_group_of_links_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let git = |args: &[&str]| {
+        tyr_core::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(p)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let write = |value: &str| {
+        let model = format!(
+            "vcs: git\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n    fields:\n      - {{name: key, type: string, unique: true}}\n      - {{name: priority, type: {{type: enum, values: [{value}, low]}}}}\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: req, review: true}}\n"
+        );
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        let reqs: String = (0..40)
+            .map(|n| format!("<tyr-item id=\"{n:08x}-1111-4111-8111-111111111111\" type=\"req\" key=\"R-{n}\" priority=\"{value}\">\n\nText {n}.\n\n</tyr-item>\n\n"))
+            .collect();
+        std::fs::write(p.join("r.md"), reqs).unwrap();
+    };
+    write("high");
+    let tests: String = (0..40)
+        .map(|n| format!("<tyr-item id=\"{n:08x}-2222-4111-8111-111111111111\" type=\"test\">\n\nTest {n}.\n\n<tyr-link type=\"verifies\" target=\"{n:08x}-1111-4111-8111-111111111111\"/>\n\n</tyr-item>\n\n"))
+        .collect();
+    std::fs::write(p.join("t.md"), tests).unwrap();
+    let mut c = Client::start(p, false);
+    assert!(c.call("tyr_review", json!({"items": ["."]}))["isError"] != true);
+    assert!(git(&["add", "-A"]) && git(&["commit", "-qm", "First"]));
+    write("essential");
+    let list = json!({"list": true, "limit": 0});
+    let r = c.call("tyr_review", list.clone());
+    let v = &r["structuredContent"];
+    let g = &v["groups"][0];
+    assert_eq!((&g["links"], &v["count"]), (&json!(40), &json!(40)), "{r}");
+    assert_eq!(v["links"], json!([]), "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    let id = g["group"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("`tyr_review (group: {id})`")),
+        "{text}"
+    );
+    assert!(text.len() < 1500, "{} bytes: {text}", text.len());
+
+    let mut reader = Client::start(p, true);
+    let r = reader.call("tyr_review", list);
+    assert_eq!(r["structuredContent"]["groups"][0]["group"], id, "{r}");
+    let r = reader.call("tyr_review", json!({"group": id}));
+    assert_eq!(r["isError"], true, "{r}");
+
+    let r = c.call("tyr_review", json!({"group": id}));
+    assert!(r["isError"] != true, "{r}");
+    assert_eq!(
+        r["structuredContent"]["links"].as_array().unwrap().len(),
+        40
+    );
+    let r = c.call("tyr_review", json!({"group": id}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "conflict", "{r}");
+    assert!(r.to_string().contains("`tyr_review (list: true)`"), "{r}");
+}

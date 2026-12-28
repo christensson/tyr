@@ -7,6 +7,8 @@
 //! link still holding an older one is compared by that older calculation, and `tyr check
 //! --fix` writes it in the current form where it still matches (ADR 0006).
 
+pub mod same;
+
 use sha2::{Digest, Sha256};
 
 use crate::model::{ItemType, Model};
@@ -106,6 +108,12 @@ pub fn fingerprint(model: &Model, it: &Item) -> String {
         "{VERSION}{PREFIX}{}",
         &digest(model, it, Form::Current)[..WRITTEN]
     )
+}
+
+/// The fingerprint of `it` in the older form, for tests of links that still record one.
+#[cfg(test)]
+pub(crate) fn older_fingerprint(model: &Model, it: &Item) -> String {
+    format!("{PREFIX}{}", &digest(model, it, Form::Old)[..WRITTEN])
 }
 
 /// The fingerprint of item `r` of the world, by its own project's model.

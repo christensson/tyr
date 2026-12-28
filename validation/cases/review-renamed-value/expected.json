@@ -1,8 +1,34 @@
 {
   "args": [],
   "review": {
+    "groups": [
+      {
+        "changes": [
+          {
+            "kind": "value",
+            "name": "goals",
+            "new": "protection",
+            "old": "safety"
+          }
+        ],
+        "command": "tyr review --group d4e39399670b2ae0",
+        "group": "d4e39399670b2ae0",
+        "links": 1,
+        "targets": [
+          {
+            "links": 1,
+            "name": "R-1"
+          }
+        ],
+        "words": "goals: safety → protection"
+      }
+    ],
     "links": [
       {
+        "changed": [
+          "goals"
+        ],
+        "group": "d4e39399670b2ae0",
         "history": true,
         "item": {
           "end_line": 4,
@@ -34,6 +60,9 @@
         "type": "verifies"
       },
       {
+        "changed": [
+          "text"
+        ],
         "history": true,
         "item": {
           "end_line": 9,

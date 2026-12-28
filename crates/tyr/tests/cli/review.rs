@@ -528,7 +528,7 @@ fn review_reviewed_version() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
         r.stdout.contains(&format!(
-            "refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect) reviewed against {short}\n"
+            "refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect: text) reviewed against {short}\n"
         )),
         "{}",
         r.stdout
@@ -1039,4 +1039,225 @@ fn review_confirms_only_what_was_read() {
     ] {
         assert_eq!(tyr(p, args).code, 2, "{args:?}");
     }
+}
+
+/// A project committed after its links were reviewed, with a value then renamed in the model
+/// and in REQ-1 to REQ-3 (T-1 to T-3 verify them), and the text of REQ-4 (T-4) changed.
+fn renamed_since_review() -> Option<tempfile::TempDir> {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = concat!(
+        "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+        "      - {name: priority, type: {type: enum, values: [high, low]}}\n",
+        "  - {name: test, fields: [{name: key, type: string, unique: true}]}\n",
+        "links:\n  - {name: verifies, from: test, to: req, review: true}\n",
+    );
+    write_file(p, "tyr-model.yaml", model);
+    let reqs: String = (1..=4)
+        .map(|n| {
+            let id = used_id('a', n);
+            format!("<tyr-item id=\"{id}\" type=\"req\" key=\"REQ-{n}\" priority=\"high\">\n\n### Valve {n}\n\nCloses within {n} s.\n\n</tyr-item>\n\n")
+        })
+        .collect();
+    write_file(p, "reqs.md", &reqs);
+    let tests: String = (1..=4)
+        .map(|n| {
+            let (id, target) = (used_id('b', n), used_id('a', n));
+            format!("<tyr-item id=\"{id}\" type=\"test\" key=\"T-{n}\">\n\nTest {n}.\n\n<tyr-link type=\"verifies\" target=\"{target}\"/>\n\n</tyr-item>\n\n")
+        })
+        .collect();
+    write_file(p, "tests.md", &tests);
+    assert_eq!(tyr(p, &["review", "."]).code, 0);
+    if !(git(p, &["init", "-q"]) && git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"])) {
+        eprintln!("git is not installed: skipped");
+        return None;
+    }
+    change(p, "tyr-model.yaml", "[high, low]", "[essential, low]");
+    for _ in 1..=3 {
+        change(p, "reqs.md", "\"high\"", "\"essential\"");
+    }
+    change(p, "reqs.md", "\"high\"", "\"low\"");
+    change(p, "reqs.md", "within 4 s", "within 5 s");
+    Some(d)
+}
+
+/// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a07" type="integrationtest">
+/// `review --list` puts the links whose targets had only a value renamed in one group, with the
+/// change, every item and the command that confirms it, then the others, each with the parts of
+/// its target that changed; `--limit` cuts these and never a group, the counts staying those of
+/// all, and `--query` narrows both. The command marks the group's links and says so; run again
+/// it is refused with exit status 2, naming the list. `--group` with what does not fit it is
+/// refused, as `--limit` is while marking.
+/// <tyr-link type="verifies" target="c2398fe2-e79f-4a4f-8b51-97559096e8b9"></tyr-link>
+/// <tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_a_group() {
+    let Some(d) = renamed_since_review() else {
+        return;
+    };
+    let p = d.path();
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let id = j["groups"][0]["group"].as_str().unwrap().to_string();
+    let commit = j["links"][0]["reviewed_version"]["id"].as_str().unwrap()[..8].to_string();
+    let r = tyr(p, &["review", "--list"]);
+    let text = format!(
+        concat!(
+            "Only a small change, the same in each: read it once, confirm them together\n",
+            "  priority: high → essential  3 links to 3 items\n",
+            "    REQ-1, REQ-2, REQ-3\n",
+            "    `tyr review --group {}`\n\n",
+            "To judge one by one\n",
+            "T-4 bbbbbbbb test  Test 4.\n",
+            "  verifies → REQ-4 aaaaaaaa req  Valve 4 (suspect: text, priority) reviewed against {}\n",
+            "4 links to review (4 suspect): 3 in 1 group, 1 one by one\n",
+        ),
+        id, commit
+    );
+    // Short ids are as long as they need to be here: the ids differ in their last part.
+    let short = |s: &str| {
+        let re = |c: char| format!("{0}{0}{0}{0}{0}{0}{0}{0}", c);
+        s.split_inclusive(' ')
+            .map(|w| match w.trim_end() {
+                w if w.starts_with(&re('a')) => "aaaaaaaa ".to_string(),
+                w if w.starts_with(&re('b')) => "bbbbbbbb ".to_string(),
+                _ => w.to_string(),
+            })
+            .collect::<String>()
+    };
+    assert_eq!(short(&r.stdout), text, "{}", r.stderr);
+
+    // Shortened: the group whole, the counts of all.
+    let r = tyr(p, &["review", "--list", "--limit", "0", "--strict"]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.contains("REQ-1, REQ-2, REQ-3"), "{}", r.stdout);
+    let end = concat!(
+        "… 1 more, left out by the limit\n",
+        "4 links to review (4 suspect): 3 in 1 group, 1 one by one\n"
+    );
+    assert!(r.stdout.ends_with(end), "{}", r.stdout);
+    let args = ["review", "--list", "--limit", "1", "--format", "json"];
+    let j = tyr(p, &args).json();
+    assert_eq!(j["count"], 4, "{j}");
+    assert_eq!(j["links"].as_array().unwrap().len(), 1, "{j}");
+    assert_eq!(j["links"][0]["item"]["key"], "T-4", "{j}");
+    assert_eq!(
+        j["links"][0]["changed"],
+        serde_json::json!(["text", "priority"])
+    );
+    assert_eq!(j["groups"][0]["links"], 3, "{j}");
+
+    // Narrowed: a group of its own, whose command narrows as the list did.
+    let q = "key != \"T-2\"";
+    let j = tyr(p, &["review", "--list", "-q", q, "--format", "json"]).json();
+    assert_eq!(j["groups"][0]["links"], 2, "{j}");
+    let command = j["groups"][0]["command"].as_str().unwrap();
+    assert!(command.ends_with(" --query 'key != \"T-2\"'"), "{command}");
+    assert_ne!(j["groups"][0]["group"], id.as_str());
+
+    let refused = |args: &[&str]| {
+        let before = read(p, "tests.md");
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert_eq!(read(p, "tests.md"), before, "{args:?}");
+        r.stderr
+    };
+    refused(&["review", "--group", "nonsense"]);
+    refused(&["review", "--group", &id, "--list"]);
+    refused(&["review", "--group", &id, "--limit", "1"]);
+    refused(&["review", "--group", &id, "--no-reviewed-version"]);
+    refused(&["review", "T-1", "--limit", "1"]);
+    let e = refused(&["review", "--group", &id, "T-1"]);
+    assert!(e.contains("`tyr review --list T-1`"), "{e}");
+
+    let r = tyr(p, &["review", "--group", &id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout.lines().next(),
+        Some("reviewed 3 links to 3 items: priority: high → essential, nothing else"),
+    );
+    let e = refused(&["review", "--group", &id]);
+    assert!(e.contains(&format!("no group {id} any more")), "{e}");
+    let r = tyr(p, &["review", "--list"]);
+    assert!(
+        r.stdout.ends_with("1 link to review (1 suspect)\n"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="0b7a2d5e-91f4-4c38-a6d0-3e5f8c1b7a08" type="integrationtest">
+/// Of links from several projects to items with a renamed value, each project's list has the
+/// group of its own links, targets named with their project; the product's list has none of
+/// them, but counts each project's under `elsewhere` with the command that lists them there,
+/// whose group is confirmed there and leaves the other project's suspect.
+/// <tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"></tyr-link>
+/// </tyr-item>
+#[test]
+fn groups_are_confirmed_where_the_links_are() {
+    let Some(d) = used_by_two() else {
+        return;
+    };
+    let pump = d.path().join("pump");
+    for c in ["cust-a", "cust-b"] {
+        let p = d.path().join(c);
+        change(
+            &p,
+            "tyr-model.yaml",
+            "to: 'demo/pump:prd', direction: down",
+            "to: 'demo/pump:prd', direction: down, review: true",
+        );
+        change(
+            &p,
+            "tyr-model.yaml",
+            "to: 'demo/pump:prd', direction: up",
+            "to: 'demo/pump:prd', direction: up, review: true",
+        );
+        assert_eq!(tyr(&p, &["review", "."]).code, 0);
+    }
+    for k in 1..=3 {
+        change(
+            &pump,
+            "reqs/prd.md",
+            &format!("key=\"PRD-{k}\""),
+            &format!("key=\"PUMP-{k}\""),
+        );
+    }
+    let r = tyr(&pump, &["review", "--list", "--format", "json"]);
+    let j = r.json();
+    assert!(
+        j.get("groups").is_none() && j.get("elsewhere").is_some(),
+        "{j}"
+    );
+    let there = |j: &serde_json::Value, project: &str| -> usize {
+        (j["elsewhere"].as_array().into_iter().flatten())
+            .find(|e| e["project"] == project)
+            .map_or(0, |e| e["links"].as_array().unwrap().len())
+    };
+    assert_eq!(
+        (there(&j, "demo/cust-a"), there(&j, "demo/cust-b")),
+        (3, 1),
+        "{j}"
+    );
+    let a = ["--project", "demo/cust-a", "review"];
+    let list = tyr(&pump, &[&a[..], &["--list", "--format", "json"]].concat()).json();
+    let g = &list["groups"][0];
+    assert_eq!(
+        (&g["words"], &g["links"]),
+        (&"key".into(), &3.into()),
+        "{list}"
+    );
+    let first = serde_json::json!({"name": "demo/pump:PUMP-1", "links": 1, "was": "PRD-1"});
+    assert_eq!(g["targets"][0], first, "{list}");
+    let id = g["group"].as_str().unwrap();
+    let r = tyr(&pump, &[&a[..], &["--group", id]].concat());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(&pump, &["review", "--list", "--format", "json"]).json();
+    assert_eq!(
+        (there(&j, "demo/cust-a"), there(&j, "demo/cust-b")),
+        (0, 1),
+        "{j}"
+    );
 }

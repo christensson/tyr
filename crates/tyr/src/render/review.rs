@@ -1,4 +1,5 @@
 use super::*;
+use tyr_core::api::review::{ONE_BY_ONE, ONLY_SMALL, ReviewGroup};
 
 /// ` (suspect)` or ` (unreviewed)` after a linked item, or nothing.
 pub(super) fn review_suffix(s: &Styles, review: Option<&str>) -> String {
@@ -8,7 +9,15 @@ pub(super) fn review_suffix(s: &Styles, review: Option<&str>) -> String {
 /// A link's review state as every view marks it: `(suspect)` in the warning colour,
 /// `(unreviewed)` dim.
 fn review_mark(s: &Styles, state: &str) -> String {
-    let mark = format!("({state})");
+    review_mark_with(s, state, &[])
+}
+
+/// [`review_mark`] with the parts of the target that changed: `(suspect: grade, text)`.
+fn review_mark_with(s: &Styles, state: &str, changed: &[String]) -> String {
+    let mark = match changed {
+        [] => format!("({state})"),
+        parts => format!("({state}: {})", parts.join(", ")),
+    };
     // `reviewed since` (impact) needs nothing: dim too.
     if state == "suspect" {
         s.warn(&mark)
@@ -17,13 +26,58 @@ fn review_mark(s: &Styles, state: &str) -> String {
     }
 }
 
+/// The groups of a list: the change of each, every target by name, and the command that marks
+/// its links.
+fn groups_text(s: &Styles, groups: &[ReviewGroup]) -> String {
+    let mut out = format!("{ONLY_SMALL}: read it once, confirm them together\n");
+    let width = |g: &ReviewGroup| g.words.chars().count();
+    let widest = groups.iter().map(width).max().unwrap_or(0).min(60);
+    for g in groups {
+        let pad = " ".repeat(widest.saturating_sub(width(g)));
+        out.push_str(&format!("  {}{pad}  {}\n", s.warn(&g.words), g.counts()));
+        let mut line = String::new();
+        for (k, t) in g.targets.iter().enumerate() {
+            let mut name = match &t.was {
+                Some(was) => format!("{was} → {}", t.name),
+                None => t.name.clone(),
+            };
+            if k + 1 < g.targets.len() {
+                name.push(',');
+            }
+            if !line.is_empty() && line.chars().count() + name.chars().count() > 94 {
+                out.push_str(&format!("    {line}\n"));
+                line.clear();
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(&name);
+        }
+        out.push_str(&format!(
+            "    {line}\n    {}\n",
+            s.cmd(&format!("`{}`", g.command))
+        ));
+    }
+    out.push('\n');
+    out
+}
+
 impl Text for ReviewResult {
-    /// Each item once, with its links below it as `tyr link` shows them, then the links not
-    /// reviewed with the reason and what to do about each, then a count.
+    /// The groups of links with the same small change, then each item once, with its links
+    /// below it as `tyr link` shows them, then the links not reviewed with the reason and what
+    /// to do about each, then a count.
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
+        // A group marked is said in the last line: its links were listed.
+        let group = self.groups.first().filter(|_| self.reviewed);
+        if !self.reviewed && !self.groups.is_empty() {
+            out.push_str(&groups_text(s, &self.groups));
+            if self.links.iter().any(|l| l.group.is_none()) {
+                out.push_str(&format!("{ONE_BY_ONE}\n"));
+            }
+        }
         let mut last: Option<&str> = None;
-        for l in &self.links {
+        for l in self.links.iter().filter(|l| l.group.is_none()) {
             if last != Some(l.item.id.as_str()) {
                 let head = if self.reviewed { "reviewed: " } else { "" };
                 out.push_str(&format!("{head}{}\n", l.item.one_line(s)));
@@ -32,7 +86,7 @@ impl Text for ReviewResult {
             let mut mark = if let Some(was) = &l.was {
                 s.dim(&format!("(was {was})"))
             } else {
-                review_mark(s, &l.state)
+                review_mark_with(s, &l.state, &l.changed)
             };
             if let Some(c) = &l.reviewed_version {
                 let id = &c.id[..c.id.len().min(8)];
@@ -75,7 +129,7 @@ impl Text for ReviewResult {
                 s.cmd(&l.reason),
             ));
         }
-        let n = self.links.len();
+        let n = self.total();
         let skipped = match self.skipped.len() {
             0 => String::new(),
             k => format!("; {k} not reviewed"),
@@ -88,10 +142,16 @@ impl Text for ReviewResult {
             out.push_str(&format!("{}{skipped}\n", t.words()));
         } else if n == 0 {
             out.push_str(&format!("nothing to review{skipped}\n"));
+        } else if let Some(g) = group {
+            let only = match g.words.starts_with("only ") {
+                true => "",
+                false => ", nothing else",
+            };
+            out.push_str(&format!("reviewed {}: {}{only}\n", g.counts(), g.words));
         } else if self.reviewed {
             out.push_str(&format!("reviewed {n} link{}{skipped}\n", plural(n)));
         } else {
-            let suspect = self.links.iter().filter(|l| l.state == "suspect").count();
+            let suspect = self.suspect;
             let mut parts = Vec::new();
             if suspect > 0 {
                 parts.push(format!("{suspect} suspect"));
@@ -99,8 +159,22 @@ impl Text for ReviewResult {
             if n > suspect {
                 parts.push(format!("{} unreviewed", n - suspect));
             }
+            let grouped: usize = self.groups.iter().map(|g| g.links).sum();
+            let shown = self.links.iter().filter(|l| l.group.is_none()).count();
+            if n - grouped > shown {
+                let more = n - grouped - shown;
+                out.push_str(&s.dim(&format!("… {more} more, left out by the limit\n")));
+            }
+            let split = match self.groups.len() {
+                0 => String::new(),
+                k => format!(
+                    ": {grouped} in {k} group{}, {} one by one",
+                    plural(k),
+                    n - grouped
+                ),
+            };
             out.push_str(&format!(
-                "{n} link{} to review ({}){skipped}\n",
+                "{n} link{} to review ({}){split}{skipped}\n",
                 plural(n),
                 parts.join(", ")
             ));

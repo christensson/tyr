@@ -65,6 +65,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
+  `review/same.rs` (what changed in a target since its review, and whether that is only a small
+  change, proven both ways; `api/review/same.rs` the groups, their ids and `--group`; ADR 0057),
   `stop.rs` (a read that a server ends: `stop::here()` in every long loop of a read, the only
   file that unwinds; never a write),
   `store.rs` (project file I/O: reads, writes, looks, walks; `in_memory`, for

@@ -87,7 +87,7 @@ fn set_many_items() {
             "changed 24 items in 1 file\n",
             "  status: in_review → approved  24: SYS-1, SYS-2, SYS-4 and 21 more\n",
             "  1 obsolete item left out\n",
-            "  24 reviewed links turn suspect\n",
+            "  24 reviewed links turn suspect (`tyr review --list`)\n",
         )),
         "{}",
         r.stdout

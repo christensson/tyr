@@ -142,7 +142,11 @@ fn suspect_text(s: &Styles, n: usize, checked: bool) -> String {
         (false, _) => "turn",
     };
     let links = count_of(n, "reviewed link");
-    format!("  {}\n", s.warn(&format!("{links} {turn} suspect")))
+    let list = match checked {
+        true => String::new(),
+        false => s.cmd(" (`tyr review --list`)"),
+    };
+    format!("  {}{list}\n", s.warn(&format!("{links} {turn} suspect")))
 }
 
 /// A value of several lines as its first line and how many there are (ADR 0027); a

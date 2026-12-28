@@ -31,6 +31,13 @@ pre-release and builds from source.
   that shows such a title, so `check --strict` can fail now for a project it passed: run `tyr check
   --fix` once after the update. No link becomes suspect, since a fingerprint never held the title,
   and links to such headings still lead there. New case `title-as-written`; no other case changed.
+- U4: `review --list` groups the suspect links whose targets have only the same small change since
+  their review (a value, a field or a type renamed in the model, the key, the heading level, line
+  breaks), each proven by the fingerprint the link records, and `review --group ID` confirms a
+  group as it was listed. Every link stays suspect until then, and `check` gives the same
+  warnings. In JSON a list has `groups`, and a link `changed` and `group`. New cases
+  `review-same-change` and `review-same-layout`, and `run-time/review-group-changed`;
+  `review-renamed-value` has these new members, its links and states as before.
 - U2, U3: `check` gives an `unknown-tag` error for a tag whose name starts with `tyr-` and is none
   of tyr's: a misspelt `<tyr-itme>` or `<tyr-lnik>`, or a tag of a newer tyr, was read as text, so
   that `check --strict` passed and coverage counted without the item or link (KI-23, found and
@@ -422,6 +429,10 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr review --list` puts links with the same small change in groups, says of each other link what
+  changed in its target (`(suspect: grade, text)`), and takes `--query` and `--limit`; `tyr review
+  --group ID` confirms a group after one look at its change. `tyr set` over many items names the
+  list when links turn suspect. The same over MCP (`group`, `query`, `limit`).
 - `url:` on an entry under `externals` says where to get a copy of that project. tyr shows it where the
   project is missing and never opens it.
 - In the browser a line over Browse and Document names the texts and fields you typed and did not

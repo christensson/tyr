@@ -561,7 +561,10 @@ pub enum Command {
     /// unreviewed without a fingerprint; `tyr check` warns about both. This writes the
     /// targets' current fingerprints on the links of the items given, or of the items in
     /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
-    /// lists the links to review and changes nothing. A link the model does not allow, or
+    /// lists the links to review and changes nothing. With version control, the list groups
+    /// suspect links whose targets have only the same small change (a value, field or type
+    /// renamed in the model, the key, the heading level, line breaks of paragraphs): read the
+    /// change once, then --group confirms them together. A link the model does not allow, or
     /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to link
     /// the item meant instead or, last, to remove. Nor is one to an item whose file holds an
     /// unresolved merge conflict; a review of ITEM itself is then refused. When the items'
@@ -1385,9 +1388,21 @@ pub struct ReviewCli {
     /// nothing marked, when that item changed since. With one ITEM.
     #[arg(long, value_name = "HASH", requires = "to", conflicts_with_all = ["list", "tui"])]
     pub expected: Option<String>,
+    /// Mark the links of this group reviewed, as --list named it (with the same ITEM|PATH,
+    /// --link, --to and --query): refused, with nothing marked, when anything in the group
+    /// changed since.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["list", "expected", "no_reviewed_version", "stamp", "strict", "tui"])]
+    pub group: Option<String>,
+    /// Only links written in items this CEL query finds (see `tyr list --help`).
+    #[arg(short = 'q', long, value_name = "QUERY", conflicts_with = "tui")]
+    pub query: Option<String>,
     /// List the links to review instead of marking them reviewed.
     #[arg(long)]
     pub list: bool,
+    /// When listing: at most N links, those to judge one by one first; every group is
+    /// listed whole and the counts stay those of all.
+    #[arg(long, value_name = "N", conflicts_with_all = ["group", "tui"])]
+    pub limit: Option<usize>,
     /// When listing: leave out the version each link was reviewed against, reading no
     /// history.
     #[arg(long, conflicts_with = "tui")]
@@ -1830,7 +1845,9 @@ Examples:
   tyr review                        List the links to review
   tyr review SW-BRK-1               Mark SW-BRK-1's links reviewed
   tyr review reqs/sw --to SYS-BRK-1 Only links to SYS-BRK-1 from items in reqs/sw/
-  tyr review . --link verifies      Every 'verifies' link of the project";
+  tyr review . --link verifies      Every 'verifies' link of the project
+  tyr review --group 5b1e09c2a7d4f310
+                                    The links of that group of the list";
 
 const SET_HELP: &str = "\
 Examples:

@@ -56,7 +56,7 @@ the command's summary from the help.
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released; one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 Every write ends with what it changed in the report of `check --strict` about the items it
@@ -455,11 +455,21 @@ not reviewed: it is listed under `not reviewed:`, to be linked to the item meant
 is, when marking a file's or a directory's links, one to an item whose file holds an unresolved
 merge conflict; a review of ITEM itself is then refused (exit status 2).
 
+With version control, links whose targets have only the same small change since their review (a
+value renamed in the model, the key, the heading level, line breaks) are listed as a group, and
+`--group ID` confirms the group, or nothing if anything in it changed since it was listed
+([more](review-and-history.md#many-links-at-once)). After each suspect link the list says what
+changed in the target: `(suspect: grade, text)`.
+
 It confirms the links written in ITEM. When those are all current and links *to* ITEM wait, it
 says so with the command that lists them.
 
 - With version control a suspect link names the version it was reviewed against, which
   `--no-reviewed-version` leaves out, reading no history.
+- `-q`/`--query CEL` narrows it to the links written in the items `tyr list -q CEL` finds, also with
+  ITEM|PATH; those of other projects are left out then.
+- `--limit N` lists at most N links, those to judge one by one first; groups are always whole, and
+  the counts and `--strict` are of all links (`count` in JSON). `--limit 0` lists the groups alone.
 - `--stamp` names a list's source, as `check` does.
 - `--strict` makes a list a gate for CI: exit status 1 when it holds any link, to review or
   not reviewed (those external projects write here not counted; with no reviewed link type in

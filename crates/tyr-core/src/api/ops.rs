@@ -355,7 +355,7 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`review` with `list`, or without `items`; `edit_model` and `set` with
+    /// only read (`review` with `list`, or with neither `items` nor `group`; `edit_model` and `set` with
     /// `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
@@ -368,6 +368,7 @@ impl Operation {
         }
         let flag = |name: &str| args.get(name).and_then(Value::as_bool) == Some(true);
         let lists = self.name == "review"
+            && args.get("group").is_none_or(Value::is_null)
             && (flag("list")
                 || args
                     .get("items")
@@ -823,7 +824,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed, after reading both ends; without `items`, list them: `reviewed_version` is the `base` for `diff` of the target.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed, after reading both ends; without `items`, list them: `reviewed_version` is the `base` for `diff` of the target. `groups`: links whose targets have only the same small change; `group` marks one after reading it once.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,

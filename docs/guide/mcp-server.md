@@ -61,7 +61,9 @@ carries `end_line`, in every mode.
 
 `tyr_review` with `to` and `expected`, the `hash` `tyr_show` gave that item, confirms a link only
 for the text the assistant read: changed since, nothing is marked
-([Reviewing](review-and-history.md#reviewing)).
+([Reviewing](review-and-history.md#reviewing)). With `group`, an ID from `list`, it confirms links with
+the same small change together, only as they were listed
+([Many links at once](review-and-history.md#many-links-at-once)).
 
 Every call rescans the project; write tools refuse paths outside the project root. A failed
 call is a tool error whose structured content is

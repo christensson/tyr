@@ -35,7 +35,7 @@ pub(super) fn has_history(case: &Case) -> bool {
 
 /// Run git in `dir` without the user's or the system's configuration, with the same author
 /// and dates every time.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let o = tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
