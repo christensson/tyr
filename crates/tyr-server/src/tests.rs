@@ -2412,7 +2412,8 @@ fn file_times_compare_in_linear_time() {
     let limit = std::time::Duration::from_secs(10);
 
     let t = std::time::Instant::now();
-    let files = changed_files(&old, &DiskState::from_entries(new.clone()), &root);
+    let (files, elsewhere) = changed_files(&old, &DiskState::from_entries(new.clone()), &root);
+    assert!(!elsewhere);
     assert!(t.elapsed() < limit, "{:?}", t.elapsed());
     assert_eq!(files, ["d0005/f00500.md", "d0007/g.md", "d0007/f00700.md"]);
 

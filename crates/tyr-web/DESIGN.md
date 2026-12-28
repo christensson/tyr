@@ -1087,7 +1087,11 @@ shows its error and a link to the Source.
   says it can be clicked; a row no longer new stays seen when a later change marks its
   items again): its summary is in weight 600 after a leading ●, and screen readers hear
   "New: …"; a seen row keeps the ●'s cell empty, so that the columns line up. The user's
-  own rows and another project's are never new. The header counts them ("N new"); "Mark
+  own rows and another project's are never new; that one's row names its project and files
+  ("Pump: changed a.md"), as the app holds the names of the project shown only, and leads to
+  its first item there. An event with no items and no files makes no row: a project used here
+  changed, which has its own; a warning notice says how much more check finds, if it does.
+  The header counts the new ones ("N new"); "Mark
   all seen" clears the rows and the items' marks, and is disabled with nothing to mark. A
   removed item loses its mark, and so do the items of the project shown before. Rows are
   keyed by their number (`For`): opening one or a new change leaves the others, and the

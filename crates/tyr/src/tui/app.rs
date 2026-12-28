@@ -1570,6 +1570,7 @@ impl App {
     /// Read the project again; `outside`: the changes were made outside the TUI; `now`:
     /// what to read.
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
+        let (was, found) = (self.ws.snapshot().clone(), self.check.found());
         // A write may have read the project again itself: items have other indices then.
         let (keep, chosen) =
             (self.before_write.take()).unwrap_or_else(|| (self.kept_focus(), self.search_ids()));
@@ -1611,6 +1612,11 @@ impl App {
         }
         self.tree.rebuild(&self.ws);
         self.recheck();
+        // Nothing changed here, but a project it uses may have made the check worse.
+        let said = said.or_else(|| {
+            let more = outside.then(|| self.check.found())?;
+            tyr_core::api::activity::made_worse(&self.externals_changed(&was), &found, &more)
+        });
         self.to_review = self.count_to_review();
         // The log and the diff are read again; without version control there are none.
         if !self.has_vcs() {
@@ -1662,6 +1668,18 @@ impl App {
         }
         self.rerun_search(chosen);
         Ok(said)
+    }
+
+    /// The external projects read otherwise now than in `was`, by name.
+    fn externals_changed(&self, was: &tyr_core::api::Snapshot) -> Vec<String> {
+        let now = self.ws.snapshot();
+        let name = |id: String| {
+            let named =
+                |s: &tyr_core::api::Snapshot| s.external(&id)?.loaded()?.project.model.name.clone();
+            named(now).or_else(|| named(was)).unwrap_or(id)
+        };
+        let ids = tyr_core::api::delta::externals_changed(was, now);
+        ids.into_iter().map(name).collect()
     }
 
     /// The item in focus, to be found again after a rescan.

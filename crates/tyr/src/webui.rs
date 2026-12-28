@@ -820,9 +820,15 @@ pub fn tui_server(
             // The terminal UI's link is the local user's.
             let mut events = server.hub.subscribe(&tyr_server::Principal::local());
             let hub = server.hub.clone();
+            let shown = hub.home().id.clone();
             tokio::spawn(async move {
                 loop {
                     let incoming = match events.recv().await {
+                        // Another project's: read again, but its files are not this one's,
+                        // though they may have the same names.
+                        Ok(Event::Changed { project, .. }) if project != shown => {
+                            Incoming::Changed(None)
+                        }
                         Ok(Event::Changed {
                             source,
                             actor,
@@ -1079,6 +1085,38 @@ mod tests {
         drop(registration);
         let e = point(&dir, serde_json::json!({"item": "SW-BRK-1"}), "a test").unwrap_err();
         assert!(e.message.contains("no UI is running"), "{}", e.message);
+    }
+
+    /// <tyr-item id="2ec81da2-e8da-4059-b1cc-2389e7b6a6a6" type="unittest">
+    /// `tyr tui --mcp` is told of a change in an external project without its files and items:
+    /// a file of the same name in the project it shows is not taken for changed by an agent.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_elsewhere_names_no_file_to_the_terminal_ui() {
+        let (tmp, root) = brake();
+        let customer = tmp.path().join("brake-customer-reqs");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake-customer-reqs"),
+            &customer,
+        );
+        let (link, _registration) = tui_server(&root, false, false, false, None).unwrap();
+        let f = customer.join("requirements/customer.md");
+        let t = std::fs::read_to_string(&f).unwrap();
+        std::fs::write(&f, t.replacen("150 ms", "120 ms", 1)).unwrap();
+        // The project's own event, which names nothing of its own, and the other's.
+        let (mut own, mut others) = (0, 0);
+        while (own, others) != (1, 1) {
+            match link.rx.recv_timeout(std::time::Duration::from_secs(10)) {
+                Ok(crate::tui::Incoming::Changed(Some(c))) => {
+                    assert!(c.files.is_empty() && c.ids.is_empty(), "{c:?}");
+                    own += 1;
+                }
+                Ok(crate::tui::Incoming::Changed(None)) => others += 1,
+                Ok(_) => {}
+                Err(e) => panic!("{own} and {others}: {e}"),
+            }
+        }
     }
 
     /// A copy of examples/brake without version control, and its root.

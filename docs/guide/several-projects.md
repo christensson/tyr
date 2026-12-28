@@ -421,5 +421,12 @@ their links, for its coverage or for what a change reaches. For more than 50, or
 machine, use the command line for the whole family, or start `tyr webui --no-externals`,
 which loads the opened project alone and checks no links into others.
 
+A change is listed once in the web UI's activity (`A`), in the project that changed, however
+many projects use it. A window that shows another project names the changed one, and its files:
+"Pump: changed reqs/pump.md"; click it to go there. When the change made that window's own check
+worse, a notice says so: "A change in Pump: check finds 2 more warnings"; Check and Review then
+list the links. The terminal UI shows one project: it lists that project's changes alone, and
+says the same of its check in the status line.
+
 A project that is missing (not cloned here, or its model invalid) doesn't slow the others
 down, and is joined within a few seconds once it is there.

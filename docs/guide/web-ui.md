@@ -651,7 +651,9 @@ with `--port` or [`webui.port`](configuration.md).
 ## Changes by others and an agent's requests
 
 A change by an agent, on disk or in another window shows as it happens; **Activity** (`A`)
-lists the last 100, with who made each and which items it changed. When the item you look at
+lists the last 100, with who made each and which items it changed; one in
+[another project](several-projects.md#how-many-projects) names that project and its files, and
+a notice says when it made the check here worse. When the item you look at
 gets another key, a notice says both (R-2 is now R-20) and the page stays on it. A save that
 has to wait for another tyr writing to the project says so until it is done.
 

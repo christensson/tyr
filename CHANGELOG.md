@@ -618,6 +618,13 @@ pre-release and builds from source.
   it took 57 % and takes 6 %; a write in the product is shown everywhere after 0.7 s instead of 2 s
   with 20, and after 2.5 s instead of 20 s with 50. The guide says what to expect
   ([How many projects](docs/guide/several-projects.md#how-many-projects)).
+- A change in a linked project is listed once in the web UI's activity: it gave a row for every
+  project that uses the changed one too, so that with 20 of them five changes filled the list. A
+  window that shows another project names the changed one and its files in that row, and a click
+  goes to the item there. A change elsewhere that made the check of the project shown worse is said
+  in both UIs: "A change in Pump: check finds 2 more warnings". In a server's `changed` event
+  `files` holds the project's own files only; `externals` names the projects it uses that changed,
+  and `model` says that its model reads otherwise.
 - `tyr projects` (MCP `tyr_projects`) answers also where the project cannot be read since one it takes
   definitions from is missing: each project with its place, and for the missing one what is taken
   from it and what to run. `tyr projects add` records a project that needs a missing one itself, so
@@ -767,6 +774,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI followed a change of a definition that the project shown takes from another project's
+  model only after a reload of the page: its forms offered the values from before. A document that
+  shows a linked project's items stayed as it was read, too.
 - A linked project that was missing when it was needed, its directory gone or its model invalid,
   is joined in the web UI and in MCP over HTTP within a few seconds once it is there. The projects using it
   went on without it, their check included, until another of their files changed. While one is

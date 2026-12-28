@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::Snapshot;
+use super::{ExternalState, Snapshot};
+use crate::scan::Project;
 
 /// Items by id (hash, file, line), and the hashes of items without an id by file.
 type Index<'a> = (
@@ -110,6 +111,43 @@ impl Delta {
             && self.removed.is_empty()
             && self.files.is_empty()
     }
+}
+
+/// The ids of the external projects `new` reads otherwise than `old`: their items, documents
+/// or model differ, or one can be loaded now, can't any more, or for another reason. What an
+/// opened project's own [`Delta`] leaves out, though its links and its check may differ by it.
+pub fn externals_changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for e in &new.externals {
+        let same = match (old.external(&e.id).map(|o| &o.state), &e.state) {
+            (Some(ExternalState::Loaded(a)), ExternalState::Loaded(b)) => {
+                reads_the_same(&a.project, &b.project)
+            }
+            (Some(ExternalState::Unavailable(a)), ExternalState::Unavailable(b)) => a == b,
+            _ => false,
+        };
+        if !same {
+            ids.push(e.id.clone());
+        }
+    }
+    let gone = old
+        .externals
+        .iter()
+        .filter(|e| new.external(&e.id).is_none());
+    ids.extend(gone.map(|e| e.id.clone()));
+    ids
+}
+
+/// Whether a project that uses `a` finds the same in `b`.
+fn reads_the_same(a: &std::sync::Arc<Project>, b: &std::sync::Arc<Project>) -> bool {
+    std::sync::Arc::ptr_eq(a, b)
+        || (a.model.reads_as(&b.model)
+            && a.items.len() == b.items.len()
+            && a.docs.len() == b.docs.len()
+            && (a.items.iter().zip(&b.items))
+                .all(|(x, y)| x.id == y.id && x.file == y.file && x.hash() == y.hash())
+            && (a.docs.iter().zip(&b.docs))
+                .all(|(x, y)| x.key == y.key && x.id == y.id && x.title == y.title))
 }
 
 #[cfg(test)]

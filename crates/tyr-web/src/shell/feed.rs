@@ -101,8 +101,13 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> impl IntoView
     });
     let a = StoredValue::new(a);
     let summary = move || {
-        s.index
-            .with(|i| a.with_value(|a| a.summary(|id| i.find(id).map(Row::name))))
+        let shown = s.route.with(|r| r.project.clone());
+        s.index.with(|i| {
+            a.with_value(|a| match a.project == shown {
+                true => a.summary(|id| i.find(id).map(Row::name)),
+                false => a.summary_elsewhere(&s.name_of(&a.project)),
+            })
+        })
     };
     // The whole row goes to the (first) item it changed, and is seen.
     view! {

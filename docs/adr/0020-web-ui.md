@@ -53,7 +53,7 @@ The plan is in `docs/plans/web-ui.md`.
   items of one project; reading whole externals into it would cost megabytes and need a second
   ranking, while the server has them loaded and ranks as the terminal UI does.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
-  MCP or disk, and the items added, changed and removed, with the check's counts, taken
+  MCP or disk, the project's own files, the projects it uses that changed (ADR 0056), and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it
   already), `vcs`, `waiting` when a write waits for another writer's lock (ADR
   0022), `projects` (the served projects again, when one can't be read any more, or can

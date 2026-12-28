@@ -252,6 +252,15 @@ impl Check {
         self.problems.iter().filter(|p| p.kind == kind).count()
     }
 
+    /// How many problems it found, by kind.
+    pub fn found(&self) -> tyr_core::api::wire::CheckCounts {
+        tyr_core::api::wire::CheckCounts {
+            errors: self.count(Kind::Error),
+            gaps: self.count(Kind::Gap),
+            warnings: self.count(Kind::Warning),
+        }
+    }
+
     /// The mark for item `i`, if it has a problem.
     pub fn mark(&self, i: usize) -> Option<Mark> {
         self.marks.get(&i).copied()

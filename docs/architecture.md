@@ -359,7 +359,8 @@ tagged in place since the last walk; after it, it reads only what the write wrot
 (`Workspace::refresh_after_write`, shared with the server), without walking again. With `--mcp` it runs `tyr-server` (MCP only, no web
 app) on a thread and rescans on its `changed` events instead, once it is back in browsing; the agents'
 point requests reach it the same way (⚑ in its status line). At each rescan the TUI
-compares the snapshots before and after (`Delta::between`) and puts the difference in its
+compares the snapshots before and after (`Delta::between`, and `externals_changed` for the
+projects it uses, only to say that its check got worse) and puts the difference in its
 activity (`A`, `tui/activity.rs`): its own writes as yours, the items the server's events
 name as an MCP write as the agent's, the rest as on disk. The web UI and MCP over HTTP run in one server, `tyr-server`
 ([ADR 0020](adr/0020-web-ui.md)):
@@ -413,7 +414,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   (`api::downstream`), and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
-  `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
+  `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects
+  it uses that it reads otherwise now, `externals`, when only they changed the others are
+  empty; whether its model says something else; source; actor:
   the name of the principal the request authenticated as, "you" for the browser and
   the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added,
   changed and removed, check counts), `vcs`, `projects` (the served projects again, when

@@ -237,6 +237,23 @@ impl CheckCounts {
     pub fn total(&self) -> usize {
         self.errors + self.gaps + self.warnings
     }
+
+    /// What there is more of than in `was`: "1 more error, 2 more warnings".
+    pub fn more_than(&self, was: &CheckCounts) -> Option<String> {
+        let kinds = [
+            (self.errors, was.errors, "error"),
+            (self.gaps, was.gaps, "gap"),
+            (self.warnings, was.warnings, "warning"),
+        ];
+        let more: Vec<String> = (kinds.into_iter())
+            .filter(|(now, was, _)| now > was)
+            .map(|(now, was, word)| {
+                let n = now - was;
+                format!("{n} more {word}{}", if n == 1 { "" } else { "s" })
+            })
+            .collect();
+        (!more.is_empty()).then(|| more.join(", "))
+    }
 }
 
 pub use super::point::PointRequest;
@@ -246,7 +263,8 @@ pub use super::point::PointRequest;
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     Hello(Hello),
-    /// A project's items or files changed.
+    /// A project's items or files changed, or those of a project it uses: then its links and
+    /// its check may differ, though `files` and `items` are empty.
     Changed {
         project: String,
         revision: u64,
@@ -254,9 +272,16 @@ pub enum Event {
         /// Who made it: the name of the principal the request authenticated as ("you",
         /// "the agent (MCP)"); empty for the disk.
         actor: String,
-        /// The project's files that changed, relative to its root.
+        /// The project's own files that changed, relative to its root. Those of a project it
+        /// uses are in that project's event.
         files: Vec<String>,
         items: Delta,
+        /// The projects it uses, by id, that it reads otherwise now
+        /// ([`externals_changed`](super::delta::externals_changed)).
+        externals: Vec<String>,
+        /// Its model says something else than before: its own file, or one it takes
+        /// definitions from.
+        model: bool,
         check: CheckCounts,
     },
     /// What is served changed in itself: a project can't be read any more, or can again

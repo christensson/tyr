@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::SystemTime;
 
 use tokio::sync::broadcast;
-use tyr_core::api::delta::Delta;
+use tyr_core::api::delta::{Delta, externals_changed};
 use tyr_core::api::ops::Output;
 use tyr_core::api::shared::{Round, Shared};
 use tyr_core::api::wire::{Broken, CheckCounts, Event, ServedProject, Source};
@@ -785,15 +785,24 @@ impl Hub {
             Some(old) => disk.know_since(old.snapshot(), ws.snapshot()),
             None => disk.know(ws.snapshot()),
         }
-        let mut files: Vec<String> = changed_files(&old_disk, &disk, &ws.project().model.root);
+        let (mut files, elsewhere) = changed_files(&old_disk, &disk, &ws.project().model.root);
         files.extend(delta.files.iter().cloned());
         files.sort();
         files.dedup();
         // Why a project is missing is said in the check.
         let lacks = |old: &Workspace| old.snapshot().lacks_the_same(ws.snapshot());
-        let same = delta.is_empty() && files.is_empty() && old.as_ref().is_some_and(lacks);
+        // Another project's files too: this one's links and check may differ by them.
+        let same =
+            delta.is_empty() && files.is_empty() && !elsewhere && old.as_ref().is_some_and(lacks);
         let changed = !same;
         let check = changed.then(|| check_counts(&ws));
+        let (externals, model) = match &old {
+            Some(old) if changed => (
+                externals_changed(old.snapshot(), ws.snapshot()),
+                !old.project().model.reads_as(&ws.project().model),
+            ),
+            _ => (Vec::new(), changed),
+        };
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {
             hook();
@@ -819,6 +828,8 @@ impl Hub {
             actor: actor.to_string(),
             files,
             items: delta,
+            externals,
+            model,
             check,
         });
         if p.home {
@@ -1241,11 +1252,12 @@ fn same_vcs_paths(a: &VcsState, b: &VcsState) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0)
 }
 
-/// The files whose stamp differs between two states (added and removed ones included),
-/// relative to `root` with `/`: those of `new` in its order, then the removed ones. Both
+/// The opened project's own files whose stamp differs between two states (added and removed
+/// ones included), relative to its `root` with `/`: those of `new` in its order, then the
+/// removed ones; and whether a file of another project differs, one it uses. Both
 /// states are sorted by path, so one pass over them compares them. Directories and ignore
 /// files are in the states for their times only.
-pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Vec<String> {
+pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> (Vec<String>, bool) {
     use std::cmp::Ordering;
     let rel = |p: &Path| {
         p.strip_prefix(root)
@@ -1253,6 +1265,8 @@ pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Ve
             .unwrap_or_else(|_| p.to_string_lossy().into_owned())
     };
     let file = |e: &Entry| !matches!(e.kind, Kind::Dir | Kind::Ignore);
+    let own = |e: &Entry| e.member == 0;
+    let mut elsewhere = false;
     let (old, new) = (old.entries(), new.entries());
     let (mut out, mut removed) = (Vec::new(), Vec::new());
     let (mut i, mut j) = (0, 0);
@@ -1265,19 +1279,28 @@ pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Ve
         match order {
             Ordering::Less => {
                 if file(&old[i]) {
-                    removed.push(rel(&old[i].path));
+                    match own(&old[i]) {
+                        true => removed.push(rel(&old[i].path)),
+                        false => elsewhere = true,
+                    }
                 }
                 i += 1;
             }
             Ordering::Greater => {
                 if file(&new[j]) {
-                    out.push(rel(&new[j].path));
+                    match own(&new[j]) {
+                        true => out.push(rel(&new[j].path)),
+                        false => elsewhere = true,
+                    }
                 }
                 j += 1;
             }
             Ordering::Equal => {
                 if old[i].stamp != new[j].stamp && file(&new[j]) {
-                    out.push(rel(&new[j].path));
+                    match own(&old[i]) || own(&new[j]) {
+                        true => out.push(rel(&new[j].path)),
+                        false => elsewhere = true,
+                    }
                 }
                 i += 1;
                 j += 1;
@@ -1285,5 +1308,5 @@ pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Ve
         }
     }
     out.extend(removed);
-    out
+    (out, elsewhere)
 }

@@ -19,7 +19,7 @@ mod route;
 pub use index::*;
 pub use route::*;
 
-pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago};
+pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago, made_worse};
 
 /// How far a read the user waits for has come: until it is done, a view says it is
 /// reading or that it failed, never that nothing was found.
@@ -217,6 +217,8 @@ pub struct Change {
     pub delta: Delta,
     /// Every file it wrote, prose alone too.
     pub files: Vec<String>,
+    /// A project it uses is read otherwise now: any document may show its items.
+    pub elsewhere: bool,
 }
 
 /// Whether `changes`, sorted, follow `base` one revision after another.
@@ -266,10 +268,11 @@ pub fn doc_key(project: &str, file: &str) -> String {
 }
 
 /// Whether a change touching `files` (any items at all when `items`) concerns a document
-/// read as `v` at `file`: its own file changed, or it lists or tabulates items (a query
-/// may find others now).
-pub fn concerns(v: &Value, file: &str, files: &[String], items: bool) -> bool {
-    files.iter().any(|f| f == file)
+/// read as `v` at `file`: a project it may show items of changed (`elsewhere`), its own file
+/// did, or it lists or tabulates items (a query may find others now).
+pub fn concerns(v: &Value, file: &str, files: &[String], items: bool, elsewhere: bool) -> bool {
+    elsewhere
+        || files.iter().any(|f| f == file)
         || (items
             && (v["parts"].as_array().into_iter().flatten()).any(|p| {
                 p["listed"].as_bool().unwrap_or(false)
@@ -473,6 +476,15 @@ impl Store {
         self.route.set(r);
     }
 
+    /// The name of the served project `id`, as the top bar shows it; else its id.
+    pub fn name_of(&self, id: &str) -> String {
+        self.hello.with_untracked(|h| {
+            (h.iter().flat_map(|h| &h.projects))
+                .find(|p| p.id == id)
+                .map_or_else(|| id.to_string(), |p| p.name.clone())
+        })
+    }
+
     /// The ids of the projects served, which a link may go to.
     pub fn served_ids(&self) -> Vec<String> {
         self.hello.with_untracked(|h| {
@@ -558,8 +570,9 @@ impl Store {
 
     /// Open activity row `n`: it is seen, and its first item, if any, is focused.
     pub fn open_activity(&self, n: u64) {
-        let Some((seen, first)) = self.activity.with_untracked(|f| {
-            (f.rows.iter().find(|a| a.n == n)).map(|a| (a.seen, a.items.first().cloned()))
+        let Some((seen, first, project)) = self.activity.with_untracked(|f| {
+            (f.rows.iter().find(|a| a.n == n))
+                .map(|a| (a.seen, a.items.first().cloned(), a.project.clone()))
         }) else {
             return;
         };
@@ -572,8 +585,14 @@ impl Store {
                 f.open(n);
             });
         }
-        if let Some(i) = first {
-            self.focus(&i);
+        let Some(i) = first else { return };
+        match project == self.project() {
+            true => self.focus(&i),
+            false => self.go(Route {
+                project,
+                item: Some(i),
+                ..Default::default()
+            }),
         }
     }
 
@@ -1157,13 +1176,14 @@ impl Store {
             let d = &c.delta;
             !(d.added.is_empty() && d.changed.is_empty() && d.removed.is_empty())
         });
+        let elsewhere = changes.iter().any(|c| c.elsewhere);
         s.docs_forget(project, |c| {
-            c.revision >= last || !concerns(&c.value, &c.file, &written, items)
+            c.revision >= last || !concerns(&c.value, &c.file, &written, items, elsewhere)
         });
         // The open document read again also when it is not kept (its read failed, or
         // it was being read when the change came).
         if let Some(f) = s.route.with_untracked(|r| r.file.clone())
-            && written.contains(&f)
+            && (elsewhere || written.contains(&f))
         {
             s.doc_versions
                 .update(|v| *v.entry(doc_key(project, &f)).or_default() += 1);
@@ -1307,9 +1327,13 @@ impl Store {
                 actor,
                 files,
                 items,
+                externals,
+                model,
                 check,
             } => {
                 let mine = project == self.project();
+                // Nothing of its own: only a project it uses changed.
+                let own = !(items.is_empty() && files.is_empty());
                 let row = self.index.with_untracked(|i| {
                     let name = |id: &str| {
                         i.find(id)
@@ -1321,16 +1345,31 @@ impl Store {
                 let shown = self.project();
                 // Older rows are settled, this one's items marked (another's change to this
                 // project), and removed items lose their mark, whoever removed them.
-                self.activity.update(|f| {
-                    f.record(row, &shown);
-                    f.forget(&items.removed);
-                });
+                if own {
+                    self.activity.update(|f| {
+                        f.record(row, &shown);
+                        f.forget(&items.removed);
+                    });
+                }
                 if mine {
                     // What the write waited for was another writer's: a change on disk.
                     if By::from(source) != By::Disk {
                         self.waited();
                     }
-                    if source != Source::Web {
+                    if !own {
+                        // Its row is the other project's; what it did to the check here is said.
+                        let known = self
+                            .checked
+                            .with_untracked(|(p, w)| *p == project && *w == Wait::Done);
+                        let names: Vec<String> =
+                            externals.iter().map(|p| self.name_of(p)).collect();
+                        let was = self.counts.get_untracked();
+                        if let Some(text) =
+                            known.then(|| made_worse(&names, &was, &check)).flatten()
+                        {
+                            self.toast_warn(text);
+                        }
+                    } else if source != Source::Web {
                         let summary = self.activity.with_untracked(|f| {
                             self.index.with_untracked(|i| {
                                 (f.rows.first())
@@ -1341,14 +1380,16 @@ impl Store {
                         self.toast(format!("{}: {summary}", By::from(source).who()), false);
                     }
                     self.counts.set(check);
-                    if files.iter().any(|f| f == "tyr-model.yaml") {
-                        // Its types and fields decide what the index asks for.
+                    if model {
+                        // Its types and fields, also those it takes from another project,
+                        // decide what the index asks for.
                         self.model_changed();
                     } else {
                         self.changed(Change {
                             revision,
                             delta: items,
                             files: files.clone(),
+                            elsewhere: !(own && externals.is_empty()),
                         });
                     }
                 }
@@ -2101,6 +2142,7 @@ mod tests {
             revision,
             delta: d.clone(),
             files: Vec::new(),
+            elsewhere: false,
         };
         assert!(consecutive(4, &[c(5), c(6)]));
         assert!(!consecutive(4, &[c(6)]));
@@ -2109,8 +2151,8 @@ mod tests {
 
     /// <tyr-item id="072f5a20-c698-4376-9653-32d52d11c9d8" type="unittest">
     /// A document is read again when a change names its file, or touches items while it
-    /// lists or tabulates some; a document of its own items only stays as read when other
-    /// files change.
+    /// lists or tabulates some, or when a project used here changed, whose items it may
+    /// show; a document of its own items only stays as read when other files change.
     /// <tyr-link type="verifies" target="3e4e7733-905e-47d0-85b7-97109207041d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2120,14 +2162,18 @@ mod tests {
         let lists = json!({"parts": [{"line": 3, "item": {"item": "SW-9"}, "listed": true}]});
         let table = json!({"parts": [{"line": 3, "table": {"columns": ["key"], "rows": []}}]});
         let other = ["b.md".to_string()];
-        assert!(concerns(&own, "a.md", &["a.md".to_string()], false));
-        assert!(!concerns(&own, "a.md", &other, true));
-        assert!(concerns(&lists, "a.md", &other, true));
+        assert!(concerns(&own, "a.md", &["a.md".to_string()], false, false));
+        assert!(!concerns(&own, "a.md", &other, true, false));
+        assert!(concerns(&lists, "a.md", &other, true, false));
         assert!(
-            !concerns(&lists, "a.md", &other, false),
+            !concerns(&lists, "a.md", &other, false, false),
             "only a document changed"
         );
-        assert!(concerns(&table, "a.md", &other, true));
+        assert!(concerns(&table, "a.md", &other, true, false));
+        assert!(
+            concerns(&own, "a.md", &[], false, true),
+            "a project used here"
+        );
     }
 
     /// <tyr-item id="f0119c3f-64a9-4ec4-909f-2a41a9877ad6" type="unittest">

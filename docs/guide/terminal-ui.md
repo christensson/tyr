@@ -573,7 +573,9 @@ long ago, and which items it added, changed or removed. A change by an agent or 
 said in the status line, marks its added and changed items `●` in the tree and the link lists
 until you move to them, and is counted in the header (`● 2`); its row stays new (bold, `●`)
 until you open it (`Enter` focuses its first item), look at its items, or mark all seen
-(`s`). `Delete` empties the list and keeps the marks. With `tyr tui --mcp` the terminal UI
+(`s`). `Delete` empties the list and keeps the marks. A change in a project that this one uses is
+not listed; when it made the check here worse, the status line says so ("A change in Pump: check
+finds 2 more warnings"). With `tyr tui --mcp` the terminal UI
 also serves an assistant over MCP ([MCP server](mcp-server.md)). Without it, it cannot tell
 an agent's write from any other: everything not done in it counts as on disk.
 

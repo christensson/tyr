@@ -879,3 +879,187 @@ async fn why_a_project_is_missing_is_kept_up_to_date() {
     let (h, of) = served(&hub);
     blocking(move || same_as_fresh(&h, &of, "put right")).await;
 }
+
+/// What one round told, by project: the events in order, each project at most once.
+fn told(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Told> {
+    let mut all: Vec<Told> = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        let Event::Changed {
+            project,
+            source,
+            files,
+            items,
+            externals,
+            model,
+            check,
+            ..
+        } = e
+        else {
+            continue;
+        };
+        assert!(
+            all.iter().all(|t| t.project != project),
+            "{project} is told twice"
+        );
+        all.push(Told {
+            project,
+            source,
+            files,
+            items,
+            externals,
+            model,
+            check,
+        });
+    }
+    all
+}
+
+struct Told {
+    project: String,
+    source: Source,
+    files: Vec<String>,
+    items: tyr_core::api::delta::Delta,
+    externals: Vec<String>,
+    model: bool,
+    check: tyr_core::api::wire::CheckCounts,
+}
+
+/// The projects a window's Activity lists a row of after these events.
+fn rows(told: &[Told]) -> Vec<&str> {
+    let mut feed = tyr_core::api::activity::Feed::default();
+    for t in told {
+        let by = t.source.into();
+        let row = tyr_core::api::activity::Activity::from_delta(
+            0,
+            by,
+            "",
+            &t.project,
+            &t.items,
+            &t.files,
+            |id| id.to_string(),
+        );
+        feed.record(row, "x/v1");
+    }
+    (told.iter())
+        .map(|t| t.project.as_str())
+        .filter(|p| feed.rows.iter().any(|a| a.project == *p))
+        .collect()
+}
+
+/// <tyr-item id="6ec608bc-0de9-4e0d-8db5-3f04ff3d9fd1" type="unittest">
+/// A change in a product is told once: every project that uses it has its event, with the
+/// product named, no files and no items, so that Activity lists the product's alone; its
+/// files are named in the product's event only. With one project and with twenty that the
+/// product lists, for a change outside, one through the server, a branch switched and one in
+/// both projects at once. The check of a project whose links became suspect counts them.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_told_once_however_many_projects_use_it() {
+    for n in [1, 20] {
+        let f = Family::new(n);
+        let hub = f.serve().await;
+        let who = Principal::local();
+        let mut rx = hub.subscribe(&who);
+        let args = json!({"items": ["."]});
+        let (r, _) = hub.run("x/v1", "review", args, Source::Web, &who).await;
+        r.unwrap();
+        let reviewed = told(&mut rx).remove(0).check;
+        hub.rescan(Source::Disk).await;
+        told(&mut rx);
+        let users: Vec<String> = (1..=n).map(|v| format!("x/v{v}")).collect();
+        // Every project that uses the product served here is told; `x/v2` has a copy of its own.
+        let all_told = |told: &[Told], what: &str| {
+            for u in users.iter().filter(|u| *u != "x/v2") {
+                let t = (told.iter().find(|t| t.project == *u))
+                    .unwrap_or_else(|| panic!("{n}: {what}: {u} is not told"));
+                assert!(
+                    t.externals.contains(&"x/product".to_string()),
+                    "{n}: {what}: {u}: {:?}",
+                    t.externals
+                );
+            }
+        };
+        let own = |told: &[Told], p: &str| {
+            let t = told.iter().find(|t| t.project == p).unwrap();
+            t.files.clone()
+        };
+
+        f.edit("product/reqs/a.md", "shall start", "shall start at once");
+        hub.rescan(Source::Disk).await;
+        let outside = told(&mut rx);
+        all_told(&outside, "outside");
+        assert_eq!(rows(&outside), ["x/product"], "{n}: outside");
+        assert_eq!(own(&outside, "x/product"), ["reqs/a.md"]);
+        let v1 = outside.iter().find(|t| t.project == "x/v1").unwrap();
+        // The link made suspect.
+        assert_eq!(
+            v1.check.more_than(&reviewed).as_deref(),
+            Some("1 more warning")
+        );
+        assert!(!v1.model);
+
+        // The writer's event comes with its answer, the others with the next look.
+        let args = json!({"items": [id(0, 2)], "fields": ["status=review"]});
+        let (r, _) = hub.run("_", "set", args, Source::Web, &who).await;
+        r.unwrap();
+        let written = told(&mut rx);
+        assert_eq!(rows(&written), ["x/product"], "{n}: written");
+        look(&hub).await;
+        let after = told(&mut rx);
+        all_told(&after, "written");
+        assert_eq!(rows(&after), [""; 0], "{n}: after the write");
+
+        f.git(&["add", "-A"]);
+        f.git(&["commit", "-qm", "one"]);
+        f.git(&["switch", "-qc", "other"]);
+        f.edit("product/reqs/a.md", "at once", "slowly");
+        f.git(&["commit", "-qam", "two"]);
+        hub.rescan(Source::Disk).await;
+        told(&mut rx);
+        f.git(&["switch", "-q", "-"]);
+        hub.rescan(Source::Disk).await;
+        let switched = told(&mut rx);
+        all_told(&switched, "switched");
+        assert_eq!(rows(&switched), ["x/product"], "{n}: switched");
+
+        f.edit("product/reqs/a.md", "at once", "now");
+        f.edit("v1/a.md", "shall start", "shall run");
+        hub.rescan(Source::Disk).await;
+        let both = told(&mut rx);
+        all_told(&both, "both");
+        assert_eq!(rows(&both), ["x/product", "x/v1"], "{n}: both");
+        assert_eq!(own(&both, "x/v1"), ["a.md"]);
+
+        // Nothing changed: nobody is told.
+        hub.rescan(Source::Disk).await;
+        assert!(told(&mut rx).is_empty(), "{n}: an echo");
+    }
+}
+
+/// <tyr-item id="30f4ac6d-6092-4c4d-9f10-e8219e8fb421" type="unittest">
+/// A project that takes a definition from another one is told that its model says something
+/// else when the other's model changed, though no file of its own did; one that only links
+/// to that project is not.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_taken_definition_changed_is_told_as_a_changed_model() {
+    let f = Family::new(4);
+    let hub = f.serve().await;
+    let mut rx = hub.subscribe(&Principal::local());
+    f.edit(
+        "product/tyr-model.yaml",
+        "review, approved]",
+        "review, approved, done]",
+    );
+    hub.rescan(Source::Disk).await;
+    let told = told(&mut rx);
+    let mut models: Vec<&str> = (told.iter().filter(|t| t.model))
+        .map(|t| t.project.as_str())
+        .collect();
+    models.sort();
+    assert_eq!(models, ["x/common", "x/product", "x/v3"]);
+    assert_eq!(rows(&told), ["x/product"]);
+}

@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use super::delta::Delta;
-use super::wire::Source;
+use super::wire::{CheckCounts, Source};
 
 /// The changes kept: the newest since the UI started.
 pub const KEPT: usize = 100;
@@ -115,6 +115,12 @@ impl Activity {
             .collect();
         describe(&added, &self.changed, &self.removed, &self.files)
     }
+
+    /// What it did, for a UI that shows another project than this change's, called `name`:
+    /// by its files, as the UI holds the names of the shown project's items only.
+    pub fn summary_elsewhere(&self, name: &str) -> String {
+        format!("{name}: {}", describe(&[], &[], &[], &self.files))
+    }
 }
 
 /// What a change did, in the activity's words: "added SW-3; changed SW-1, SW-2", else
@@ -135,6 +141,20 @@ pub fn describe(
         parts.push(format!("changed {}", files.join(", ")));
     }
     parts.join("; ")
+}
+
+/// What a UI says when a change in the projects `names`, which the project shown uses, left
+/// the project's own files as they were and its check, before `was`, worse: such a change
+/// makes no row ([`Feed::record`]), and what it did here must not pass unseen.
+pub fn made_worse(names: &[String], was: &CheckCounts, now: &CheckCounts) -> Option<String> {
+    let more = now.more_than(was)?;
+    let place = match names {
+        [] => "another project".to_string(),
+        [one] => one.clone(),
+        [one, two] => format!("{one} and {two}"),
+        _ => format!("{} projects used here", names.len()),
+    };
+    Some(format!("A change in {place}: check finds {more}"))
 }
 
 /// How long ago `at` was at `now` (seconds), short for a column: "now", "12 s",
@@ -171,12 +191,17 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Add a change while `shown` is the project shown; its number. Older rows no longer
+    /// Add a change while `shown` is the project shown; its number. One with no items and no
+    /// files makes no row and marks nothing: it is a change of another project that this
+    /// one uses, which has a row of its own. Older rows no longer
     /// new are settled as seen first, so that this change marking their items again
     /// leaves them seen. A change by others to the project shown marks its items; one by
     /// the user, or to another project, is never new. Removed items lose their mark,
     /// whoever removed them.
-    pub fn record(&mut self, mut row: Activity, shown: &str) -> u64 {
+    pub fn record(&mut self, mut row: Activity, shown: &str) -> Option<u64> {
+        if row.items.is_empty() && row.removed.is_empty() && row.files.is_empty() {
+            return None;
+        }
         for a in &mut self.rows {
             if !a.seen && !unseen(a, shown, &self.fresh) {
                 a.seen = true;
@@ -190,7 +215,7 @@ impl Feed {
         }
         self.rows.insert(0, row);
         self.rows.truncate(KEPT);
-        self.next
+        Some(self.next)
     }
 
     /// Take the marks off items that are gone; whether any was marked.
@@ -381,6 +406,7 @@ mod tests {
         feed.record(activity(By::Agent, "q", &["q"], false), "p");
         assert!(feed.fresh.is_empty() && feed.rows.iter().all(|a| a.seen));
         let n = feed.record(activity(By::Agent, "p", &["a", "b"], false), "p");
+        let n = n.unwrap();
         assert!(feed.is_fresh("a") && feed.is_fresh("b"));
         assert_eq!(feed.open(n).as_deref(), Some("a"));
         assert!(!feed.is_fresh("a") && feed.is_fresh("b"));
@@ -399,5 +425,53 @@ mod tests {
         }
         assert_eq!(feed.rows.len(), KEPT);
         assert_eq!(feed.rows[0].n, KEPT as u64 + 10);
+    }
+
+    /// <tyr-item id="10c16e58-1803-4162-817a-288914687994" type="unittest">
+    /// A change of another project that the one shown uses, with no items and no files, makes
+    /// no row and marks nothing; that it made the check worse is said, naming the project and
+    /// what there is more of, and nothing where the check is as good as before. In a UI that
+    /// shows another project, a row names its project and files.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_elsewhere_makes_no_row() {
+        let mut feed = Feed::default();
+        let mut nothing = activity(By::Disk, "p", &[], false);
+        nothing.files.clear();
+        assert_eq!(feed.record(nothing.clone(), "p"), None);
+        assert_eq!(feed, Feed::default());
+        let removed = Activity {
+            removed: vec!["SW-1".into()],
+            ..nothing
+        };
+        assert_eq!(feed.record(removed, "p"), Some(1));
+
+        let counts = |errors, gaps, warnings| CheckCounts {
+            errors,
+            gaps,
+            warnings,
+        };
+        let said = |names: &[&str], was, now| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            made_worse(&names, &was, &now)
+        };
+        assert_eq!(
+            said(&["Pump"], counts(0, 3, 1), counts(1, 0, 3)).as_deref(),
+            Some("A change in Pump: check finds 1 more error, 2 more warnings")
+        );
+        assert_eq!(
+            said(&["Pump", "Valve"], counts(0, 0, 0), counts(0, 2, 0)).as_deref(),
+            Some("A change in Pump and Valve: check finds 2 more gaps")
+        );
+        assert_eq!(
+            said(&["a", "b", "c"], counts(0, 0, 0), counts(0, 0, 1)).as_deref(),
+            Some("A change in 3 projects used here: check finds 1 more warning")
+        );
+        assert_eq!(said(&["Pump"], counts(1, 1, 1), counts(1, 1, 0)), None);
+
+        let other = activity(By::Disk, "q", &["a"], false);
+        assert_eq!(other.summary_elsewhere("Pump"), "Pump: changed a.md");
     }
 }

@@ -49,6 +49,14 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   return was noticed only with the next change of another file.
 - **Locks, revisions and events stay per project.** A read keeps the copies it started with; one
   that no workspace and no read holds is freed.
+- **A change is listed once.** Every project that uses the changed one gets its own `changed`
+  event, as its links and check may differ, and its windows read it anew. That event names the
+  changed project in `externals`; `files` and `items` hold the project's own only, and one
+  where both are empty makes no row in Activity and marks nothing. With 20 projects using a
+  product, one change made 21 rows, so that five pushed out all else the list keeps. What the
+  change did to such a project is said where it is worse: its windows, and the terminal UI's
+  status line, say how much more check finds and which project changed. `model` says that the
+  project's model reads otherwise, also by a definition it takes: no file of its own tells.
 - **The command line, MCP on standard input and the terminal UI keep one view**, so they have
   nothing to share. A missing project no longer makes them read everything again either.
 
@@ -62,6 +70,9 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   still holds.
 - **One workspace for all projects.** Which copy of a project another sees depends on who
   asks (`tyr-projects.yml`), and so do its links' names.
+
+- **One event for all projects a change reaches.** Each has its own revision and check counts,
+  and a window follows the revisions of the project it shows.
 
 ## Consequences
 
